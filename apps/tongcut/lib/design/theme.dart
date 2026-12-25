@@ -1,0 +1,86 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'tokens.dart';
+
+/// TongCut dark-carbon theme built from [TcColors] tokens.
+ThemeData tongCutTheme() {
+  const scheme = ColorScheme.dark(
+    primary: TcColors.matteLemon,
+    onPrimary: TcColors.onMatteLemon,
+    secondary: TcColors.matteLemonDim,
+    onSecondary: TcColors.onMatteLemon,
+    surface: TcColors.carbon800,
+    onSurface: TcColors.textPrimary,
+    surfaceContainerLowest: TcColors.carbon900,
+    surfaceContainerLow: TcColors.carbon700,
+    surfaceContainer: TcColors.carbon700,
+    surfaceContainerHigh: TcColors.carbon600,
+    surfaceContainerHighest: TcColors.carbon500,
+    outline: TcColors.outline,
+    outlineVariant: TcColors.carbon500,
+  );
+  return ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.dark,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: TcColors.carbon800,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: TcColors.carbon800,
+      foregroundColor: TcColors.textPrimary,
+      elevation: 0,
+      centerTitle: false,
+    ),
+    cardTheme: CardThemeData(
+      color: TcColors.carbon700,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TcRadius.lg),
+        side: const BorderSide(color: TcColors.carbon500),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: TcColors.matteLemon,
+        foregroundColor: TcColors.onMatteLemon,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TcRadius.pill),
+        ),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: TcColors.carbon600,
+      selectedColor: TcColors.matteLemon,
+      labelStyle: TcType.label,
+      side: const BorderSide(color: TcColors.carbon500),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TcRadius.pill),
+      ),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: TcColors.carbon600,
+      contentTextStyle: TcType.body,
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TcRadius.md),
+      ),
+    ),
+    dividerTheme: const DividerThemeData(color: TcColors.carbon500),
+    textTheme: const TextTheme(
+      displaySmall: TcType.display,
+      headlineSmall: TcType.headline,
+      titleMedium: TcType.title,
+      bodyMedium: TcType.body,
+      bodySmall: TcType.bodySecondary,
+      labelSmall: TcType.label,
+    ),
+  );
+}
+
+/// Honest placeholder notice: unbuilt features say which slice builds them,
+/// instead of pretending to work.
+void showComingIn(BuildContext context, String feature, String slice) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text('$feature — coming in $slice')));
+}

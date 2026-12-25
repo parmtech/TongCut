@@ -1,10 +1,146 @@
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tongcut/design/theme.dart';
+import 'package:tongcut/design/tokens.dart';
 import 'package:tongcut/main.dart';
+import 'package:tongcut/screens/editor_screen.dart';
+
+Future<void> pumpAt(WidgetTester tester, Size size, [Widget? home]) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    home == null
+        ? const TongCutApp()
+        : MaterialApp(theme: tongCutTheme(), home: home),
+  );
+  await tester.pumpAndSettle();
+}
 
 void main() {
-  testWidgets('home shell shows TongCut branding', (tester) async {
-    await tester.pumpWidget(const TongCutApp());
-    expect(find.text('TongCut'), findsOneWidget);
-    expect(find.text('Offline premium video editor'), findsOneWidget);
+  group('design tokens', () {
+    test('Matte Lemon brand colour is exact', () {
+      expect(TcColors.matteLemon, const Color(0xFFE8E277));
+    });
+
+    test('breakpoints: phone <600, tablet 600-1100, desktop >1100', () {
+      expect(TcBreakpoints.ofWidth(320), TcLayout.phone);
+      expect(TcBreakpoints.ofWidth(599), TcLayout.phone);
+      expect(TcBreakpoints.ofWidth(600), TcLayout.tablet);
+      expect(TcBreakpoints.ofWidth(1100), TcLayout.tablet);
+      expect(TcBreakpoints.ofWidth(1101), TcLayout.desktop);
+      expect(TcBreakpoints.ofWidth(1920), TcLayout.desktop);
+    });
+  });
+
+  group('home at 3 sizes', () {
+    testWidgets('phone 390x844: entries, drafts, bottom nav', (tester) async {
+      await pumpAt(tester, const Size(390, 844));
+      expect(find.byKey(const Key('home-phone')), findsOneWidget);
+      expect(find.text('TongCut'), findsOneWidget);
+      expect(find.byKey(const Key('entry-new-project')), findsOneWidget);
+      expect(find.byKey(const Key('entry-templates')), findsOneWidget);
+      expect(find.byKey(const Key('entry-photo')), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Drafts'), 200);
+      expect(find.text('Drafts'), findsOneWidget);
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byKey(const Key('home-side-nav')), findsNothing);
+    });
+
+    testWidgets('tablet 834x1112: no bottom nav, no side nav', (tester) async {
+      await pumpAt(tester, const Size(834, 1112));
+      expect(find.byKey(const Key('home-tablet')), findsOneWidget);
+      expect(find.byKey(const Key('entry-new-project')), findsOneWidget);
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.byKey(const Key('home-side-nav')), findsNothing);
+    });
+
+    testWidgets('desktop 1440x900: side nav present', (tester) async {
+      await pumpAt(tester, const Size(1440, 900));
+      expect(find.byKey(const Key('home-desktop')), findsOneWidget);
+      expect(find.byKey(const Key('home-side-nav')), findsOneWidget);
+      expect(find.byType(NavigationBar), findsNothing);
+    });
+  });
+
+  group('editor at 3 sizes', () {
+    testWidgets('phone: preview, timeline, bottom toolbar, export', (
+      tester,
+    ) async {
+      await pumpAt(tester, const Size(390, 844), const EditorScreen());
+      expect(find.byKey(const Key('editor-phone')), findsOneWidget);
+      expect(find.byKey(const Key('preview-stage')), findsOneWidget);
+      expect(find.byKey(const Key('timeline-widget')), findsOneWidget);
+      expect(find.byKey(const Key('bottom-toolbar')), findsOneWidget);
+      expect(find.byKey(const Key('side-inspector')), findsNothing);
+      expect(find.byKey(const Key('export-button')), findsOneWidget);
+      for (final label in [
+        'Video',
+        'Overlay',
+        'Text',
+        'Audio',
+      ]) {
+        expect(find.text(label), findsWidgets, reason: label);
+      }
+    });
+
+    testWidgets('tablet: side inspector, no bottom toolbar', (tester) async {
+      await pumpAt(tester, const Size(834, 1112), const EditorScreen());
+      expect(find.byKey(const Key('editor-tablet')), findsOneWidget);
+      expect(find.byKey(const Key('side-inspector')), findsOneWidget);
+      expect(find.byKey(const Key('bottom-toolbar')), findsNothing);
+      expect(find.byKey(const Key('export-button')), findsOneWidget);
+    });
+
+    testWidgets('desktop: side inspector, no bottom toolbar', (tester) async {
+      await pumpAt(tester, const Size(1440, 900), const EditorScreen());
+      expect(find.byKey(const Key('editor-desktop')), findsOneWidget);
+      expect(find.byKey(const Key('side-inspector')), findsOneWidget);
+      expect(find.byKey(const Key('bottom-toolbar')), findsNothing);
+      expect(find.text('Properties'), findsOneWidget);
+    });
+  });
+
+  group('navigation and honesty', () {
+    testWidgets('new project opens editor, back returns home', (tester) async {
+      await pumpAt(tester, const Size(390, 844));
+      await tester.tap(find.byKey(const Key('entry-new-project')));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditorScreen), findsOneWidget);
+      expect(find.text('Untitled project'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Back to home'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditorScreen), findsNothing);
+      expect(find.byKey(const Key('entry-new-project')), findsOneWidget);
+    });
+
+    testWidgets('templates entry honestly says coming in S16', (tester) async {
+      await pumpAt(tester, const Size(390, 844));
+      await tester.tap(find.byKey(const Key('entry-templates')));
+      await tester.pump();
+      expect(find.text('Templates — coming in S16'), findsOneWidget);
+    });
+
+    testWidgets('export honestly says coming in S8', (tester) async {
+      await pumpAt(tester, const Size(390, 844), const EditorScreen());
+      await tester.tap(find.byKey(const Key('export-button')));
+      await tester.pump();
+      expect(find.text('Export — coming in S8'), findsOneWidget);
+    });
+
+    testWidgets('canvas ratio chip re-shapes preview stage', (tester) async {
+      await pumpAt(tester, const Size(834, 1112), const EditorScreen());
+      AspectRatio stage() => tester.widget<AspectRatio>(
+        find.descendant(
+          of: find.byKey(const Key('preview-stage')),
+          matching: find.byType(AspectRatio),
+        ),
+      );
+      expect(stage().aspectRatio, closeTo(9 / 16, 0.001));
+      await tester.tap(find.widgetWithText(ChoiceChip, '16:9'));
+      await tester.pumpAndSettle();
+      expect(stage().aspectRatio, closeTo(16 / 9, 0.001));
+    });
   });
 }
