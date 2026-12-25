@@ -194,56 +194,60 @@ jobs:
             mingw-w64-ucrt-x86_64-amf-headers
       - name: Record exact MSYS2 dep versions
         run: |
+          mkdir -p ci-logs
           set -x
-          pacman -Q > /tmp/all-packages.txt || true
+          pacman -Q > ci-logs/all-packages.txt || true
           grep -E 'ucrt-x86_64-(gcc|opus|lame|libvpx|openh264|svt-av1|dav1d|libass|libwebp|zlib|amf-headers|nasm)' \
-            /tmp/all-packages.txt | tee /tmp/dep-versions.txt || true
-          wc -l /tmp/dep-versions.txt
+            ci-logs/all-packages.txt | tee ci-logs/dep-versions.txt || true
+          wc -l ci-logs/dep-versions.txt
           bash native/ffmpeg/scripts/check-deps-pin.sh || \
             { echo "::error::check-deps-pin failed on Windows"; exit 1; }
       - name: Fetch + PGP/SHA256 verify pinned FFmpeg
         run: native/ffmpeg/scripts/fetch-verify.sh
       - name: Build pinned-source deps (kvazaar + NVENC/QSV headers/libs)
         run: |
+          mkdir -p ci-logs; set +e
           native/ffmpeg/scripts/build-deps-pinned.sh \
-            "$PWD/third_party/deps/windows" 2>&1 | tee /tmp/deps-build.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps tail: $(tail -30 /tmp/deps-build.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            "$PWD/third_party/deps/windows" 2>&1 | tee ci-logs/deps-build.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps tail: $(tail -30 ci-logs/deps-build.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - name: Build LGPL-clean FFmpeg for Windows (MF + NVENC/QSV/AMF compiled in)
         env:
           TC_WIN_NVENC: '1'
           TC_WIN_QSV: '1'
           TC_WIN_AMF: '1'
         run: |
+          mkdir -p ci-logs; set +e
           native/ffmpeg/scripts/build-windows.sh --with-programs \
             --deps-prefix "$PWD/third_party/deps/windows" \
             --prefix "$PWD/third_party/prefix/windows-x64" \
-            --build-dir "$PWD/third_party/build/windows-x64" 2>&1 | tee /tmp/build.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/build.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -25 third_party/build/windows-x64/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            --build-dir "$PWD/third_party/build/windows-x64" 2>&1 | tee ci-logs/build.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' ci-logs/build.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -25 third_party/build/windows-x64/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           ls -la third_party/prefix/windows-x64/bin/
       - name: Licence gate on built binary
         run: |
           export PATH="$PWD/third_party/prefix/windows-x64/bin:$PWD/third_party/deps/windows/bin:/ucrt64/bin:$PATH"
           third_party/prefix/windows-x64/bin/ffmpeg.exe -hide_banner -buildconf \
-            > /tmp/buildconf.txt
-          cat /tmp/buildconf.txt
-          native/ffmpeg/scripts/check-no-gpl.sh --buildconf /tmp/buildconf.txt
+            > ci-logs/buildconf.txt
+          cat ci-logs/buildconf.txt
+          native/ffmpeg/scripts/check-no-gpl.sh --buildconf ci-logs/buildconf.txt
           native/ffmpeg/scripts/check-no-gpl.sh third_party/build/windows-x64
       - name: Encoder probe (software must trial-pass; HW recorded, GPU-less runner)
         run: |
+          mkdir -p ci-logs; set +e
           export PATH="$PWD/third_party/prefix/windows-x64/bin:$PWD/third_party/deps/windows/bin:/ucrt64/bin:$PATH"
           FFMPEG="$PWD/third_party/prefix/windows-x64/bin/ffmpeg.exe" \
             native/ffmpeg/scripts/probe-encoders.sh windows \
             --require libopenh264,libkvazaar,libvpx-vp9,libsvtav1 \
-            2>&1 | tee /tmp/probe.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(cat /tmp/probe.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            2>&1 | tee ci-logs/probe.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(cat ci-logs/probe.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ffmpeg-windows-build-info
           path: |
             third_party/prefix/windows-x64/tongcut-ffmpeg-build-info.txt
-            /tmp/dep-versions.txt
-            /tmp/buildconf.txt
-            /tmp/probe.log
-            /tmp/deps-build.log
-            /tmp/build.log
+            ci-logs/dep-versions.txt
+            ci-logs/buildconf.txt
+            ci-logs/probe.log
+            ci-logs/deps-build.log
+            ci-logs/build.log
