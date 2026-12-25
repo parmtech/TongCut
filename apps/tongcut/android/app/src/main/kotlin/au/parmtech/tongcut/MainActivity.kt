@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import androidx.activity.result.contract.ActivityResultContracts
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -32,21 +31,29 @@ class MainActivity : FlutterActivity() {
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private var pendingPick: MethodChannel.Result? = null
 
-    private val pickLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
+    // FlutterActivity extends android.app.Activity (not
+    // ComponentActivity), so the picker uses the classic
+    // startActivityForResult/onActivityResult pair.
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_PICK) return
         val pending = pendingPick
         pendingPick = null
-        if (pending == null) return@registerForActivityResult
-        if (result.resultCode != Activity.RESULT_OK || result.data == null) {
+        if (pending == null) return
+        if (resultCode != Activity.RESULT_OK || data == null) {
             // User cancelled: empty list, not an error.
             pending.success(emptyList<String>())
-            return@registerForActivityResult
+            return
         }
-        val uris = extractUris(result.data!!)
+        val uris = extractUris(data)
         if (uris.isEmpty()) {
             pending.success(emptyList<String>())
-            return@registerForActivityResult
+            return
         }
         ioExecutor.execute {
             try {
@@ -86,7 +93,7 @@ class MainActivity : FlutterActivity() {
                         val gallery =
                             call.argument<Boolean>("gallery") ?: true
                         try {
-                            pickLauncher.launch(pickIntent(gallery))
+                            startActivityForResult(pickIntent(gallery), REQUEST_PICK)
                         } catch (e: Exception) {
                             pendingPick = null
                             result.error("pick_failed", e.message, null)
@@ -166,5 +173,6 @@ class MainActivity : FlutterActivity() {
     companion object {
         const val CHANNEL = "au.parmtech.tongcut/native_media"
         const val MAX_PICK = 20
+        const val REQUEST_PICK = 4102
     }
 }
