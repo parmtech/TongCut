@@ -139,9 +139,10 @@ jobs:
             -derivedDataPath /tmp/tongcut-derived \
             TEST_RUNNER_TONGCUT_REQUIRE_BUNDLED_FFMPEG=1 \
             2>&1 | tee /tmp/xcodebuild-test.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|XCTAssert|failed|FAIL' /tmp/xcodebuild-test.log | tail -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'IosFFmpegTests.swift|Test case|dyld|Library not loaded|Symbol not found|XCTAssert|error:' /tmp/xcodebuild-test.log | grep -v TREAT_MISSING | tail -20 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           grep -E "Test Suite|Executed [0-9]+ tests" /tmp/xcodebuild-test.log | tail -10
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: tongcut-ios-ffmpeg
           path: |
