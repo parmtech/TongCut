@@ -217,6 +217,10 @@ jobs:
           TC_WIN_AMF: '1'
         run: |
           mkdir -p ci-logs; set +e
+          export PKG_CONFIG_PATH="$PWD/third_party/deps/windows/lib/pkgconfig:/ucrt64/lib/pkgconfig"
+          for pc in ffnvcodec kvazaar vpl opus vpx SvtAv1Enc; do
+            echo "pkg-config $pc: $(pkg-config --modversion $pc 2>&1)"
+          done
           native/ffmpeg/scripts/build-windows.sh --with-programs \
             --deps-prefix "$PWD/third_party/deps/windows" \
             --prefix "$PWD/third_party/prefix/windows-x64" \
