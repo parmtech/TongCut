@@ -9,6 +9,7 @@ REQUIRED="opus lame vpx openh264 svtav1 aom dav1d kvazaar ass freetype fribidi h
 FORBIDDEN="x264 x265 xvid fdk-aac vidstab rubberband frei0r dvdread dvdnav cdio opencore vo-amrwbenc openssl gnutls"
 fail=0; seen=""
 while IFS='|' read -r name version licence url sha extra; do
+  sha="${sha%$'\r'}"; extra="${extra%$'\r'}"
   case "$name" in ''|'#'*) continue;; esac
   seen="$seen $name"
   if [[ -n "${extra:-}" || -z "${version:-}" || -z "${licence:-}" \

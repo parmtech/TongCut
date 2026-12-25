@@ -21,7 +21,7 @@ GEN="Ninja"; command -v ninja >/dev/null || GEN="Unix Makefiles"
 
 fetch() { # $1=name -> sets SRC dir, verifies hash
   local name="$1" row version url sha file
-  row="$(grep -E "^${name}\|" "$PIN")" || { echo "FAIL: $name not in DEPS_PIN" >&2; exit 1; }
+  row="$(grep -E "^${name}\|" "$PIN" | tr -d '\r')" || { echo "FAIL: $name not in DEPS_PIN" >&2; exit 1; }
   version="$(cut -d'|' -f2 <<<"$row")"; url="$(cut -d'|' -f4 <<<"$row")"
   sha="$(cut -d'|' -f5 <<<"$row")"; file="$WORK/$(basename "$url")"
   [[ -f "$file" ]] || curl -fsSL --retry 3 -o "$file" "$url"
