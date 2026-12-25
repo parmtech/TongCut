@@ -190,6 +190,11 @@ for dep in $DEPS; do
         --disable-require-system-font-provider
       ;;
     lame)
+      # lld rejects lame's version script entry for lame_init_old
+      # (symbol not defined in this configuration); drop that one
+      # export line from the extracted source before building.
+      grep -rl '^lame_init_old$' "$SRC" --include='*.sym' \
+        | xargs -r sed -i '/^lame_init_old$/d'
       autotools_build lame --disable-frontend --disable-nasm
       ;;
     opus)
