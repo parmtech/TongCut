@@ -87,7 +87,9 @@ for lib in "${ALL_LIBS[@]}"; do
   src=""
   for candidate in "$PREFIX/lib/$lib.so".*.* "$PREFIX/lib/$lib.so" \
       ${TC_DEPS_PREFIX:+"$TC_DEPS_PREFIX/lib/$lib.so".*.*} \
-      ${TC_DEPS_PREFIX:+"$TC_DEPS_PREFIX/lib/$lib.so"}; do
+      ${TC_DEPS_PREFIX:+"$TC_DEPS_PREFIX/lib/$lib.so"} \
+      ${TC_DEPS_PREFIX:+"$TC_DEPS_PREFIX/lib64/$lib.so".*.*} \
+      ${TC_DEPS_PREFIX:+"$TC_DEPS_PREFIX/lib64/$lib.so"}; do
     if [[ -f "$candidate" && ! -L "$candidate" ]]; then
       src="$candidate"; break
     fi

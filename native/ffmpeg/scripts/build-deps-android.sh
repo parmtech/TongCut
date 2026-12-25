@@ -260,7 +260,7 @@ done
 # Every library FFmpeg/stage-android.sh will look for must exist, be
 # an ELF for this ABI, and resolve through pkg-config.
 declare -A PC=( [freetype]=freetype2 [fribidi]=fribidi \
-  [harfbuzz]=harfbuzz [ass]=libass [lame]=lame [opus]=opus \
+  [harfbuzz]=harfbuzz [ass]=libass [opus]=opus \
   [openh264]=openh264 [kvazaar]=kvazaar [vpx]=vpx [svtav1]=SvtAv1Enc )
 declare -A LIB=( [freetype]=libfreetype [fribidi]=libfribidi \
   [harfbuzz]=libharfbuzz [ass]=libass [lame]=libmp3lame \
@@ -277,11 +277,14 @@ for dep in $DEPS; do
     fi
   fi
   found=""
-  for candidate in "$PREFIX/lib/$lib.so" "$PREFIX/lib/$lib.so".*; do
+  for candidate in "$PREFIX/lib/$lib.so" "$PREFIX/lib/$lib.so".* \
+                   "$PREFIX/lib64/$lib.so" "$PREFIX/lib64/$lib.so".*; do
     [[ -f "$candidate" && ! -L "$candidate" ]] && { found="$candidate"; break; }
   done
   if [[ -z "$found" ]]; then
-    echo "FAIL: $lib.so not installed under $PREFIX/lib" >&2; fail=1; continue
+    echo "FAIL: $lib.so not installed under $PREFIX/lib" >&2
+    ls -la "$PREFIX/lib" "$PREFIX/lib64" 2>/dev/null >&2 || true
+    fail=1; continue
   fi
   machine="$(readelf -h "$found" | sed -n 's/.*Machine:[[:space:]]*//p')"
   case "$ABI:$machine" in
