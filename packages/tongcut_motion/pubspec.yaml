@@ -1,0 +1,17 @@
+name: tongcut_motion
+description: >-
+  Pure-Dart motion layer for TongCut (S11): speed curves with
+  source<->timeline time mapping, keyframe tracks with cubic-bezier
+  easing, own transition preset library with FFmpeg xfade/acrossfade
+  filter builder, and animation in/out/combo presets evaluating to
+  transform/opacity over time. No rendering, no optical flow (S14).
+version: 0.1.0
+homepage: https://github.com/parmtech/TongCut
+
+environment:
+  sdk: ^3.0.0
+
+# Zero dependencies by design: GPU preview rendering is the platform
+# layer's job; this package is the testable model + maths + filter-string
+# logic around it and must stay offline-buildable. Tests use a plain
+# runner (test/run_tests.dart) until package:test is available in CI.
