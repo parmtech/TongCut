@@ -133,7 +133,7 @@ jobs:
           ls -la third_party/prefix/android/arm64-v8a/lib/
           test -f third_party/prefix/android/arm64-v8a/lib/libavcodec.so
   apple-lgpl-build:
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
       - run: brew install nasm pkg-config gnupg coreutils xz || true
