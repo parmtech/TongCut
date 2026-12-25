@@ -1,0 +1,325 @@
+chains generated: 6
+exposure=exposure=0.2,eq=brightness=0.1:contrast=1.1:saturation=1.3,colortemperature=temperature=5800,colorbalance=rm=0.025:gm=-0.05:bm=0.025:pl=1,curves=master='0/0.025 0.25/0.28 0.5/0.5 0.75/0.735 1/0.975':interp=pchip,unsharp=lx=5:ly=5:la=0.4:cx=5:cy=5:ca=0,vignette=angle=0.4712,noise=alls=6:allf=t+u,huesaturation=colors=r:hue=0:saturation=-0.3:intensity=0,huesaturation=colors=b:hue=36:saturation=0:intensity=0,curves=master='0/0 0.25/0.18 0.75/0.82 1/1':interp=pchip,colorbalance=rs=0.15:gs=-0.075:bs=-0.075:rm=0:gm=0:bm=0:rh=0.1:gh=0.1:bh=0.1:pl=1
+format=yuva420p,chromakey=color=0x00ff00:similarity=0.15:blend=0.05,despill=type=green:mix=0.6:expand=0
+format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(st(0,clip(0.5-(((sqrt(pow(((((X+0.5)/W)-0.5)*1-(((Y+0.5)/H)-0.5)*0)/0.35,2)+pow(((((X+0.5)/W)-0.5)*0+(((Y+0.5)/H)-0.5)*1)/0.35,2))-1)*0.35))/0.08,0,1))*0+ld(0)*ld(0)*(3-2*ld(0)))'
+lut3d=file=/home/hatch/workspace/tongcut-work/s12/packages/tongcut_colour/test/fixtures/identity2.cube:interp=tetrahedral
+[top][bottom]blend=c0_mode=multiply:c1_mode=multiply:c2_mode=multiply:c3_mode=normal:all_opacity=0.8[out]
+[fg]scale=112:64,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(st(0,clip(0.5-((sqrt(pow(max((abs(((((X+0.5)/W)-0.5)*1-(((Y+0.5)/H)-0.5)*0))-0.42),0),2)+pow(max((abs(((((X+0.5)/W)-0.5)*0+(((Y+0.5)/H)-0.5)*1))-0.42),0),2))+min(max((abs(((((X+0.5)/W)-0.5)*1-(((Y+0.5)/H)-0.5)*0))-0.42),(abs(((((X+0.5)/W)-0.5)*0+(((Y+0.5)/H)-0.5)*1))-0.42)),0)-0.08))/0.002,0,1))*0+ld(0)*ld(0)*(3-2*ld(0)))',colorchannelmixer=aa=0.9[pipfg];[bg][pipfg]overlay=x=198:y=112:format=auto[out]
++ ffmpeg -y -hide_banner -f lavfi -i testsrc2=size=320x180:rate=10:duration=1 -f lavfi -i color=c=0x00FF00:size=320x180:rate=10:duration=1 -filter_complex [0:v]exposure=exposure=0.2,eq=brightness=0.1:contrast=1.1:saturation=1.3,colortemperature=temperature=5800,colorbalance=rm=0.025:gm=-0.05:bm=0.025:pl=1,curves=master='0/0.025 0.25/0.28 0.5/0.5 0.75/0.735 1/0.975':interp=pchip,unsharp=lx=5:ly=5:la=0.4:cx=5:cy=5:ca=0,vignette=angle=0.4712,noise=alls=6:allf=t+u,huesaturation=colors=r:hue=0:saturation=-0.3:intensity=0,huesaturation=colors=b:hue=36:saturation=0:intensity=0,curves=master='0/0 0.25/0.18 0.75/0.82 1/1':interp=pchip,colorbalance=rs=0.15:gs=-0.075:bs=-0.075:rm=0:gm=0:bm=0:rh=0.1:gh=0.1:bh=0.1:pl=1[bg];[1:v]drawbox=x=100:y=50:w=120:h=80:color=red:t=fill,format=yuva420p,chromakey=color=0x00ff00:similarity=0.15:blend=0.05,despill=type=green:mix=0.6:expand=0[fg];[bg][fg]overlay=0:0:format=auto[out] -map [out] -c:v libx264 -pix_fmt yuv420p /home/hatch/workspace/tongcut-work/s12/smoke/grade_chromakey.mp4
+Input #0, lavfi, from 'testsrc2=size=320x180:rate=10:duration=1':
+  Duration: N/A, start: 0.000000, bitrate: N/A
+  Stream #0:0: Video: wrapped_avframe, yuv420p, 320x180 [SAR 1:1 DAR 16:9], 10 fps, 10 tbr, 10 tbn
+Input #1, lavfi, from 'color=c=0x00FF00:size=320x180:rate=10:duration=1':
+  Duration: N/A, start: 0.000000, bitrate: N/A
+  Stream #1:0: Video: wrapped_avframe, yuv420p, 320x180 [SAR 1:1 DAR 16:9], 10 fps, 10 tbr, 10 tbn
+Stream mapping:
+  Stream #0:0 (wrapped_avframe) -> exposure:default
+  Stream #1:0 (wrapped_avframe) -> drawbox:default
+  overlay:default -> Stream #0:0 (libx264)
+Press [q] to stop, [?] for help
+[swscaler @ 0x718bb82153c0] No accelerated colorspace conversion found from yuv420p to gbrpf32le.
+[swscaler @ 0x718bb82153c0] [swscaler @ 0x718bb823dcc0] No accelerated colorspace conversion found from yuv420p to gbrpf32le.
+[swscaler @ 0x718bb82153c0] [swscaler @ 0x718bb8266880] No accelerated colorspace conversion found from yuv420p to gbrpf32le.
+[swscaler @ 0x718bb82153c0] [swscaler @ 0x718bb828f440] No accelerated colorspace conversion found from yuv420p to gbrpf32le.
+[swscaler @ 0x718bb82153c0] [swscaler @ 0x718bb82b8080] No accelerated colorspace conversion found from yuv420p to gbrpf32le.
+[swscaler @ 0x718bb82153c0] [swscaler @ 0x718bb82e0cc0] No accelerated colorspace conversion found from yuv420p to gbrpf32le.
+[swscaler @ 0x718bb87779c0] No accelerated colorspace conversion found from yuva420p to argb.
+[swscaler @ 0x718bb87779c0] [swscaler @ 0x718bb878b680] No accelerated colorspace conversion found from yuva420p to argb.
+[swscaler @ 0x718bb87779c0] [swscaler @ 0x718bb879ed40] No accelerated colorspace conversion found from yuva420p to argb.
+[swscaler @ 0x718bb87779c0] [swscaler @ 0x718bb87b2400] No accelerated colorspace conversion found from yuva420p to argb.
+[swscaler @ 0x718bb87779c0] [swscaler @ 0x718bb87c5ac0] No accelerated colorspace conversion found from yuva420p to argb.
+[swscaler @ 0x718bb87779c0] [swscaler @ 0x718bb87d9180] No accelerated colorspace conversion found from yuva420p to argb.
+[libx264 @ 0x56cac70d73c0] using SAR=1/1
+[libx264 @ 0x56cac70d73c0] using cpu capabilities: MMX2 SSE2Fast SSSE3 SSE4.2 AVX FMA3 BMI2 AVX2 AVX512
+[libx264 @ 0x56cac70d73c0] profile High, level 1.2, 4:2:0, 8-bit
+[libx264 @ 0x56cac70d73c0] 264 - core 164 r3108 31e19f9 - H.264/MPEG-4 AVC codec - Copyleft 2003-2023 - http://www.videolan.org/x264.html - options: cabac=1 ref=3 deblock=1:0:0 analyse=0x3:0x113 me=hex subme=7 psy=1 psy_rd=1.00:0.00 mixed_ref=1 me_range=16 chroma_me=1 trellis=1 8x8dct=1 cqm=0 deadzone=21,11 fast_pskip=1 chroma_qp_offset=-2 threads=6 lookahead_threads=1 sliced_threads=0 nr=0 decimate=1 interlaced=0 bluray_compat=0 constrained_intra=0 bframes=3 b_pyramid=2 b_adapt=1 b_bias=0 direct=1 weightb=1 open_gop=0 weightp=2 keyint=250 keyint_min=10 scenecut=40 intra_refresh=0 rc_lookahead=40 rc=crf mbtree=1 crf=23.0 qcomp=0.60 qpmin=0 qpmax=69 qpstep=4 ip_ratio=1.40 aq=1:1.00
+Output #0, mp4, to '/home/hatch/workspace/tongcut-work/s12/smoke/grade_chromakey.mp4':
+  Metadata:
+    encoder         : Lavf63.16.100
+  Stream #0:0: Video: h264 (avc1 / 0x31637661), yuv420p(tv, progressive), 320x180 [SAR 1:1 DAR 16:9], q=2-31, 10 fps, 10240 tbn
+    Metadata:
+      encoder         : Lavc63.24.100 libx264
+    Side data:
+      CPB properties: bitrate max/min/avg: 0/0/0 buffer size: 0 vbv_delay: N/A
+[out#0/mp4 @ 0x56cac7108380] video:22KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 4.489778%
+frame=   10 fps=0.0 q=-1.0 Lsize=      23KiB time=00:00:00.80 bitrate= 232.0kbits/s speed=3.77x elapsed=0:00:00.21    
+[libx264 @ 0x56cac70d73c0] frame I:1     Avg QP:22.96  size:  4821
+[libx264 @ 0x56cac70d73c0] frame P:3     Avg QP:23.99  size:  2466
+[libx264 @ 0x56cac70d73c0] frame B:6     Avg QP:24.65  size:  1550
+[libx264 @ 0x56cac70d73c0] consecutive B-frames: 20.0%  0.0%  0.0% 80.0%
+[libx264 @ 0x56cac70d73c0] mb I  I16..4: 33.3% 38.3% 28.3%
+[libx264 @ 0x56cac70d73c0] mb P  I16..4:  2.5%  6.0%  7.1%  P16..4: 30.1% 11.0%  5.3%  0.0%  0.0%    skip:38.1%
+[libx264 @ 0x56cac70d73c0] mb B  I16..4:  0.1%  1.9%  0.8%  B16..8: 31.3%  9.3%  2.7%  direct: 4.2%  skip:49.6%  L0:42.1% L1:49.1% BI: 8.7%
+[libx264 @ 0x56cac70d73c0] 8x8 transform intra:41.2% inter:54.4%
+[libx264 @ 0x56cac70d73c0] coded y,uvDC,uvAC intra: 64.9% 56.0% 40.2% inter: 15.0% 18.3% 10.7%
+[libx264 @ 0x56cac70d73c0] i16 v,h,dc,p: 41% 20%  3% 36%
+[libx264 @ 0x56cac70d73c0] i8 v,h,dc,ddl,ddr,vr,hd,vl,hu: 27% 15% 23%  6%  4% 10%  4%  6%  4%
+[libx264 @ 0x56cac70d73c0] i4 v,h,dc,ddl,ddr,vr,hd,vl,hu: 36% 26% 18%  3%  3%  4%  4%  4%  3%
+[libx264 @ 0x56cac70d73c0] i8c dc,h,v,p: 48% 25% 22%  6%
+[libx264 @ 0x56cac70d73c0] Weighted P-Frames: Y:0.0% UV:0.0%
+[libx264 @ 0x56cac70d73c0] ref P L0: 63.1%  5.2% 19.1% 12.6%
+[libx264 @ 0x56cac70d73c0] ref B L0: 83.3% 13.7%  2.9%
+[libx264 @ 0x56cac70d73c0] ref B L1: 86.6% 13.4%
+[libx264 @ 0x56cac70d73c0] kb/s:172.14
+== ffprobe /home/hatch/workspace/tongcut-work/s12/smoke/grade_chromakey.mp4
+codec_name=h264
+width=320
+height=180
+pix_fmt=yuv420p
+nb_frames=10
+duration=1.000000
+size=23203
++ ffmpeg -y -hide_banner -f lavfi -i color=c=blue:size=320x180:rate=10:duration=1 -f lavfi -i testsrc2=size=320x180:rate=10:duration=1 -filter_complex [1:v]format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(st(0,clip(0.5-(((sqrt(pow(((((X+0.5)/W)-0.5)*1-(((Y+0.5)/H)-0.5)*0)/0.35,2)+pow(((((X+0.5)/W)-0.5)*0+(((Y+0.5)/H)-0.5)*1)/0.35,2))-1)*0.35))/0.08,0,1))*0+ld(0)*ld(0)*(3-2*ld(0)))'[fg];[0:v][fg]overlay=0:0:format=auto[out] -map [out] -c:v libx264 -pix_fmt yuv420p /home/hatch/workspace/tongcut-work/s12/smoke/mask_circle.mp4
+Input #0, lavfi, from 'color=c=blue:size=320x180:rate=10:duration=1':
+  Duration: N/A, start: 0.000000, bitrate: N/A
+  Stream #0:0: Video: wrapped_avframe, yuv420p, 320x180 [SAR 1:1 DAR 16:9], 10 fps, 10 tbr, 10 tbn
+Input #1, lavfi, from 'testsrc2=size=320x180:rate=10:duration=1':
+  Duration: N/A, start: 0.000000, bitrate: N/A
+  Stream #1:0: Video: wrapped_avframe, yuv420p, 320x180 [SAR 1:1 DAR 16:9], 10 fps, 10 tbr, 10 tbn
+Stream mapping:
+  Stream #0:0 (wrapped_avframe) -> overlay
+  Stream #1:0 (wrapped_avframe) -> format:default
+  overlay:default -> Stream #0:0 (libx264)
+Press [q] to stop, [?] for help
+[swscaler @ 0x78d204221b00] No accelerated colorspace conversion found from yuv420p to gbrap.
+[swscaler @ 0x78d204221b00] [swscaler @ 0x78d204241d80] No accelerated colorspace conversion found from yuv420p to gbrap.
+[swscaler @ 0x78d204221b00] [swscaler @ 0x78d204261b80] No accelerated colorspace conversion found from yuv420p to gbrap.
+[swscaler @ 0x78d204221b00] [swscaler @ 0x78d204281980] No accelerated colorspace conversion found from yuv420p to gbrap.
+[swscaler @ 0x78d204221b00] [swscaler @ 0x78d2042a1800] No accelerated colorspace conversion found from yuv420p to gbrap.
+[swscaler @ 0x78d204221b00] [swscaler @ 0x78d2042c1680] No accelerated colorspace conversion found from yuv420p to gbrap.
+[libx264 @ 0x5c591a215b80] using SAR=1/1
+[libx264 @ 0x5c591a215b80] using cpu capabilities: MMX2 SSE2Fast SSSE3 SSE4.2 AVX FMA3 BMI2 AVX2 AVX512
+[libx264 @ 0x5c591a215b80] profile High, level 1.2, 4:2:0, 8-bit
+[libx264 @ 0x5c591a215b80] 264 - core 164 r3108 31e19f9 - H.264/MPEG-4 AVC codec - Copyleft 2003-2023 - http://www.videolan.org/x264.html - options: cabac=1 ref=3 deblock=1:0:0 analyse=0x3:0x113 me=hex subme=7 psy=1 psy_rd=1.00:0.00 mixed_ref=1 me_range=16 chroma_me=1 trellis=1 8x8dct=1 cqm=0 deadzone=21,11 fast_pskip=1 chroma_qp_offset=-2 threads=6 lookahead_threads=1 sliced_threads=0 nr=0 decimate=1 interlaced=0 bluray_compat=0 constrained_intra=0 bframes=3 b_pyramid=2 b_adapt=1 b_bias=0 direct=1 weightb=1 open_gop=0 weightp=2 keyint=250 keyint_min=10 scenecut=40 intra_refresh=0 rc_lookahead=40 rc=crf mbtree=1 crf=23.0 qcomp=0.60 qpmin=0 qpmax=69 qpstep=4 ip_ratio=1.40 aq=1:1.00
+Output #0, mp4, to '/home/hatch/workspace/tongcut-work/s12/smoke/mask_circle.mp4':
+  Metadata:
+    encoder         : Lavf63.16.100
+  Stream #0:0: Video: h264 (avc1 / 0x31637661), yuv420p(tv, progressive), 320x180 [SAR 1:1 DAR 16:9], q=2-31, 10 fps, 10240 tbn
+    Metadata:
+      encoder         : Lavc63.24.100 libx264
+    Side data:
+      CPB properties: bitrate max/min/avg: 0/0/0 buffer size: 0 vbv_delay: N/A
+[out#0/mp4 @ 0x5c591a2238c0] video:11KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 8.362458%
+frame=   10 fps=0.0 q=-1.0 Lsize=      12KiB time=00:00:00.80 bitrate= 127.1kbits/s speed=2.78x elapsed=0:00:00.28    
+[libx264 @ 0x5c591a215b80] frame I:1     Avg QP:16.53  size:  3037
+[libx264 @ 0x5c591a215b80] frame P:5     Avg QP:20.22  size:  1072
+[libx264 @ 0x5c591a215b80] frame B:4     Avg QP:22.32  size:   661
+[libx264 @ 0x5c591a215b80] consecutive B-frames: 30.0% 40.0% 30.0%  0.0%
+[libx264 @ 0x5c591a215b80] mb I  I16..4: 29.6% 51.2% 19.2%
+[libx264 @ 0x5c591a215b80] mb P  I16..4:  2.6%  1.8%  1.2%  P16..4: 11.3%  7.6%  2.3%  0.0%  0.0%    skip:73.2%
+[libx264 @ 0x5c591a215b80] mb B  I16..4:  0.1%  0.3%  0.2%  B16..8: 14.0%  7.2%  1.5%  direct: 1.2%  skip:75.4%  L0:49.4% L1:43.3% BI: 7.3%
+[libx264 @ 0x5c591a215b80] 8x8 transform intra:47.0% inter:40.4%
+[libx264 @ 0x5c591a215b80] coded y,uvDC,uvAC intra: 21.2% 41.5% 40.3% inter: 4.7% 12.5% 8.6%
+[libx264 @ 0x5c591a215b80] i16 v,h,dc,p: 73%  7% 19%  1%
+[libx264 @ 0x5c591a215b80] i8 v,h,dc,ddl,ddr,vr,hd,vl,hu: 24% 25% 38%  4%  1%  1%  3%  2%  3%
+[libx264 @ 0x5c591a215b80] i4 v,h,dc,ddl,ddr,vr,hd,vl,hu: 37% 24% 16%  4%  6%  3%  8%  1%  1%
+[libx264 @ 0x5c591a215b80] i8c dc,h,v,p: 63% 14% 20%  4%
+[libx264 @ 0x5c591a215b80] Weighted P-Frames: Y:0.0% UV:0.0%
+[libx264 @ 0x5c591a215b80] ref P L0: 67.3%  5.8% 16.7% 10.3%
+[libx264 @ 0x5c591a215b80] ref B L0: 66.9% 27.6%  5.6%
+[libx264 @ 0x5c591a215b80] kb/s:88.34
+== ffprobe /home/hatch/workspace/tongcut-work/s12/smoke/mask_circle.mp4
+codec_name=h264
+width=320
+height=180
+pix_fmt=yuv420p
+nb_frames=10
+duration=1.000000
+size=12712
++ ffmpeg -y -hide_banner -f lavfi -i testsrc2=size=320x180:rate=10:duration=1 -vf lut3d=file=/home/hatch/workspace/tongcut-work/s12/packages/tongcut_colour/test/fixtures/identity2.cube:interp=tetrahedral -c:v libx264 -pix_fmt yuv420p /home/hatch/workspace/tongcut-work/s12/smoke/lut_identity.mp4
+Input #0, lavfi, from 'testsrc2=size=320x180:rate=10:duration=1':
+  Duration: N/A, start: 0.000000, bitrate: N/A
+  Stream #0:0: Video: wrapped_avframe, yuv420p, 320x180 [SAR 1:1 DAR 16:9], 10 fps, 10 tbr, 10 tbn
+Stream mapping:
+  Stream #0:0 -> #0:0 (wrapped_avframe (native) -> h264 (libx264))
+Press [q] to stop, [?] for help
+[libx264 @ 0x631de24610c0] using SAR=1/1
+[libx264 @ 0x631de24610c0] using cpu capabilities: MMX2 SSE2Fast SSSE3 SSE4.2 AVX FMA3 BMI2 AVX2 AVX512
+[libx264 @ 0x631de24610c0] profile High, level 1.2, 4:2:0, 8-bit
+[libx264 @ 0x631de24610c0] 264 - core 164 r3108 31e19f9 - H.264/MPEG-4 AVC codec - Copyleft 2003-2023 - http://www.videolan.org/x264.html - options: cabac=1 ref=3 deblock=1:0:0 analyse=0x3:0x113 me=hex subme=7 psy=1 psy_rd=1.00:0.00 mixed_ref=1 me_range=16 chroma_me=1 trellis=1 8x8dct=1 cqm=0 deadzone=21,11 fast_pskip=1 chroma_qp_offset=-2 threads=6 lookahead_threads=1 sliced_threads=0 nr=0 decimate=1 interlaced=0 bluray_compat=0 constrained_intra=0 bframes=3 b_pyramid=2 b_adapt=1 b_bias=0 direct=1 weightb=1 open_gop=0 weightp=2 keyint=250 keyint_min=10 scenecut=40 intra_refresh=0 rc_lookahead=40 rc=crf mbtree=1 crf=23.0 qcomp=0.60 qpmin=0 qpmax=69 qpstep=4 ip_ratio=1.40 aq=1:1.00
+Output #0, mp4, to '/home/hatch/workspace/tongcut-work/s12/smoke/lut_identity.mp4':
+  Metadata:
+    encoder         : Lavf63.16.100
+  Stream #0:0: Video: h264 (avc1 / 0x31637661), yuv420p(tv, progressive), 320x180 [SAR 1:1 DAR 16:9], q=2-31, 10 fps, 10240 tbn
+    Metadata:
+      encoder         : Lavc63.24.100 libx264
+    Side data:
+      CPB properties: bitrate max/min/avg: 0/0/0 buffer size: 0 vbv_delay: N/A
+[out#0/mp4 @ 0x631de247b680] video:18KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 5.357143%
+frame=   10 fps=0.0 q=-1.0 Lsize=      19KiB time=00:00:00.80 bitrate= 192.9kbits/s speed=11.2x elapsed=0:00:00.07    
+[libx264 @ 0x631de24610c0] frame I:1     Avg QP:17.88  size:  4124
+[libx264 @ 0x631de24610c0] frame P:5     Avg QP:22.66  size:  1777
+[libx264 @ 0x631de24610c0] frame B:4     Avg QP:25.88  size:  1153
+[libx264 @ 0x631de24610c0] consecutive B-frames: 30.0% 40.0% 30.0%  0.0%
+[libx264 @ 0x631de24610c0] mb I  I16..4: 39.2% 33.8% 27.1%
+[libx264 @ 0x631de24610c0] mb P  I16..4:  4.6%  5.2%  2.0%  P16..4: 18.8%  9.5%  7.2%  0.0%  0.0%    skip:52.7%
+[libx264 @ 0x631de24610c0] mb B  I16..4:  0.4%  0.4%  0.5%  B16..8: 21.1% 10.6%  2.7%  direct: 2.6%  skip:61.6%  L0:50.8% L1:40.1% BI: 9.1%
+[libx264 @ 0x631de24610c0] 8x8 transform intra:37.3% inter:38.9%
+[libx264 @ 0x631de24610c0] coded y,uvDC,uvAC intra: 15.2% 43.9% 39.8% inter: 8.1% 21.1% 14.6%
+[libx264 @ 0x631de24610c0] i16 v,h,dc,p: 71% 22%  7%  0%
+[libx264 @ 0x631de24610c0] i8 v,h,dc,ddl,ddr,vr,hd,vl,hu: 26%  7% 65%  1%  0%  0%  0%  0%  0%
+[libx264 @ 0x631de24610c0] i4 v,h,dc,ddl,ddr,vr,hd,vl,hu: 50% 25% 18%  1%  1%  1%  2%  1%  1%
+[libx264 @ 0x631de24610c0] i8c dc,h,v,p: 45% 24% 30%  1%
+[libx264 @ 0x631de24610c0] Weighted P-Frames: Y:0.0% UV:0.0%
+[libx264 @ 0x631de24610c0] ref P L0: 68.5%  4.4% 17.4%  9.7%
+[libx264 @ 0x631de24610c0] ref B L0: 72.0% 23.9%  4.1%
+[libx264 @ 0x631de24610c0] kb/s:140.98
+== ffprobe /home/hatch/workspace/tongcut-work/s12/smoke/lut_identity.mp4
+codec_name=h264
+width=320
+height=180
+pix_fmt=yuv420p
+nb_frames=10
+duration=1.000000
+size=19293
++ ffmpeg -y -hide_banner -f lavfi -i color=c=0xCC8844:size=320x180:rate=10:duration=1 -f lavfi -i testsrc2=size=320x180:rate=10:duration=1 -filter_complex [0:v]format=gbrp[top];[1:v]format=gbrp[bottom];[top][bottom]blend=c0_mode=multiply:c1_mode=multiply:c2_mode=multiply:c3_mode=normal:all_opacity=0.8[out] -map [out] -c:v libx264 -pix_fmt yuv420p /home/hatch/workspace/tongcut-work/s12/smoke/blend_multiply.mp4
+Input #0, lavfi, from 'color=c=0xCC8844:size=320x180:rate=10:duration=1':
+  Duration: N/A, start: 0.000000, bitrate: N/A
+  Stream #0:0: Video: wrapped_avframe, yuv420p, 320x180 [SAR 1:1 DAR 16:9], 10 fps, 10 tbr, 10 tbn
+Input #1, lavfi, from 'testsrc2=size=320x180:rate=10:duration=1':
+  Duration: N/A, start: 0.000000, bitrate: N/A
+  Stream #1:0: Video: wrapped_avframe, yuv420p, 320x180 [SAR 1:1 DAR 16:9], 10 fps, 10 tbr, 10 tbn
+Stream mapping:
+  Stream #0:0 (wrapped_avframe) -> format:default
+  Stream #1:0 (wrapped_avframe) -> format:default
+  blend:default -> Stream #0:0 (libx264)
+Press [q] to stop, [?] for help
+[libx264 @ 0x6223c74155c0] using SAR=1/1
+[libx264 @ 0x6223c74155c0] using cpu capabilities: MMX2 SSE2Fast SSSE3 SSE4.2 AVX FMA3 BMI2 AVX2 AVX512
+[libx264 @ 0x6223c74155c0] profile High, level 1.2, 4:2:0, 8-bit
+[libx264 @ 0x6223c74155c0] 264 - core 164 r3108 31e19f9 - H.264/MPEG-4 AVC codec - Copyleft 2003-2023 - http://www.videolan.org/x264.html - options: cabac=1 ref=3 deblock=1:0:0 analyse=0x3:0x113 me=hex subme=7 psy=1 psy_rd=1.00:0.00 mixed_ref=1 me_range=16 chroma_me=1 trellis=1 8x8dct=1 cqm=0 deadzone=21,11 fast_pskip=1 chroma_qp_offset=-2 threads=6 lookahead_threads=1 sliced_threads=0 nr=0 decimate=1 interlaced=0 bluray_compat=0 constrained_intra=0 bframes=3 b_pyramid=2 b_adapt=1 b_bias=0 direct=1 weightb=1 open_gop=0 weightp=2 keyint=250 keyint_min=10 scenecut=40 intra_refresh=0 rc_lookahead=40 rc=crf mbtree=1 crf=23.0 qcomp=0.60 qpmin=0 qpmax=69 qpstep=4 ip_ratio=1.40 aq=1:1.00
+Output #0, mp4, to '/home/hatch/workspace/tongcut-work/s12/smoke/blend_multiply.mp4':
+  Metadata:
+    encoder         : Lavf63.16.100
+  Stream #0:0: Video: h264 (avc1 / 0x31637661), yuv420p(tv, progressive), 320x180 [SAR 1:1 DAR 16:9], q=2-31, 10 fps, 10240 tbn
+    Metadata:
+      encoder         : Lavc63.24.100 libx264
+    Side data:
+      CPB properties: bitrate max/min/avg: 0/0/0 buffer size: 0 vbv_delay: N/A
+[out#0/mp4 @ 0x6223c744af80] video:12KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 7.604533%
+frame=   10 fps=0.0 q=-1.0 Lsize=      13KiB time=00:00:00.80 bitrate= 137.7kbits/s speed=22.2x elapsed=0:00:00.03    
+[libx264 @ 0x6223c74155c0] frame I:1     Avg QP:18.06  size:  3101
+[libx264 @ 0x6223c74155c0] frame P:7     Avg QP:23.39  size:  1076
+[libx264 @ 0x6223c74155c0] frame B:2     Avg QP:26.19  size:   737
+[libx264 @ 0x6223c74155c0] consecutive B-frames: 60.0% 40.0%  0.0%  0.0%
+[libx264 @ 0x6223c74155c0] mb I  I16..4: 44.6% 34.6% 20.8%
+[libx264 @ 0x6223c74155c0] mb P  I16..4:  2.7%  3.8%  1.6%  P16..4: 18.5%  8.3%  4.8%  0.0%  0.0%    skip:60.3%
+[libx264 @ 0x6223c74155c0] mb B  I16..4:  0.2%  0.0%  0.2%  B16..8: 22.9%  7.1%  3.2%  direct: 2.7%  skip:63.8%  L0:53.4% L1:40.6% BI: 6.0%
+[libx264 @ 0x6223c74155c0] 8x8 transform intra:38.8% inter:50.3%
+[libx264 @ 0x6223c74155c0] coded y,uvDC,uvAC intra: 18.0% 44.1% 40.4% inter: 6.3% 17.9% 11.8%
+[libx264 @ 0x6223c74155c0] i16 v,h,dc,p: 70% 21%  8%  0%
+[libx264 @ 0x6223c74155c0] i8 v,h,dc,ddl,ddr,vr,hd,vl,hu: 13% 27% 58%  1%  1%  0%  0%  0%  0%
+[libx264 @ 0x6223c74155c0] i4 v,h,dc,ddl,ddr,vr,hd,vl,hu: 47% 30% 19%  0%  0%  1%  2%  1%  1%
+[libx264 @ 0x6223c74155c0] i8c dc,h,v,p: 47% 23% 29%  1%
+[libx264 @ 0x6223c74155c0] Weighted P-Frames: Y:0.0% UV:0.0%
+[libx264 @ 0x6223c74155c0] ref P L0: 69.3%  6.1% 14.5% 10.0%
+[libx264 @ 0x6223c74155c0] ref B L0: 71.3% 28.7%
+[libx264 @ 0x6223c74155c0] kb/s:96.85
+== ffprobe /home/hatch/workspace/tongcut-work/s12/smoke/blend_multiply.mp4
+codec_name=h264
+width=320
+height=180
+pix_fmt=yuv420p
+nb_frames=10
+duration=1.000000
+size=13768
++ ffmpeg -y -hide_banner -f lavfi -i testsrc2=size=320x180:rate=10:duration=1 -f lavfi -i color=c=orange:size=160x90:rate=10:duration=1 -filter_complex [0:v]null[bg];[1:v]null[fg];[fg]scale=112:64,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(st(0,clip(0.5-((sqrt(pow(max((abs(((((X+0.5)/W)-0.5)*1-(((Y+0.5)/H)-0.5)*0))-0.42),0),2)+pow(max((abs(((((X+0.5)/W)-0.5)*0+(((Y+0.5)/H)-0.5)*1))-0.42),0),2))+min(max((abs(((((X+0.5)/W)-0.5)*1-(((Y+0.5)/H)-0.5)*0))-0.42),(abs(((((X+0.5)/W)-0.5)*0+(((Y+0.5)/H)-0.5)*1))-0.42)),0)-0.08))/0.002,0,1))*0+ld(0)*ld(0)*(3-2*ld(0)))',colorchannelmixer=aa=0.9[pipfg];[bg][pipfg]overlay=x=198:y=112:format=auto[out] -map [out] -c:v libx264 -pix_fmt yuv420p /home/hatch/workspace/tongcut-work/s12/smoke/pip.mp4
+Input #0, lavfi, from 'testsrc2=size=320x180:rate=10:duration=1':
+  Duration: N/A, start: 0.000000, bitrate: N/A
+  Stream #0:0: Video: wrapped_avframe, yuv420p, 320x180 [SAR 1:1 DAR 16:9], 10 fps, 10 tbr, 10 tbn
+Input #1, lavfi, from 'color=c=orange:size=160x90:rate=10:duration=1':
+  Duration: N/A, start: 0.000000, bitrate: N/A
+  Stream #1:0: Video: wrapped_avframe, yuv420p, 160x90 [SAR 1:1 DAR 16:9], 10 fps, 10 tbr, 10 tbn
+Stream mapping:
+  Stream #0:0 (wrapped_avframe) -> null:default
+  Stream #1:0 (wrapped_avframe) -> null:default
+  overlay:default -> Stream #0:0 (libx264)
+Press [q] to stop, [?] for help
+[swscaler @ 0x730b14207080] No accelerated colorspace conversion found from yuv420p to gbrap.
+[swscaler @ 0x730b14207080] [swscaler @ 0x730b14227400] No accelerated colorspace conversion found from yuv420p to gbrap.
+[swscaler @ 0x730b14207080] [swscaler @ 0x730b14247280] No accelerated colorspace conversion found from yuv420p to gbrap.
+[swscaler @ 0x730b14207080] [swscaler @ 0x730b14267100] No accelerated colorspace conversion found from yuv420p to gbrap.
+[swscaler @ 0x730b14207080] [swscaler @ 0x730b14286f80] No accelerated colorspace conversion found from yuv420p to gbrap.
+[swscaler @ 0x730b14207080] [swscaler @ 0x730b142a6e00] No accelerated colorspace conversion found from yuv420p to gbrap.
+[libx264 @ 0x64e7f5900700] using SAR=1/1
+[libx264 @ 0x64e7f5900700] using cpu capabilities: MMX2 SSE2Fast SSSE3 SSE4.2 AVX FMA3 BMI2 AVX2 AVX512
+[libx264 @ 0x64e7f5900700] profile High, level 1.2, 4:2:0, 8-bit
+[libx264 @ 0x64e7f5900700] 264 - core 164 r3108 31e19f9 - H.264/MPEG-4 AVC codec - Copyleft 2003-2023 - http://www.videolan.org/x264.html - options: cabac=1 ref=3 deblock=1:0:0 analyse=0x3:0x113 me=hex subme=7 psy=1 psy_rd=1.00:0.00 mixed_ref=1 me_range=16 chroma_me=1 trellis=1 8x8dct=1 cqm=0 deadzone=21,11 fast_pskip=1 chroma_qp_offset=-2 threads=6 lookahead_threads=1 sliced_threads=0 nr=0 decimate=1 interlaced=0 bluray_compat=0 constrained_intra=0 bframes=3 b_pyramid=2 b_adapt=1 b_bias=0 direct=1 weightb=1 open_gop=0 weightp=2 keyint=250 keyint_min=10 scenecut=40 intra_refresh=0 rc_lookahead=40 rc=crf mbtree=1 crf=23.0 qcomp=0.60 qpmin=0 qpmax=69 qpstep=4 ip_ratio=1.40 aq=1:1.00
+Output #0, mp4, to '/home/hatch/workspace/tongcut-work/s12/smoke/pip.mp4':
+  Metadata:
+    encoder         : Lavf63.16.100
+  Stream #0:0: Video: h264 (avc1 / 0x31637661), yuv420p(tv, progressive), 320x180 [SAR 1:1 DAR 16:9], q=2-31, 10 fps, 10240 tbn
+    Metadata:
+      encoder         : Lavc63.24.100 libx264
+    Side data:
+      CPB properties: bitrate max/min/avg: 0/0/0 buffer size: 0 vbv_delay: N/A
+[out#0/mp4 @ 0x64e7f591b580] video:12KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 7.601562%
+frame=   10 fps=0.0 q=-1.0 Lsize=      13KiB time=00:00:00.80 bitrate= 137.7kbits/s speed=11.3x elapsed=0:00:00.07    
+[libx264 @ 0x64e7f5900700] frame I:1     Avg QP:18.84  size:  3673
+[libx264 @ 0x64e7f5900700] frame P:6     Avg QP:23.10  size:  1161
+[libx264 @ 0x64e7f5900700] frame B:3     Avg QP:24.18  size:   491
+[libx264 @ 0x64e7f5900700] consecutive B-frames: 40.0% 60.0%  0.0%  0.0%
+[libx264 @ 0x64e7f5900700] mb I  I16..4: 34.6% 37.5% 27.9%
+[libx264 @ 0x64e7f5900700] mb P  I16..4:  3.3%  4.4%  1.6%  P16..4: 20.2%  8.9%  6.4%  0.0%  0.0%    skip:55.1%
+[libx264 @ 0x64e7f5900700] mb B  I16..4:  0.3%  0.1%  0.4%  B16..8: 21.7%  8.1%  1.1%  direct: 2.5%  skip:65.8%  L0:40.9% L1:50.2% BI: 8.9%
+[libx264 @ 0x64e7f5900700] 8x8 transform intra:40.7% inter:46.1%
+[libx264 @ 0x64e7f5900700] coded y,uvDC,uvAC intra: 15.7% 48.6% 43.6% inter: 5.9% 20.3% 14.7%
+[libx264 @ 0x64e7f5900700] i16 v,h,dc,p: 68% 29%  4%  0%
+[libx264 @ 0x64e7f5900700] i8 v,h,dc,ddl,ddr,vr,hd,vl,hu: 29%  5% 63%  0%  0%  0%  0%  0%  2%
+[libx264 @ 0x64e7f5900700] i4 v,h,dc,ddl,ddr,vr,hd,vl,hu: 55% 26% 14%  0%  0%  1%  3%  1%  1%
+[libx264 @ 0x64e7f5900700] i8c dc,h,v,p: 40% 29% 29%  2%
+[libx264 @ 0x64e7f5900700] Weighted P-Frames: Y:0.0% UV:0.0%
+[libx264 @ 0x64e7f5900700] ref P L0: 69.5%  5.1% 15.9%  9.5%
+[libx264 @ 0x64e7f5900700] ref B L0: 82.0% 18.0%
+[libx264 @ 0x64e7f5900700] kb/s:96.89
+== ffprobe /home/hatch/workspace/tongcut-work/s12/smoke/pip.mp4
+codec_name=h264
+width=320
+height=180
+pix_fmt=yuv420p
+nb_frames=10
+duration=1.000000
+size=13773
++ ffmpeg -y -hide_banner -i /home/hatch/workspace/tongcut-work/s12/smoke/grade_chromakey.mp4 -frames:v 1 /home/hatch/workspace/tongcut-work/s12/smoke/grade_chromakey.png
+Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/home/hatch/workspace/tongcut-work/s12/smoke/grade_chromakey.mp4':
+  Metadata:
+    major_brand     : isom
+    minor_version   : 512
+    compatible_brands: isomiso2avc1mp41
+    encoder         : Lavf63.16.100
+  Duration: 00:00:01.00, start: 0.000000, bitrate: 185 kb/s
+  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 320x180 [SAR 1:1 DAR 16:9], 177 kb/s, 10 fps, 10 tbr, 10240 tbn (default)
+    Metadata:
+      handler_name    : VideoHandler
+      encoder         : Lavc63.24.100 libx264
+Stream mapping:
+  Stream #0:0 -> #0:0 (h264 (native) -> png (native))
+Press [q] to stop, [?] for help
+Output #0, image2, to '/home/hatch/workspace/tongcut-work/s12/smoke/grade_chromakey.png':
+  Metadata:
+    encoder         : Lavf63.16.100
+  Stream #0:0(und): Video: png, rgb24(pc, gbr/unknown/unknown, progressive), 320x180 [SAR 1:1 DAR 16:9], q=2-31, 200 kb/s, 10 fps, 10 tbn (default)
+    Metadata:
+      encoder         : Lavc63.24.100 png
+      handler_name    : VideoHandler
+[image2 @ 0x567381695900] The specified filename '/home/hatch/workspace/tongcut-work/s12/smoke/grade_chromakey.png' does not contain an image sequence pattern or a pattern is invalid.
+[image2 @ 0x567381695900] Use a pattern such as %03d for an image sequence or use the -update option (with -frames:v 1 if needed) to write a single image.
+[out#0/image2 @ 0x567381695800] video:35KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+frame=    1 fps=0.0 q=-0.0 Lsize=N/A time=00:00:00.10 bitrate=N/A speed=5.26x elapsed=0:00:00.01    
+== ffprobe /home/hatch/workspace/tongcut-work/s12/smoke/grade_chromakey.png
+codec_name=png
+width=320
+height=180
+pix_fmt=rgb24
+nb_frames=N/A
+duration=N/A
+size=35409
+SMOKE PASS: 5 videos + 1 png in /home/hatch/workspace/tongcut-work/s12/smoke
+total 156
+-rw-rw---- 1 root root 13768 Dec 25 10:38 blend_multiply.mp4
+-rw-rw---- 1 root root 27346 Dec 25 10:38 ffmpeg-smoke.log
+-rw-rw---- 1 root root 23203 Dec 25 10:38 grade_chromakey.mp4
+-rw-rw---- 1 root root 35409 Dec 25 10:38 grade_chromakey.png
+-rw-rw---- 1 root root 19293 Dec 25 10:38 lut_identity.mp4
+-rw-rw---- 1 root root 12712 Dec 25 10:38 mask_circle.mp4
+-rw-rw---- 1 root root 13773 Dec 25 10:38 pip.mp4

@@ -1,0 +1,16 @@
+name: tongcut_colour
+description: >-
+  Pure-Dart colour layer for TongCut (S12+S13): adjustment model, HSL
+  per-hue, tone curves, colour wheels, .cube LUT parser/validator,
+  adjustment layers, masks, chroma key, blend modes and PiP transform,
+  each mapped to FFmpeg filter arguments. No GPU preview code.
+version: 0.1.0
+homepage: https://github.com/parmtech/TongCut
+
+environment:
+  sdk: ^3.0.0
+
+# Zero dependencies by design: GPU preview shaders / device parity are the
+# platform layer's job; this package is the testable model + FFmpeg
+# filter-string logic around it and must stay offline-buildable. Tests use
+# a plain runner (test/run_tests.dart) until package:test is available.
