@@ -133,6 +133,9 @@ class AndroidMediaGateway implements MediaGateway {
   @override
   String? get exportVideoEncoder => 'h264_mediacodec';
 
+  @override
+  Future<String> pickH264Encoder() async => 'h264_mediacodec';
+
   Future<ProcessMediaGateway> _delegate() {
     return _delegateFuture ??= () async {
       final paths = await _bridge.nativePaths();
@@ -140,7 +143,6 @@ class AndroidMediaGateway implements MediaGateway {
         ffmpeg: paths.ffmpegPath,
         ffprobe: paths.ffprobePath,
         environment: {'LD_LIBRARY_PATH': paths.nativeLibraryDir},
-        sampleVideoEncoder: 'h264_mediacodec',
         exportVideoEncoder: exportVideoEncoder,
         sourceLabel: 'bundled LGPL FFmpeg (Android jniLibs)',
       );

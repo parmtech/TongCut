@@ -547,6 +547,11 @@ class EditorController extends ChangeNotifier {
 
   String? get previewClipId => _previewClipId;
 
+  /// Layers export composites at the playhead (J1 preview parity):
+  /// base + overlay/text/audio in paint/mix order, same rules as
+  /// the export planner.
+  List<CompositeLayer> get previewLayers => previewLayersAt(project, _playhead);
+
   // --- export ------------------------------------------------------------
 
   /// Checks [preset] against the real encoder probe. Unknown probe
@@ -598,7 +603,7 @@ class EditorController extends ChangeNotifier {
         bin: _bin,
         preset: preset,
         tempOutputPath: job.tempOutputPath,
-        videoEncoderOverride: gateway.exportVideoEncoder,
+        videoEncoder: gateway.exportVideoEncoder ?? await gateway.pickH264Encoder(),
       );
     } on StateError catch (e) {
       _setStatus(e.message);

@@ -10,8 +10,12 @@ void registerCompilerSuite(Harness h) {
       'trim',
       'setpts',
       'crop',
-      'lutyuv', // vivid preset @0.8 (LGPL; eq is GPL)
-      'lutyuv', // manual EQ
+      'colorbalance', // vivid preset @0.8 (LGPL chain, J1)
+      'curves',
+      'hue',
+      'colorbalance', // manual EQ
+      'curves',
+      'hue',
       'scale',
       'format',
       'rotate',
@@ -59,7 +63,7 @@ void registerCompilerSuite(Harness h) {
     h.expectEq(preset.filterComplex, manual.filterComplex);
   });
 
-  h.test('warm preset emits lutyuv + hue; identity nodes emit nothing', () {
+  h.test('warm preset emits LGPL colour chain; identity emits nothing', () {
     final warm = compileGraph(
       RenderGraph(
         source: bareGraph().source,
@@ -68,9 +72,10 @@ void registerCompilerSuite(Harness h) {
       ),
       const RenderTarget(640, 360),
     );
-    h.expectTrue(warm.filterComplex.contains('lutyuv='));
-    h.expectFalse(warm.filterComplex.contains('eq='));
-    h.expectTrue(warm.filterComplex.contains('hue=h=-10:s=1.05'));
+    // saturation 1.15 * hueSaturation 1.05 = 1.2075 in one hue filter.
+    h.expectTrue(warm.filterComplex.contains('hue=h=-10:s=1.2075'));
+    h.expectTrue(warm.filterComplex.contains('colorbalance='));
+    h.expectTrue(warm.filterComplex.contains('curves='));
 
     final identity = compileGraph(
       RenderGraph(
@@ -84,7 +89,8 @@ void registerCompilerSuite(Harness h) {
       ),
       const RenderTarget(640, 360),
     );
-    h.expectFalse(identity.filterComplex.contains('lutyuv='));
+    h.expectFalse(identity.filterComplex.contains('colorbalance='));
+    h.expectFalse(identity.filterComplex.contains('curves='));
     h.expectFalse(identity.filterComplex.contains('hue='));
     h.expectFalse(identity.filterComplex.contains('volume='));
   });
@@ -224,5 +230,61 @@ void registerCompilerSuite(Harness h) {
       shellQuoteArgs(['-i', 'a b.mp4', "it's", 'plain-1.mp4']),
       r"-i 'a b.mp4' 'it'\''s' plain-1.mp4",
     );
+  });
+
+  h.test('J1: blur compiles to gblur, denoise to nlmeans (LGPL)', () {
+    final compiled = compileGraph(
+      RenderGraph(
+        source: bareGraph().source,
+        canvas: bareGraph().canvas,
+        nodes: const [BlurNode(sigma: 2.5), DenoiseNode(strength: 3)],
+      ),
+      const RenderTarget(640, 360),
+    );
+    h.expectTrue(compiled.filterComplex.contains('gblur=sigma=2.5'));
+    h.expectTrue(compiled.filterComplex.contains('nlmeans=s=3'));
+    final identity = compileGraph(
+      RenderGraph(
+        source: bareGraph().source,
+        canvas: bareGraph().canvas,
+        nodes: const [BlurNode(), DenoiseNode()],
+      ),
+      const RenderTarget(640, 360),
+    );
+    h.expectFalse(identity.filterComplex.contains('gblur='));
+    h.expectFalse(identity.filterComplex.contains('nlmeans='));
+  });
+
+  h.test('J1: no GPL filter names in any compiled graph', () {
+    for (final graph in [fullGraph(), bareGraph()]) {
+      final chain =
+          compileGraph(graph, const RenderTarget(640, 360)).filterComplex;
+      for (final gpl in ['eq=', 'boxblur', 'hqdn3d']) {
+        h.expectFalse(chain.contains(gpl), '$gpl in $chain');
+      }
+    }
+    // Every preset at full intensity is LGPL-clean too.
+    for (final preset in FilterPreset.values) {
+      final filters = colourFiltersForParams(preset.params).join(',');
+      for (final gpl in ['eq=', 'boxblur', 'hqdn3d']) {
+        h.expectFalse(filters.contains(gpl), '$gpl in $filters');
+      }
+    }
+  });
+
+  h.test('J1: blur/denoise JSON round trip + validation ranges', () {
+    final graph = RenderGraph(
+      source: bareGraph().source,
+      canvas: bareGraph().canvas,
+      nodes: const [BlurNode(sigma: 1.5), DenoiseNode(strength: 2)],
+    );
+    final restored = RenderGraph.fromJson(graph.toJson());
+    h.expectEq(restored.graphHash, graph.graphHash);
+    final bad = RenderGraph(
+      source: bareGraph().source,
+      canvas: bareGraph().canvas,
+      nodes: const [BlurNode(sigma: -1), DenoiseNode(strength: 31)],
+    );
+    h.expectEq(validateGraph(bad).errors.length, 2);
   });
 }

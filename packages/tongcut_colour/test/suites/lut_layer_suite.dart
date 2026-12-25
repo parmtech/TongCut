@@ -181,7 +181,8 @@ void runLutLayerSuite(Harness h) {
   h.test('adjustment layer plan gates filters to its time range', () {
     final plan = layer().buildPlan();
     h.expectListEq(plan.filters, [
-      'eq=brightness=0.1:contrast=1:saturation=1'
+      'colorbalance=rs=0.1429:gs=0.1429:bs=0.1429:rm=0.1429:gm=0.1429'
+          ':bm=0.1429:rh=0.1429:gh=0.1429:bh=0.1429:pl=0'
           ":enable='between(t,2,5)'",
     ]);
     h.expectEq(plan.warnings.length, 0);
@@ -200,7 +201,7 @@ void runLutLayerSuite(Harness h) {
 
   h.test('layer opacity scales tools and warns', () {
     final plan = layer(opacity: 0.5).buildPlan();
-    h.expectTrue(plan.filters.single.contains('brightness=0.05'));
+    h.expectTrue(plan.filters.single.contains('rs=0.0714'));
     h.expectTrue(plan.warnings.any((w) => w.contains('approximated')));
   });
 

@@ -41,6 +41,9 @@ class FakeGateway implements MediaGateway {
   @override
   String? get exportVideoEncoder => 'h264_mediacodec';
 
+  @override
+  Future<String> pickH264Encoder() async => 'h264_mediacodec';
+
   List<String>? lastExportArgs;
 
   static String probeJsonText() => jsonEncode({

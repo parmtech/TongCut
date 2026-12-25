@@ -1,4 +1,4 @@
-# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J4 merged; J2 Android FFmpeg)
+# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J4 + J1 merged; J2 Android FFmpeg)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4). Own code/assets, CapCut-inspired UX only. AI skipped,
@@ -32,6 +32,8 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | J2 Android bundled FFmpeg + picker | (this PR) | LGPL FFmpeg arm64-v8a CI-built + staged into jniLibs (libffmpeg.so/libffprobe.so executables + unversioned LGPL libs, licence assets in APK), gateway runs bundled binaries with h264_mediacodec export, gallery/Files picker import (copy to app-private), MediaStore Movies/TongCut publish; x86_64 emulator smoke + instrumented bridge tests in android-ffmpeg CI; real device NOT RUN — docs/ANDROID_FFMPEG.md |
 | J4 docs truth + device smoke harness | #81 | AGENTS/README/STATUS corrected to Flutter era; `tools/device_smoke/` synthetic-media + checklist automation with self-tests in CI. Harness proven on Linux CI host only — **no device run** |
 
+| J1 compositing + LGPL filters | (this PR) | Export planner composites overlay/additional-video (`overlay`), text/caption (`drawtext`), sticker-with-media, audio + overlay audio (`adelay`+`amix`, mute/solo); preview lists same layers at playhead. GPL `eq`/`boxblur`/`hqdn3d` replaced: `colorbalance`/`curves`/`hue`, `gblur` (BlurNode), `nlmeans` (DenoiseNode); shader/CPU math updated (blur/denoise shader-unsupported). Local tallies: render 68/68 (214 assertions), colour 60/60 (469), app flutter 42/42 on locally rebuilt LGPL FFmpeg 9.1 (synthetic compositing export ffprobe+pixel+RMS verified); shader parity colour-only meanAbs 1.004/255, full 6.583/255 |
+
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 
 ## Proven (only this)
@@ -41,8 +43,9 @@ Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 - Editor import→edit→preview→export end-to-end on Linux/desktop
   with **system** FFmpeg and synthetic media (I1), preview frame
   through the I2 GPU shader widget headless, same graph/hash as
-  export. Only the first video track is composited in export;
-  overlay/text/audio-track compositing warns, never silently drops.
+  export. J1: overlay/text/audio tracks composite into export
+  (see J1 row); effect tracks and media-less stickers still warn,
+  never silently drop.
 - Shader colour math vs FFmpeg on CPU reference (I2 numbers above);
   shader compiles/paints headless in widget tests.
 - Linux x86_64 LGPL FFmpeg build + H.264/VP9/AV1 synthetic export

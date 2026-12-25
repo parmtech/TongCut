@@ -492,7 +492,8 @@ class _PreviewStage extends StatelessWidget {
                             ? 'No clip at playhead'
                             : '${clip.label} · '
                                   '${formatTimelineTime(controller.playhead)}'
-                                  '${descriptor == null ? '' : ' · preview ${descriptor.target} · graph ${descriptor.graphHash}'}',
+                                  '${descriptor == null ? '' : ' · preview ${descriptor.target} · graph ${descriptor.graphHash}'}'
+                                  '${controller.previewLayers.length <= 1 ? '' : ' · layers: ${controller.previewLayers.map((l) => l.kind).join('+')}'}',
                         key: const Key('preview-info'),
                         style: TcType.caption,
                         overflow: TextOverflow.ellipsis,

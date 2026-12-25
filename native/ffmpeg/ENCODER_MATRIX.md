@@ -44,6 +44,18 @@ LGPL alternatives: `colorbalance`/`curves`/`lut3d` instead of `eq`,
 naming a GPL filter will fail on the shipped build even though it works
 on a distro GPL FFmpeg — parity tests must run against the LGPL build.
 
+J1 (2026-12-26): render/colour/planner code now emits only the LGPL
+chain — brightness `colorbalance` (equal values, measured uniform
+shift `0.698*value`), contrast `curves` master line, saturation/hue
+`hue`, blur `gblur`, denoise `nlmeans` — with GPL-name guard tests in
+tongcut_render/tongcut_colour/app compositing tests. The filter
+allowlist in `scripts/common.sh` also gained the LGPL compositing
+filters the planner emits (`asetpts,adelay,apad,color,anullsrc,
+colorchannelmixer`); `drawtext` still needs the `ass` dep. Known
+remaining allowlist gap: tongcut_colour adjustment chains can emit
+`exposure`/`colortemperature`/`noise`, which are not yet in the
+pinned allowlist — not claimed as shipped-build-safe.
+
 ## Detection: listed != working
 
 Availability is established by **trial encode**, never by listing:
