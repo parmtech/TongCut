@@ -48,6 +48,54 @@ if (!hasReleaseSigning) {
     )
 }
 
+// Bundled FFmpeg (J2): the LGPL .so set + libffmpeg.so/libffprobe.so
+// executables are CI-built artefacts staged into
+// src/main/jniLibs/<abi>/ by native/ffmpeg/scripts/stage-android.sh.
+// They are git-ignored, never committed. Default ABI is arm64-v8a
+// only (the shipped Android build); the emulator CI job overrides
+// with TONGCUT_ABIS=x86_64 to prove the same packaging on an x86_64
+// emulator. Release builds fail closed when the staged libraries
+// are missing, so a release can never silently ship without FFmpeg;
+// debug builds only warn (plain `flutter build apk --debug` in
+// flutter-ci does not stage FFmpeg). Set
+// TONGCUT_REQUIRE_BUNDLED_FFMPEG=true to make any build fail closed,
+// or TONGCUT_ALLOW_MISSING_FFMPEG=true to override explicitly.
+val tongcutAbis = (project.findProperty("tongcutAbis") as String?)
+    ?: System.getenv("TONGCUT_ABIS")
+    ?: "arm64-v8a"
+val tongcutAbiList = tongcutAbis.split(",").map { it.trim() }
+    .filter { it.isNotEmpty() }
+val requiredFfmpegLibs = listOf(
+    "libffmpeg.so", "libffprobe.so", "libavcodec.so", "libavformat.so",
+    "libavfilter.so", "libavdevice.so", "libavutil.so",
+    "libswscale.so", "libswresample.so",
+)
+val missingFfmpegLibs = tongcutAbiList.flatMap { abi ->
+    requiredFfmpegLibs.filter { lib ->
+        !file("src/main/jniLibs/$abi/$lib").exists()
+    }.map { "$abi/$it" }
+}
+val requireBundledFfmpeg =
+    System.getenv("TONGCUT_REQUIRE_BUNDLED_FFMPEG") == "true" ||
+        gradle.startParameter.taskNames.any {
+            it.contains("Release") || it.contains("release")
+        }
+val allowMissingFfmpeg =
+    System.getenv("TONGCUT_ALLOW_MISSING_FFMPEG") == "true"
+if (missingFfmpegLibs.isNotEmpty()) {
+    val message = "Bundled FFmpeg libraries missing from " +
+        "src/main/jniLibs: ${missingFfmpegLibs.joinToString()}. " +
+        "Build them with native/ffmpeg/scripts/build-android.sh " +
+        "--with-programs and stage with " +
+        "native/ffmpeg/scripts/stage-android.sh (see " +
+        "docs/ANDROID_FFMPEG.md), or set " +
+        "TONGCUT_ALLOW_MISSING_FFMPEG=true for a UI-only build."
+    if (requireBundledFfmpeg && !allowMissingFfmpeg) {
+        throw GradleException(message)
+    }
+    println("WARNING: $message")
+}
+
 android {
     namespace = "au.parmtech.tongcut"
     compileSdk = flutter.compileSdkVersion
@@ -64,6 +112,23 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        testInstrumentationRunner =
+            "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += tongcutAbiList
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Extract .so files to the native library directory at
+            // install time. Required: the bundled FFmpeg executables
+            // (libffmpeg.so/libffprobe.so) must exist as real files
+            // Android will execute; with compressed/extracted=false
+            // packaging they would stay inside the APK and could not
+            // be launched as processes.
+            useLegacyPackaging = true
+        }
     }
 
     signingConfigs {
@@ -96,4 +161,10 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }

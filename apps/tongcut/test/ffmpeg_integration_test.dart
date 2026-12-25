@@ -16,11 +16,16 @@ import 'package:tongcut_media/tongcut_media.dart' as media;
 /// Skipped (honestly, counted as skip) when ffmpeg/ffprobe are not
 /// on PATH — e.g. a device without the bundled native build. CI
 /// installs ffmpeg so this runs there; Android/iOS device export
-/// remains NOT RUN until native LGPL builds land (S3).
+/// Android device export is covered by the android-ffmpeg CI
+/// emulator proof (J2); real-device export remains NOT RUN.
 bool _hasFfmpeg() {
+  // Honour the pinned/bundled FFmpeg override the gateway uses
+  // (CI points this at TongCut's LGPL build; see flutter-ci.yml).
+  final ffmpeg = Platform.environment['TONGCUT_FFMPEG'] ?? 'ffmpeg';
+  final ffprobe = Platform.environment['TONGCUT_FFPROBE'] ?? 'ffprobe';
   try {
-    return Process.runSync('ffmpeg', ['-version']).exitCode == 0 &&
-        Process.runSync('ffprobe', ['-version']).exitCode == 0;
+    return Process.runSync(ffmpeg, ['-version']).exitCode == 0 &&
+        Process.runSync(ffprobe, ['-version']).exitCode == 0;
   } catch (_) {
     return false;
   }
