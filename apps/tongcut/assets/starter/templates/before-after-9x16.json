@@ -1,0 +1,26 @@
+{
+  "id": "before-after-9x16",
+  "kind": "template",
+  "name": "Before / After",
+  "canvas": "9:16",
+  "filterId": "clean-day",
+  "textSlots": [
+    "before",
+    "after"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "wipe-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.5,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 6.5
+}

@@ -1,0 +1,13 @@
+{
+  "id": "rose-glow",
+  "kind": "filter",
+  "name": "Rose Glow",
+  "params": {
+    "redShift": 0.12,
+    "greenShift": -0.03,
+    "blueShift": 0.02,
+    "hueDegrees": -3,
+    "saturation": 1.1,
+    "gamma": 1.04
+  }
+}

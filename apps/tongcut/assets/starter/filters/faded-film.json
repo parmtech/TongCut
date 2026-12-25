@@ -1,0 +1,13 @@
+{
+  "id": "faded-film",
+  "kind": "filter",
+  "name": "Faded Film",
+  "params": {
+    "redShift": 0.05,
+    "greenShift": 0.03,
+    "blueShift": -0.04,
+    "hueDegrees": 0,
+    "saturation": 0.72,
+    "gamma": 0.94
+  }
+}

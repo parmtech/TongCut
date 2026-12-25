@@ -1,23 +1,233 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:tongcut_assets/tongcut_assets.dart' as assets;
+import 'package:tongcut_core/tongcut_core.dart' as core;
 
 import '../design/theme.dart';
 import '../design/tokens.dart';
+import '../editor/editor_controller.dart';
+import '../home/draft_store.dart';
+import '../home/template_catalog.dart';
 import 'editor_screen.dart';
+import 'photo_screen.dart';
+import 'templates_screen.dart';
 
-/// Home shell (S4): new project, drafts placeholder, templates/photo entries.
-/// Only navigation is real; unbuilt entries say so via [showComingIn].
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+/// Home screen (L2): real draft persistence, templates, photo entry.
+///
+/// Drafts are real `.tongcut` files in [DraftStore] (atomic explicit
+/// saves + debounced autosave snapshots while the editor is open +
+/// crash-recovery offers on launch). Templates come from the K4 own
+/// starter pack; using one instantiates and saves a draft, then opens
+/// it. Photo entry opens the photo-mode screen wired to the
+/// tongcut_beauty model. Settings remains an honest placeholder.
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, this.store, this.clock});
 
-  void _newProject(BuildContext context) {
+  /// Injectable for tests; defaults to [DraftStore.defaultRoot].
+  final DraftStore? store;
+
+  /// Injectable clock for tests.
+  final DateTime Function()? clock;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late final DraftStore _store =
+      widget.store ?? DraftStore(DraftStore.defaultRoot());
+  late DraftListing _listing;
+  String? _notice;
+
+  DateTime _now() => (widget.clock ?? DateTime.now)();
+  String _newId(String prefix) =>
+      '$prefix-${_now().toUtc().microsecondsSinceEpoch}';
+
+  @override
+  void initState() {
+    super.initState();
+    _listing = _store.list();
+  }
+
+  void _reload([String? notice]) {
+    if (!mounted) return;
+    setState(() {
+      _listing = _store.list();
+      _notice = notice;
+    });
+  }
+
+  /// Opens [project] in the editor with autosave wired: every editor
+  /// change feeds the debounced autosaver (core policy, 2s quiet),
+  /// and returning home writes an explicit save + clears autosave.
+  /// No editor_screen.dart change needed — the controller is injected
+  /// through its existing constructor parameter.
+  Future<void> _openProject(core.Project project) async {
+    final controller = EditorController(project: project, clock: widget.clock);
+    final autosaver = DraftAutosaver(_store);
+    var revision = 0;
+    var lastProject = controller.project;
+    void onChanged() {
+      if (controller.project != lastProject) {
+        lastProject = controller.project;
+        autosaver.onChanged(controller.project, ++revision);
+      }
+    }
+
+    controller.addListener(onChanged);
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EditorScreen(controller: controller),
+      ),
+    );
+    controller.removeListener(onChanged);
+    autosaver.dispose();
+    try {
+      _store.saveProject(controller.project.touched(_now()));
+      _store.discardAutosave(controller.project.id);
+      _reload('Saved "${controller.project.name}" to drafts.');
+    } catch (e) {
+      _reload('Could not save draft: $e');
+    }
+    controller.dispose();
+  }
+
+  Future<void> _newProject() async {
+    final project = newEmptyProject(id: _newId('project'), now: _now());
+    try {
+      // Save before opening: the draft exists even if the app dies
+      // in the editor, and autosave recovery can build on it.
+      _store.saveProject(project);
+    } catch (e) {
+      _reload('Could not create draft: $e');
+      return;
+    }
+    await _openProject(project);
+  }
+
+  Future<void> _openDraft(DraftSummary draft) async {
+    try {
+      await _openProject(_store.loadProject(draft.project.id));
+    } catch (e) {
+      _reload('Could not open draft: $e');
+    }
+  }
+
+  Future<void> _useTemplate(assets.TemplateDef template) async {
+    final project = projectFromTemplate(
+      template,
+      id: _newId('project'),
+      now: _now(),
+    );
+    try {
+      _store.saveProject(project);
+    } catch (e) {
+      _reload('Could not create template draft: $e');
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(); // close templates screen
+    await _openProject(project);
+  }
+
+  void _openTemplates() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TemplatesScreen(onUseTemplate: _useTemplate),
+      ),
+    );
+  }
+
+  void _openPhoto() {
     Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const EditorScreen()));
+        .push(
+          MaterialPageRoute<void>(builder: (_) => PhotoScreen(store: _store)),
+        )
+        .then((_) => _reload());
+  }
+
+  Future<void> _restoreRecovery(RecoveryCandidate candidate) async {
+    try {
+      final project = _store.restoreAutosave(candidate.project.id);
+      _reload('Recovered "${project.name}" from autosave.');
+      await _openProject(project);
+    } catch (e) {
+      _reload('Recovery failed: $e');
+    }
+  }
+
+  Future<void> _renameDraft(DraftSummary draft) async {
+    final controller = TextEditingController(text: draft.project.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Rename draft'),
+        content: TextField(
+          key: const Key('draft-rename-field'),
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Name'),
+          onSubmitted: (v) => Navigator.of(context).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('draft-rename-confirm'),
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.trim().isEmpty) return;
+    try {
+      _store.renameProject(draft.project.id, name);
+      _reload('Renamed draft to "${name.trim()}".');
+    } catch (e) {
+      _reload('Rename failed: $e');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final layout = TcBreakpoints.of(context);
-    final content = _HomeContent(layout: layout, onNewProject: _newProject);
+    final content = _HomeContent(
+      layout: layout,
+      listing: _listing,
+      notice: _notice,
+      draftsRoot: _store.root.path,
+      onNewProject: _newProject,
+      onTemplates: _openTemplates,
+      onPhoto: _openPhoto,
+      onOpenDraft: _openDraft,
+      onRenameDraft: _renameDraft,
+      onDuplicateDraft: (draft) {
+        try {
+          final copy = _store.duplicateProject(
+            draft.project.id,
+            newId: _newId('project'),
+          );
+          _reload('Duplicated as "${copy.name}".');
+        } catch (e) {
+          _reload('Duplicate failed: $e');
+        }
+      },
+      onDeleteDraft: (draft) {
+        _store.deleteProject(draft.project.id);
+        _reload('Deleted "${draft.project.name}".');
+      },
+      onRestoreRecovery: _restoreRecovery,
+      onDiscardRecovery: (candidate) {
+        _store.discardAutosave(candidate.project.id);
+        _reload('Discarded autosave for "${candidate.project.name}".');
+      },
+      onDeleteCorrupt: (corrupt) {
+        if (corrupt.file.existsSync()) corrupt.file.deleteSync();
+        _reload('Deleted unreadable file ${corrupt.fileName}.');
+      },
+    );
 
     return Scaffold(
       key: Key('home-${layout.name}'),
@@ -41,7 +251,11 @@ class HomeScreen extends StatelessWidget {
       body: layout.isDesktop
           ? Row(
               children: [
-                _SideNav(onNewProject: () => _newProject(context)),
+                _SideNav(
+                  onNewProject: _newProject,
+                  onTemplates: _openTemplates,
+                  onPhoto: _openPhoto,
+                ),
                 const VerticalDivider(width: 1),
                 Expanded(child: content),
               ],
@@ -52,8 +266,8 @@ class HomeScreen extends StatelessWidget {
               backgroundColor: TcColors.carbon700,
               selectedIndex: 0,
               onDestinationSelected: (i) {
-                if (i == 1) showComingIn(context, 'Templates', 'S16');
-                if (i == 2) showComingIn(context, 'Photo editor', 'S16');
+                if (i == 1) _openTemplates();
+                if (i == 2) _openPhoto();
               },
               destinations: const [
                 NavigationDestination(
@@ -77,8 +291,15 @@ class HomeScreen extends StatelessWidget {
 }
 
 class _SideNav extends StatelessWidget {
-  const _SideNav({required this.onNewProject});
+  const _SideNav({
+    required this.onNewProject,
+    required this.onTemplates,
+    required this.onPhoto,
+  });
+
   final VoidCallback onNewProject;
+  final VoidCallback onTemplates;
+  final VoidCallback onPhoto;
 
   @override
   Widget build(BuildContext context) {
@@ -102,17 +323,17 @@ class _SideNav extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.dashboard_customize_outlined),
             title: const Text('Templates'),
-            onTap: () => showComingIn(context, 'Templates', 'S16'),
+            onTap: onTemplates,
           ),
           ListTile(
             leading: const Icon(Icons.photo_outlined),
             title: const Text('Photo editor'),
-            onTap: () => showComingIn(context, 'Photo editor', 'S16'),
+            onTap: onPhoto,
           ),
-          ListTile(
-            leading: const Icon(Icons.folder_outlined),
-            title: const Text('Projects'),
-            onTap: () => showComingIn(context, 'Project storage', 'S5'),
+          const ListTile(
+            leading: Icon(Icons.folder_outlined),
+            title: Text('Projects'),
+            subtitle: Text('Your drafts, below'),
           ),
         ],
       ),
@@ -121,9 +342,37 @@ class _SideNav extends StatelessWidget {
 }
 
 class _HomeContent extends StatelessWidget {
-  const _HomeContent({required this.layout, required this.onNewProject});
+  const _HomeContent({
+    required this.layout,
+    required this.listing,
+    required this.notice,
+    required this.draftsRoot,
+    required this.onNewProject,
+    required this.onTemplates,
+    required this.onPhoto,
+    required this.onOpenDraft,
+    required this.onRenameDraft,
+    required this.onDuplicateDraft,
+    required this.onDeleteDraft,
+    required this.onRestoreRecovery,
+    required this.onDiscardRecovery,
+    required this.onDeleteCorrupt,
+  });
+
   final TcLayout layout;
-  final void Function(BuildContext) onNewProject;
+  final DraftListing listing;
+  final String? notice;
+  final String draftsRoot;
+  final VoidCallback onNewProject;
+  final VoidCallback onTemplates;
+  final VoidCallback onPhoto;
+  final void Function(DraftSummary) onOpenDraft;
+  final void Function(DraftSummary) onRenameDraft;
+  final void Function(DraftSummary) onDuplicateDraft;
+  final void Function(DraftSummary) onDeleteDraft;
+  final void Function(RecoveryCandidate) onRestoreRecovery;
+  final void Function(RecoveryCandidate) onDiscardRecovery;
+  final void Function(CorruptDraftFile) onDeleteCorrupt;
 
   @override
   Widget build(BuildContext context) {
@@ -137,9 +386,15 @@ class _HomeContent extends StatelessWidget {
           'no account needed.',
           style: TcType.bodySecondary,
         ),
+        if (notice != null) ...[
+          const SizedBox(height: TcSpacing.md),
+          Text(
+            notice!,
+            key: const Key('home-notice'),
+            style: TcType.bodySecondary,
+          ),
+        ],
         const SizedBox(height: TcSpacing.lg),
-        // Entry cards: new project is real navigation; the rest are honest
-        // placeholders naming their slice.
         Wrap(
           spacing: TcSpacing.md,
           runSpacing: TcSpacing.md,
@@ -148,54 +403,137 @@ class _HomeContent extends StatelessWidget {
               key: const Key('entry-new-project'),
               icon: Icons.add_circle_outline,
               title: 'New project',
-              subtitle: 'Start in the editor shell',
+              subtitle: 'Creates a saved draft',
               accent: true,
-              onTap: () => onNewProject(context),
+              onTap: onNewProject,
             ),
             _EntryCard(
               key: const Key('entry-templates'),
               icon: Icons.dashboard_customize_outlined,
               title: 'Templates',
-              subtitle: 'Own template library',
-              onTap: () => showComingIn(context, 'Templates', 'S16'),
+              subtitle: 'Own starter pack (8)',
+              onTap: onTemplates,
             ),
             _EntryCard(
               key: const Key('entry-photo'),
               icon: Icons.photo_outlined,
               title: 'Photo editor',
               subtitle: 'Crop, filters, collage',
-              onTap: () => showComingIn(context, 'Photo editor', 'S16'),
+              onTap: onPhoto,
             ),
           ],
         ),
+        for (final candidate in listing.recovery) ...[
+          const SizedBox(height: TcSpacing.md),
+          Card(
+            key: Key('recovery-${candidate.project.id}'),
+            child: ListTile(
+              leading: const Icon(Icons.restore, color: TcColors.matteLemon),
+              title: Text('Recover "${candidate.project.name}"?'),
+              subtitle: Text(
+                'Autosave from ${candidate.snapshot.savedAt.toLocal()} '
+                'is newer than '
+                '${candidate.hasExplicitDraft ? 'the last saved draft' : 'any saved draft (crash before first save)'}.',
+              ),
+              trailing: Wrap(
+                spacing: TcSpacing.xs,
+                children: [
+                  TextButton(
+                    key: Key('recovery-discard-${candidate.project.id}'),
+                    onPressed: () => onDiscardRecovery(candidate),
+                    child: const Text('Discard'),
+                  ),
+                  FilledButton(
+                    key: Key('recovery-restore-${candidate.project.id}'),
+                    onPressed: () => onRestoreRecovery(candidate),
+                    child: const Text('Restore'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: TcSpacing.xl),
-        const Row(
+        Row(
           children: [
-            Text('Drafts', style: TcType.headline),
-            SizedBox(width: TcSpacing.sm),
-            Chip(label: Text('placeholder')),
+            const Text('Drafts', style: TcType.headline),
+            const SizedBox(width: TcSpacing.sm),
+            Chip(label: Text('${listing.drafts.length} saved')),
           ],
         ),
         const SizedBox(height: TcSpacing.xs),
-        const Text(
-          'Project storage and autosave arrive in S5; these tiles are '
-          'placeholders, not saved projects.',
+        Text(
+          'Real .tongcut projects in $draftsRoot — autosaved while '
+          'editing, saved on exit.',
           style: TcType.bodySecondary,
         ),
         const SizedBox(height: TcSpacing.md),
-        GridView.builder(
-          key: const Key('drafts-placeholder-grid'),
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: layout.gridColumns,
-            crossAxisSpacing: TcSpacing.md,
-            mainAxisSpacing: TcSpacing.md,
-            childAspectRatio: 0.85,
+        if (listing.drafts.isEmpty)
+          const Card(
+            key: Key('drafts-empty'),
+            child: Padding(
+              padding: EdgeInsets.all(TcSpacing.lg),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.folder_open_outlined,
+                    size: 40,
+                    color: TcColors.textMuted,
+                  ),
+                  SizedBox(height: TcSpacing.sm),
+                  Text(
+                    'No drafts yet. Start a new project or use a '
+                    'template — it will be saved here.',
+                    style: TcType.bodySecondary,
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          GridView.builder(
+            key: const Key('drafts-grid'),
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: layout.gridColumns,
+              crossAxisSpacing: TcSpacing.md,
+              mainAxisSpacing: TcSpacing.md,
+              childAspectRatio: 0.85,
+            ),
+            itemCount: listing.drafts.length,
+            itemBuilder: (context, i) {
+              final draft = listing.drafts[i];
+              return _DraftCard(
+                draft: draft,
+                onOpen: () => onOpenDraft(draft),
+                onRename: () => onRenameDraft(draft),
+                onDuplicate: () => onDuplicateDraft(draft),
+                onDelete: () => onDeleteDraft(draft),
+              );
+            },
           ),
-          itemCount: 4,
-          itemBuilder: (context, i) => _DraftPlaceholder(index: i),
-        ),
+        for (final corrupt in listing.corrupt) ...[
+          const SizedBox(height: TcSpacing.md),
+          Card(
+            key: Key('corrupt-${corrupt.fileName}'),
+            child: ListTile(
+              leading: const Icon(
+                Icons.broken_image_outlined,
+                color: TcColors.matteLemon,
+              ),
+              title: Text('Unreadable: ${corrupt.fileName}'),
+              subtitle: Text(corrupt.error),
+              trailing: IconButton(
+                key: Key('corrupt-delete-${corrupt.fileName}'),
+                icon: const Icon(Icons.delete_outline),
+                tooltip: 'Delete unreadable file',
+                onPressed: () => onDeleteCorrupt(corrupt),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -219,7 +557,7 @@ class _EntryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 200,
+      width: 160,
       child: Card(
         color: accent ? TcColors.matteLemon : null,
         child: InkWell(
@@ -257,32 +595,102 @@ class _EntryCard extends StatelessWidget {
   }
 }
 
-class _DraftPlaceholder extends StatelessWidget {
-  const _DraftPlaceholder({required this.index});
-  final int index;
+class _DraftCard extends StatelessWidget {
+  const _DraftCard({
+    required this.draft,
+    required this.onOpen,
+    required this.onRename,
+    required this.onDuplicate,
+    required this.onDelete,
+  });
+
+  final DraftSummary draft;
+  final VoidCallback onOpen;
+  final VoidCallback onRename;
+  final VoidCallback onDuplicate;
+  final VoidCallback onDelete;
+
+  String get _durationLabel {
+    final seconds = draft.project.duration.inMilliseconds / 1000;
+    return seconds == 0 ? 'empty timeline' : '${seconds.toStringAsFixed(1)}s';
+  }
 
   @override
   Widget build(BuildContext context) {
+    final project = draft.project;
     return Card(
+      key: Key('draft-${project.id}'),
       child: InkWell(
         borderRadius: BorderRadius.circular(TcRadius.lg),
-        onTap: () => showComingIn(context, 'Opening drafts', 'S5'),
+        onTap: onOpen,
         child: Padding(
           padding: const EdgeInsets.all(TcSpacing.md),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Expanded(
+              Expanded(
                 child: Center(
-                  child: Icon(
-                    Icons.movie_outlined,
-                    size: 40,
-                    color: TcColors.textMuted,
+                  child: AspectRatio(
+                    aspectRatio: project.canvas.aspectRatio.clamp(0.4, 2.5),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: TcColors.carbon600,
+                        borderRadius: BorderRadius.circular(TcRadius.md),
+                        border: Border.all(color: TcColors.carbon500),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.movie_outlined,
+                        size: 32,
+                        color: TcColors.matteLemon,
+                      ),
+                    ),
                   ),
                 ),
               ),
-              Text('Placeholder draft ${index + 1}', style: TcType.title),
-              const Text('Not a saved project yet', style: TcType.caption),
+              const SizedBox(height: TcSpacing.sm),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      project.name,
+                      style: TcType.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    key: Key('draft-menu-${project.id}'),
+                    tooltip: 'Draft actions',
+                    onSelected: (action) {
+                      if (action == 'rename') onRename();
+                      if (action == 'duplicate') onDuplicate();
+                      if (action == 'delete') onDelete();
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(value: 'rename', child: Text('Rename')),
+                      PopupMenuItem(
+                        value: 'duplicate',
+                        child: Text('Duplicate'),
+                      ),
+                      PopupMenuItem(value: 'delete', child: Text('Delete')),
+                    ],
+                  ),
+                ],
+              ),
+              Text(
+                '${project.canvas.width}×${project.canvas.height} · '
+                '$_durationLabel · ${draft.clipCount} clips',
+                style: TcType.caption,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                'Edited ${project.modifiedAt.toLocal()}',
+                style: TcType.caption,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ],
           ),
         ),

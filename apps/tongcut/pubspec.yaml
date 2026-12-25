@@ -45,6 +45,8 @@ dependencies:
     path: ../../packages/tongcut_render
   tongcut_beauty:
     path: ../../packages/tongcut_beauty
+  tongcut_assets:
+    path: ../../packages/tongcut_assets
 
 dev_dependencies:
   flutter_test:
@@ -80,6 +82,10 @@ flutter:
   assets:
     - assets/fonts/
     - assets/fonts/licenses/
+    # L2: K4 own starter-pack template/filter JSON, byte-identical
+    # copies of repo-root assets/starter/ (drift-checked by test).
+    - assets/starter/templates/
+    - assets/starter/filters/
 
   fonts:
     - family: Noto Sans

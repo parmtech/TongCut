@@ -4,6 +4,7 @@ import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/design/tokens.dart';
 import 'package:tongcut/main.dart';
 import 'package:tongcut/screens/editor_screen.dart';
+import 'package:tongcut/screens/templates_screen.dart';
 
 Future<void> pumpAt(WidgetTester tester, Size size, [Widget? home]) async {
   tester.view.physicalSize = size;
@@ -110,11 +111,14 @@ void main() {
       expect(find.byKey(const Key('entry-new-project')), findsOneWidget);
     });
 
-    testWidgets('templates entry honestly says coming in S16', (tester) async {
+    testWidgets('templates entry opens the real K4 templates screen (L2)', (
+      tester,
+    ) async {
       await pumpAt(tester, const Size(390, 844));
       await tester.tap(find.byKey(const Key('entry-templates')));
-      await tester.pump();
-      expect(find.text('Templates — coming in S16'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.byType(TemplatesScreen), findsOneWidget);
+      expect(find.text('Quick Reel'), findsOneWidget);
     });
 
     testWidgets('export opens the real export dialog (I1)', (tester) async {
