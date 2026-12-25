@@ -1,0 +1,32 @@
+{
+  "id": "story-day-9x16",
+  "kind": "template",
+  "name": "Day Story",
+  "canvas": "9:16",
+  "filterId": "clean-day",
+  "textSlots": [
+    "title",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "dissolve-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.0,
+      "transitionIn": "wipe-left",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.0
+}

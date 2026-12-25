@@ -1,0 +1,8 @@
+{
+  "id": "radial-spin",
+  "kind": "transition",
+  "name": "Radial Spin",
+  "xfade": "radial",
+  "defaultDurationSeconds": 0.55,
+  "easing": "easeInOut"
+}

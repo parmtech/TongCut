@@ -1,0 +1,13 @@
+{
+  "id": "cool-morning",
+  "kind": "filter",
+  "name": "Cool Morning",
+  "params": {
+    "redShift": -0.08,
+    "greenShift": 0.0,
+    "blueShift": 0.14,
+    "hueDegrees": 4,
+    "saturation": 0.96,
+    "gamma": 1.03
+  }
+}

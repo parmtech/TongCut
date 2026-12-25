@@ -1,0 +1,38 @@
+{
+  "id": "vlog-wide-16x9",
+  "kind": "template",
+  "name": "Wide Vlog",
+  "canvas": "16:9",
+  "filterId": "warm-evening",
+  "textSlots": [
+    "title",
+    "chapter"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 5.0,
+      "transitionIn": "smooth-left",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 5.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 4.0,
+      "transitionIn": "dissolve-slow",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 18.0
+}

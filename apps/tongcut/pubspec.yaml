@@ -43,6 +43,8 @@ dependencies:
     path: ../../packages/tongcut_export
   tongcut_render:
     path: ../../packages/tongcut_render
+  tongcut_beauty:
+    path: ../../packages/tongcut_beauty
 
 dev_dependencies:
   flutter_test:

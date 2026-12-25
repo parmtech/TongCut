@@ -1,0 +1,13 @@
+{
+  "id": "vivid-pop",
+  "kind": "filter",
+  "name": "Vivid Pop",
+  "params": {
+    "redShift": 0.03,
+    "greenShift": 0.0,
+    "blueShift": -0.03,
+    "hueDegrees": 0,
+    "saturation": 1.38,
+    "gamma": 1.0
+  }
+}

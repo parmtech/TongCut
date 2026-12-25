@@ -1,4 +1,4 @@
-# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J4 + J1 + J3 + J2 merged; K2 Android deps/fonts)
+# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J1–J4 + K3 + K4 merged; K2 Android deps/fonts)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4). Own code/assets, CapCut-inspired UX only. AI skipped,
@@ -38,6 +38,8 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 
 | K2 Android external deps + OFL font pack | (this PR) | Pinned deps cross-built per ABI from DEPS_PIN tarballs (SHA-256 verified): libass/FreeType/FriBidi/HarfBuzz (drawtext/subtitles, no fontconfig), LAME MP3, Opus, OpenH264/Kvazaar/libvpx/SVT-AV1 software encoders, staged into jniLibs beside FFmpeg; bundled OFL font pack (Noto Sans/Gurmukhi/Devanagari Regular+Bold, Bebas Neue, licence texts in-app) installed to filesDir/fonts, planner emits drawtext fontfile= by fontId/script/bold. Local: font_pack_test 6/6, drawtext+subtitles burn-in with bundled Gurmukhi font on host FFmpeg (frame YAVG 22.99/16.97 vs black). Android arm64 build + x86_64 emulator proof in android-ffmpeg CI; real device NOT RUN |
 
+| K3 beauty UI wiring + landmark licence eval | #88 | Beauty tool opens panel: presets, 28 sliders by category, colour swatches, before/after hold+split, CPU-reference preview on synthetic fixture (labelled synthetic in UI); settings save per clip undoable in clip properties; export planner warns beauty saved-but-not-applied (no model bundled). Local: app flutter test 59/59 (47 baseline + 12 new beauty), analyze clean; beauty package 189/189 + 128/128. Licence eval docs/BEAUTY_MODEL_LICENCES.md: MediaPipe Face Landmarker recommended (Apache-2.0 code+weights, 478 pts), owner approval pending; dlib/InsightFace weights non-commercial, face-api.js/OpenCV LBF unclear — none bundled |
+
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 
 ## Proven (only this)
@@ -57,6 +59,10 @@ Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
   Windows, macOS, iOS `--no-codesign` (unsigned; build only).
 - Beauty pipeline math on a synthetic 468-point fixture face +
   seeded portrait (I4, 128 checks). No real face, no model.
+- Beauty editor UI wiring (K3): panel/sliders/presets/before-after
+  drive the CPU reference on the synthetic fixture; per-clip
+  settings save/undo/round-trip; export warns beauty not applied.
+  Synthetic only — no real-frame beauty proof.
 - Device smoke harness mechanics (J4): synthetic media generation
   and checklist record/validate/summarize, self-tested in CI.
 
@@ -76,8 +82,12 @@ Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
    not bundled into the app yet, Windows dry-run only; H.265 software path (Kvazaar) and
    hardware encode on devices NOT PROVEN; external deps not all
    version-pinned (`native/ffmpeg/DEPS_PIN.txt` TODO rows).
-5. Beauty: real landmark model (licence decision pending), GPU
-   shader compile/run, real-time fps, preview=export beauty parity.
+5. Beauty: real landmark model not bundled (K3 recommends
+   MediaPipe Face Landmarker, Apache-2.0 code+weights; owner
+   approval pending — docs/BEAUTY_MODEL_LICENCES.md), beauty not
+   applied to real clips or export yet (UI preview is a labelled
+   synthetic CPU reference; export warns), GPU shader compile/run,
+   real-time fps, preview=export beauty parity.
 6. Screen-reader traversal (TalkBack/VoiceOver/Narrator/Orca),
    large-text and touch-target behaviour on devices — checklist
    only (docs/SCREEN_READER_TRAVERSAL.md, docs/ACCESSIBILITY.md).
