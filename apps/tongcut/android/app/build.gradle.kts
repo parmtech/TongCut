@@ -67,7 +67,8 @@ val tongcutAbiList = tongcutAbis.split(",").map { it.trim() }
     .filter { it.isNotEmpty() }
 val requiredFfmpegLibs = listOf(
     "libffmpeg.so", "libffprobe.so", "libavcodec.so", "libavformat.so",
-    "libavfilter.so", "libavutil.so", "libswscale.so", "libswresample.so",
+    "libavfilter.so", "libavdevice.so", "libavutil.so",
+    "libswscale.so", "libswresample.so",
 )
 val missingFfmpegLibs = tongcutAbiList.flatMap { abi ->
     requiredFfmpegLibs.filter { lib ->

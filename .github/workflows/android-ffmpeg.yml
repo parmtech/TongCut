@@ -41,7 +41,7 @@ jobs:
         with:
           ndk-version: r27c
       - name: Install staging tools
-        run: sudo apt-get update && sudo apt-get install -y patchelf
+        run: sudo apt-get update && sudo apt-get install -y patchelf nasm
       - name: Fetch + PGP/SHA256 verify pinned FFmpeg
         run: native/ffmpeg/scripts/fetch-verify.sh
       - name: Build Android arm64-v8a LGPL FFmpeg (with CLI executables)
@@ -60,7 +60,8 @@ jobs:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           export TC_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-          native/ffmpeg/scripts/stage-android.sh arm64-v8a
+          native/ffmpeg/scripts/stage-android.sh arm64-v8a 2>&1 | tee /tmp/stage-arm64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/stage-arm64.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: actions/setup-java@v5
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
@@ -87,6 +88,7 @@ jobs:
                    lib/arm64-v8a/libavcodec.so \
                    lib/arm64-v8a/libavformat.so \
                    lib/arm64-v8a/libavfilter.so \
+                   lib/arm64-v8a/libavdevice.so \
                    lib/arm64-v8a/libavutil.so \
                    lib/arm64-v8a/libswscale.so \
                    lib/arm64-v8a/libswresample.so \
@@ -123,7 +125,8 @@ jobs:
         with:
           ndk-version: r27c
       - name: Install staging tools
-        run: sudo apt-get update && sudo apt-get install -y patchelf
+        # nasm: FFmpeg x86_64 asm requires it at configure time.
+        run: sudo apt-get update && sudo apt-get install -y patchelf nasm
       - name: Fetch + PGP/SHA256 verify pinned FFmpeg
         run: native/ffmpeg/scripts/fetch-verify.sh
       - name: Build Android x86_64 LGPL FFmpeg (emulator ABI only)
@@ -141,7 +144,8 @@ jobs:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           export TC_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-          native/ffmpeg/scripts/stage-android.sh x86_64
+          native/ffmpeg/scripts/stage-android.sh x86_64 2>&1 | tee /tmp/stage-x86_64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/stage-x86_64.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: actions/setup-java@v5
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2

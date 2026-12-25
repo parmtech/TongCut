@@ -41,7 +41,8 @@ LIB_DIR="$(dirname "$APK_PATH")/lib/$ABI"
 echo "nativeLibraryDir=$LIB_DIR"
 adb shell "ls -la $LIB_DIR" | tee /tmp/tc-libs.log
 for lib in libffmpeg.so libffprobe.so libavcodec.so libavformat.so \
-           libavfilter.so libavutil.so libswscale.so libswresample.so; do
+           libavfilter.so libavdevice.so libavutil.so libswscale.so \
+           libswresample.so; do
   grep -q "$lib" /tmp/tc-libs.log || {
     echo "FAIL: $lib not extracted to $LIB_DIR" >&2; exit 1; }
 done

@@ -20,7 +20,9 @@ jobs:
       - working-directory: apps/tongcut
         run: flutter analyze --no-fatal-infos
       - working-directory: apps/tongcut
-        run: flutter test
+        run: |
+          flutter test 2>&1 | tee /tmp/flutter-test.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E '\[E\]|Expected:|Actual:' /tmp/flutter-test.log | tail -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
   build-linux:
     runs-on: ubuntu-latest
     steps:

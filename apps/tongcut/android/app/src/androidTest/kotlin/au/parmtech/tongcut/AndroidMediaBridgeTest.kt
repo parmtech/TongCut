@@ -53,7 +53,8 @@ class AndroidMediaBridgeTest {
         val libDir = bridge.nativePaths()["nativeLibraryDir"] as String
         for (lib in listOf(
             "libffmpeg.so", "libffprobe.so", "libavcodec.so",
-            "libavformat.so", "libavfilter.so", "libavutil.so",
+            "libavformat.so", "libavfilter.so", "libavdevice.so",
+            "libavutil.so",
             "libswscale.so", "libswresample.so",
         )) {
             assertTrue(

@@ -21,7 +21,7 @@ git-ignored, never committed):
 | File | What it is |
 |---|---|
 | `libffmpeg.so`, `libffprobe.so` | The FFmpeg/ffprobe **executables**, renamed so Android extracts them to the native library directory, the only place app code may execute from |
-| `libavcodec.so`, `libavformat.so`, `libavfilter.so`, `libavutil.so`, `libswscale.so`, `libswresample.so` | LGPL shared libraries, unversioned names + rewritten SONAME/DT_NEEDED (Android only packages plain `lib*.so`) |
+| `libavcodec.so`, `libavformat.so`, `libavfilter.so`, `libavdevice.so`, `libavutil.so`, `libswscale.so`, `libswresample.so` | LGPL shared libraries, unversioned names + rewritten SONAME/DT_NEEDED (Android only packages plain `lib*.so`) |
 
 Packaging rules in `android/app/build.gradle.kts`:
 `abiFilters = arm64-v8a` by default (`TONGCUT_ABIS` overrides, the

@@ -58,7 +58,9 @@ command -v readelf >/dev/null || {
 # the Android build yet (native + MediaCodec only, see
 # build-android.sh), so this list is complete; if a dep is added,
 # stage it here too or the DT_NEEDED check below will fail closed.
-LIBS=(libavcodec libavformat libavfilter libavutil libswscale libswresample)
+# libavdevice is included because --with-programs enables it for
+# the lavfi indev (sample clip / synthetic sources).
+LIBS=(libavcodec libavformat libavfilter libavdevice libavutil libswscale libswresample)
 
 mkdir -p "$DEST" "$ASSETS"
 # Start clean so a stale library from an older build can never ship.
@@ -120,7 +122,8 @@ for f in "$DEST"/*.so; do
   while read -r n; do
     [[ -z "$n" ]] && continue
     case "$n" in
-      libavcodec.so|libavformat.so|libavfilter.so|libavutil.so|\
+      libavcodec.so|libavformat.so|libavfilter.so|libavdevice.so|\
+      libavutil.so|\
       libswscale.so|libswresample.so)
         ;; # bundled, staged above
       libc.so|libm.so|libdl.so|liblog.so|libandroid.so|\
