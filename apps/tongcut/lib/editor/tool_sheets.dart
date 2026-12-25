@@ -1,0 +1,959 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:tongcut_core/tongcut_core.dart' as core;
+import 'package:tongcut_media/tongcut_media.dart' as media;
+
+import '../design/tokens.dart';
+import '../timeline/timeline_widget.dart' show formatTimelineTime;
+import 'editor_controller.dart';
+
+/// L1 editor tool sheets: Audio, Text, Stickers, Effects, Captions.
+///
+/// Every control writes real timeline/project state through
+/// [EditorController] (one undoable command per commit) using the
+/// clip property conventions the export planner reads, so preview
+/// layers and export agree. Honest limits are labelled in the
+/// sheets themselves: no audio playback in preview yet, range
+/// effects are applied in export (preview lists the layer), and
+/// captions are manual only (auto captions are AI, skipped).
+/// Stickers are TongCut's own word/symbol catalogue drawn with the
+/// bundled OFL fonts — no external sticker assets.
+
+void showAudioSheet(BuildContext context, EditorController controller) =>
+    _showSheet(context, _AudioSheet(controller: controller));
+
+void showTextSheet(BuildContext context, EditorController controller) =>
+    _showSheet(context, _TextSheet(controller: controller));
+
+void showStickersSheet(BuildContext context, EditorController controller) =>
+    _showSheet(context, _StickersSheet(controller: controller));
+
+void showEffectsSheet(BuildContext context, EditorController controller) =>
+    _showSheet(context, _EffectsSheet(controller: controller));
+
+void showCaptionsSheet(BuildContext context, EditorController controller) =>
+    _showSheet(context, _CaptionsSheet(controller: controller));
+
+void _showSheet(BuildContext context, Widget sheet) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (context) =>
+        FractionallySizedBox(heightFactor: 0.88, child: sheet),
+  );
+}
+
+/// Own sticker catalogue: words/symbols whose glyphs exist in the
+/// bundled OFL fonts (verified against the TTF cmaps), so export
+/// drawtext never renders tofu. [fontId] names the bundled font
+/// that carries the glyphs.
+class StickerChoice {
+  const StickerChoice(this.id, this.content, this.fontId);
+  final String id;
+  final String content;
+  final String fontId;
+}
+
+const stickerCatalogue = <StickerChoice>[
+  StickerChoice('wow', 'WOW!', 'bebas-neue'),
+  StickerChoice('new', 'NEW', 'bebas-neue'),
+  StickerChoice('live', 'LIVE', 'bebas-neue'),
+  StickerChoice('sale', 'SALE', 'bebas-neue'),
+  StickerChoice('top', 'TOP', 'bebas-neue'),
+  StickerChoice('yes', 'YES!', 'bebas-neue'),
+  StickerChoice('omg', 'OMG', 'bebas-neue'),
+  StickerChoice('go', 'GO!', 'bebas-neue'),
+  StickerChoice('diamond', '◊', 'bebas-neue'),
+  StickerChoice('circle', '○', 'bebas-neue'),
+  StickerChoice('triangle', '∆', 'bebas-neue'),
+  StickerChoice('burst', '※', 'noto-sans'),
+  StickerChoice('bang', '‼', 'noto-sans'),
+];
+
+const _colorChoices = <String, int>{
+  'white': 0xFFFFFFFF,
+  'lemon': 0xFFE8E277,
+  'black': 0xFF000000,
+  'red': 0xFFE53935,
+  'blue': 0xFF1E88E5,
+  'green': 0xFF43A047,
+};
+
+abstract class _SheetState<T extends StatefulWidget> extends State<T> {
+  EditorController get controller;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.addListener(_rebuild);
+  }
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    controller.removeListener(_rebuild);
+    super.dispose();
+  }
+}
+
+class _SheetScaffold extends StatelessWidget {
+  const _SheetScaffold({
+    required this.sheetKey,
+    required this.title,
+    required this.children,
+  });
+
+  final Key sheetKey;
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        key: sheetKey,
+        padding: const EdgeInsets.all(TcSpacing.md),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(title, style: TcType.headline)),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: TcSpacing.sm),
+              ...children,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Note extends StatelessWidget {
+  const _Note(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: TcSpacing.sm),
+    child: Text(text, style: TcType.caption),
+  );
+}
+
+class _ColorRow extends StatelessWidget {
+  const _ColorRow({
+    required this.keyPrefix,
+    required this.selectedArgb,
+    required this.onSelected,
+  });
+
+  final String keyPrefix;
+  final int selectedArgb;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: TcSpacing.xs,
+      children: [
+        for (final entry in _colorChoices.entries)
+          ChoiceChip(
+            key: Key('$keyPrefix-color-${entry.key}'),
+            avatar: CircleAvatar(
+              radius: 8,
+              backgroundColor: Color(entry.value),
+            ),
+            label: Text(entry.key),
+            selected: selectedArgb == entry.value,
+            onSelected: (_) => onSelected(entry.value),
+          ),
+      ],
+    );
+  }
+}
+
+class _DurationRow extends StatelessWidget {
+  const _DurationRow({
+    required this.keyPrefix,
+    required this.seconds,
+    required this.onSelected,
+  });
+
+  final String keyPrefix;
+  final int seconds;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: TcSpacing.xs,
+      children: [
+        for (final s in const [2, 3, 5])
+          ChoiceChip(
+            key: Key('$keyPrefix-duration-$s'),
+            label: Text('${s}s'),
+            selected: seconds == s,
+            onSelected: (_) => onSelected(s),
+          ),
+      ],
+    );
+  }
+}
+
+class _ClipList extends StatelessWidget {
+  const _ClipList({
+    required this.keyPrefix,
+    required this.clips,
+    required this.controller,
+    required this.emptyText,
+  });
+
+  final String keyPrefix;
+  final List<core.Clip> clips;
+  final EditorController controller;
+  final String emptyText;
+
+  @override
+  Widget build(BuildContext context) {
+    if (clips.isEmpty) return _Note(emptyText);
+    return Column(
+      children: [
+        for (final clip in clips)
+          ListTile(
+            dense: true,
+            selected: controller.selectedClipId == clip.id,
+            title: Text(
+              clip.text ?? clip.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              '${formatTimelineTime(clip.start)} – '
+              '${formatTimelineTime(clip.end)}',
+              style: TcType.caption,
+            ),
+            onTap: () => controller.selectClip(clip.id),
+            trailing: IconButton(
+              key: Key('$keyPrefix-delete-${clip.id}'),
+              icon: const Icon(Icons.delete_outline),
+              tooltip: 'Delete clip',
+              onPressed: () => controller.deleteClip(clip.id),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+double _propNum(core.Clip? clip, String key, double fallback) {
+  final value = clip?.properties[key];
+  return value is num ? value.toDouble() : fallback;
+}
+
+// --- Audio ------------------------------------------------------------
+
+class _AudioSheet extends StatefulWidget {
+  const _AudioSheet({required this.controller});
+  final EditorController controller;
+
+  @override
+  State<_AudioSheet> createState() => _AudioSheetState();
+}
+
+class _AudioSheetState extends _SheetState<_AudioSheet> {
+  @override
+  EditorController get controller => widget.controller;
+
+  double? _volumeDraft;
+  double? _fadeInDraft;
+  double? _fadeOutDraft;
+
+  @override
+  Widget build(BuildContext context) {
+    final clip = controller.selectedClip;
+    final track = clip == null ? null : controller.trackOfClip(clip.id);
+    final audioAssets = [
+      for (final asset in controller.mediaBin)
+        if (asset.kind == media.MediaKind.audio) asset,
+    ];
+    final volume =
+        _volumeDraft ?? (clip?.baseValues[core.KeyframeProperty.volume] ?? 1.0);
+    final fadeIn = _fadeInDraft ?? _propNum(clip, 'fadeInMs', 0);
+    final fadeOut = _fadeOutDraft ?? _propNum(clip, 'fadeOutMs', 0);
+    return _SheetScaffold(
+      sheetKey: const Key('audio-sheet'),
+      title: 'Audio',
+      children: [
+        const _Note(
+          'Volume, fades, mute and solo apply in the export mix. '
+          'Preview has no audio playback yet — the playhead moves '
+          'silently.',
+        ),
+        const Text('Add audio from media bin', style: TcType.title),
+        if (audioAssets.isEmpty)
+          const _Note(
+            'No audio files in the media bin yet. Import an audio '
+            'file with the Import button, then add it here. A video '
+            "clip's own audio is adjusted below when it is selected.",
+          )
+        else
+          for (final asset in audioAssets)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.audiotrack_outlined),
+              title: Text(asset.displayName),
+              trailing: FilledButton(
+                key: Key('audio-add-${asset.id}'),
+                onPressed: () => controller.addBinAssetToTimeline(asset.id),
+                child: const Text('Add'),
+              ),
+            ),
+        const Divider(),
+        if (clip == null)
+          const _Note(
+            'Select a clip on the timeline to set its volume and '
+            'audio fades.',
+          )
+        else ...[
+          Text('Selected: ${clip.label}', style: TcType.title),
+          Text('Volume ${volume.toStringAsFixed(2)}x', style: TcType.label),
+          Slider(
+            key: const Key('audio-volume'),
+            value: volume.clamp(0.0, 2.0).toDouble(),
+            min: 0,
+            max: 2,
+            divisions: 40,
+            onChanged: (v) => setState(() => _volumeDraft = v),
+            onChangeEnd: (v) {
+              _volumeDraft = null;
+              controller.setSelectedVolume(v);
+            },
+          ),
+          Text('Fade in ${fadeIn.round()} ms', style: TcType.label),
+          Slider(
+            key: const Key('audio-fade-in'),
+            value: fadeIn.clamp(0.0, 2000.0).toDouble(),
+            min: 0,
+            max: 2000,
+            divisions: 40,
+            onChanged: (v) => setState(() => _fadeInDraft = v),
+            onChangeEnd: (v) {
+              _fadeInDraft = null;
+              controller.setSelectedAudioFades(fadeInMs: v.round());
+            },
+          ),
+          Text('Fade out ${fadeOut.round()} ms', style: TcType.label),
+          Slider(
+            key: const Key('audio-fade-out'),
+            value: fadeOut.clamp(0.0, 2000.0).toDouble(),
+            min: 0,
+            max: 2000,
+            divisions: 40,
+            onChanged: (v) => setState(() => _fadeOutDraft = v),
+            onChangeEnd: (v) {
+              _fadeOutDraft = null;
+              controller.setSelectedAudioFades(fadeOutMs: v.round());
+            },
+          ),
+          if (track != null) ...[
+            SwitchListTile(
+              key: const Key('audio-track-mute'),
+              dense: true,
+              title: Text(
+                'Mute ${track.name.isEmpty ? track.type.name : track.name} track',
+              ),
+              value: track.muted,
+              onChanged: (v) => controller.setTrackFlags(track.id, muted: v),
+            ),
+            SwitchListTile(
+              key: const Key('audio-track-solo'),
+              dense: true,
+              title: Text(
+                'Solo ${track.name.isEmpty ? track.type.name : track.name} track',
+              ),
+              value: track.solo,
+              onChanged: (v) => controller.setTrackFlags(track.id, solo: v),
+            ),
+          ],
+        ],
+        const Divider(),
+        const Text('Audio clips', style: TcType.title),
+        _ClipList(
+          keyPrefix: 'audio',
+          clips: controller.clipsOfType(core.TrackType.audio),
+          controller: controller,
+          emptyText: 'No audio clips on the timeline yet.',
+        ),
+      ],
+    );
+  }
+}
+
+// --- Text -------------------------------------------------------------
+
+class _TextSheet extends StatefulWidget {
+  const _TextSheet({required this.controller});
+  final EditorController controller;
+
+  @override
+  State<_TextSheet> createState() => _TextSheetState();
+}
+
+class _TextSheetState extends _SheetState<_TextSheet> {
+  @override
+  EditorController get controller => widget.controller;
+
+  late final TextEditingController _field;
+  String? _fontId;
+  bool _bold = false;
+  bool _box = false;
+  double _size = 0.06;
+  double _textY = 0.08;
+  int _colorArgb = 0xFFFFFFFF;
+  int _seconds = 3;
+
+  core.Clip? get _editing {
+    final clip = controller.selectedClip;
+    if (clip == null) return null;
+    return controller.trackOfClip(clip.id)?.type == core.TrackType.text
+        ? clip
+        : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final editing = _editing;
+    _field = TextEditingController(text: editing?.text ?? '');
+    if (editing != null) {
+      _fontId = editing.properties['fontId'] as String?;
+      _bold = editing.properties['fontBold'] == true;
+      _box = editing.properties['textBox'] == true;
+      _size = _propNum(editing, 'fontSizeFraction', 0.06);
+      _textY = _propNum(editing, 'textY', 0.08);
+      _colorArgb = _propNum(editing, 'textColorArgb', 0xFFFFFFFF).toInt();
+    }
+  }
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  Map<String, Object?> get _styleProperties => {
+    'fontSizeFraction': _size,
+    'textX': 0.05,
+    'textY': _textY,
+    'textColorArgb': _colorArgb,
+    'fontId': _fontId,
+    'fontBold': _bold,
+    'textBox': _box,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = _editing;
+    return _SheetScaffold(
+      sheetKey: const Key('text-sheet'),
+      title: 'Text',
+      children: [
+        const _Note(
+          'Text is drawn over the preview and burned into export '
+          'with the bundled OFL font pack (Gurmukhi/Devanagari are '
+          'detected automatically). Added at the playhead; if that '
+          'spot is taken it lands right after the clip there.',
+        ),
+        TextField(
+          key: const Key('text-field'),
+          controller: _field,
+          maxLines: 2,
+          decoration: const InputDecoration(labelText: 'Text'),
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        const Text('Font', style: TcType.label),
+        Wrap(
+          spacing: TcSpacing.xs,
+          children: [
+            for (final (label, id) in const <(String, String?)>[
+              ('Auto script', null),
+              ('Noto Sans', 'noto-sans'),
+              ('Bebas Neue', 'bebas-neue'),
+              ('Gurmukhi', 'noto-sans-gurmukhi'),
+              ('Devanagari', 'noto-sans-devanagari'),
+            ])
+              ChoiceChip(
+                key: Key('text-font-${id ?? 'auto'}'),
+                label: Text(label),
+                selected: _fontId == id,
+                onSelected: (_) => setState(() => _fontId = id),
+              ),
+          ],
+        ),
+        SwitchListTile(
+          key: const Key('text-bold'),
+          dense: true,
+          title: const Text('Bold'),
+          value: _bold,
+          onChanged: (v) => setState(() => _bold = v),
+        ),
+        SwitchListTile(
+          key: const Key('text-box'),
+          dense: true,
+          title: const Text('Background box'),
+          value: _box,
+          onChanged: (v) => setState(() => _box = v),
+        ),
+        Text('Size ${(_size * 100).round()}% of height', style: TcType.label),
+        Slider(
+          key: const Key('text-size'),
+          value: _size,
+          min: 0.03,
+          max: 0.12,
+          divisions: 18,
+          onChanged: (v) => setState(() => _size = v),
+        ),
+        const Text('Position', style: TcType.label),
+        Wrap(
+          spacing: TcSpacing.xs,
+          children: [
+            for (final (label, y) in const <(String, double)>[
+              ('Top', 0.08),
+              ('Centre', 0.45),
+              ('Bottom', 0.8),
+            ])
+              ChoiceChip(
+                key: Key('text-pos-${label.toLowerCase()}'),
+                label: Text(label),
+                selected: _textY == y,
+                onSelected: (_) => setState(() => _textY = y),
+              ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        _ColorRow(
+          keyPrefix: 'text',
+          selectedArgb: _colorArgb,
+          onSelected: (v) => setState(() => _colorArgb = v),
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        const Text('Duration', style: TcType.label),
+        _DurationRow(
+          keyPrefix: 'text',
+          seconds: _seconds,
+          onSelected: (v) => setState(() => _seconds = v),
+        ),
+        const SizedBox(height: TcSpacing.md),
+        if (editing != null) ...[
+          FilledButton(
+            key: const Key('text-save'),
+            onPressed: () {
+              final text = _field.text.trim();
+              if (text.isEmpty) return;
+              controller.updateClip(
+                editing.id,
+                text: text,
+                label: text.split('\n').first,
+                properties: _styleProperties,
+                commandLabel: 'Edit text',
+                status: 'Text updated (undoable).',
+              );
+              Navigator.of(context).pop();
+            },
+            child: const Text('Save selected text clip'),
+          ),
+          const SizedBox(height: TcSpacing.sm),
+        ],
+        FilledButton(
+          key: const Key('text-add'),
+          onPressed: () {
+            final added = controller.addTextClip(
+              _field.text,
+              duration: Duration(seconds: _seconds),
+              fontSizeFraction: _size,
+              textY: _textY,
+              colorArgb: _colorArgb,
+              fontId: _fontId,
+              bold: _bold,
+              box: _box,
+            );
+            if (added != null) Navigator.of(context).pop();
+          },
+          child: const Text('Add text at playhead'),
+        ),
+        const Divider(),
+        const Text('Text clips', style: TcType.title),
+        _ClipList(
+          keyPrefix: 'text',
+          clips: controller.clipsOfType(core.TrackType.text),
+          controller: controller,
+          emptyText: 'No text clips yet.',
+        ),
+      ],
+    );
+  }
+}
+
+// --- Stickers ---------------------------------------------------------
+
+class _StickersSheet extends StatefulWidget {
+  const _StickersSheet({required this.controller});
+  final EditorController controller;
+
+  @override
+  State<_StickersSheet> createState() => _StickersSheetState();
+}
+
+class _StickersSheetState extends _SheetState<_StickersSheet> {
+  @override
+  EditorController get controller => widget.controller;
+
+  int _colorArgb = 0xFFE8E277;
+  double _size = 0.09;
+  int _seconds = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    return _SheetScaffold(
+      sheetKey: const Key('stickers-sheet'),
+      title: 'Stickers',
+      children: [
+        const _Note(
+          "TongCut's own word/symbol stickers, drawn with the "
+          'bundled OFL fonts — no external sticker assets. Tap one '
+          'to add it at the playhead; it shows in the preview and '
+          'is burned into export.',
+        ),
+        _ColorRow(
+          keyPrefix: 'sticker',
+          selectedArgb: _colorArgb,
+          onSelected: (v) => setState(() => _colorArgb = v),
+        ),
+        Text('Size ${(_size * 100).round()}% of height', style: TcType.label),
+        Slider(
+          key: const Key('sticker-size'),
+          value: _size,
+          min: 0.04,
+          max: 0.2,
+          divisions: 16,
+          onChanged: (v) => setState(() => _size = v),
+        ),
+        const Text('Duration', style: TcType.label),
+        _DurationRow(
+          keyPrefix: 'sticker',
+          seconds: _seconds,
+          onSelected: (v) => setState(() => _seconds = v),
+        ),
+        const SizedBox(height: TcSpacing.md),
+        Wrap(
+          spacing: TcSpacing.sm,
+          runSpacing: TcSpacing.sm,
+          children: [
+            for (final sticker in stickerCatalogue)
+              ActionChip(
+                key: Key('sticker-${sticker.id}'),
+                label: Text(
+                  sticker.content,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: Color(_colorArgb),
+                    fontFamily: sticker.fontId == 'bebas-neue'
+                        ? 'Bebas Neue'
+                        : 'Noto Sans',
+                  ),
+                ),
+                onPressed: () {
+                  controller.addStickerClip(
+                    stickerId: sticker.id,
+                    content: sticker.content,
+                    fontId: sticker.fontId,
+                    colorArgb: _colorArgb,
+                    fontSizeFraction: _size,
+                    duration: Duration(seconds: _seconds),
+                  );
+                  Navigator.of(context).pop();
+                },
+              ),
+          ],
+        ),
+        const Divider(),
+        const Text('Sticker clips', style: TcType.title),
+        _ClipList(
+          keyPrefix: 'sticker',
+          clips: controller.clipsOfType(core.TrackType.sticker),
+          controller: controller,
+          emptyText: 'No sticker clips yet.',
+        ),
+      ],
+    );
+  }
+}
+
+// --- Effects ----------------------------------------------------------
+
+class _EffectsSheet extends StatefulWidget {
+  const _EffectsSheet({required this.controller});
+  final EditorController controller;
+
+  @override
+  State<_EffectsSheet> createState() => _EffectsSheetState();
+}
+
+class _EffectsSheetState extends _SheetState<_EffectsSheet> {
+  @override
+  EditorController get controller => widget.controller;
+
+  double? _blurDraft;
+  double? _denoiseDraft;
+  String _rangeEffect = 'blur';
+  double _rangeStrength = 6;
+  int _seconds = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final clip = controller.selectedClip;
+    final track = clip == null ? null : controller.trackOfClip(clip.id);
+    final clipCanTakeEffect =
+        clip != null &&
+        (track?.type == core.TrackType.video ||
+            track?.type == core.TrackType.overlay);
+    final blur = _blurDraft ?? _propNum(clip, 'blurSigma', 0);
+    final denoise = _denoiseDraft ?? _propNum(clip, 'denoise', 0);
+    return _SheetScaffold(
+      sheetKey: const Key('effects-sheet'),
+      title: 'Effects',
+      children: [
+        const _Note(
+          'Per-clip blur/denoise ride the shared preview/export '
+          'render graph (gblur/nlmeans). Range effects apply to the '
+          'whole frame in export for their clip range; the preview '
+          'lists the layer but the shader frame does not apply '
+          'range effects yet.',
+        ),
+        const Text('Selected clip', style: TcType.title),
+        if (!clipCanTakeEffect)
+          const _Note(
+            'Select a video or overlay clip to set its blur and '
+            'denoise.',
+          )
+        else ...[
+          Text(clip.label, style: TcType.bodySecondary),
+          Text('Blur ${blur.toStringAsFixed(1)}', style: TcType.label),
+          Slider(
+            key: const Key('effects-blur'),
+            value: blur.clamp(0.0, 20.0).toDouble(),
+            min: 0,
+            max: 20,
+            divisions: 40,
+            onChanged: (v) => setState(() => _blurDraft = v),
+            onChangeEnd: (v) {
+              _blurDraft = null;
+              controller.setSelectedEffectParams(blurSigma: v);
+            },
+          ),
+          Text('Denoise ${denoise.toStringAsFixed(1)}', style: TcType.label),
+          Slider(
+            key: const Key('effects-denoise'),
+            value: denoise.clamp(0.0, 10.0).toDouble(),
+            min: 0,
+            max: 10,
+            divisions: 20,
+            onChanged: (v) => setState(() => _denoiseDraft = v),
+            onChangeEnd: (v) {
+              _denoiseDraft = null;
+              controller.setSelectedEffectParams(denoise: v);
+            },
+          ),
+          OutlinedButton(
+            key: const Key('effects-clear-clip'),
+            onPressed: () =>
+                controller.setSelectedEffectParams(blurSigma: 0, denoise: 0),
+            child: const Text('Clear clip effects'),
+          ),
+        ],
+        const Divider(),
+        const Text('Effect range at playhead', style: TcType.title),
+        Wrap(
+          spacing: TcSpacing.xs,
+          children: [
+            for (final effect in const [
+              'blur',
+              'denoise',
+              'vivid',
+              'warm',
+              'cool',
+              'mono',
+              'faded',
+              'dramatic',
+            ])
+              ChoiceChip(
+                key: Key('effect-range-$effect'),
+                label: Text(effect),
+                selected: _rangeEffect == effect,
+                onSelected: (_) => setState(() => _rangeEffect = effect),
+              ),
+          ],
+        ),
+        if (_rangeEffect == 'blur' || _rangeEffect == 'denoise') ...[
+          Text(
+            'Strength ${_rangeStrength.toStringAsFixed(1)}',
+            style: TcType.label,
+          ),
+          Slider(
+            key: const Key('effect-range-strength'),
+            value: _rangeStrength,
+            min: 1,
+            max: 20,
+            divisions: 38,
+            onChanged: (v) => setState(() => _rangeStrength = v),
+          ),
+        ],
+        const Text('Duration', style: TcType.label),
+        _DurationRow(
+          keyPrefix: 'effect',
+          seconds: _seconds,
+          onSelected: (v) => setState(() => _seconds = v),
+        ),
+        const SizedBox(height: TcSpacing.md),
+        FilledButton(
+          key: const Key('effect-add'),
+          onPressed: () {
+            controller.addEffectClip(
+              effect: _rangeEffect,
+              strength: _rangeStrength,
+              duration: Duration(seconds: _seconds),
+            );
+            Navigator.of(context).pop();
+          },
+          child: const Text('Add effect range at playhead'),
+        ),
+        const Divider(),
+        const Text('Effect clips', style: TcType.title),
+        _ClipList(
+          keyPrefix: 'effect',
+          clips: controller.clipsOfType(core.TrackType.effect),
+          controller: controller,
+          emptyText: 'No effect-range clips yet.',
+        ),
+      ],
+    );
+  }
+}
+
+// --- Captions ---------------------------------------------------------
+
+class _CaptionsSheet extends StatefulWidget {
+  const _CaptionsSheet({required this.controller});
+  final EditorController controller;
+
+  @override
+  State<_CaptionsSheet> createState() => _CaptionsSheetState();
+}
+
+class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
+  @override
+  EditorController get controller => widget.controller;
+
+  late final TextEditingController _field;
+  int _seconds = 3;
+
+  core.Clip? get _editing {
+    final clip = controller.selectedClip;
+    if (clip == null) return null;
+    return controller.trackOfClip(clip.id)?.type == core.TrackType.caption
+        ? clip
+        : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _field = TextEditingController(text: _editing?.text ?? '');
+  }
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = _editing;
+    return _SheetScaffold(
+      sheetKey: const Key('captions-sheet'),
+      title: 'Captions',
+      children: [
+        const _Note(
+          'Manual captions only — auto captions are AI and skipped '
+          'in this build. Captions show over the preview and are '
+          'burned into export (boxed text at the bottom, bundled '
+          'font pack, script detected automatically).',
+        ),
+        TextField(
+          key: const Key('caption-field'),
+          controller: _field,
+          maxLines: 2,
+          decoration: const InputDecoration(labelText: 'Caption text'),
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        const Text('Duration', style: TcType.label),
+        _DurationRow(
+          keyPrefix: 'caption',
+          seconds: _seconds,
+          onSelected: (v) => setState(() => _seconds = v),
+        ),
+        const SizedBox(height: TcSpacing.md),
+        if (editing != null) ...[
+          FilledButton(
+            key: const Key('caption-save'),
+            onPressed: () {
+              final text = _field.text.trim();
+              if (text.isEmpty) return;
+              controller.updateClip(
+                editing.id,
+                text: text,
+                label: text.split('\n').first,
+                commandLabel: 'Edit caption',
+                status: 'Caption updated (undoable).',
+              );
+              Navigator.of(context).pop();
+            },
+            child: const Text('Save selected caption'),
+          ),
+          const SizedBox(height: TcSpacing.sm),
+        ],
+        FilledButton(
+          key: const Key('caption-add'),
+          onPressed: () {
+            final added = controller.addCaptionClip(
+              _field.text,
+              duration: Duration(seconds: _seconds),
+            );
+            if (added != null) Navigator.of(context).pop();
+          },
+          child: const Text('Add caption at playhead'),
+        ),
+        const Divider(),
+        const Text('Caption clips', style: TcType.title),
+        _ClipList(
+          keyPrefix: 'caption',
+          clips: controller.clipsOfType(core.TrackType.caption),
+          controller: controller,
+          emptyText: 'No caption clips yet.',
+        ),
+      ],
+    );
+  }
+}

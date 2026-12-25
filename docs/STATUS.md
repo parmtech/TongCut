@@ -1,4 +1,4 @@
-# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J1–J4 + K3 + K4 merged; K2 Android deps/fonts)
+# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J1–J4 + K3 + K4 merged; K2 Android deps/fonts; L1 editor tools UI in PR)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4). Own code/assets, CapCut-inspired UX only. AI skipped,
@@ -40,6 +40,9 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 
 | K3 beauty UI wiring + landmark licence eval | #88 | Beauty tool opens panel: presets, 28 sliders by category, colour swatches, before/after hold+split, CPU-reference preview on synthetic fixture (labelled synthetic in UI); settings save per clip undoable in clip properties; export planner warns beauty saved-but-not-applied (no model bundled). Local: app flutter test 59/59 (47 baseline + 12 new beauty), analyze clean; beauty package 189/189 + 128/128. Licence eval docs/BEAUTY_MODEL_LICENCES.md: MediaPipe Face Landmarker recommended (Apache-2.0 code+weights, 478 pts), owner approval pending; dlib/InsightFace weights non-commercial, face-api.js/OpenCV LBF unclear — none bundled |
 
+
+| L1 editor tools UI (Audio/Text/Stickers/Effects/Captions) | (this PR) | All five remaining editor tools wired to real undoable timeline state: audio bin add + selected-clip volume/fades + track mute/solo (export mix; preview has no audio playback yet, labelled in-sheet), text clips (font/bold/box/size/position/colour/duration, script-detected bundled OFL fonts), own word/symbol sticker catalogue drawn with bundled fonts (glyphs verified in TTF cmaps, no external assets), per-clip blur/denoise sliders on the shared render graph + timed effect-range clips composited in export via timeline-enabled gblur/nlmeans/colour-preset filters (preview lists the layer; shader frame does not apply range effects yet, labelled), manual captions (auto captions AI, skipped). Preview stage draws text/caption/sticker clips at the playhead at export position/size/font. Planner: media-less sticker drawtext, effect-track compositing (unknown effects warn per clip), base-clip audio fades. Local: flutter analyze clean, flutter test 78/78 (65 baseline + 13 new editor_tools incl. real-FFmpeg synthetic export with sticker+caption+range-effect, ffprobe-verified). Device runs NOT RUN |
+
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 
 ## Proven (only this)
@@ -50,8 +53,9 @@ Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
   with **system** FFmpeg and synthetic media (I1), preview frame
   through the I2 GPU shader widget headless, same graph/hash as
   export. J1: overlay/text/audio tracks composite into export
-  (see J1 row); effect tracks and media-less stickers still warn,
-  never silently drop.
+  (see J1 row); L1 composites effect-range clips and media-less
+  own stickers too — unknown effects and content-less stickers
+  still warn, never silently drop.
 - Shader colour math vs FFmpeg on CPU reference (I2 numbers above);
   shader compiles/paints headless in widget tests.
 - Linux x86_64 LGPL FFmpeg build + H.264/VP9/AV1 synthetic export
@@ -63,6 +67,12 @@ Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
   drive the CPU reference on the synthetic fixture; per-clip
   settings save/undo/round-trip; export warns beauty not applied.
   Synthetic only — no real-frame beauty proof.
+- Editor tools UI (L1, in PR): Audio/Text/Stickers/Effects/
+  Captions sheets write undoable timeline clips/properties that
+  preview layers and the export planner consume (78/78 app tests
+  incl. real-FFmpeg synthetic sticker+caption+range-effect
+  export). Preview audio playback and shader range effects are
+  not implemented and are labelled as such in the UI.
 - Device smoke harness mechanics (J4): synthetic media generation
   and checklist record/validate/summarize, self-tested in CI.
 
