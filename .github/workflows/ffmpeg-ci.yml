@@ -144,7 +144,8 @@ jobs:
       - name: Build macOS arm64 (native + VideoToolbox, CLI for proof)
         run: |
           TC_MACOS_ARCHS=arm64 native/ffmpeg/scripts/build-macos.sh \
-            --with-programs
+            --with-programs 2>&1 | tee /tmp/build.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/build.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -25 third_party/build/macos/arm64/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           ls -la third_party/prefix/macos/arm64/lib/
       - name: VideoToolbox trial-encode probe
         run: |
@@ -154,7 +155,8 @@ jobs:
             --require h264_videotoolbox,hevc_videotoolbox
       - name: Build iOS device-arm64 (compile proof; device run NOT in CI)
         run: |
-          TC_IOS_SLICES=device-arm64 native/ffmpeg/scripts/build-ios.sh
+          TC_IOS_SLICES=device-arm64 native/ffmpeg/scripts/build-ios.sh 2>&1 | tee /tmp/build-ios.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/build-ios.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -25 third_party/build/ios/device-arm64/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           ls -la third_party/prefix/ios/device-arm64/lib/
   windows-dry-run:
     runs-on: windows-latest

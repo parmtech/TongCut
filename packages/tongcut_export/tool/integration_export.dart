@@ -253,8 +253,12 @@ Future<void> main(List<String> argv) async {
       });
     }
     // Full decode: catches corrupt packets ffprobe alone would miss.
-    final dec = await _run(
-        ffmpeg, ['-v', 'error', '-i', outPath, '-f', 'null', '-'],
+    final dec = await _run(ffmpeg, [
+      '-v', 'error', '-i', outPath,
+      // Explicit null-muxer encoders: default selection differs across
+      // FFmpeg versions and can fail on a perfectly decodable file.
+      '-c:v', 'wrapped_avframe', '-c:a', 'pcm_s16le', '-f', 'null', '-',
+    ],
         timeout: const Duration(seconds: 60));
     final decodeOk = dec.exitCode == 0 && (dec.stderr as String).trim().isEmpty;
     detail.add('full-decode=${decodeOk ? 'PASS' : 'FAIL'}');

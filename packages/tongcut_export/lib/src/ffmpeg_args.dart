@@ -126,8 +126,12 @@ class FfmpegArgsBuilder {
       // hardware encoders behave better with headroom too.
       '-maxrate',
       '${preset.videoBitrateKbps * 3 ~/ 2}k',
-      '-bufsize',
-      '${preset.videoBitrateKbps * 3}k',
+      // SVT-AV1: bufsize is rejected by older libsvtav1 wrappers
+      // (encoder fails to open); maxrate alone caps VBR there.
+      if (encoder != 'libsvtav1') ...[
+        '-bufsize',
+        '${preset.videoBitrateKbps * 3}k',
+      ],
       '-pix_fmt',
       'yuv420p',
       '-r',
