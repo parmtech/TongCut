@@ -7,3 +7,15 @@ local.properties
 *.keystore
 .DS_Store
 captures/
+
+# Signing / release secrets — never commit (I4, see release/SIGNING.md)
+key.properties
+*.p12
+*.pfx
+*.cer
+*.mobileprovision
+*.provisionprofile
+ExportOptions.plist
+.env
+.env.*
+!*.example

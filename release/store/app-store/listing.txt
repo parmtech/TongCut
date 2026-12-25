@@ -1,0 +1,7 @@
+Name: TongCut — Video Editor
+Subtitle (<=30 chars): Offline video editor
+Keywords (<=100 chars): video editor,offline,trim,subtitles,captions,chroma key,green screen,reels,shorts,export
+Category: Photo & Video
+Description: use google-play/full-description.txt text, trimmed to
+App Store limits, claims re-checked against the submitted build.
+[INTERNAL: no competitor names in name/subtitle/keywords/screenshots.]
