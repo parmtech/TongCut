@@ -70,7 +70,7 @@ LIBS=(libavcodec libavformat libavfilter libavdevice libavutil libswscale libswr
 DEP_LIBS=()
 if [[ -n "${TC_DEPS_PREFIX:-}" ]]; then
   DEP_LIBS=(libass libfreetype libfribidi libharfbuzz libmp3lame
-            libopus libopenh264 libkvazaar libvpx libSvtAv1)
+            libopus libopenh264 libkvazaar libvpx libSvtAv1Enc)
   [[ -d "$TC_DEPS_PREFIX/lib" ]] || {
     echo "ERROR: TC_DEPS_PREFIX=$TC_DEPS_PREFIX has no lib/ -- run build-deps-android.sh first" >&2
     exit 1; }
