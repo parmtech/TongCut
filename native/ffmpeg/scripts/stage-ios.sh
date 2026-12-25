@@ -220,7 +220,7 @@ for slice in "${SLICES[@]}"; do
     echo "ERROR: ffprobe.c main rename failed (upstream changed?)" >&2; exit 1; }
 
   cc=(xcrun -sdk "$sdk" clang -arch "$arch" -isysroot "$sysroot"
-      "$minflag" -O2 -fPIC -std=gnu17 -DHAVE_AV_CONFIG_H
+      "$minflag" -O2 -fPIC -std=c17
       -I"$build" -I"$SRC" -I"$SRC/fftools" -I"$prefix/include")
   "${cc[@]}" -c "$patched/ffmpeg.c" -o "$patched/ffmpeg.o"
   "${cc[@]}" -c "$patched/ffprobe.c" -o "$patched/ffprobe.o"
