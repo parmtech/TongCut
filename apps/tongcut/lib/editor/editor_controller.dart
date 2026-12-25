@@ -8,7 +8,6 @@ import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
 import 'package:tongcut_render/tongcut_render.dart';
 
-import 'android_media.dart';
 import 'export_planner.dart';
 import 'media_gateway.dart';
 
@@ -20,38 +19,18 @@ import 'media_gateway.dart';
 /// graph as export) and the export queue (tongcut_export). All media
 /// execution goes through [MediaGateway] so widget tests can fake
 /// FFmpeg while integration tests run the real thing.
-///
-/// On Android (J2) the default gateway is the bundled-FFmpeg
-/// [AndroidMediaGateway] and [androidBridge] provides the system
-/// picker/gallery import plus MediaStore export publishing. Other
-/// platforms keep the desktop system-FFmpeg gateway and path import
-/// until their bundled builds land.
 class EditorController extends ChangeNotifier {
   EditorController({
     MediaGateway? gateway,
-    AndroidNativeBridge? androidBridge,
     core.Project? project,
     DateTime Function()? clock,
-  }) : gateway =
-           gateway ??
-           (Platform.isAndroid ? AndroidMediaGateway() : ProcessMediaGateway()),
-       androidBridge =
-           androidBridge ?? (Platform.isAndroid ? AndroidNativeBridge() : null),
+  }) : gateway = gateway ?? ProcessMediaGateway(),
        _clock = clock ?? DateTime.now,
        _session = core.EditorSession(project ?? _newProject(clock)) {
     _refreshPreview();
   }
 
   final MediaGateway gateway;
-
-  /// Android picker/gallery/MediaStore bridge, null off Android.
-  final AndroidNativeBridge? androidBridge;
-
-  /// True when the system picker/gallery import is available.
-  bool get canPickMedia => androidBridge != null;
-
-  /// True when finished exports are published to the gallery.
-  bool get canPublishToGallery => androidBridge != null;
   final DateTime Function() _clock;
   final core.EditorSession _session;
   final ExportQueue exportQueue = ExportQueue();
@@ -202,64 +181,10 @@ class EditorController extends ChangeNotifier {
     }
   }
 
-  /// Imports media chosen in the Android gallery ([gallery] true)
-  /// or system file picker. The native side copies the picked
-  /// content into app-private storage first, so each returned path
-  /// goes through the exact same probe/validate/import path as a
-  /// typed path. Returns how many files were imported (0 = the user
-  /// cancelled, or every pick was rejected — [status] says which).
-  Future<int> importFromPicker({required bool gallery}) async {
-    final bridge = androidBridge;
-    if (bridge == null) {
-      _setStatus(
-        'The system picker is Android-only in this build; '
-        'enter a media file path instead.',
-      );
-      notifyListeners();
-      return 0;
-    }
-    final List<String> paths;
-    try {
-      paths = await bridge.pickMedia(gallery: gallery);
-    } on Exception catch (e) {
-      _setStatus('Import failed: $e');
-      notifyListeners();
-      return 0;
-    }
-    if (paths.isEmpty) {
-      _setStatus('Import cancelled.');
-      notifyListeners();
-      return 0;
-    }
-    var imported = 0;
-    for (final path in paths) {
-      if (await importFile(path)) imported++;
-    }
-    if (paths.length > 1) {
-      _setStatus(
-        'Imported $imported of ${paths.length} picked file(s) '
-        'to the timeline.',
-      );
-      notifyListeners();
-    }
-    return imported;
-  }
-
   /// Generates a synthetic sample clip with FFmpeg and imports it
   /// through the exact same path as a user file.
   Future<bool> addSampleClip({String? directory}) async {
-    var dir = directory ?? Directory.systemTemp.path;
-    if (directory == null && androidBridge != null) {
-      // App-private files dir: writable by the bundled FFmpeg and
-      // not subject to scoped-storage rules.
-      try {
-        dir = (await androidBridge!.nativePaths()).importsDir;
-        Directory(dir).createSync(recursive: true);
-      } on Exception {
-        // Fall back to the temp dir; generateSampleClip will report
-        // honestly if that is not writable either.
-      }
-    }
+    final dir = directory ?? Directory.systemTemp.path;
     final path = '$dir/tongcut-sample-${_clock().microsecondsSinceEpoch}.mp4';
     _busy = true;
     notifyListeners();
@@ -603,7 +528,7 @@ class EditorController extends ChangeNotifier {
         bin: _bin,
         preset: preset,
         tempOutputPath: job.tempOutputPath,
-        videoEncoder: gateway.exportVideoEncoder ?? await gateway.pickH264Encoder(),
+        videoEncoder: await gateway.pickH264Encoder(),
       );
     } on StateError catch (e) {
       _setStatus(e.message);
@@ -654,23 +579,6 @@ class EditorController extends ChangeNotifier {
       exportQueue.complete(job.id);
       exportQueue.acknowledgeFileAction(job.id);
       _setStatus('Export complete: $finalOutputPath');
-      // Android: also publish the finished file to the public
-      // gallery (Movies/TongCut). Only now, after success — a
-      // partial file never reaches the gallery. A publish failure
-      // does not undo the export; the status line says so plainly.
-      final bridge = androidBridge;
-      if (bridge != null) {
-        try {
-          final displayName = finalOutputPath.split('/').last;
-          final uri = await bridge.publishExport(finalOutputPath, displayName);
-          _setStatus('Export complete: saved to gallery ($uri)');
-        } on Exception catch (e) {
-          _setStatus(
-            'Export complete: $finalOutputPath '
-            '(gallery publish failed: $e)',
-          );
-        }
-      }
       notifyListeners();
       return true;
     } on MediaGatewayException catch (e) {
@@ -685,31 +593,6 @@ class EditorController extends ChangeNotifier {
     } finally {
       _activeRun = null;
     }
-  }
-
-  /// Android export entry point: encode into the app-private
-  /// exports directory, then [exportTo] publishes the finished file
-  /// to Movies/TongCut in the gallery. No storage permission and no
-  /// user-typed path (scoped storage forbids both).
-  Future<bool> exportToGallery({
-    ResolutionTier tier = ResolutionTier.p720,
-  }) async {
-    final bridge = androidBridge;
-    if (bridge == null) {
-      _setStatus('Gallery export is Android-only in this build.');
-      notifyListeners();
-      return false;
-    }
-    final paths = await bridge.nativePaths();
-    Directory(paths.exportsDir).createSync(recursive: true);
-    final stamp = _clock().toUtc().toIso8601String().replaceAll(
-      RegExp(r'[:.]'),
-      '-',
-    );
-    return exportTo(
-      finalOutputPath: '${paths.exportsDir}/tongcut-$stamp.mp4',
-      tier: tier,
-    );
   }
 
   void cancelExport() {

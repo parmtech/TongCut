@@ -44,29 +44,9 @@ jobs:
           echo "TONGCUT_KEYSTORE_PATH=$RUNNER_TEMP/tongcut-upload.jks" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v5
         with: {distribution: temurin, java-version: '17'}
-      # Bundled LGPL FFmpeg (J2): release builds fail closed in
-      # Gradle when jniLibs is empty, so build + stage arm64-v8a
-      # here exactly like android-ffmpeg.yml does.
-      - uses: nttld/setup-ndk@v1
-        id: setup-ndk
-        with:
-          ndk-version: r27c
-      - name: Build + stage bundled arm64 FFmpeg
-        env:
-          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-        run: |
-          sudo apt-get update && sudo apt-get install -y patchelf
-          native/ffmpeg/scripts/fetch-verify.sh
-          native/ffmpeg/scripts/build-android.sh --with-programs
-          native/ffmpeg/scripts/check-no-gpl.sh \
-            third_party/build/android/arm64-v8a
-          export TC_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-          native/ffmpeg/scripts/stage-android.sh arm64-v8a
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
-        env:
-          TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
         run: >-
           flutter build appbundle --release
           --build-name=${{ inputs.build_name }}

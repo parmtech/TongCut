@@ -5,24 +5,16 @@ import 'dart:typed_data';
 
 import 'package:tongcut_export/tongcut_export.dart';
 
-/// Platform media execution layer (I1 integration, J2 Android).
+/// Platform media execution layer (I1 integration).
 ///
 /// The pure-Dart packages own the models (probe parsing, validation,
 /// render graph, export presets/queue); this gateway is the only place
 /// that actually runs FFmpeg/ffprobe processes. On Linux/desktop it
-/// uses the system `ffmpeg`/`ffprobe` on PATH. On Android it runs the
-/// bundled LGPL FFmpeg executables shipped in jniLibs as
-/// `libffmpeg.so`/`libffprobe.so` (see android_media.dart and
-/// docs/ANDROID_FFMPEG.md) — never a system ffmpeg, which Android
-/// does not provide. iOS still has no bundled FFmpeg, so calls there
-/// fail with an honest [MediaGatewayException] instead of pretending.
+/// uses the system `ffmpeg`/`ffprobe` on PATH. On Android/iOS there is
+/// no bundled FFmpeg yet (native LGPL builds are S3 follow-up work),
+/// so calls fail with an honest [MediaGatewayException] instead of
+/// pretending — device export is NOT RUN until that lands.
 abstract class MediaGateway {
-  /// Exact FFmpeg video encoder name this platform must use instead of
-  /// the preset's LGPL software fallback (e.g. `h264_mediacodec` on
-  /// Android, whose bundled build has no libopenh264), or null to use
-  /// the preset's encoder. The capability probe must agree with this.
-  String? get exportVideoEncoder => null;
-
   /// Raw `ffprobe -show_format -show_streams -of json` output for
   /// [path], ready for `FfprobeParser` (tongcut_media).
   Future<String> probeJson(String path);
@@ -92,49 +84,23 @@ class MediaGatewayException implements Exception {
   String toString() => detail == null ? message : '$message ($detail)';
 }
 
-/// [MediaGateway] backed by FFmpeg/ffprobe processes.
+/// [MediaGateway] backed by system FFmpeg/ffprobe processes.
 ///
-/// Desktop: system `ffmpeg`/`ffprobe` on PATH. Android: the bundled
-/// executables in the app's native library directory, with
-/// [environment] carrying `LD_LIBRARY_PATH` so the bundled LGPL
-/// shared libraries are the ones loaded.
+/// Linux-first (I1): this is the desktop path. The same interface is
+/// what a bundled-FFmpeg mobile implementation will satisfy later.
 class ProcessMediaGateway implements MediaGateway {
-  ProcessMediaGateway({
-    String? ffmpeg,
-    String? ffprobe,
-    this.environment,
-    this.exportVideoEncoder,
-    String? sourceLabel,
-  }) : ffmpeg = ffmpeg ?? Platform.environment['TONGCUT_FFMPEG'] ?? 'ffmpeg',
-       ffprobe =
-           ffprobe ?? Platform.environment['TONGCUT_FFPROBE'] ?? 'ffprobe',
-       sourceLabel =
-           sourceLabel ??
-           (Platform.environment.containsKey('TONGCUT_FFMPEG')
-               ? 'pinned FFmpeg (TONGCUT_FFMPEG)'
-               : 'system FFmpeg');
+  ProcessMediaGateway({this.ffmpeg = 'ffmpeg', this.ffprobe = 'ffprobe'});
 
   final String ffmpeg;
   final String ffprobe;
 
-  /// Extra environment for child processes (merged over the parent
-  /// environment by dart:io when [Process.run]/[Process.start] get it
-  /// together with includeParentEnvironment).
-  final Map<String, String>? environment;
-
-  @override
-  final String? exportVideoEncoder;
-
-  /// Human-readable origin of the FFmpeg being run, for probe reports.
-  final String sourceLabel;
-
   Future<ProcessResult> _run(String exe, List<String> args) async {
     try {
-      return await Process.run(exe, args, environment: environment);
+      return await Process.run(exe, args);
     } on ProcessException catch (e) {
       throw MediaGatewayException(
-        'Could not run $exe ($sourceLabel). TongCut needs its FFmpeg '
-        'available on this device.',
+        'Could not run $exe. TongCut needs FFmpeg installed on this '
+        'device (bundled mobile FFmpeg is not built yet).',
         e.message,
       );
     }
@@ -168,31 +134,25 @@ class ProcessMediaGateway implements MediaGateway {
   }) async {
     final seconds = at.inMicroseconds / 1e6;
     try {
-      final result = await Process.run(
-        ffmpeg,
-        [
-          '-v',
-          'error',
-          '-ss',
-          seconds.toStringAsFixed(3),
-          '-i',
-          path,
-          '-frames:v',
-          '1',
-          '-vf',
-          'scale=$maxWidth:-2',
-          // image2, not image2pipe: the pinned LGPL build's muxer
-          // allowlist has image2 only, and image2 to a pipe works
-          // on system FFmpeg too.
-          '-f',
-          'image2',
-          '-vcodec',
-          'png',
-          '-',
-        ],
-        stdoutEncoding: null,
-        environment: environment,
-      );
+      final result = await Process.run(ffmpeg, [
+        '-v',
+        'error',
+        '-ss',
+        seconds.toStringAsFixed(3),
+        '-i',
+        path,
+        '-frames:v',
+        '1',
+        '-vf',
+        'scale=$maxWidth:-2',
+        // image2 (not image2pipe): the pinned LGPL build's muxer
+        // allowlist has image2 only (J1).
+        '-f',
+        'image2',
+        '-vcodec',
+        'png',
+        '-',
+      ], stdoutEncoding: null);
       if (result.exitCode != 0) return null;
       final bytes = result.stdout as List<int>;
       return bytes.isEmpty ? null : Uint8List.fromList(bytes);
@@ -227,7 +187,7 @@ class ProcessMediaGateway implements MediaGateway {
       '-i',
       'sine=frequency=440:sample_rate=48000:duration=$seconds',
       '-c:v',
-      exportVideoEncoder ?? encoder,
+      encoder,
       '-pix_fmt',
       'yuv420p',
       '-c:a',
@@ -307,17 +267,6 @@ class ProcessMediaGateway implements MediaGateway {
       final out = result.stdout as String;
       bool has(String name) =>
           RegExp('^\\s*[A-Z.]{6}\\s+$name\\s', multiLine: true).hasMatch(out);
-      // Recognise the LGPL-clean software encoders and the platform
-      // hardware encoders the bundled builds actually ship
-      // (MediaCodec on Android, VideoToolbox on Apple). GPL names
-      // (libx264/libx265) are recognised only so a desktop system
-      // FFmpeg probe stays truthful; TongCut's own bundled builds
-      // never contain them and export never selects them.
-      final hardware =
-          has('h264_mediacodec') ||
-          has('hevc_mediacodec') ||
-          has('h264_videotoolbox') ||
-          has('hevc_videotoolbox');
       final encoders = <EncoderKind>{
         // LGPL software (libopenh264/libkvazaar) and hardware
         // encoders count; GPL libx264/libx265 only prove a distro
@@ -335,10 +284,7 @@ class ProcessMediaGateway implements MediaGateway {
             has('hevc_vaapi') ||
             has('libx265'))
           EncoderKind.h265,
-        if (has('libvpx-vp9') || has('vp9_mediacodec')) EncoderKind.vp9,
-        if (has('libsvtav1') || has('av1_mediacodec')) EncoderKind.av1,
         if (has('aac')) EncoderKind.aac,
-        if (has('libopus')) EncoderKind.opus,
         if (has('libmp3lame')) EncoderKind.mp3,
         if (has('pcm_s16le')) EncoderKind.pcmWav,
         if (has('gif')) EncoderKind.gif,
@@ -346,8 +292,9 @@ class ProcessMediaGateway implements MediaGateway {
       if (encoders.isEmpty) return const EncoderProbeResult.unknown();
       return EncoderProbeResult(
         encoders: encoders,
-        hardwareAccelerated: hardware,
-        source: 'ffmpeg -encoders ($sourceLabel)',
+        // System FFmpeg software encoders: no honest max-size claim.
+        hardwareAccelerated: false,
+        source: 'ffmpeg -encoders (system FFmpeg)',
       );
     } on MediaGatewayException {
       return const EncoderProbeResult.unknown();
@@ -371,12 +318,12 @@ class ProcessMediaGateway implements MediaGateway {
           '-progress',
           'pipe:1',
           ...args,
-        ], environment: environment);
+        ]);
       } on ProcessException catch (e) {
         completer.completeError(
           MediaGatewayException(
-            'Could not run $ffmpeg ($sourceLabel). TongCut needs its '
-            'FFmpeg available on this device.',
+            'Could not run $ffmpeg. TongCut needs FFmpeg installed on '
+            'this device (bundled mobile FFmpeg is not built yet).',
             e.message,
           ),
         );

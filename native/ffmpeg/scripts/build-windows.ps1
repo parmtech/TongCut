@@ -1,11 +1,14 @@
-# Windows entry point (I3): delegates to build-windows.sh under MSYS2
-# bash so there is ONE Windows configure definition, not two drifting
-# copies. Requires MSYS2 (MSYS2_ROOT, default C:\msys64) + VS Build
-# Tools for the MSVC toolchain. NOT RUN on Linux prep host.
+# Windows entry point (J3): delegates to build-windows.sh under MSYS2
+# UCRT64 bash so there is ONE Windows configure definition, not two
+# drifting copies. Requires MSYS2 (MSYS2_ROOT, default C:\msys64) with
+# the UCRT64 toolchain + deps packages listed in
+# .github/workflows/ffmpeg-ci.yml (windows-lgpl-build job), plus
+# build-deps-pinned.sh output in TC_DEPS_PREFIX for kvazaar/NVENC/QSV.
 param(
   [switch]$DryRun,
   [switch]$WithPrograms,
-  [string]$Deps = ""
+  [string]$Deps = "",
+  [string]$DepsPrefix = ""
 )
 $ErrorActionPreference = "Stop"
 $msys2 = if ($env:MSYS2_ROOT) { $env:MSYS2_ROOT } else { "C:\msys64" }
@@ -18,5 +21,7 @@ $argsList = @($script)
 if ($DryRun) { $argsList += "--dry-run" }
 if ($WithPrograms) { $argsList += "--with-programs" }
 if ($Deps) { $argsList += @("--deps", $Deps) }
-& $bash -lc ('"$@"' ) bash @argsList
+if ($DepsPrefix) { $argsList += @("--deps-prefix", $DepsPrefix) }
+$env:MSYSTEM = "UCRT64"
+& $bash -lc ('"$@"') bash @argsList
 exit $LASTEXITCODE

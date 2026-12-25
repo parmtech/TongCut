@@ -1,0 +1,5 @@
+# Shell scripts and pin files must stay LF on Windows checkouts,
+# otherwise MSYS2 bash / SHA-256 parsing breaks on CRLF (J3).
+*.sh text eol=lf
+native/ffmpeg/** text eol=lf
+.github/workflows/*.yml text eol=lf
