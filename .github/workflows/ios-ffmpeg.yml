@@ -132,10 +132,14 @@ jobs:
           # real PHPhotoLibrary path without a UI prompt.
           xcrun simctl privacy "$UDID" grant photos-add au.parmtech.tongcut \
             || xcrun simctl privacy "$UDID" grant photos au.parmtech.tongcut
+          # Serial testing: the tests drive one in-process FFmpeg
+          # front-end (global state, fd redirection), so parallel
+          # clones must not run them concurrently.
           xcodebuild test \
             -workspace apps/tongcut/ios/Runner.xcworkspace \
             -scheme Runner \
             -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO \
             -derivedDataPath /tmp/tongcut-derived \
             -resultBundlePath /tmp/tongcut-result.xcresult \
             TEST_RUNNER_TONGCUT_REQUIRE_BUNDLED_FFMPEG=1 \
@@ -143,8 +147,22 @@ jobs:
           rc=${PIPESTATUS[0]}
           xcrun xcresulttool get test-results summary --path /tmp/tongcut-result.xcresult > /tmp/xcresult-summary.json 2>/dev/null || true
           xcrun xcresulttool get test-results tests --path /tmp/tongcut-result.xcresult > /tmp/xcresult-tests.json 2>/dev/null || true
-          grep -E 'failureMessage|message|name' /tmp/xcresult-tests.json | head -40 || true
-          test $rc -eq 0 || { echo "::error::$(grep -E 'failureMessage' /tmp/xcresult-tests.json 2>/dev/null | head -10 | tr '\n' ' ' | cut -c1-1500)"; true; } && test $rc -eq 0 || { echo "::error::$(grep -E 'TongCutK1|IosFFmpegTests.swift|Test case|dyld|Library not loaded|Symbol not found|XCTAssert|EXC_|SIGSEGV|SIGABRT|Crash|error:|recorded an issue|issue at|Expectation failed|Asynchronous wait|failed after' /tmp/xcodebuild-test.log | grep -v -E 'TREAT_MISSING|SwiftCompile|SwiftDriver' | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          if [ $rc -ne 0 ]; then
+            # Surface the actual assertion failures first (they carry
+            # the FFmpeg stderr); the launch/test-case tail alone
+            # does not diagnose anything.
+            echo "::error::assertions: $(grep -E 'IosFFmpegTests.swift:[0-9]+|recorded an issue|Expectation failed|XCTAssert|Asynchronous wait' /tmp/xcodebuild-test.log | grep -v -E 'TREAT_MISSING|SwiftCompile|SwiftDriver' | head -12 | sed 's/%/%25/g' | tr '\n' '|' | cut -c1-3000)"
+            echo "::error::xcresult: $(python3 -c 'import json,sys; d=json.load(open("/tmp/xcresult-tests.json")); out=[]; stack=[d]; seen=0
+            while stack and seen<20000:
+             x=stack.pop(); seen+=1
+             if isinstance(x,dict):
+              if x.get("result") in ("Failed","failed") or "failureMessage" in x: out.append(str({k:x[k] for k in x if k in ("name","result","failureMessage","message")})[:800])
+              stack.extend(x.values())
+             elif isinstance(x,list): stack.extend(x)
+            print(" | ".join(out[:6]))' 2>/dev/null | sed 's/%/%25/g' | cut -c1-3000)"
+            echo "::error::cases: $(grep -E 'Test case|dyld|Library not loaded|Symbol not found|EXC_|SIGSEGV|SIGABRT' /tmp/xcodebuild-test.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"
+            exit 1
+          fi
           grep -E "Test Suite|Executed [0-9]+ tests" /tmp/xcodebuild-test.log | tail -10
       - uses: actions/upload-artifact@v4
         if: always()
@@ -155,5 +173,7 @@ jobs:
             third_party/prefix/ios/device-arm64/tongcut-ffmpeg-build-info.txt
             third_party/prefix/ios/sim-arm64/tongcut-ffmpeg-build-info.txt
             /tmp/xcodebuild-test.log
+            /tmp/xcresult-summary.json
+            /tmp/xcresult-tests.json
           if-no-files-found: error
           retention-days: 14

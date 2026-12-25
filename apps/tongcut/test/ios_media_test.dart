@@ -266,10 +266,15 @@ void main() {
     expect(await run.done, 0);
     expect(progress, 1.0);
 
-    // Every run is in-process via the channel, -nostdin first, and
-    // no GPL encoder is ever requested.
-    for (final (_, argv) in runs) {
-      expect(argv.first, '-nostdin');
+    // Every run is in-process via the channel and no GPL encoder
+    // is ever requested. FFmpeg runs get -nostdin first; ffprobe
+    // has no such option and must not receive it.
+    for (final (method, argv) in runs) {
+      if (method == 'runFfprobe') {
+        expect(argv, isNot(contains('-nostdin')));
+      } else {
+        expect(argv.first, '-nostdin');
+      }
       expect(argv, isNot(contains('libx264')));
       expect(argv, isNot(contains('libopenh264')));
     }

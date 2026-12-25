@@ -255,11 +255,13 @@ class IosMediaGateway implements MediaGateway {
     void Function(int outTimeUs)? onProgressUs,
     String? id,
   }) {
-    // -nostdin: the in-process front-end must never read the app's
-    // stdin for interactive commands.
+    // -nostdin: the in-process FFmpeg front-end must never read
+    // the app's stdin for interactive commands. ffprobe has no
+    // -nostdin option (it fails with "Option not found") and never
+    // reads stdin, so it must not be passed there.
     return _bridge.runFfmpeg(
       id ?? _nextId(),
-      ['-nostdin', ...args],
+      ffprobe ? args : ['-nostdin', ...args],
       ffprobe: ffprobe,
       onProgressUs: onProgressUs,
     );

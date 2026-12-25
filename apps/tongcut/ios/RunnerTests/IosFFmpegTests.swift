@@ -40,8 +40,11 @@ final class IosFFmpegTests: XCTestCase {
   ) throws -> TongCutFFmpegRunner.Result {
     let expectation = expectation(description: "ffmpeg run")
     var outcome: Result<TongCutFFmpegRunner.Result, Error>?
+    // -nostdin is an FFmpeg-only option; ffprobe rejects it
+    // ("Option not found") and never reads stdin.
     TongCutFFmpegRunner.shared.run(
-      id: "xctest-\(UUID().uuidString)", args: ["-nostdin"] + args,
+      id: "xctest-\(UUID().uuidString)",
+      args: ffprobe ? args : ["-nostdin"] + args,
       ffprobe: ffprobe, onProgressUs: nil
     ) { result in
       outcome = result
@@ -119,8 +122,14 @@ final class IosFFmpegTests: XCTestCase {
     )
     XCTAssertEqual(result.exitCode, 0, result.stderr)
     let json = String(data: result.stdout, encoding: .utf8) ?? ""
-    XCTAssertTrue(json.contains("\"codec_name\": \"h264\""), json)
-    XCTAssertTrue(json.contains("\"codec_name\": \"aac\""), json)
+    XCTAssertTrue(
+      json.contains("\"codec_name\": \"h264\""),
+      "json=\(json) stderr=\(result.stderr)"
+    )
+    XCTAssertTrue(
+      json.contains("\"codec_name\": \"aac\""),
+      "json=\(json) stderr=\(result.stderr)"
+    )
 
     // Extract one preview frame as PNG bytes on stdout.
     result = try runFfmpeg([
@@ -131,7 +140,8 @@ final class IosFFmpegTests: XCTestCase {
     XCTAssertEqual(result.exitCode, 0, result.stderr)
     XCTAssertEqual(
       Array(result.stdout.prefix(4)), [0x89, 0x50, 0x4E, 0x47],
-      "frame extract did not return PNG bytes"
+      "frame extract did not return PNG bytes: "
+        + "stdout=\(result.stdout.count) bytes stderr=\(result.stderr)"
     )
 
   }
@@ -169,10 +179,17 @@ final class IosFFmpegTests: XCTestCase {
     wait(for: [exportDone], timeout: 120)
     let exportResult = try XCTUnwrap(exportOutcome).get()
     XCTAssertEqual(exportResult.exitCode, 0, exportResult.stderr)
-    XCTAssertTrue(sawProgress, "no -progress updates during export")
+    XCTAssertTrue(
+      sawProgress,
+      "no -progress updates during export: "
+        + "stdout=\(exportResult.stdout.count) bytes "
+        + "stderr=\(exportResult.stderr)"
+    )
     let size = try FileManager.default
       .attributesOfItem(atPath: exported)[.size] as? Int ?? 0
-    XCTAssertGreaterThan(size, 1024)
+    XCTAssertGreaterThan(
+      size, 1024, "export too small; stderr=\(exportResult.stderr)"
+    )
 
     // A second run after the export proves in-process reuse (the
     // front-end global state resets between runs).
