@@ -178,6 +178,7 @@ jobs:
             make curl gnupg tar xz
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-yasm
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
@@ -206,7 +207,7 @@ jobs:
         run: |
           native/ffmpeg/scripts/build-deps-pinned.sh \
             "$PWD/third_party/deps/windows" 2>&1 | tee /tmp/deps-build.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/deps-build.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps tail: $(tail -30 /tmp/deps-build.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - name: Build LGPL-clean FFmpeg for Windows (MF + NVENC/QSV/AMF compiled in)
         env:
           TC_WIN_NVENC: '1'
@@ -236,6 +237,7 @@ jobs:
             2>&1 | tee /tmp/probe.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(cat /tmp/probe.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: ffmpeg-windows-build-info
           path: |
@@ -243,3 +245,5 @@ jobs:
             /tmp/dep-versions.txt
             /tmp/buildconf.txt
             /tmp/probe.log
+            /tmp/deps-build.log
+            /tmp/build.log
