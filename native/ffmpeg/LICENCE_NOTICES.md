@@ -41,6 +41,13 @@ instructions to be included with each release).
 | nv-codec-headers / libvpl / AMF headers (opt-in HW) | MIT | NVENC / QSV / AMF |
 | libva / libdrm (Linux VAAPI) | MIT/X11 | VAAPI |
 
+## Bundled fonts (OFL-1.1)
+Noto Sans, Noto Sans Gurmukhi and Noto Sans Devanagari (Noto Project
+Authors) and Bebas Neue (Dharma Type), all SIL Open Font License
+1.1, ship in the app under `assets/fonts/` with their full licence
+texts in `assets/fonts/licenses/` (record + SHA-256 in
+`assets/fonts/FONT_PACK.md`). Reserved Font Names apply.
+
 ## Explicitly not included
 No GPL components (no libx264, libx265, libxvid, libvidstab,
 librubberband, frei0r, libdvdread/nav, libcdio), no nonfree components

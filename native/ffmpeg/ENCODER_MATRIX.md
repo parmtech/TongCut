@@ -51,7 +51,7 @@ shift `0.698*value`), contrast `curves` master line, saturation/hue
 tongcut_render/tongcut_colour/app compositing tests. The filter
 allowlist in `scripts/common.sh` also gained the LGPL compositing
 filters the planner emits (`asetpts,adelay,apad,color,anullsrc,
-colorchannelmixer`); `drawtext` still needs the `ass` dep. Known
+colorchannelmixer`); `drawtext` needs the `ass` dep — K2 cross-builds it (plus lame/opus/openh264/kvazaar/vpx/svtav1) for Android arm64-v8a + x86_64 emulator and wires the bundled OFL font pack (`fontfile=`/`fontsdir=`, no fontconfig). Known
 remaining allowlist gap: tongcut_colour adjustment chains can emit
 `exposure`/`colortemperature`/`noise`, which are not yet in the
 pinned allowlist — not claimed as shipped-build-safe.
@@ -77,9 +77,13 @@ analogue (synthetic media -> real encode -> ffprobe verify -> full decode).
   with the built binary: see `smoke/INTEGRATION_LOG.txt`.
   VAAPI/NVENC/QSV trial-encode on this host: **FAIL** (no GPU/render
   node) — recorded, not hidden. Hardware encode proof needs a GPU host.
-- **Android: script implemented, build NOT RUN** (no NDK in prep env);
-  CI job builds arm64-v8a native+MediaCodec. Device MediaCodec proof
-  NOT RUN (needs real device; emulator does not count as HW evidence).
+- **Android: arm64-v8a + x86_64 emulator CI builds with K2 external
+  deps** (ass/freetype/fribidi/harfbuzz, lame, opus, openh264,
+  kvazaar, vpx, svtav1 cross-built from DEPS_PIN tarballs);
+  emulator smoke proves drawtext/subtitles burn-in with the bundled
+  OFL font, MP3 and software-encoder trial encodes on x86_64.
+  Real-device arm64 execution + MediaCodec HW proof NOT RUN
+  (emulator does not count as HW/device evidence).
 - **macOS / iOS: scripts implemented, NOT RUN** (no Xcode on prep host);
   CI macos job builds macOS arm64 + iOS device-arm64 (native+VT) and
   trial-encodes VideoToolbox on the runner. Real-device proof NOT RUN.

@@ -11,6 +11,7 @@ import 'package:tongcut_render/tongcut_render.dart';
 
 import 'android_media.dart';
 import 'export_planner.dart';
+import 'font_pack.dart';
 import 'media_gateway.dart';
 
 /// Editor state + operations for the I1 end-to-end flow:
@@ -665,6 +666,7 @@ class EditorController extends ChangeNotifier {
     }
     final ExportPlan plan;
     final ExportJob job;
+    String? fontWarning;
     try {
       job = ExportJob(
         id: 'export-${++_jobCounter}',
@@ -672,6 +674,28 @@ class EditorController extends ChangeNotifier {
         inputPath: videoTrack?.clips.firstOrNull?.mediaId ?? '',
         finalOutputPath: finalOutputPath,
       );
+      // K2: install the bundled OFL font pack to a real directory
+      // so drawtext gets fontfile= paths (Android FFmpeg has no
+      // fontconfig/system fonts). Failure is a warning, not a
+      // refusal: the planner then falls back with its own warning.
+      var bundledFontPaths = const <String, String>{};
+      final needsFonts = project.timeline.tracks.any(
+        (t) =>
+            (t.type == core.TrackType.text ||
+                t.type == core.TrackType.caption) &&
+            t.clips.isNotEmpty,
+      );
+      if (needsFonts) {
+        try {
+          final bridge = androidBridge;
+          final fontsDir = bridge != null
+            ? '${(await bridge.nativePaths()).filesDir}/fonts'
+            : '${Directory.systemTemp.path}/tongcut-fonts';
+          bundledFontPaths = await installBundledFonts(fontsDir);
+        } on Exception catch (e) {
+          fontWarning = 'Bundled font pack install failed: $e';
+        }
+      }
       plan = planExport(
         project: project,
         bin: _bin,
@@ -679,6 +703,7 @@ class EditorController extends ChangeNotifier {
         tempOutputPath: job.tempOutputPath,
         videoEncoder:
             gateway.exportVideoEncoder ?? await gateway.pickH264Encoder(),
+        bundledFontPaths: bundledFontPaths,
       );
     } on StateError catch (e) {
       _setStatus(e.message);
@@ -689,7 +714,10 @@ class EditorController extends ChangeNotifier {
       notifyListeners();
       return false;
     }
-    _warnings = plan.warnings;
+    _warnings = [
+      if (fontWarning != null) fontWarning,
+      ...plan.warnings,
+    ];
     exportQueue.enqueue(job);
     exportQueue.startNext();
     _activeJob = job;
