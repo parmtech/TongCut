@@ -18,6 +18,9 @@ import 'package:tongcut_export/tongcut_export.dart';
 /// test/ffmpeg_integration_test.dart runs the same flow against
 /// real FFmpeg with synthetic media.
 class FakeGateway implements MediaGateway {
+  @override
+  String? get exportVideoEncoder => null;
+
   List<String>? lastExportArgs;
   int frameRequests = 0;
 

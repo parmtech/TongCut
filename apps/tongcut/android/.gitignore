@@ -12,3 +12,8 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Bundled FFmpeg (J2): CI-built artefacts staged by
+# native/ffmpeg/scripts/stage-android.sh — never commit binaries.
+app/src/main/jniLibs/
+app/src/main/assets/ffmpeg/

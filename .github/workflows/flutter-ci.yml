@@ -30,6 +30,10 @@ jobs:
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
         run: flutter build linux --release
+  # UI-only Android build: bundled FFmpeg is not staged here (the
+  # android-ffmpeg workflow builds/stages it and proves packaging +
+  # emulator execution). Gradle warns about the missing jniLibs in
+  # debug and fails closed for release builds.
   build-android:
     runs-on: ubuntu-latest
     steps:

@@ -110,6 +110,12 @@ ExportPlan planExport({
   required Map<String, media.ProbedMediaAsset> bin,
   required ExportPreset preset,
   required String tempOutputPath,
+
+  /// Exact FFmpeg encoder name to use instead of the preset's LGPL
+  /// software fallback — e.g. `h264_mediacodec` on Android, whose
+  /// bundled build ships MediaCodec encoders and no libopenh264.
+  /// Null keeps the preset encoder (desktop).
+  String? videoEncoderOverride,
 }) {
   final width = preset.width;
   final height = preset.height;
@@ -250,7 +256,7 @@ ExportPlan planExport({
     '-filter_complex', chains.join(';'),
     '-map', '[vfinal]',
     '-map', '[afinal]',
-    '-c:v', preset.videoCodec.ffmpegEncoder,
+    '-c:v', videoEncoderOverride ?? preset.videoCodec.softwareEncoder,
     '-b:v', '${preset.videoBitrateKbps}k',
     '-maxrate', '${preset.videoBitrateKbps}k',
     '-bufsize', '${preset.videoBitrateKbps * 2}k',
