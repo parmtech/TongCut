@@ -1,0 +1,34 @@
+# TongCut status — 2026-12-25 (execution day 1)
+
+Blueprint: docs/BLUEPRINT.md (19 slices S0–S18). Own code/assets, CapCut-inspired UX only. AI skipped, hooks ready.
+
+## Merged to main
+| Slice | PR | Evidence |
+|---|---|---|
+| S0 repo clean | #42 | PRs enabled, 33 archive tags + legacy/android-alpha, 26 old issues closed, 18 slice issues created, no branches deleted |
+| S1 Flutter scaffold | #61 | CI: analyze+test, Linux, Android APK, Windows builds SUCCESS. macOS/iOS queued→cancelled twice (runner queue) = NOT RUN, issue #44 open; owner has Mac + Apple/Android developer accounts |
+| S2 tongcut_core | #62 | analyze clean, 72/72 tests, 390 assertions |
+| S3 FFmpeg plan | #63 | LGPL pin/plan/probe/parity design; cross builds NOT RUN, issue #45 open |
+| S4+S6 shell+timeline | #71 | design system, responsive shell, timeline widget on core; flutter test 24/24; CI linux/android/windows success |
+| S5 tongcut_media | #64 | 71/71 tests, 349 assertions |
+| S7 tongcut_render | #65 | 41/41 tests; parity SSIM self 1.0, proxy-vs-full 0.878569 |
+| S8+S10 export/audio | #66 | 62/62 tests, 376 assertions, ffmpeg smoke |
+| S9 text/captions | #67 | 32/32 tests, 208 assertions, SRT round-trip |
+| S11 motion | #68 | 54/54 tests, 1837 assertions |
+| S12+S13 colour/masks | #69 | 60/60 tests, 466 assertions |
+| S14 track/stabilize | #72 | 26/26 tests, 287 assertions |
+| S15+S16 beauty/templates | #70 | 189 assertions; model only |
+| S17 l10n/a11y | #73 | EN/PA/HI catalog, 110 tests |
+| S18 release docs | #74 | signing/store/privacy/licence/beta drafts |
+
+## Honest remaining (not claimed)
+1. App integration: wire packages into Flutter UI end-to-end (import→edit→preview→export on device).
+2. GPU shader preview pipeline (preview=export on device) — design + filtergraph parity only so far.
+3. Native FFmpeg LGPL builds per platform in CI + device encoder matrix.
+4. macOS/iOS build evidence (Mac available; CI runner queue cancelled twice).
+5. Beauty landmark model (permissive licence) + GPU shaders + real-time device proof.
+6. Real device matrix: low-end Android, Pixel/Samsung, iPhone/iPad, Windows, Mac, Linux.
+7. Signed builds + store submission (accounts ready; keystore/certs never in repo).
+8. Asset packs (own stickers/fonts/music/LUTs) with licence records; bundle Noto Sans Gurmukhi (OFL).
+
+Slice issues stay open until their device/CI gate is proven, even where model+tests merged.
