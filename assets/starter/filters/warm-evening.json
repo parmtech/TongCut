@@ -1,0 +1,13 @@
+{
+  "id": "warm-evening",
+  "kind": "filter",
+  "name": "Warm Evening",
+  "params": {
+    "redShift": 0.14,
+    "greenShift": 0.04,
+    "blueShift": -0.16,
+    "hueDegrees": -6,
+    "saturation": 1.12,
+    "gamma": 0.98
+  }
+}

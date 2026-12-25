@@ -1,0 +1,8 @@
+{
+  "id": "dissolve-slow",
+  "kind": "transition",
+  "name": "Slow Dissolve",
+  "xfade": "dissolve",
+  "defaultDurationSeconds": 0.8,
+  "easing": "linear"
+}

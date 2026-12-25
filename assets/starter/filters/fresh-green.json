@@ -1,0 +1,13 @@
+{
+  "id": "fresh-green",
+  "kind": "filter",
+  "name": "Fresh Green",
+  "params": {
+    "redShift": -0.05,
+    "greenShift": 0.1,
+    "blueShift": -0.05,
+    "hueDegrees": 6,
+    "saturation": 1.15,
+    "gamma": 1.0
+  }
+}
