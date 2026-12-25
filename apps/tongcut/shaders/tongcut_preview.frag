@@ -28,45 +28,45 @@ uniform sampler2D uTexture;
 layout(location = 0) out vec4 fragColor;
 
 // One colour/filter stage. a = (brightness, contrast, saturation,
-// hueRadians); b = (hueSaturation, eqLumaOn, eqChromaOn, hueOn).
-// Mirrors FFmpeg eq + hue on BT.601 limited-range YCbCr planes:
-// eq luma/chroma are k*(v-128)+127 in 8-bit terms, hue rotates the
-// chroma vector around 128. Identity components are skipped by the
-// enable flags, exactly as the export compiler emits no filter.
+// hueRadians); b = (hueSaturation, lumaOn, chromaOn, hueOn).
+// Mirrors the LGPL export chain colorbalance -> curves -> hue:
+// brightness adds to RGB, contrast scales RGB around 0.5, then
+// saturation/hue scale+rotate the BT.601 chroma vector around 128.
+// Identity components are skipped by the enable flags, exactly as
+// the export compiler emits no filter for them.
 vec3 applyStage(vec3 rgb, vec4 a, vec4 b) {
   if (b.y < 0.5 && b.z < 0.5 && b.w < 0.5) {
     return rgb;
   }
-  float y = 16.0 / 255.0 +
-      (219.0 / 255.0) * (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b);
-  float cb = 128.0 / 255.0 +
-      (224.0 / 255.0) *
-          (-0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b);
-  float cr = 128.0 / 255.0 +
-      (224.0 / 255.0) *
-          (0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b);
   if (b.y > 0.5) {
-    y = (y - 128.0 / 255.0) * a.y + 127.0 / 255.0 + a.x;
+    rgb = clamp(rgb + a.x, 0.0, 1.0);
+    rgb = clamp(0.5 + (rgb - 0.5) * a.y, 0.0, 1.0);
   }
-  if (b.z > 0.5) {
-    cb = (cb - 128.0 / 255.0) * a.z + 127.0 / 255.0;
-    cr = (cr - 128.0 / 255.0) * a.z + 127.0 / 255.0;
-  }
-  if (b.w > 0.5) {
+  if (b.z > 0.5 || b.w > 0.5) {
+    float y = 16.0 / 255.0 +
+        (219.0 / 255.0) * (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b);
+    float cb = 128.0 / 255.0 +
+        (224.0 / 255.0) *
+            (-0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b);
+    float cr = 128.0 / 255.0 +
+        (224.0 / 255.0) *
+            (0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b);
+    float chromaScale = (b.z > 0.5 ? a.z : 1.0) * (b.w > 0.5 ? b.x : 1.0);
     float c = cos(a.w);
-    float s = sin(a.w);
+    float sn = sin(a.w);
     float u = cb - 128.0 / 255.0;
     float v = cr - 128.0 / 255.0;
-    cb = 128.0 / 255.0 + b.x * (c * u - s * v);
-    cr = 128.0 / 255.0 + b.x * (s * u + c * v);
+    cb = 128.0 / 255.0 + chromaScale * (c * u - sn * v);
+    cr = 128.0 / 255.0 + chromaScale * (sn * u + c * v);
+    float yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
+    float uu = (cb - 128.0 / 255.0) * (255.0 / 224.0);
+    float vv = (cr - 128.0 / 255.0) * (255.0 / 224.0);
+    rgb = clamp(
+        vec3(yy + 1.402 * vv, yy - 0.344136 * uu - 0.714136 * vv,
+            yy + 1.772 * uu),
+        0.0, 1.0);
   }
-  float yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
-  float uu = (cb - 128.0 / 255.0) * (255.0 / 224.0);
-  float vv = (cr - 128.0 / 255.0) * (255.0 / 224.0);
-  return clamp(
-      vec3(yy + 1.402 * vv, yy - 0.344136 * uu - 0.714136 * vv,
-          yy + 1.772 * uu),
-      0.0, 1.0);
+  return rgb;
 }
 
 vec3 applyStages(vec3 rgb, float fromStage, float toStage) {

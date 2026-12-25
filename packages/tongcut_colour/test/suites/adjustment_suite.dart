@@ -10,13 +10,23 @@ void runAdjustmentSuite(Harness h) {
     h.expectEq(adjustment.toFilterChain(), null);
   });
 
-  h.test('eq mapping brightness/contrast/saturation', () {
+  h.test('LGPL mapping brightness/contrast/saturation (J1)', () {
     final filters = ColourAdjustment(
       brightness: 20,
       contrast: -10,
       saturation: 50,
     ).toFfmpegFilters();
-    h.expectListEq(filters, ['eq=brightness=0.1:contrast=0.9:saturation=1.5']);
+    h.expectListEq(filters, [
+      'colorbalance=rs=0.1429:gs=0.1429:bs=0.1429:rm=0.1429:gm=0.1429'
+          ':bm=0.1429:rh=0.1429:gh=0.1429:bh=0.1429:pl=0',
+      "curves=master='0/0.05 0.125/0.1625 0.25/0.275 0.375/0.3875 "
+          "0.5/0.5 0.625/0.6125 0.75/0.725 0.875/0.8375 1/0.95'"
+          ':interp=pchip',
+      'hue=h=0:s=1.5',
+    ]);
+    for (final gpl in ['eq=', 'boxblur', 'hqdn3d']) {
+      h.expectFalse(filters.join(',').contains(gpl));
+    }
   });
 
   h.test('exposure maps to stops', () {
@@ -108,7 +118,7 @@ void runAdjustmentSuite(Harness h) {
     final names = chain.split(',').map((f) => f.split('=').first).toList();
     h.expectListEq(names, [
       'exposure',
-      'eq',
+      'colorbalance',
       'colortemperature',
       'colorbalance',
       'curves',

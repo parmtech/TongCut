@@ -10,7 +10,7 @@ import 'package:tongcut_colour/tongcut_colour.dart';
 void main(List<String> args) {
   final lutPath = args.isEmpty ? 'test/fixtures/identity2.cube' : args[0];
 
-  // 1: adjustment (eq + exposure + curves + ...) + HSL + user curves
+  // 1: adjustment (colorbalance/curves/hue + exposure + ...) + HSL + curves
   //    + wheels, applied to the background in the smoke graph.
   final adjustment = ColourAdjustment(
     brightness: 20,

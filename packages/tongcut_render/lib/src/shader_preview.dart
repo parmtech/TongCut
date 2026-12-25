@@ -14,19 +14,16 @@
 ///    graph order — is a uniform computed here in Dart. Changing a
 ///    slider changes uniform floats only; the shader never recompiles
 ///    and there is no second, hand-maintained effect implementation.
-/// 3. Colour math mirrors the FFmpeg filters the export compiler
-///    emits: `eq` (brightness/contrast/saturation) and `hue`
-///    (rotation/saturation) operate on YCbCr planes, so the shader
-///    converts RGB to BT.601 limited-range YCbCr, applies the same
-///    per-component formulas, and converts back. The formulas were
-///    measured against system FFmpeg 9.1 raw YUV frames (see
-///    `tool/shader_parity_check.dart` and its logs): contrast and
-///    saturation are `k*(v-128)+127` (identity component skipped,
-///    exactly as the compiler emits no filter for it), brightness is
-///    an additive luma offset, hue rotates the chroma vector around
-///    128. Residual differences (FFmpeg's LUT rounding, decoder
-///    YUV->RGB conversion on device) are measured by the parity tool,
-///    not claimed away.
+/// 3. Colour math mirrors the LGPL FFmpeg filters the export
+///    compiler emits (J1; the GPL `eq` filter is absent from the
+///    pinned LGPL build): brightness is an additive RGB shift
+///    (`colorbalance` with equal values, measured uniform shift
+///    `0.698 * value` on FFmpeg 9.1 raw RGB frames), contrast is
+///    `0.5 + (v - 0.5) * c` per RGB channel (`curves` master line),
+///    and saturation/hue scale+rotate the BT.601 chroma vector
+///    (`hue` filter). Residual differences (FFmpeg LUT rounding,
+///    curves pchip corner rounding, decoder YUV->RGB conversion on
+///    device) are measured by the parity tool, not claimed away.
 /// 4. [renderCpuReference] is a pure-Dart implementation of the
 ///    identical math (same stage list, same geometry, same formulas)
 ///    so golden/frame tests run headless in CI. It is also the
@@ -110,45 +107,45 @@ uniform sampler2D uTexture;
 layout(location = 0) out vec4 fragColor;
 
 // One colour/filter stage. a = (brightness, contrast, saturation,
-// hueRadians); b = (hueSaturation, eqLumaOn, eqChromaOn, hueOn).
-// Mirrors FFmpeg eq + hue on BT.601 limited-range YCbCr planes:
-// eq luma/chroma are k*(v-128)+127 in 8-bit terms, hue rotates the
-// chroma vector around 128. Identity components are skipped by the
-// enable flags, exactly as the export compiler emits no filter.
+// hueRadians); b = (hueSaturation, lumaOn, chromaOn, hueOn).
+// Mirrors the LGPL export chain colorbalance -> curves -> hue:
+// brightness adds to RGB, contrast scales RGB around 0.5, then
+// saturation/hue scale+rotate the BT.601 chroma vector around 128.
+// Identity components are skipped by the enable flags, exactly as
+// the export compiler emits no filter for them.
 vec3 applyStage(vec3 rgb, vec4 a, vec4 b) {
   if (b.y < 0.5 && b.z < 0.5 && b.w < 0.5) {
     return rgb;
   }
-  float y = 16.0 / 255.0 +
-      (219.0 / 255.0) * (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b);
-  float cb = 128.0 / 255.0 +
-      (224.0 / 255.0) *
-          (-0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b);
-  float cr = 128.0 / 255.0 +
-      (224.0 / 255.0) *
-          (0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b);
   if (b.y > 0.5) {
-    y = (y - 128.0 / 255.0) * a.y + 127.0 / 255.0 + a.x;
+    rgb = clamp(rgb + a.x, 0.0, 1.0);
+    rgb = clamp(0.5 + (rgb - 0.5) * a.y, 0.0, 1.0);
   }
-  if (b.z > 0.5) {
-    cb = (cb - 128.0 / 255.0) * a.z + 127.0 / 255.0;
-    cr = (cr - 128.0 / 255.0) * a.z + 127.0 / 255.0;
-  }
-  if (b.w > 0.5) {
+  if (b.z > 0.5 || b.w > 0.5) {
+    float y = 16.0 / 255.0 +
+        (219.0 / 255.0) * (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b);
+    float cb = 128.0 / 255.0 +
+        (224.0 / 255.0) *
+            (-0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b);
+    float cr = 128.0 / 255.0 +
+        (224.0 / 255.0) *
+            (0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b);
+    float chromaScale = (b.z > 0.5 ? a.z : 1.0) * (b.w > 0.5 ? b.x : 1.0);
     float c = cos(a.w);
-    float s = sin(a.w);
+    float sn = sin(a.w);
     float u = cb - 128.0 / 255.0;
     float v = cr - 128.0 / 255.0;
-    cb = 128.0 / 255.0 + b.x * (c * u - s * v);
-    cr = 128.0 / 255.0 + b.x * (s * u + c * v);
+    cb = 128.0 / 255.0 + chromaScale * (c * u - sn * v);
+    cr = 128.0 / 255.0 + chromaScale * (sn * u + c * v);
+    float yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
+    float uu = (cb - 128.0 / 255.0) * (255.0 / 224.0);
+    float vv = (cr - 128.0 / 255.0) * (255.0 / 224.0);
+    rgb = clamp(
+        vec3(yy + 1.402 * vv, yy - 0.344136 * uu - 0.714136 * vv,
+            yy + 1.772 * uu),
+        0.0, 1.0);
   }
-  float yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
-  float uu = (cb - 128.0 / 255.0) * (255.0 / 224.0);
-  float vv = (cr - 128.0 / 255.0) * (255.0 / 224.0);
-  return clamp(
-      vec3(yy + 1.402 * vv, yy - 0.344136 * uu - 0.714136 * vv,
-          yy + 1.772 * uu),
-      0.0, 1.0);
+  return rgb;
 }
 
 vec3 applyStages(vec3 rgb, float fromStage, float toStage) {
@@ -239,13 +236,12 @@ class GpuColourStage {
   /// no transform): it recolours the clip only, not the background.
   final bool beforeTransform;
 
-  /// Whether FFmpeg would emit an eq luma adjustment.
-  bool get eqLumaEnabled => params.brightness != 0 || params.contrast != 1.0;
+  /// Whether FFmpeg would emit a brightness/contrast adjustment
+  /// (colorbalance and/or curves).
+  bool get lumaEnabled => params.brightness != 0 || params.contrast != 1.0;
 
-  /// Whether FFmpeg would emit an eq saturation adjustment. At
-  /// saturation 1 the chroma planes pass through untouched (measured:
-  /// eq=brightness alone leaves U/V byte-identical).
-  bool get eqChromaEnabled => params.saturation != 1.0;
+  /// Whether FFmpeg would emit a saturation adjustment (hue `s`).
+  bool get chromaEnabled => params.saturation != 1.0;
 
   /// Whether FFmpeg would emit a hue filter.
   bool get hueEnabled => !params.hueIsIdentity;
@@ -388,8 +384,8 @@ class GpuPreviewProgram {
           params.saturation,
           params.hueDegrees * math.pi / 180.0,
           params.hueSaturation,
-          stage.eqLumaEnabled ? 1.0 : 0.0,
-          stage.eqChromaEnabled ? 1.0 : 0.0,
+          stage.lumaEnabled ? 1.0 : 0.0,
+          stage.chromaEnabled ? 1.0 : 0.0,
           stage.hueEnabled ? 1.0 : 0.0,
         ]);
       } else {
@@ -418,8 +414,9 @@ GpuPreviewProgram buildGpuPreviewProgram(RenderGraph graph) {
     for (final warning in report.warnings) warning.toString(),
   ];
 
-  final transformIndex =
-      graph.nodes.indexWhere((node) => node is TransformNode);
+  final transformIndex = graph.nodes.indexWhere(
+    (node) => node is TransformNode,
+  );
   final stages = <GpuColourStage>[];
   CropNode? crop;
   TransformNode? transform;
@@ -457,6 +454,24 @@ GpuPreviewProgram buildGpuPreviewProgram(RenderGraph graph) {
             beforeTransform: transformIndex < 0 || i < transformIndex,
           ),
         );
+      case BlurNode():
+        if (node.sigma > 0) {
+          unsupported.add(
+            'blur node (nodes[$i], gblur sigma=${node.sigma}) is a '
+            'spatial filter the single-pass GPU shader cannot '
+            'reproduce; use the FFmpeg proxy preview for graphs '
+            'with blur',
+          );
+        }
+      case DenoiseNode():
+        if (node.strength > 0) {
+          unsupported.add(
+            'denoise node (nodes[$i], nlmeans s=${node.strength}) '
+            'is a spatial filter the single-pass GPU shader cannot '
+            'reproduce; use the FFmpeg proxy preview for graphs '
+            'with denoise',
+          );
+        }
       case TextOverlayNode():
         unsupported.add(
           'text overlay (nodes[$i]) is not drawn by the GPU shader; '
@@ -588,38 +603,48 @@ List<double> applyColourStageRgb(
   ColourParams params,
 ) {
   if (params.isIdentity) return [r, g, b];
-  var y = 16.0 / 255.0 + (219.0 / 255.0) * (0.299 * r + 0.587 * g + 0.114 * b);
-  var cb = 128.0 / 255.0 +
-      (224.0 / 255.0) * (-0.168736 * r - 0.331264 * g + 0.5 * b);
-  var cr =
-      128.0 / 255.0 + (224.0 / 255.0) * (0.5 * r - 0.418688 * g - 0.081312 * b);
+  double clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
+  var rgb = [r, g, b];
+  // colorbalance brightness (additive, saturates at |b| = 0.7 in
+  // export; preview clamps the same way) then curves contrast.
   if (params.brightness != 0 || params.contrast != 1.0) {
-    y = (y - 128.0 / 255.0) * params.contrast +
-        127.0 / 255.0 +
-        params.brightness;
+    final shift = params.brightness.clamp(-0.7, 0.7);
+    rgb = [
+      for (final v in rgb)
+        clamp01(0.5 + (clamp01(v + shift) - 0.5) * params.contrast),
+    ];
   }
-  if (params.saturation != 1.0) {
-    cb = (cb - 128.0 / 255.0) * params.saturation + 127.0 / 255.0;
-    cr = (cr - 128.0 / 255.0) * params.saturation + 127.0 / 255.0;
-  }
-  if (!params.hueIsIdentity) {
+  // hue saturation + rotation on the BT.601 chroma vector.
+  final chromaScale = params.saturation * params.hueSaturation;
+  if (params.hueDegrees != 0 || chromaScale != 1.0) {
+    final y =
+        16.0 / 255.0 +
+        (219.0 / 255.0) * (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]);
+    var cb =
+        128.0 / 255.0 +
+        (224.0 / 255.0) *
+            (-0.168736 * rgb[0] - 0.331264 * rgb[1] + 0.5 * rgb[2]);
+    var cr =
+        128.0 / 255.0 +
+        (224.0 / 255.0) *
+            (0.5 * rgb[0] - 0.418688 * rgb[1] - 0.081312 * rgb[2]);
     final radians = params.hueDegrees * math.pi / 180.0;
     final c = math.cos(radians);
-    final s = math.sin(radians);
+    final sn = math.sin(radians);
     final u = cb - 128.0 / 255.0;
     final v = cr - 128.0 / 255.0;
-    cb = 128.0 / 255.0 + params.hueSaturation * (c * u - s * v);
-    cr = 128.0 / 255.0 + params.hueSaturation * (s * u + c * v);
+    cb = 128.0 / 255.0 + chromaScale * (c * u - sn * v);
+    cr = 128.0 / 255.0 + chromaScale * (sn * u + c * v);
+    final yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
+    final uu = (cb - 128.0 / 255.0) * (255.0 / 224.0);
+    final vv = (cr - 128.0 / 255.0) * (255.0 / 224.0);
+    rgb = [
+      clamp01(yy + 1.402 * vv),
+      clamp01(yy - 0.344136 * uu - 0.714136 * vv),
+      clamp01(yy + 1.772 * uu),
+    ];
   }
-  final yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
-  final uu = (cb - 128.0 / 255.0) * (255.0 / 224.0);
-  final vv = (cr - 128.0 / 255.0) * (255.0 / 224.0);
-  double clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
-  return [
-    clamp01(yy + 1.402 * vv),
-    clamp01(yy - 0.344136 * uu - 0.714136 * vv),
-    clamp01(yy + 1.772 * uu),
-  ];
+  return rgb;
 }
 
 /// An RGBA8888 frame (row-major, top-left origin).
@@ -636,8 +661,14 @@ class RgbaImage {
     }
   }
 
-  factory RgbaImage.solid(int width, int height, int r, int g, int b,
-      [int a = 255]) {
+  factory RgbaImage.solid(
+    int width,
+    int height,
+    int r,
+    int g,
+    int b, [
+    int a = 255,
+  ]) {
     final pixels = Uint8List(width * height * 4);
     for (var i = 0; i < pixels.length; i += 4) {
       pixels[i] = r;
@@ -765,8 +796,12 @@ RgbaImage renderCpuReference(
           seenPre++;
           continue;
         }
-        colour =
-            applyColourStageRgb(colour[0], colour[1], colour[2], stage.params);
+        colour = applyColourStageRgb(
+          colour[0],
+          colour[1],
+          colour[2],
+          stage.params,
+        );
       }
       assert(seenPre == program.preStageCount);
       final i = (py * targetWidth + px) * 4;

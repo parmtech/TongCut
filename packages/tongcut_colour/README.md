@@ -8,7 +8,8 @@ filter-argument builders only — no GPU preview code, no device code.
 **S12 colour**
 - `ColourAdjustment` — brightness / contrast / saturation / exposure /
   highlights / shadows / temperature / tint / sharpness / vignette /
-  grain / fade (sliders -100..100, grain/fade 0..100) → `eq`,
+  grain / fade (sliders -100..100, grain/fade 0..100) →
+  `colorbalance`+`curves`+`hue` (LGPL chain, J1),
   `exposure`, `colortemperature`, `colorbalance`, master `curves`
   (highlights/shadows/fade composed into one curve), `unsharp`,
   `vignette`, `noise`. Identity sliders emit nothing.
@@ -76,7 +77,7 @@ bash tool/ffmpeg_smoke.sh           # real ffmpeg, package-generated chains
 ```
 
 Smoke (ffmpeg 9.1, lavfi sources, outputs in `../../smoke/`):
-grade chain (exposure+eq+colortemperature+colorbalance+curves+
+grade chain (exposure+colorbalance+curves+hue+colortemperature+
 unsharp+vignette+noise+huesaturation+curves+colorbalance) on
 `testsrc2` with a green-screen `chromakey`+`despill` foreground
 composited over it; feathered circle mask (`geq`); `lut3d` with the

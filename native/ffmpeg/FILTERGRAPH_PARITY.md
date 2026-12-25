@@ -12,12 +12,13 @@ only by an inserted scale (and encoder), never by re-implemented effects.
   e.g. 540p) and cap fps if needed. Effect params are resolution-independent:
   crop/pad/overlay coordinates stored normalized (0–1) and multiplied by the
   current canvas size at build time; blur radius etc. scaled by proxy factor.
-- Effects mapping (IR → filter): crop→`crop`, colour→`eq`+`hue`/`curves`/`lut3d`,
+- Effects mapping (IR → filter): crop→`crop`, colour→`colorbalance`+`curves`+`hue`/`lut3d` (GPL `eq` absent, J1),
   transform→`scale,pad,rotate`, mask/chroma→`chromakey`+`overlay`,
   transition→`xfade` (video) + `acrossfade`, speed→`setpts`+`atempo`,
   volume/fade→`volume,afade`, text/subtitles→`subtitles`/`ass` (libass) or
   app-rendered overlay PNGs (preferred for exact font match), stabilization/
-  denoise→`hqdn3d`/`nlmeans` (vidstab is GPL — excluded; use app-side gyro/
+  blur→`gblur`, denoise→`nlmeans` (GPL `boxblur`/`hqdn3d` absent, J1;
+  vidstab is GPL — excluded; use app-side gyro/
   OpenCV-free alternative or accept weaker denoise, flag in feature matrix).
 - Colour management: decode to a working space explicitly (`scale` with
   in/out colour metadata, `format=yuv420p`/`yuv420p10le`), tag encoder output
@@ -32,7 +33,8 @@ only by an inserted scale (and encoder), never by re-implemented effects.
 
 ## GPU preview caveat
 If preview later moves to GPU shaders for speed, each shader must replicate the
-libavfilter formula (e.g. `eq` brightness/contrast/saturation math) and pass
+libavfilter formula (colorbalance brightness / curves contrast /
+  hue saturation math, J1) and pass
 golden-frame diff vs the filtergraph; until then, libavfilter preview is the
 parity reference. Do not ship a shader effect with no filtergraph equivalent.
 
@@ -40,7 +42,10 @@ parity reference. Do not ship a shader effect with no filtergraph equivalent.
 - Golden frames: fixed IR fixtures → export frame PNGs at t=0/mid/end per
   platform; PSNR/SSIM vs reference above threshold; preview frame vs downscaled
   export frame diff.
-- Smoke in this prep only proves `crop+eq` graph runs on system FFmpeg 9.1
-  (`smoke/SMOKE_LOG.txt`: 1280×720 testsrc2 → crop 960×540, eq b=0.05 c=1.10 s=1.20).
+- Historical smoke proved a `crop+eq` graph on system FFmpeg 9.1; `eq`
+  is GPL and absent from the LGPL build, so J1 replaced it (above).
+  J1 compositing (overlay/drawtext/amix) is covered by
+  `apps/tongcut/test/compositing_test.dart` (synthetic media,
+  ffprobe + pixel + audio-level checks).
 - Fuzz IR→graph builder for escaping (paths, text, lut filenames) — use
   filtergraph file / args array, never shell interpolation.
