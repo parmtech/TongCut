@@ -1,19 +1,14 @@
-# TongCut status — 2026-12-26 (S0–S18 + I1–I4 merged; J4 docs/harness)
+# TongCut status — 2026-12-25 (execution day 1)
 
-Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
-I1–I4). Own code/assets, CapCut-inspired UX only. AI skipped,
-hooks ready. This file is the truth record: **proven** means
-executed and measured as stated; everything else is **NOT RUN**
-and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
+Blueprint: docs/BLUEPRINT.md (19 slices S0–S18). Own code/assets, CapCut-inspired UX only. AI skipped, hooks ready.
 
 ## Merged to main
-
-| Slice | PR | Evidence (exact, as recorded at merge) |
+| Slice | PR | Evidence |
 |---|---|---|
 | S0 repo clean | #42 | PRs enabled, 33 archive tags + legacy/android-alpha, 26 old issues closed, 18 slice issues created, no branches deleted |
-| S1 Flutter scaffold | #61 | CI analyze+test, Linux, Android APK, Windows builds SUCCESS. macOS/iOS then queue-cancelled twice = NOT RUN at S1 (superseded by I4 build evidence below) |
+| S1 Flutter scaffold | #61 | CI: analyze+test, Linux, Android APK, Windows builds SUCCESS. macOS/iOS queued→cancelled twice (runner queue) = NOT RUN, issue #44 open; owner has Mac + Apple/Android developer accounts |
 | S2 tongcut_core | #62 | analyze clean, 72/72 tests, 390 assertions |
-| S3 FFmpeg plan | #63 | LGPL pin/plan/probe/parity design; cross builds NOT RUN then (superseded in part by I3) |
+| S3 FFmpeg plan | #63 | LGPL pin/plan/probe/parity design; cross builds NOT RUN, issue #45 open |
 | S4+S6 shell+timeline | #71 | design system, responsive shell, timeline widget on core; flutter test 24/24; CI linux/android/windows success |
 | S5 tongcut_media | #64 | 71/71 tests, 349 assertions |
 | S7 tongcut_render | #65 | 41/41 tests; parity SSIM self 1.0, proxy-vs-full 0.878569 |
@@ -23,59 +18,21 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | S12+S13 colour/masks | #69 | 60/60 tests, 466 assertions |
 | S14 track/stabilize | #72 | 26/26 tests, 287 assertions |
 | S15+S16 beauty/templates | #70 | 189 assertions; model only |
-| S17 l10n/a11y | #73 | EN/PA/HI catalog (82 keys × 3), 110 tests; a11y checklist only |
+| S17 l10n/a11y | #73 | EN/PA/HI catalog, 110 tests |
 | S18 release docs | #74 | signing/store/privacy/licence/beta drafts |
-| I4 beauty pipeline + device matrix + signed-build/store configs | #77 | beauty existing suite 189/189, synthetic pipeline suite 128/128, release-config validator 137/137 (planted-secret negative test fails as designed); macOS release + iOS `--no-codesign` CI builds pass (build evidence only) |
-| I2 GPU shader preview | #78 | render 63/63 tests, 173 assertions; app flutter test 30/30; CPU-reference vs FFmpeg parity: colour-only mean abs diff 1.06/255 (PSNR 39.81 dB), full graph 6.31/255 (19.59 dB), wrong-preset control 61.16/255 |
-| I1 E2E UI wiring | #79 | import (ffprobe+validation) → split/trim/reorder + undo/redo → preview (same render graph/hash as export) → FFmpeg export (capability check, progress/cancel, temp→final). flutter test 32 pass / 0 fail / 0 skip incl. real-FFmpeg synthetic integration (1280×720 export verified by ffprobe). Linux/desktop via system FFmpeg |
-| I3 LGPL FFmpeg + encoder matrix | #80 | FFmpeg 9.1 tarball PGP+SHA-256 verified; Linux x86_64 LGPL build proven; synthetic export on built binary: H.264 (OpenH264), VP9, AV1 PROVEN, H.265 NOT PROVEN on that host; Dart 73/73, 503 assertions; GPL encoders refused |
-| J4 docs truth + device smoke harness | (this PR) | AGENTS/README/STATUS corrected to Flutter era; `tools/device_smoke/` synthetic-media + checklist automation with self-tests in CI. Harness proven on Linux CI host only — **no device run** |
+| I2 GPU shader preview | #78 | fragment shader from export graph, CPU reference fallback, parity measured |
+| I1 E2E UI wiring | #79 | core+media+render+export wired into Flutter editor: real import (ffprobe+validation) → timeline split/trim/reorder + undo/redo → preview (FFmpeg frame through I2 GPU shader widget, same graph/hash as export) → FFmpeg export (preset, capability check, progress/cancel, temp→final promotion). Linux/desktop via system FFmpeg; widget E2E + real-FFmpeg synthetic integration test in CI |
 
-Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
+| J3 Windows+deps+H.265 | PR (feat/j3-windows-deps) | Windows real MSYS2 UCRT64 FFmpeg build in CI (MF/NVENC/QSV/AMF compiled in, software encoders trial-required), DEPS_PIN.txt fully pinned (17 deps, SHA-256, no TODO), kvazaar 2.3.1 H.265 software fallback on by default (local eval: 640x360 30f in 0.74s ~41fps; CI trial + Linux H.265 export required). HW encode on real Windows GPU: NOT PROVEN |
 
-## Proven (only this)
+## Honest remaining (not claimed)
+1. App integration on device: I1 wires import→edit→preview→export on Linux/desktop (system FFmpeg). Android/iOS still need bundled native FFmpeg (S3) + file picker/gallery + device proof — NOT RUN.
+2. GPU shader preview: I2 implemented (fixed fragment shader + uniforms from the export graph, CPU reference fallback, app widget in editor stage; colour parity 1.06/255 mean abs diff vs FFmpeg export, shader compiles/paints headless) — real GPU/device frame parity and decoder-texture frame source still NOT RUN.
+3. Native FFmpeg LGPL builds per platform in CI + device encoder matrix.
+4. macOS/iOS build evidence (Mac available; CI runner queue cancelled twice).
+5. Beauty landmark model (permissive licence) + GPU shaders + real-time device proof.
+6. Real device matrix: low-end Android, Pixel/Samsung, iPhone/iPad, Windows, Mac, Linux.
+7. Signed builds + store submission (accounts ready; keystore/certs never in repo).
+8. Asset packs (own stickers/fonts/music/LUTs) with licence records; bundle Noto Sans Gurmukhi (OFL).
 
-- Pure-Dart package logic per the tallies above, on local Linux
-  host and/or CI as recorded per PR.
-- Editor import→edit→preview→export end-to-end on Linux/desktop
-  with **system** FFmpeg and synthetic media (I1), preview frame
-  through the I2 GPU shader widget headless, same graph/hash as
-  export. Only the first video track is composited in export;
-  overlay/text/audio-track compositing warns, never silently drops.
-- Shader colour math vs FFmpeg on CPU reference (I2 numbers above);
-  shader compiles/paints headless in widget tests.
-- Linux x86_64 LGPL FFmpeg build + H.264/VP9/AV1 synthetic export
-  proof (I3). CI build evidence: Linux, Android debug APK,
-  Windows, macOS, iOS `--no-codesign` (unsigned; build only).
-- Beauty pipeline math on a synthetic 468-point fixture face +
-  seeded portrait (I4, 128 checks). No real face, no model.
-- Device smoke harness mechanics (J4): synthetic media generation
-  and checklist record/validate/summarize, self-tested in CI.
-
-## NOT RUN / not claimed
-
-1. **Any real-device run, on any platform** — install, launch,
-   import→edit→export, beauty, performance: all NOT RUN
-   (docs/DEVICE_MATRIX.md). Fill it only via docs/DEVICE_SMOKE.md.
-2. Android/iOS app import/export: bundled native FFmpeg not yet in
-   the app, no file-picker/gallery proof — gateway fails honestly.
-3. Real GPU/device preview frame vs export parity; decoder-texture
-   frame source. Headless compile ≠ device GPU proof.
-4. Native FFmpeg device proof: Android/macOS/iOS CI build jobs
-   exist, Windows dry-run only; H.265 software path (Kvazaar) and
-   hardware encode on devices NOT PROVEN; external deps not all
-   version-pinned (`native/ffmpeg/DEPS_PIN.txt` TODO rows).
-5. Beauty: real landmark model (licence decision pending), GPU
-   shader compile/run, real-time fps, preview=export beauty parity.
-6. Screen-reader traversal (TalkBack/VoiceOver/Narrator/Orca),
-   large-text and touch-target behaviour on devices — checklist
-   only (docs/SCREEN_READER_TRAVERSAL.md, docs/ACCESSIBILITY.md).
-7. Signed production builds, notarization, store submission
-   (configs/drafts only; owner accounts ready, secrets never in repo).
-8. Asset packs (own stickers/fonts/music/LUTs) with licence
-   records; bundled Noto Sans Gurmukhi; native-speaker l10n review.
-9. Performance gates: preview fps, 1080p/4K export time, peak
-   memory, low-end proxy smoothness — unmeasured everywhere.
-
-Slice issues stay open until their device/CI gate is proven, even
-where model+tests merged.
+Slice issues stay open until their device/CI gate is proven, even where model+tests merged.

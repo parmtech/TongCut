@@ -4,12 +4,14 @@
 # NVENC/QSV are opt-in: TC_LINUX_NVENC=1 (nv-codec-headers, MIT) /
 # TC_LINUX_QSV=1 (libvpl, MIT) -- headers must be in TC_DEPS_PREFIX.
 # Default deps assume distro -dev packages or a deps prefix with:
-#   opus lame vpx openh264 svtav1 dav1d ass webp zlib
+#   opus lame vpx openh264 svtav1 dav1d kvazaar ass webp zlib
+# kvazaar (BSD-3) is the H.265 software fallback, on by default since
+# J3; distro libkvazaar-dev or build-deps-pinned.sh prefix provides it.
 # Override with --deps "..." (empty string = native-only build).
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 tc_parse_args "$@"
-: "${TC_DEPS:=opus lame vpx openh264 svtav1 dav1d ass webp zlib}"
+: "${TC_DEPS:=opus lame vpx openh264 svtav1 dav1d kvazaar ass webp zlib}"
 
 flags=(--target-os=linux)
 # VAAPI: only when libva is actually available, else configure fails

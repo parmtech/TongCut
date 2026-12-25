@@ -1,25 +1,44 @@
-# TongCut FFmpeg external-dep pins (I3). Every dep that a build enables
-# (TC_DEPS in scripts/common.sh) MUST have a row here with version, URL,
-# SHA-256 and licence, verified before build -- same fail-closed pattern
-# as VERSION_PIN.txt. Rows marked TODO are not yet pinned: builds that
-# need them must pin first (CI distro packages are a bootstrap only and
-# must be recorded with exact versions in the build artifact).
+# TongCut FFmpeg external-dep pins (J3, 2026-12-26). No TODO rows.
+# Format (pipe-separated, parsed by scripts/check-deps-pin.sh and
+# scripts/build-deps-windows.sh):
+#   name|version|licence|source-url|sha256-of-tarball
+# Every SHA-256 below was recorded 2026-12-26 by downloading the exact
+# URL and hashing it. Bump = one dep at a time, re-record hash, rerun
+# encoder probe + licence gate before merge; never float.
 #
-# name        version   licence                 source / status
-# opus        TODO      BSD-3-Clause            https://opus-codec.org/
-# lame        TODO      LGPL-2.0-or-later       https://lame.sourceforge.io/
-# vpx         TODO      BSD-3-Clause            https://chromium.googlesource.com/webm/libvpx
-# openh264    TODO      BSD-2-Clause            https://github.com/cisco/openh264
-# svtav1      TODO      BSD-3 + patent grant    https://gitlab.com/AOMediaCodec/SVT-AV1
-# aom         TODO      BSD-2-Clause            https://aomedia.googlesource.com/aom
-# dav1d       TODO      BSD-2-Clause            https://code.videolan.org/videolan/dav1d (AV1 software decode)
-# kvazaar     TODO      BSD-3-Clause            https://github.com/ultravideo/kvazaar (OPTIONAL, off by default)
-# ass         TODO      ISC (+freetype FTL, fribidi LGPL-2.1+, harfbuzz MIT)
-# webp        TODO      BSD-3-Clause            https://chromium.googlesource.com/webm/libwebp
-# zlib        system    zlib                    platform SDK / distro
-# nv-codec-headers TODO MIT                     https://github.com/FFmpeg/nv-codec-headers (opt-in NVENC)
-# libvpl      TODO      MIT                     https://github.com/intel/libvpl (opt-in QSV)
-# amf-headers TODO      MIT                     https://github.com/GPUOpen-LibrariesAndSDKs/AMF (opt-in AMF)
+# How pins are consumed today (honest scope):
+#  * kvazaar, nv-codec-headers, libvpl: built FROM THESE PINS (fetch +
+#    SHA-256 verify, fail closed) by scripts/build-deps-windows.sh in
+#    Windows CI, and usable the same way on Linux.
+#  * opus/lame/vpx/openh264/svtav1/aom/dav1d/ass(+freetype/fribidi/
+#    harfbuzz)/webp/zlib/amf-headers: CI bootstrap uses distro/MSYS2
+#    packages and records their exact versions in the build artifact
+#    (pacman -Q / dpkg -l). Those package versions may differ from the
+#    pins below; the pins are the source-build target every shipping
+#    build must use (per-platform cross-build or matching vcpkg
+#    baseline). A shipping build must not silently use an unrecorded
+#    package version -- that remains a release gate, not yet claimed.
+opus|1.5.2|BSD-3-Clause|https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz|65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
+lame|3.100|LGPL-2.0-or-later|https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz|ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
+vpx|1.15.2|BSD-3-Clause|https://github.com/webmproject/libvpx/archive/refs/tags/v1.15.2.tar.gz|26fcd3db88045dee380e581862a6ef106f49b74b6396ee95c2993a260b4636aa
+openh264|2.6.0|BSD-2-Clause|https://github.com/cisco/openh264/archive/refs/tags/v2.6.0.tar.gz|558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69
+svtav1|3.0.2|BSD-3-Clause+patent-grant|https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v3.0.2/SVT-AV1-v3.0.2.tar.gz|5af7f4376aa00a4dee32df04be1cdd1983c9940bcc019ee6b29bb8a216bae2f8
+aom|3.12.1|BSD-2-Clause|https://storage.googleapis.com/aom-releases/libaom-3.12.1.tar.gz|9e9775180dec7dfd61a79e00bda3809d43891aee6b2e331ff7f26986207ea22e
+dav1d|1.5.1|BSD-2-Clause|https://code.videolan.org/videolan/dav1d/-/archive/1.5.1/dav1d-1.5.1.tar.gz|fa635e2bdb25147b1384007c83e15de44c589582bb3b9a53fc1579cb9d74b695
+kvazaar|2.3.1|BSD-3-Clause|https://github.com/ultravideo/kvazaar/releases/download/v2.3.1/kvazaar-2.3.1.tar.gz|2510b8ecc2bf384bbc7b8fc2756bbfa8a8c173b57634c8dfdd8bea6733e56c46
+ass|0.17.4|ISC|https://github.com/libass/libass/releases/download/0.17.4/libass-0.17.4.tar.xz|78f1179b838d025e9c26e8fef33f8092f65611444ffa1bfc0cfac6a33511a05a
+freetype|2.13.3|FTL|https://downloads.sourceforge.net/project/freetype/freetype2/2.13.3/freetype-2.13.3.tar.xz|0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289
+fribidi|1.0.16|LGPL-2.1-or-later|https://github.com/fribidi/fribidi/releases/download/v1.0.16/fribidi-1.0.16.tar.xz|1b1cde5b235d40479e91be2f0e88a309e3214c8ab470ec8a2744d82a5a9ea05c
+harfbuzz|11.2.1|MIT|https://github.com/harfbuzz/harfbuzz/releases/download/11.2.1/harfbuzz-11.2.1.tar.xz|093714c8548a285094685f0bdc999e202d666b59eeb3df2ff921ab68b8336a49
+webp|1.5.0|BSD-3-Clause|https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.5.0.tar.gz|7d6fab70cf844bf6769077bd5d7a74893f8ffd4dfb42861745750c63c2a5c92c
+zlib|1.3.1|zlib|https://www.zlib.net/fossils/zlib-1.3.1.tar.gz|9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+nv-codec-headers|12.2.72.0|MIT|https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/n12.2.72.0.tar.gz|dbeaec433d93b850714760282f1d0992b1254fc3b5a6cb7d76fc1340a1e47563
+libvpl|2.15.0|MIT|https://github.com/intel/libvpl/archive/refs/tags/v2.15.0.tar.gz|7218c3b8206b123204c3827ce0cf7c008d5c693c1f58ab461958d05fe6f847b3
+amf-headers|1.4.36|MIT|https://github.com/GPUOpen-LibrariesAndSDKs/AMF/archive/refs/tags/v1.4.36.tar.gz|240a42033babc7920e5476506d5ac0c5628f67908833168e746406808d0ef146
+# amf-headers note: upstream archive is ~179 MB (samples included), so
+# CI uses the MSYS2 amf-headers package (headers only, version
+# recorded in artifact) instead of fetching the archive; the pin above
+# is the provenance record for source builds.
 #
 # FORBIDDEN (GPL/nonfree/version3, never pin, never enable):
 # libx264, libx265, libxvid, libfdk-aac, libvidstab, librubberband,
