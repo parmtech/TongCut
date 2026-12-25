@@ -111,10 +111,12 @@ tc_common_flags() {
     --enable-encoder=aac,flac,alac,pcm_s16le,png,mjpeg,gif,srt,ass,movtext,webvtt
     # Filters used by the timeline/render IR (expand only with tests).
     # NOTE: eq, boxblur and hqdn3d are GPL filters in FFmpeg and are
-    # therefore absent from this build -- use colorbalance/curves/lut3d
-    # (eq), gblur (boxblur), nlmeans (hqdn3d). Render code must not
-    # emit the GPL filter names.
-    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,fade,hue,curves,lut3d,colorbalance,chromakey,gblur,unsharp,vignette,zoompan,tblend,volume,amix,amerge,afade,aresample,aformat,anull,null,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse
+    # therefore absent from this build -- use lutyuv (eq: brightness/
+    # contrast/saturation, matching the preview shader math),
+    # gblur (boxblur), nlmeans (hqdn3d). Render code must not emit
+    # the GPL filter names; color/anullsrc are in the main list
+    # because export gap segments need them in shipped builds.
+    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,fade,hue,curves,lut,lutrgb,lutyuv,lut3d,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,color,anullsrc,volume,amix,amerge,afade,aresample,aformat,anull,null,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse
     --enable-swscale --enable-swresample --enable-avfilter
     --enable-avcodec --enable-avformat --enable-avutil
   )
@@ -122,7 +124,7 @@ tc_common_flags() {
     # lavfi indev needs avdevice; shipped builds keep it disabled.
     TC_COMMON_FLAGS+=(--enable-ffmpeg --enable-ffprobe --enable-avdevice
                       --enable-indev=lavfi --enable-demuxer=lavfi
-                      --enable-filter=testsrc2,sine,color,anullsrc,aevalsrc
+                      --enable-filter=testsrc2,sine,aevalsrc
                       --enable-decoder=wrapped_avframe --enable-encoder=wrapped_avframe)
   else
     TC_COMMON_FLAGS+=(--disable-programs)
@@ -134,7 +136,7 @@ tc_common_flags() {
 # list extra CONFIG_* names (platform HW encoders).
 tc_assert_components() {
   local build="$1" cfg fail=0
-  local -a expect=(CONFIG_SCALE_FILTER CONFIG_CROP_FILTER CONFIG_XFADE_FILTER CONFIG_OVERLAY_FILTER)
+  local -a expect=(CONFIG_SCALE_FILTER CONFIG_CROP_FILTER CONFIG_XFADE_FILTER CONFIG_OVERLAY_FILTER CONFIG_LUTYUV_FILTER CONFIG_COLORCHANNELMIXER_FILTER CONFIG_COLOR_FILTER CONFIG_ANULLSRC_FILTER)
   local dep
   for dep in ${TC_DEPS:-}; do
     case "$dep" in

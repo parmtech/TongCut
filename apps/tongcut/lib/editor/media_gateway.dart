@@ -92,13 +92,30 @@ class MediaGatewayException implements Exception {
 /// shared libraries are the ones loaded.
 class ProcessMediaGateway implements MediaGateway {
   ProcessMediaGateway({
-    this.ffmpeg = 'ffmpeg',
-    this.ffprobe = 'ffprobe',
+    String? ffmpeg,
+    String? ffprobe,
     this.environment,
-    this.sampleVideoEncoder = 'libx264',
+    String? sampleVideoEncoder,
     this.exportVideoEncoder,
-    this.sourceLabel = 'system FFmpeg',
-  });
+    String? sourceLabel,
+  }) : ffmpeg = ffmpeg ?? Platform.environment['TONGCUT_FFMPEG'] ?? 'ffmpeg',
+       ffprobe =
+           ffprobe ?? Platform.environment['TONGCUT_FFPROBE'] ?? 'ffprobe',
+       // A pinned/bundled FFmpeg (TONGCUT_FFMPEG set, e.g. CI's LGPL
+       // build) has no GPL libx264; sample generation must use the
+       // LGPL-clean encoder there. Plain system FFmpeg keeps the
+       // historical desktop behaviour.
+       sampleVideoEncoder =
+           sampleVideoEncoder ??
+           Platform.environment['TONGCUT_SAMPLE_ENCODER'] ??
+           (Platform.environment.containsKey('TONGCUT_FFMPEG')
+               ? 'libopenh264'
+               : 'libx264'),
+       sourceLabel =
+           sourceLabel ??
+           (Platform.environment.containsKey('TONGCUT_FFMPEG')
+               ? 'pinned FFmpeg (TONGCUT_FFMPEG)'
+               : 'system FFmpeg');
 
   final String ffmpeg;
   final String ffprobe;
@@ -173,8 +190,11 @@ class ProcessMediaGateway implements MediaGateway {
           '1',
           '-vf',
           'scale=$maxWidth:-2',
+          // image2, not image2pipe: the pinned LGPL build's muxer
+          // allowlist has image2 only, and image2 to a pipe works
+          // on system FFmpeg too.
           '-f',
-          'image2pipe',
+          'image2',
           '-vcodec',
           'png',
           '-',

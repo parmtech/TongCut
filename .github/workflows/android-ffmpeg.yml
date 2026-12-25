@@ -72,12 +72,16 @@ jobs:
         working-directory: apps/tongcut/android
         env:
           TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: |
+          ./gradlew --no-daemon :app:testDebugUnitTest 2>&1 | tee /tmp/gradle-test.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|e: file|FAILURE|What went wrong|FAILED|AssertionError|expected' /tmp/gradle-test.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - name: Build arm64 release APK (debug-signed fallback, not for store)
         working-directory: apps/tongcut
         env:
           TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
-        run: flutter build apk --release --target-platform android-arm64
+        run: |
+          flutter build apk --release --target-platform android-arm64 2>&1 | tee /tmp/flutter-apk.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|e: file|FAILURE|What went wrong|FAILED' /tmp/flutter-apk.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - name: Verify APK packaging (jniLibs + licence assets)
         run: |
           APK=apps/tongcut/build/app/outputs/flutter-apk/app-release.apk
@@ -157,7 +161,9 @@ jobs:
         env:
           TONGCUT_ABIS: x86_64
           TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
-        run: flutter build apk --debug --target-platform android-x64
+        run: |
+          flutter build apk --debug --target-platform android-x64 2>&1 | tee /tmp/flutter-apk.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|e: file|FAILURE|What went wrong|FAILED' /tmp/flutter-apk.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - name: Emulator smoke + instrumented bridge tests
         uses: reactivecircus/android-emulator-runner@v2
         env:

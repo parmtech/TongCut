@@ -232,7 +232,9 @@ void main() {
       // Preview graph hash == export graph hash for the same clip.
       expect(plan.graphHashes.first, descriptor.graphHash);
       expect(plan.args.join(' '), contains('concat=n=2:v=1:a=1'));
-      expect(plan.args.join(' '), contains('eq='));
+      // LGPL build has no GPL eq filter; colour compiles to lutyuv.
+      expect(plan.args.join(' '), contains('lutyuv='));
+      expect(plan.args.join(' '), isNot(contains('eq=')));
 
       // Export through the dialog; file is promoted from .part.
       final outPath = '${tempDir.path}/exported.mp4';

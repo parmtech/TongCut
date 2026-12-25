@@ -1,10 +1,10 @@
 name: flutter-ci
 on:
   pull_request:
-    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', '.github/workflows/flutter-ci.yml']
+    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', 'native/ffmpeg/**', '.github/workflows/flutter-ci.yml']
   push:
     branches: [main]
-    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', '.github/workflows/flutter-ci.yml']
+    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', 'native/ffmpeg/**', '.github/workflows/flutter-ci.yml']
 jobs:
   analyze-test:
     runs-on: ubuntu-latest
@@ -13,8 +13,26 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - run: flutter --version
-      # Real-FFmpeg integration test (I1) needs ffmpeg/ffprobe.
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # Real-FFmpeg integration test (I1) runs against TongCut's own
+      # pinned LGPL FFmpeg build, not the distro ffmpeg: the distro
+      # build has no libopenh264 (the LGPL-clean H.264 encoder export
+      # selects since I3), so the integration export cannot pass
+      # against it. Same build recipe as ffmpeg-ci linux-lgpl-build.
+      - name: Build pinned LGPL FFmpeg for integration test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm pkg-config libopus-dev \
+            libmp3lame-dev libvpx-dev libopenh264-dev libsvtav1enc-dev \
+            libdav1d-dev libass-dev libfreetype-dev libfribidi-dev \
+            libharfbuzz-dev libwebp-dev libva-dev libdrm-dev
+          native/ffmpeg/scripts/fetch-verify.sh
+          native/ffmpeg/scripts/build-linux.sh --with-programs \
+            --prefix "$PWD/third_party/prefix/linux" \
+            --build-dir "$PWD/third_party/build/linux"
+          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/linux
+          echo "TONGCUT_FFMPEG=$PWD/third_party/prefix/linux/bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "TONGCUT_FFPROBE=$PWD/third_party/prefix/linux/bin/ffprobe" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$PWD/third_party/prefix/linux/lib" >> "$GITHUB_ENV"
       - working-directory: apps/tongcut
         run: flutter pub get
       - working-directory: apps/tongcut
@@ -45,7 +63,9 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
-        run: flutter build apk --debug
+        run: |
+          flutter build apk --debug 2>&1 | tee /tmp/flutter-apk.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|e: file|FAILURE|What went wrong|FAILED' /tmp/flutter-apk.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
   build-windows:
     runs-on: windows-latest
     steps:

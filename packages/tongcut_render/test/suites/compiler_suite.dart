@@ -10,8 +10,8 @@ void registerCompilerSuite(Harness h) {
       'trim',
       'setpts',
       'crop',
-      'eq', // vivid preset @0.8
-      'eq', // manual EQ
+      'lutyuv', // vivid preset @0.8 (LGPL; eq is GPL)
+      'lutyuv', // manual EQ
       'scale',
       'format',
       'rotate',
@@ -59,7 +59,7 @@ void registerCompilerSuite(Harness h) {
     h.expectEq(preset.filterComplex, manual.filterComplex);
   });
 
-  h.test('warm preset emits eq + hue; identity nodes emit nothing', () {
+  h.test('warm preset emits lutyuv + hue; identity nodes emit nothing', () {
     final warm = compileGraph(
       RenderGraph(
         source: bareGraph().source,
@@ -68,6 +68,8 @@ void registerCompilerSuite(Harness h) {
       ),
       const RenderTarget(640, 360),
     );
+    h.expectTrue(warm.filterComplex.contains('lutyuv='));
+    h.expectFalse(warm.filterComplex.contains('eq='));
     h.expectTrue(warm.filterComplex.contains('hue=h=-10:s=1.05'));
 
     final identity = compileGraph(
@@ -82,7 +84,7 @@ void registerCompilerSuite(Harness h) {
       ),
       const RenderTarget(640, 360),
     );
-    h.expectFalse(identity.filterComplex.contains('eq='));
+    h.expectFalse(identity.filterComplex.contains('lutyuv='));
     h.expectFalse(identity.filterComplex.contains('hue='));
     h.expectFalse(identity.filterComplex.contains('volume='));
   });

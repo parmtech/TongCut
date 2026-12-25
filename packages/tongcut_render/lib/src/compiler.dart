@@ -185,11 +185,26 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
 
   void applyColour(ColourParams params) {
     if (!params.eqIsIdentity) {
-      video.add(
-        'eq=brightness=${formatFilterNumber(params.brightness)}'
-        ':contrast=${formatFilterNumber(params.contrast)}'
-        ':saturation=${formatFilterNumber(params.saturation)}',
-      );
+      // lutyuv, NOT eq: eq is a GPL filter and is absent from
+      // TongCut's LGPL FFmpeg build (native/ffmpeg/scripts/common.sh
+      // allowlists lutyuv instead). The expressions are the exact
+      // math the GPU preview shader implements
+      // (shader_preview.dart): luma contrast around 128 with
+      // brightness as an additive offset, chroma saturation around
+      // 128 -- so preview and export stay in parity by construction.
+      final parts = <String>[];
+      if (params.brightness != 0 || params.contrast != 1.0) {
+        parts.add(
+          "y='clip((val-128)*${formatFilterNumber(params.contrast)}"
+          "+127+${formatFilterNumber(params.brightness)}*255,0,255)'",
+        );
+      }
+      if (params.saturation != 1.0) {
+        final sat = formatFilterNumber(params.saturation);
+        parts.add("u='clip((val-128)*$sat+127,0,255)'");
+        parts.add("v='clip((val-128)*$sat+127,0,255)'");
+      }
+      video.add('lutyuv=${parts.join(':')}');
     }
     if (!params.hueIsIdentity) {
       video.add(
