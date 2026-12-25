@@ -147,6 +147,9 @@ autotools_build() { # $1=name, rest = configure options
   make -C "$BUILDS/$name" install
 }
 
+# Threads cache seeds: Android pthread lives in libc, but CMake's
+# FindThreads probe fails under the NDK toolchain (kvazaar), so
+# declare the (true) result instead of probing.
 cmake_build() { # $1=name, rest = -D options
   local name="$1"; shift
   rm -rf "$BUILDS/$name"
@@ -160,6 +163,8 @@ cmake_build() { # $1=name, rest = -D options
     -DCMAKE_SHARED_LINKER_FLAGS="$PAGE -L$PREFIX/lib" \
     -DCMAKE_EXE_LINKER_FLAGS="$PAGE -L$PREFIX/lib" \
     -DCMAKE_FIND_ROOT_PATH="$PREFIX" \
+    -DCMAKE_THREAD_LIBS_INIT="" -DCMAKE_HAVE_THREADS_LIBRARY=TRUE \
+    -DCMAKE_USE_PTHREADS_INIT=TRUE -DCMAKE_USE_WIN32_THREADS_INIT=FALSE \
     "$@"
   cmake --build "$BUILDS/$name" -j "$JOBS"
   cmake --install "$BUILDS/$name"
