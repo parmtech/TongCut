@@ -24,7 +24,10 @@ export TC_EXPECT_CONFIG="CONFIG_H264_MF_ENCODER CONFIG_HEVC_MF_ENCODER"
 for d in /ucrt64/lib/pkgconfig /mingw64/lib/pkgconfig; do
   [[ -d "$d" ]] && export PKG_CONFIG_PATH="$d:${PKG_CONFIG_PATH:-}"
 done
+# Native w32threads instead of pthreads: no winpthread DLL to ship,
+# and UCRT64 pthreads detection fails in FFmpeg configure (J3 CI).
 flags=(--target-os=mingw32 --arch=x86_64
+       --disable-pthreads --enable-w32threads
        --enable-mediafoundation --enable-d3d11va
        --enable-encoder=h264_mf,hevc_mf,av1_mf)
 if [[ "${TC_WIN_TOOLCHAIN:-mingw}" == "msvc" ]]; then

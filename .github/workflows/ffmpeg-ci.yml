@@ -177,7 +177,6 @@ jobs:
           install: >-
             make curl gnupg tar xz
             mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-libwinpthread
             mingw-w64-ucrt-x86_64-nasm
             mingw-w64-ucrt-x86_64-yasm
             mingw-w64-ucrt-x86_64-pkgconf
