@@ -1,4 +1,4 @@
-# TongCut — Beauty Pipeline (I4 wiring)
+# TongCut — Beauty Pipeline (I4 wiring + K3 UI)
 
 Deterministic landmark/shader beauty. **No AI generation, no cloud, no
 model bundled.** AI features remain skipped with hooks only (blueprint
@@ -32,6 +32,33 @@ model bundled.** AI features remain skipped with hooks only (blueprint
 - **`SyntheticLandmarkProvider`** — `FaceLandmarkProvider` returning
   the fixture, so UI/preview wiring can be built and tested today.
 
+## Editor UI wiring (K3)
+
+The Beauty tool in the editor opens `BeautyPanel`
+(`apps/tongcut/lib/beauty/`): own presets, per-category strength
+sliders (all 28 parameters), makeup/hair colour swatches (own
+palette), before/after hold-original + split divider, and a
+CPU-reference preview (`BeautyPipeline.applyCpu` on the synthetic
+fixture face, BMP-encoded synchronously per slider tick).
+
+Honest scope, stated in the panel: **no landmark model is bundled
+yet**, so the preview is labelled synthetic — it is not the user's
+clip — and beauty is **not applied in export**. Settings commit
+per clip as one undoable command, stored JSON-safe in clip
+properties (`beauty` key, round-trips the project format), so they
+apply unchanged once a model is approved. The export planner warns
+per clip that beauty is saved but not applied; nothing is silently
+dropped. Body-reshape sliders save values but the CPU reference
+does not apply them (needs a body-landmark model) — the panel says
+so when they are active.
+
+Model decision: `docs/BEAUTY_MODEL_LICENCES.md` evaluates
+code+weights licences; MediaPipe Face Landmarker (Apache-2.0 code
+and weights, 478 points, official Flutter package for all five
+platforms) is recommended, pending owner approval. dlib 68-point
+and InsightFace weights are non-commercial; face-api.js and OpenCV
+LBF weights licences are unclear — none of those may be bundled.
+
 ## Tests (synthetic faces/fixtures)
 
 `packages/tongcut_beauty/test/run_pipeline_tests.dart` — 128 checks:
@@ -45,11 +72,13 @@ scan of `lib/`.
 
 ## NOT RUN / not claimed
 
-- Real face detection / landmark inference — **no model chosen**.
-  Decision still needed: permissively licensed (Apache-2.0/MIT class)
-  468-point model whose *weights* licence allows commercial
-  redistribution in-app; then fill `LandmarkTopology` from its
-  documented topology and implement the provider per platform.
+- Real face detection / landmark inference — **no model bundled**.
+  K3 licence evaluation (`docs/BEAUTY_MODEL_LICENCES.md`)
+  recommends MediaPipe Face Landmarker (Apache-2.0 code+weights,
+  478 points); owner approval still needed for bundling, the
+  478-point topology change, and Android API 28+ / macOS 14+
+  Apple-Silicon beauty floors. Then fill `LandmarkTopology` from
+  its documented topology and implement the provider.
 - GPU shader compile/run on any device — shader text is
   contract-tested only. Preview=export parity for beauty: NOT RUN.
 - Real-time performance (fps/thermals) on any phone: NOT RUN
