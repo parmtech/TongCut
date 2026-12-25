@@ -1,0 +1,38 @@
+ V....D libaom-av1           libaom AV1 (codec av1)
+ V....D librav1e             librav1e AV1 (codec av1)
+ V..... libsvtav1            SVT-AV1(Scalable Video Technology for AV1) encoder (codec av1)
+ V....D av1_nvenc            NVIDIA NVENC av1 encoder (codec av1)
+ V..... av1_qsv              AV1 (Intel Quick Sync Video acceleration) (codec av1)
+ V....D av1_vaapi            AV1 (VAAPI) (codec av1)
+ V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)
+ V....D libx264rgb           libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 RGB (codec h264)
+ V....D h264_nvenc           NVIDIA NVENC H.264 encoder (codec h264)
+ V..... h264_qsv             H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (Intel Quick Sync Video acceleration) (codec h264)
+ V..... h264_v4l2m2m         V4L2 mem2mem H.264 encoder wrapper (codec h264)
+ V....D h264_vaapi           H.264/AVC (VAAPI) (codec h264)
+ V....D libx265              libx265 H.265 / HEVC (codec hevc)
+ V....D hevc_nvenc           NVIDIA NVENC hevc encoder (codec hevc)
+ V..... hevc_qsv             HEVC (Intel Quick Sync Video acceleration) (codec hevc)
+ V..... hevc_v4l2m2m         V4L2 mem2mem HEVC encoder wrapper (codec hevc)
+ V....D hevc_vaapi           H.265/HEVC (VAAPI) (codec hevc)
+ V....D libvpx-vp9           libvpx VP9 (codec vp9)
+ V....D vp9_vaapi            VP9 (VAAPI) (codec vp9)
+ V..... vp9_qsv              VP9 video (Intel Quick Sync Video acceleration) (codec vp9)
+ A....D aac                  AAC (Advanced Audio Coding)
+ A....D wmav1                Windows Media Audio 1
+ABSENT h264_videotoolbox
+ABSENT hevc_videotoolbox
+ABSENT h264_mediacodec
+ABSENT hevc_mediacodec
+ABSENT h264_mf
+ABSENT hevc_mf
+FAIL trial-encode h264_nvenc (see /tmp/probe-h264_nvenc.log)
+FAIL trial-encode hevc_nvenc (see /tmp/probe-hevc_nvenc.log)
+FAIL trial-encode h264_qsv (see /tmp/probe-h264_qsv.log)
+FAIL trial-encode hevc_qsv (see /tmp/probe-hevc_qsv.log)
+FAIL trial-encode h264_vaapi (see /tmp/probe-h264_vaapi.log)
+FAIL trial-encode hevc_vaapi (see /tmp/probe-hevc_vaapi.log)
+ABSENT h264_amf
+ABSENT hevc_amf
+ABSENT libopenh264
+ABSENT libkvazaar

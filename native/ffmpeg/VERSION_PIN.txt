@@ -1,0 +1,15 @@
+# TongCut FFmpeg pin — FAIL-CLOSED. Do not build until SHA256 is filled from official source.
+FFMPEG_VERSION=9.1
+FFMPEG_TARBALL=ffmpeg-9.1.tar.xz
+FFMPEG_URL=https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+FFMPEG_SIG_URL=https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc
+# TODO(CI owner, first fetch): record SHA-256 computed AFTER PGP verification of the
+# official tarball, in a reviewed commit. Placeholder intentionally breaks fetch-verify.sh.
+FFMPEG_SHA256=REPLACE_WITH_OFFICIAL_SHA256_AFTER_PGP_VERIFY
+# FFmpeg release signing: import https://ffmpeg.org/ffmpeg-devel.asc, verify .asc,
+# and (per ffmpeg.org download page) signed git tags / PQ signatures where applicable.
+# Pin rationale: 9.1 "Gauss" (2026-11-20) is latest stable at prep time (2026-12-25)
+# and matches local system ffmpeg 9.1 used for smoke (libavcodec 63.24.100,
+# libavfilter 12.8.100) — smoke filter names therefore match the pinned release.
+# Bump policy: one version at a time, full encoder-probe + golden-frame + licence
+# re-audit (configure --help / LICENSE diff) before merge; never float on master.
