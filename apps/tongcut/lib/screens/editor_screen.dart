@@ -47,13 +47,13 @@ String _ratioLabel(core.CanvasSettings canvas) => switch (canvas.ratio) {
   _ => '9:16',
 };
 
-/// Editor (I1 end-to-end, J2 Android): real import (ffprobe +
+/// Editor (I1 end-to-end, J2 Android, K1 iOS): real import (ffprobe +
 /// validation) → timeline edit (split/trim/reorder, undo/redo) →
 /// preview frame + render-graph descriptor → export (preset +
 /// capability check + FFmpeg encode with progress/cancel).
-/// Desktop uses system FFmpeg + path import; Android uses the
-/// bundled LGPL FFmpeg, the system gallery/file picker for import,
-/// and publishes finished exports to Movies/TongCut in the gallery.
+/// Desktop uses system FFmpeg + path import; Android/iOS use the
+/// bundled LGPL FFmpeg, the system gallery/Photos/file picker for
+/// import, and publish finished exports to the gallery/Photos.
 class EditorScreen extends StatefulWidget {
   const EditorScreen({super.key, this.controller});
 
@@ -99,7 +99,7 @@ class _EditorScreenState extends State<EditorScreen> {
           children: [
             FilledButton.icon(
               key: const Key('import-gallery'),
-              // Android system gallery (photo picker). Disabled where
+              // System gallery/Photos picker. Disabled where
               // the native bridge does not exist yet — honest, not a
               // dead button that pretends.
               onPressed: _controller.canPickMedia
@@ -120,7 +120,7 @@ class _EditorScreenState extends State<EditorScreen> {
             if (!_controller.canPickMedia) ...[
               const SizedBox(height: TcSpacing.sm),
               const Text(
-                'Gallery/Files picker is Android-only in this build; '
+                'Gallery/Files picker is not available on this platform; '
                 'enter a path below.',
                 style: TcType.caption,
               ),
@@ -177,7 +177,7 @@ class _EditorScreenState extends State<EditorScreen> {
             children: [
               if (_controller.canPublishToGallery)
                 const Text(
-                  'Saved to Movies/TongCut in your gallery when the '
+                  'Saved to your gallery/Photos when the '
                   'export completes.',
                   key: Key('export-gallery-note'),
                   style: TcType.body,

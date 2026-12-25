@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:tongcut_export/tongcut_export.dart';
 
 import 'media_gateway.dart';
+import 'native_media_bridge.dart';
 
 /// Android native bridge (J2): bundled FFmpeg paths, system file
 /// picker / gallery import, and MediaStore export publishing.
@@ -17,7 +18,7 @@ import 'media_gateway.dart';
 ///    no scoped-storage permission is ever requested.
 ///  * `publishExport` {path, displayName} returns String content URI (or
 ///    file path on API < 29) of the copy placed in Movies/TongCut.
-class AndroidNativeBridge {
+class AndroidNativeBridge implements NativeMediaBridge {
   AndroidNativeBridge([MethodChannel? channel])
     : _channel = channel ?? const MethodChannel(channelName);
 
@@ -39,6 +40,7 @@ class AndroidNativeBridge {
   /// Opens the gallery (photo picker / visual media) or the system
   /// file picker and returns app-private copies of the chosen media.
   /// An empty list means the user cancelled — not an error.
+  @override
   Future<List<String>> pickMedia({required bool gallery}) async {
     final raw = await _channel.invokeListMethod<String>('pickMedia', {
       'gallery': gallery,
@@ -46,9 +48,16 @@ class AndroidNativeBridge {
     return raw ?? const [];
   }
 
+  @override
+  Future<String> importsDir() async => (await nativePaths()).importsDir;
+
+  @override
+  Future<String> exportsDir() async => (await nativePaths()).exportsDir;
+
   /// Copies a finished export at [path] into the public gallery
   /// (Movies/TongCut via MediaStore on API 29+, app-specific Movies
   /// folder before that). Returns the gallery URI/path.
+  @override
   Future<String> publishExport(String path, String displayName) async {
     final uri = await _channel.invokeMethod<String>('publishExport', {
       'path': path,

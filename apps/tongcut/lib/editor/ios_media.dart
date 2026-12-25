@@ -1,0 +1,416 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:tongcut_export/tongcut_export.dart';
+
+import 'media_gateway.dart';
+import 'native_media_bridge.dart';
+
+/// iOS native bridge (K1): bundled LGPL FFmpeg execution, Photos
+/// picker import, Files picker import, and Photos export save.
+///
+/// iOS cannot spawn a bundled executable (no process execution from
+/// the app bundle, and App Store rules forbid it), so FFmpeg runs
+/// **in-process**: the pinned LGPL libraries are staged as dynamic
+/// frameworks/XCFrameworks (native/ffmpeg/scripts/stage-ios.sh) and
+/// the FFmpeg/ffprobe command-line front-ends are linked into
+/// `TongCutFFmpeg.framework` with their `main` symbols renamed. The
+/// Swift side (`IosMediaBridge.swift` + `TongCutFFmpegRunner.swift`)
+/// dlopens that framework and calls it on a serial queue, capturing
+/// stdout/stderr through pipes. There is deliberately no fallback
+/// to a system `ffmpeg` — iOS has none.
+///
+/// Channel contract (`au.parmtech.tongcut/native_media`, same name
+/// as Android; the native side is per-platform):
+///  * `nativePaths` -> {documentsDir, cacheDir, importsDir,
+///    exportsDir, bundledFfmpeg: bool}
+///  * `runFfmpeg` / `runFfprobe` {id, args} ->
+///    {exitCode, stdout: Uint8List, stderr: String}. Progress is
+///    reported back as channel calls `ffmpegProgress`
+///    {id, outTimeMs} parsed from `-progress pipe:1` output.
+///  * `cancelFfmpeg` {id} — interrupts the running encode.
+///  * `pickMedia` {gallery: bool} -> app-private file paths the
+///    picked Photos/Files media was copied to (empty = cancelled).
+///    PHPicker runs out-of-process, so no Photos read permission is
+///    requested for import.
+///  * `publishExport` {path, displayName} -> Photos local
+///    identifier of the saved video (add-only Photos permission).
+class IosNativeBridge implements NativeMediaBridge {
+  IosNativeBridge([MethodChannel? channel])
+    : _channel = channel ?? const MethodChannel(channelName) {
+    _channel.setMethodCallHandler(_onNativeCall);
+  }
+
+  static const String channelName = 'au.parmtech.tongcut/native_media';
+
+  final MethodChannel _channel;
+  final Map<String, void Function(int outTimeMs)> _progressHandlers = {};
+
+  Future<Object?> _onNativeCall(MethodCall call) async {
+    if (call.method == 'ffmpegProgress') {
+      final args = call.arguments as Map<Object?, Object?>;
+      final id = args['id'] as String?;
+      final outTimeMs = (args['outTimeMs'] as num?)?.toInt();
+      if (id != null && outTimeMs != null) {
+        _progressHandlers[id]?.call(outTimeMs);
+      }
+    }
+    return null;
+  }
+
+  Future<IosNativePaths> nativePaths() async {
+    final raw = await _channel.invokeMapMethod<String, Object?>('nativePaths');
+    if (raw == null) {
+      throw MediaGatewayException(
+        'iOS native bridge returned no paths; bundled FFmpeg '
+        'cannot be located.',
+      );
+    }
+    return IosNativePaths.fromMap(raw);
+  }
+
+  @override
+  Future<List<String>> pickMedia({required bool gallery}) async {
+    final raw = await _channel.invokeListMethod<String>('pickMedia', {
+      'gallery': gallery,
+    });
+    return raw ?? const [];
+  }
+
+  @override
+  Future<String> publishExport(String path, String displayName) async {
+    final id = await _channel.invokeMethod<String>('publishExport', {
+      'path': path,
+      'displayName': displayName,
+    });
+    if (id == null || id.isEmpty) {
+      throw MediaGatewayException(
+        'Export finished but saving to Photos returned no identifier.',
+      );
+    }
+    return id;
+  }
+
+  @override
+  Future<String> importsDir() async => (await nativePaths()).importsDir;
+
+  @override
+  Future<String> exportsDir() async => (await nativePaths()).exportsDir;
+
+  /// Runs the bundled in-process FFmpeg ([ffprobe] selects the
+  /// ffprobe front-end) with [args] excluding the program name.
+  /// [onProgressMs] receives `-progress` out_time values in
+  /// milliseconds (the FFmpeg progress unit is microseconds despite
+  /// the `out_time_ms` name; the native side forwards the raw
+  /// number and the gateway converts).
+  Future<IosFfmpegResult> runFfmpeg(
+    String id,
+    List<String> args, {
+    bool ffprobe = false,
+    void Function(int outTimeUs)? onProgressUs,
+  }) async {
+    if (onProgressUs != null) _progressHandlers[id] = onProgressUs;
+    try {
+      final raw = await _channel.invokeMapMethod<String, Object?>(
+        ffprobe ? 'runFfprobe' : 'runFfmpeg',
+        {'id': id, 'args': args},
+      );
+      if (raw == null) {
+        throw MediaGatewayException(
+          'iOS native bridge returned no result for '
+          '${ffprobe ? 'ffprobe' : 'ffmpeg'}.',
+        );
+      }
+      return IosFfmpegResult.fromMap(raw);
+    } on PlatformException catch (e) {
+      throw MediaGatewayException(
+        'Bundled FFmpeg could not run on iOS: ${e.message ?? e.code}',
+        e.details?.toString(),
+      );
+    } finally {
+      _progressHandlers.remove(id);
+    }
+  }
+
+  Future<void> cancelFfmpeg(String id) async {
+    try {
+      await _channel.invokeMethod<void>('cancelFfmpeg', {'id': id});
+    } on PlatformException {
+      // Cancelling a finished/unknown run is not an error.
+    }
+  }
+}
+
+/// Paths the iOS side reports for this install.
+class IosNativePaths {
+  const IosNativePaths({
+    required this.documentsDir,
+    required this.cacheDir,
+    required this.importsDir,
+    required this.exportsDir,
+    required this.bundledFfmpeg,
+  });
+
+  factory IosNativePaths.fromMap(Map<String, Object?> map) {
+    String need(String key) {
+      final value = map[key];
+      if (value is! String || value.isEmpty) {
+        throw MediaGatewayException(
+          'iOS native bridge did not report $key; bundled FFmpeg '
+          'cannot be located.',
+        );
+      }
+      return value;
+    }
+
+    return IosNativePaths(
+      documentsDir: need('documentsDir'),
+      cacheDir: need('cacheDir'),
+      importsDir: need('importsDir'),
+      exportsDir: need('exportsDir'),
+      bundledFfmpeg: map['bundledFfmpeg'] == true,
+    );
+  }
+
+  final String documentsDir;
+  final String cacheDir;
+  final String importsDir;
+  final String exportsDir;
+
+  /// True when TongCutFFmpeg.framework is embedded in the app
+  /// bundle. A UI-only build made without staging the XCFrameworks
+  /// reports false and media calls fail honestly.
+  final bool bundledFfmpeg;
+}
+
+/// One in-process FFmpeg/ffprobe invocation result.
+class IosFfmpegResult {
+  const IosFfmpegResult({
+    required this.exitCode,
+    required this.stdout,
+    required this.stderr,
+  });
+
+  factory IosFfmpegResult.fromMap(Map<String, Object?> map) {
+    final stdout = map['stdout'];
+    return IosFfmpegResult(
+      exitCode: (map['exitCode'] as num?)?.toInt() ?? -1,
+      stdout: stdout is Uint8List
+          ? stdout
+          : Uint8List.fromList(
+              stdout is List ? stdout.cast<int>() : const <int>[],
+            ),
+      stderr: map['stderr'] as String? ?? '',
+    );
+  }
+
+  final int exitCode;
+  final Uint8List stdout;
+  final String stderr;
+
+  String get stdoutText => utf8.decode(stdout, allowMalformed: true);
+}
+
+/// [MediaGateway] for iOS: runs the bundled LGPL FFmpeg in-process
+/// via [IosNativeBridge], encoding H.264/HEVC with VideoToolbox
+/// hardware (`h264_videotoolbox` / `hevc_videotoolbox`). The bundled
+/// LGPL build has no libopenh264/libx264, so the VideoToolbox
+/// override is what makes iOS export possible; the capability probe
+/// recognises it.
+///
+/// FFmpeg's command-line front-end keeps global state and is not
+/// re-entrant, so every invocation is serialised through one queue
+/// here (and again on the Swift side). Concurrent exports queue
+/// instead of corrupting each other.
+class IosMediaGateway implements MediaGateway {
+  IosMediaGateway({IosNativeBridge? bridge})
+    : _bridge = bridge ?? IosNativeBridge();
+
+  final IosNativeBridge _bridge;
+  Future<void> _queue = Future.value();
+  int _runCounter = 0;
+
+  @override
+  String? get exportVideoEncoder => 'h264_videotoolbox';
+
+  @override
+  Future<String> pickH264Encoder() async => 'h264_videotoolbox';
+
+  Future<T> _serial<T>(Future<T> Function() task) {
+    final result = _queue.then((_) => task());
+    // Keep the queue alive across failures.
+    _queue = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  String _nextId() => 'ios-ffmpeg-${++_runCounter}';
+
+  Future<IosFfmpegResult> _run(
+    List<String> args, {
+    bool ffprobe = false,
+    void Function(int outTimeUs)? onProgressUs,
+    String? id,
+  }) {
+    // -nostdin: the in-process front-end must never read the app's
+    // stdin for interactive commands.
+    return _bridge.runFfmpeg(
+      id ?? _nextId(),
+      ['-nostdin', ...args],
+      ffprobe: ffprobe,
+      onProgressUs: onProgressUs,
+    );
+  }
+
+  @override
+  Future<String> probeJson(String path) {
+    return _serial(() async {
+      final result = await _run([
+        '-v',
+        'error',
+        '-show_format',
+        '-show_streams',
+        '-of',
+        'json',
+        path,
+      ], ffprobe: true);
+      if (result.exitCode != 0) {
+        throw MediaGatewayException(
+          'ffprobe could not read "$path".',
+          result.stderr.trim(),
+        );
+      }
+      return result.stdoutText;
+    });
+  }
+
+  @override
+  Future<Uint8List?> extractFrame(
+    String path, {
+    required Duration at,
+    int maxWidth = 480,
+  }) {
+    return _serial(() async {
+      final seconds = at.inMicroseconds / 1e6;
+      try {
+        final result = await _run([
+          '-v',
+          'error',
+          '-ss',
+          seconds.toStringAsFixed(3),
+          '-i',
+          path,
+          '-frames:v',
+          '1',
+          '-vf',
+          'scale=$maxWidth:-2',
+          '-f',
+          'image2',
+          '-vcodec',
+          'png',
+          '-',
+        ]);
+        if (result.exitCode != 0 || result.stdout.isEmpty) return null;
+        return result.stdout;
+      } on MediaGatewayException {
+        return null;
+      }
+    });
+  }
+
+  @override
+  Future<String> generateSampleClip(
+    String outputPath, {
+    Duration duration = const Duration(seconds: 6),
+    int width = 320,
+    int height = 240,
+    int fps = 30,
+  }) {
+    return _serial(() async {
+      final seconds = duration.inMicroseconds / 1e6;
+      final result = await _run([
+        '-y',
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=${width}x$height:rate=$fps:duration=$seconds',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:sample_rate=48000:duration=$seconds',
+        '-c:v',
+        'h264_videotoolbox',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-shortest',
+        outputPath,
+      ]);
+      if (result.exitCode != 0) {
+        throw MediaGatewayException(
+          'Could not generate the sample clip.',
+          result.stderr.trim(),
+        );
+      }
+      return outputPath;
+    });
+  }
+
+  @override
+  Future<EncoderProbeResult> probeEncoders() {
+    return _serial(() async {
+      try {
+        final result = await _run(['-hide_banner', '-encoders']);
+        if (result.exitCode != 0) {
+          return const EncoderProbeResult.unknown();
+        }
+        return parseEncoderProbe(
+          result.stdoutText,
+          source: 'ffmpeg -encoders (bundled LGPL FFmpeg, iOS frameworks)',
+        );
+      } on MediaGatewayException {
+        return const EncoderProbeResult.unknown();
+      }
+    });
+  }
+
+  @override
+  ExportRun runExport(
+    List<String> args, {
+    required Duration totalDuration,
+    void Function(double progress)? onProgress,
+  }) {
+    final id = _nextId();
+    var cancelled = false;
+    final done = _serial(() async {
+      if (cancelled) return -1;
+      final result = await _run(
+        ['-hide_banner', '-nostats', '-progress', 'pipe:1', ...args],
+        id: id,
+        onProgressUs: (outTimeUs) {
+          if (onProgress == null || totalDuration <= Duration.zero) return;
+          final fraction = outTimeUs / totalDuration.inMicroseconds;
+          onProgress(fraction.clamp(0.0, 1.0));
+        },
+      );
+      if (cancelled) {
+        return result.exitCode == 0 ? -1 : result.exitCode;
+      }
+      if (result.exitCode != 0) {
+        throw MediaGatewayException(
+          'FFmpeg export failed (exit ${result.exitCode}).',
+          result.stderr.trim(),
+        );
+      }
+      onProgress?.call(1.0);
+      return result.exitCode;
+    });
+    return ExportRun(done, () {
+      cancelled = true;
+      unawaited(_bridge.cancelFfmpeg(id));
+    });
+  }
+}

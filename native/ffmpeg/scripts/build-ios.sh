@@ -5,7 +5,11 @@
 # Dynamic (not static .a) so LGPL relink/replace is possible; embed
 # licence notices + privacy manifest in the app. Deps per slice into
 # $TC_DEPS_PREFIX/<slice>; default TC_DEPS empty (native+VT) for now.
-# NOT RUN on Linux prep host; CI macos runner / owner's Mac is proof.
+# K1: build with --with-programs and stage into frameworks/
+# XCFrameworks with scripts/stage-ios.sh (in-process fftools, since
+# iOS cannot spawn a bundled executable); see docs/IOS_FFMPEG.md.
+# Proof is the ios-ffmpeg CI workflow (macos runner): device-arm64
+# packaging + simulator execution. Real iPhone: NOT RUN.
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 export TC_EXPECT_CONFIG="CONFIG_H264_VIDEOTOOLBOX_ENCODER CONFIG_HEVC_VIDEOTOOLBOX_ENCODER"
@@ -29,12 +33,12 @@ for slice in $SLICES; do
     --target-os=darwin --arch="$arch" --enable-cross-compile \
     --cc="xcrun -sdk $sdk clang -arch $arch" \
     --extra-cflags="$minflag -fPIC" \
-    --extra-ldflags="$minflag" \
+    --extra-ldflags="$minflag -lz" \
     --install-name-dir=@rpath \
-    --enable-videotoolbox --enable-audiotoolbox \
+    --enable-videotoolbox --enable-audiotoolbox --enable-zlib \
     --enable-encoder=h264_videotoolbox,hevc_videotoolbox \
     --enable-hwaccel=h264_videotoolbox,hevc_videotoolbox,vp9_videotoolbox,av1_videotoolbox
   TC_PREFIX="$saved_prefix"; TC_BUILD_DIR="$saved_build"
   TC_DEPS_PREFIX="$saved_deps_prefix"
 done
-echo "note: assemble XCFramework from per-slice dylibs with xcodebuild -create-xcframework (packaging step, CI)"
+echo "note: stage frameworks/XCFrameworks with scripts/stage-ios.sh ${SLICES}"

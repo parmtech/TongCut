@@ -1,4 +1,4 @@
-# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J4 + J1 + J3 merged; J2 Android FFmpeg)
+# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J1–J4 merged; K1 iOS FFmpeg)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4). Own code/assets, CapCut-inspired UX only. AI skipped,
@@ -29,12 +29,13 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | I2 GPU shader preview | #78 | render 63/63 tests, 173 assertions; app flutter test 30/30; CPU-reference vs FFmpeg parity: colour-only mean abs diff 1.06/255 (PSNR 39.81 dB), full graph 6.31/255 (19.59 dB), wrong-preset control 61.16/255 |
 | I1 E2E UI wiring | #79 | import (ffprobe+validation) → split/trim/reorder + undo/redo → preview (same render graph/hash as export) → FFmpeg export (capability check, progress/cancel, temp→final). flutter test 32 pass / 0 fail / 0 skip incl. real-FFmpeg synthetic integration (1280×720 export verified by ffprobe). Linux/desktop via system FFmpeg |
 | I3 LGPL FFmpeg + encoder matrix | #80 | FFmpeg 9.1 tarball PGP+SHA-256 verified; Linux x86_64 LGPL build proven; synthetic export on built binary: H.264 (OpenH264), VP9, AV1 PROVEN, H.265 NOT PROVEN on that host; Dart 73/73, 503 assertions; GPL encoders refused |
-| J2 Android bundled FFmpeg + picker | (this PR) | LGPL FFmpeg arm64-v8a CI-built + staged into jniLibs (libffmpeg.so/libffprobe.so executables + unversioned LGPL libs, licence assets in APK), gateway runs bundled binaries with h264_mediacodec export, gallery/Files picker import (copy to app-private), MediaStore Movies/TongCut publish; x86_64 emulator smoke + instrumented bridge tests in android-ffmpeg CI; real device NOT RUN — docs/ANDROID_FFMPEG.md |
+| J2 Android bundled FFmpeg + picker | #83 | LGPL FFmpeg arm64-v8a CI-built + staged into jniLibs (libffmpeg.so/libffprobe.so executables + unversioned LGPL libs, licence assets in APK), gateway runs bundled binaries with h264_mediacodec export, gallery/Files picker import (copy to app-private), MediaStore Movies/TongCut publish; x86_64 emulator smoke + instrumented bridge tests in android-ffmpeg CI; real device NOT RUN — docs/ANDROID_FFMPEG.md |
 | J4 docs truth + device smoke harness | #81 | AGENTS/README/STATUS corrected to Flutter era; `tools/device_smoke/` synthetic-media + checklist automation with self-tests in CI. Harness proven on Linux CI host only — **no device run** |
 
 | J1 compositing + LGPL filters | (this PR) | Export planner composites overlay/additional-video (`overlay`), text/caption (`drawtext`), sticker-with-media, audio + overlay audio (`adelay`+`amix`, mute/solo); preview lists same layers at playhead. GPL `eq`/`boxblur`/`hqdn3d` replaced: `colorbalance`/`curves`/`hue`, `gblur` (BlurNode), `nlmeans` (DenoiseNode); shader/CPU math updated (blur/denoise shader-unsupported). Local tallies: render 68/68 (214 assertions), colour 60/60 (469), app flutter 42/42 on locally rebuilt LGPL FFmpeg 9.1 (synthetic compositing export ffprobe+pixel+RMS verified); shader parity colour-only meanAbs 1.004/255, full 6.583/255 |
 
 | J3 Windows build + deps pin + H.265 | #82 | Windows real MSYS2 UCRT64 FFmpeg 9.1 LGPL build in CI: MF/D3D11VA + NVENC/QSV/AMF compiled in, licence gate pass, software encoders (libopenh264/libkvazaar/libvpx-vp9/libsvtav1) trial-required and probe passed on windows-latest; DEPS_PIN.txt 17 deps pinned version+URL+SHA-256, zero TODO, check-deps-pin gates CI; kvazaar 2.3.1 H.265 software fallback default on Windows+Linux (local eval 640x360 30f in 0.74s ~41fps; Linux CI H.265 synthetic export required). MF/NVENC/QSV/AMF hardware trial on real GPU: NOT PROVEN. MSVC/vcpkg: NOT RUN |
+| K1 iOS bundled FFmpeg + Photos picker | (this PR) | LGPL FFmpeg device-arm64 + sim-arm64 CI-built, staged as dynamic frameworks/XCFrameworks (libav* + TongCutFFmpeg in-process fftools, licence + privacy manifests in app), gateway runs bundled FFmpeg in-process with h264_videotoolbox export, PHPicker/Files import (copy to app-private, no Photos read permission), Photos add-only export save; ios-ffmpeg CI: unsigned device packaging verified + simulator XCTest (generate/probe/frame/export/Photos save); real iPhone NOT RUN — docs/IOS_FFMPEG.md |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 
@@ -65,13 +66,15 @@ Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
    (docs/DEVICE_MATRIX.md). Fill it only via docs/DEVICE_SMOKE.md.
 2. Android app import/export on a real device (J2 bundles FFmpeg +
    picker + MediaStore publish, emulator-proven in CI; physical
-   device NOT RUN). iOS: bundled native FFmpeg not yet in the app,
-   no file-picker/gallery proof — gateway fails honestly.
+   device NOT RUN). iOS: K1 bundles FFmpeg in-process +
+   PHPicker/Files import + Photos save, simulator-proven in CI;
+   real iPhone/iPad NOT RUN, picker UI not automated.
 3. Real GPU/device preview frame vs export parity; decoder-texture
    frame source. Headless compile ≠ device GPU proof.
 4. Native FFmpeg device proof: Android arm64 bundled in-app (J2,
-   emulator x86_64 proof), macOS/iOS CI build jobs exist but are
-   not bundled into the app yet, Windows dry-run only; H.265 software path (Kvazaar) and
+   emulator x86_64 proof), iOS device-arm64 bundled in-app (K1,
+   simulator execution proof, unsigned device packaging only),
+   macOS not bundled into the app yet; H.265 software path (Kvazaar) and
    hardware encode on devices NOT PROVEN; external deps not all
    version-pinned (`native/ffmpeg/DEPS_PIN.txt` TODO rows).
 5. Beauty: real landmark model (licence decision pending), GPU

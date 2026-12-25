@@ -14,8 +14,10 @@ import 'package:tongcut_export/tongcut_export.dart';
 /// bundled LGPL FFmpeg executables shipped in jniLibs as
 /// `libffmpeg.so`/`libffprobe.so` (see android_media.dart and
 /// docs/ANDROID_FFMPEG.md) — never a system ffmpeg, which Android
-/// does not provide. iOS still has no bundled FFmpeg, so calls there
-/// fail with an honest [MediaGatewayException] instead of pretending.
+/// does not provide. On iOS it runs the bundled LGPL FFmpeg
+/// in-process from embedded frameworks (see ios_media.dart and
+/// docs/IOS_FFMPEG.md), since iOS cannot spawn a bundled
+/// executable.
 abstract class MediaGateway {
   /// Exact FFmpeg video encoder name this platform must use instead of
   /// the preset's LGPL software fallback (e.g. `h264_mediacodec` on
@@ -304,49 +306,8 @@ class ProcessMediaGateway implements MediaGateway {
     try {
       final result = await _run(ffmpeg, ['-hide_banner', '-encoders']);
       if (result.exitCode != 0) return const EncoderProbeResult.unknown();
-      final out = result.stdout as String;
-      bool has(String name) =>
-          RegExp('^\\s*[A-Z.]{6}\\s+$name\\s', multiLine: true).hasMatch(out);
-      // Recognise the LGPL-clean software encoders and the platform
-      // hardware encoders the bundled builds actually ship
-      // (MediaCodec on Android, VideoToolbox on Apple). GPL names
-      // (libx264/libx265) are recognised only so a desktop system
-      // FFmpeg probe stays truthful; TongCut's own bundled builds
-      // never contain them and export never selects them.
-      final hardware =
-          has('h264_mediacodec') ||
-          has('hevc_mediacodec') ||
-          has('h264_videotoolbox') ||
-          has('hevc_videotoolbox');
-      final encoders = <EncoderKind>{
-        // LGPL software (libopenh264/libkvazaar) and hardware
-        // encoders count; GPL libx264/libx265 only prove a distro
-        // system FFmpeg, never the shipped build (J1).
-        if (has('libopenh264') ||
-            has('h264_videotoolbox') ||
-            has('h264_mediacodec') ||
-            has('h264_vaapi') ||
-            has('h264_mf') ||
-            has('libx264'))
-          EncoderKind.h264,
-        if (has('libkvazaar') ||
-            has('hevc_videotoolbox') ||
-            has('hevc_mediacodec') ||
-            has('hevc_vaapi') ||
-            has('libx265'))
-          EncoderKind.h265,
-        if (has('libvpx-vp9') || has('vp9_mediacodec')) EncoderKind.vp9,
-        if (has('libsvtav1') || has('av1_mediacodec')) EncoderKind.av1,
-        if (has('aac')) EncoderKind.aac,
-        if (has('libopus')) EncoderKind.opus,
-        if (has('libmp3lame')) EncoderKind.mp3,
-        if (has('pcm_s16le')) EncoderKind.pcmWav,
-        if (has('gif')) EncoderKind.gif,
-      };
-      if (encoders.isEmpty) return const EncoderProbeResult.unknown();
-      return EncoderProbeResult(
-        encoders: encoders,
-        hardwareAccelerated: hardware,
+      return parseEncoderProbe(
+        result.stdout as String,
         source: 'ffmpeg -encoders ($sourceLabel)',
       );
     } on MediaGatewayException {
@@ -419,4 +380,52 @@ class ProcessMediaGateway implements MediaGateway {
       process?.kill(ProcessSignal.sigkill);
     });
   }
+}
+
+/// Parses `ffmpeg -encoders` output into an [EncoderProbeResult].
+/// Shared by the process gateway (desktop/Android) and the iOS
+/// in-process gateway so the capability check reads every bundled
+/// build the same way.
+EncoderProbeResult parseEncoderProbe(String out, {required String source}) {
+  bool has(String name) =>
+      RegExp('^\\s*[A-Z.]{6}\\s+$name\\s', multiLine: true).hasMatch(out);
+  // Recognise the LGPL-clean software encoders and the platform
+  // hardware encoders the bundled builds actually ship
+  // (MediaCodec on Android, VideoToolbox on Apple). GPL names
+  // (libx264/libx265) are recognised only so a desktop system
+  // FFmpeg probe stays truthful; TongCut's own bundled builds
+  // never contain them and export never selects them.
+  final hardware =
+      has('h264_mediacodec') ||
+      has('hevc_mediacodec') ||
+      has('h264_videotoolbox') ||
+      has('hevc_videotoolbox');
+  final encoders = <EncoderKind>{
+    if (has('libopenh264') ||
+        has('h264_videotoolbox') ||
+        has('h264_mediacodec') ||
+        has('h264_vaapi') ||
+        has('h264_mf') ||
+        has('libx264'))
+      EncoderKind.h264,
+    if (has('libkvazaar') ||
+        has('hevc_videotoolbox') ||
+        has('hevc_mediacodec') ||
+        has('hevc_vaapi') ||
+        has('libx265'))
+      EncoderKind.h265,
+    if (has('libvpx-vp9') || has('vp9_mediacodec')) EncoderKind.vp9,
+    if (has('libsvtav1') || has('av1_mediacodec')) EncoderKind.av1,
+    if (has('aac')) EncoderKind.aac,
+    if (has('libopus')) EncoderKind.opus,
+    if (has('libmp3lame')) EncoderKind.mp3,
+    if (has('pcm_s16le')) EncoderKind.pcmWav,
+    if (has('gif')) EncoderKind.gif,
+  };
+  if (encoders.isEmpty) return const EncoderProbeResult.unknown();
+  return EncoderProbeResult(
+    encoders: encoders,
+    hardwareAccelerated: hardware,
+    source: source,
+  );
 }
