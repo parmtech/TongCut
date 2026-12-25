@@ -59,6 +59,18 @@ platforms) is recommended, pending owner approval. dlib 68-point
 and InsightFace weights are non-commercial; face-api.js and OpenCV
 LBF weights licences are unclear — none of those may be bundled.
 
+## Landmark adapter (L3)
+
+`packages/tongcut_beauty/lib/src/mediapipe_adapter.dart` wires the
+recommended MediaPipe Face Landmarker (478 points) into this pipeline
+without bundling it: licence record, fail-closed gate (owner approval
+/ bundling / SHA-256 / notices / platform floors), documented topology
+(image-left), strict raw validation and 478->468 conversion with iris
+centres retained, and a provider over an injected platform detector
+callback. The synthetic 478-point fixture proves adapter -> topology
+-> CPU retouch/reshape/makeup; it detects nothing. Exact blocker and
+bundling checklist: `docs/BEAUTY_MODEL_LICENCES.md` (L3 status).
+
 ## Tests (synthetic faces/fixtures)
 
 `packages/tongcut_beauty/test/run_pipeline_tests.dart` — 128 checks:
@@ -73,13 +85,15 @@ scan of `lib/`.
 ## NOT RUN / not claimed
 
 - Real face detection / landmark inference — **no model chosen**
-  for bundling yet (none bundled).
+  for bundling yet and none bundled (MediaPipe is only recommended,
+  pending owner approval).
   K3 licence evaluation (`docs/BEAUTY_MODEL_LICENCES.md`)
   recommends MediaPipe Face Landmarker (Apache-2.0 code+weights,
-  478 points); owner approval still needed for bundling, the
-  478-point topology change, and Android API 28+ / macOS 14+
-  Apple-Silicon beauty floors. Then fill `LandmarkTopology` from
-  its documented topology and implement the provider.
+  478 points); L3 landed the fail-closed adapter + documented
+  topology + synthetic proof. Owner approval still needed for
+  bundling, Android API 28+ / macOS 14+ Apple-Silicon beauty
+  floors, notices and store privacy wording; topology verification
+  against live model output is NOT RUN.
 - GPU shader compile/run on any device — shader text is
   contract-tested only. Preview=export parity for beauty: NOT RUN.
 - Real-time performance (fps/thermals) on any phone: NOT RUN
