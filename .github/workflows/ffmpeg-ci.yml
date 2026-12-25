@@ -60,7 +60,7 @@ jobs:
           cd packages/tongcut_export
           dart run tool/integration_export.dart --platform linux \
             --require vp9,av1 2>&1 | tee /tmp/integration.log
-          test ${PIPESTATUS[0]} -eq 0 || { tail -30 /tmp/integration.log | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
+          test ${PIPESTATUS[0]} -eq 0 || { grep -E 'RESULT|tally|verify|FAIL|WARNING' /tmp/integration.log | tail -30 | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
   linux-lgpl-build:
     runs-on: ubuntu-latest
     steps:
