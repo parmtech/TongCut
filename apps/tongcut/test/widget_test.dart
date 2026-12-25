@@ -74,12 +74,7 @@ void main() {
       expect(find.byKey(const Key('bottom-toolbar')), findsOneWidget);
       expect(find.byKey(const Key('side-inspector')), findsNothing);
       expect(find.byKey(const Key('export-button')), findsOneWidget);
-      for (final label in [
-        'Video',
-        'Overlay',
-        'Text',
-        'Audio',
-      ]) {
+      for (final label in ['Video', 'Text', 'Audio']) {
         expect(find.text(label), findsWidgets, reason: label);
       }
     });
@@ -122,11 +117,26 @@ void main() {
       expect(find.text('Templates — coming in S16'), findsOneWidget);
     });
 
-    testWidgets('export honestly says coming in S8', (tester) async {
+    testWidgets('export opens the real export dialog (I1)', (tester) async {
       await pumpAt(tester, const Size(390, 844), const EditorScreen());
       await tester.tap(find.byKey(const Key('export-button')));
-      await tester.pump();
-      expect(find.text('Export — coming in S8'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('export-path-field')), findsOneWidget);
+      expect(find.byKey(const Key('export-confirm')), findsOneWidget);
+      expect(find.text('720p'), findsOneWidget);
+    });
+
+    testWidgets('editor starts empty and honest, import/sample present', (
+      tester,
+    ) async {
+      await pumpAt(tester, const Size(390, 844), const EditorScreen());
+      expect(find.byKey(const Key('import-button')), findsOneWidget);
+      expect(find.byKey(const Key('sample-button')), findsOneWidget);
+      expect(find.byKey(const Key('media-bin')), findsNothing);
+      final status = tester
+          .widget<Text>(find.byKey(const Key('editor-status')))
+          .data!;
+      expect(status, contains('Import media or add a sample clip'));
     });
 
     testWidgets('canvas ratio chip re-shapes preview stage', (tester) async {

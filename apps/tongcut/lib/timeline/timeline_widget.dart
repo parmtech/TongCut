@@ -26,8 +26,9 @@ enum _DragKind { move, trimStart, trimEnd }
 /// rules are the core's, not re-implemented here. Rejected edits leave
 /// the timeline unchanged and explain themselves in the status line.
 ///
-/// Until media import lands (S5) the default content is [demoTimeline]
-/// and is labelled as demo data in the header.
+/// With no [initialTimeline] the content is [demoTimeline] and is
+/// labelled as demo data; the real editor passes its project
+/// timeline (controlled mode, see didUpdateWidget).
 class TimelineWidget extends StatefulWidget {
   const TimelineWidget({
     super.key,
@@ -36,6 +37,8 @@ class TimelineWidget extends StatefulWidget {
     this.initialPxPerSecond = 28,
     this.onChanged,
     this.onSelectionChanged,
+    this.onPlayheadChanged,
+    this.initialSelectedClipId,
   });
 
   /// Defaults to [demoTimeline] when null.
@@ -46,6 +49,13 @@ class TimelineWidget extends StatefulWidget {
   /// Called with the new timeline after every accepted edit.
   final ValueChanged<Timeline>? onChanged;
   final ValueChanged<String?>? onSelectionChanged;
+
+  /// Called when the user scrubs the ruler to a new playhead.
+  final ValueChanged<Duration>? onPlayheadChanged;
+
+  /// Externally-driven selection (controlled mode): adopted when it
+  /// changes between builds, e.g. after import selects the new clip.
+  final String? initialSelectedClipId;
 
   @override
   State<TimelineWidget> createState() => _TimelineWidgetState();
@@ -63,7 +73,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
   late Duration _playhead;
   late double _pxPerSecond;
   String? _selectedClipId;
-  String _status = 'Demo data — no media imported yet (S5)';
+  late String _status;
   Duration? _snapTime;
   int _splitCounter = 0;
 
@@ -79,11 +89,40 @@ class _TimelineWidgetState extends State<TimelineWidget> {
   void initState() {
     super.initState();
     _timeline = widget.initialTimeline ?? demoTimeline();
+    _status = widget.initialTimeline == null
+        ? 'Demo data — no media imported yet'
+        : 'Timeline ready — split, trim, drag to reorder';
     _playhead = widget.initialPlayhead;
+    _selectedClipId = widget.initialSelectedClipId;
     _pxPerSecond = widget.initialPxPerSecond.clamp(
       _minPxPerSecond,
       _maxPxPerSecond,
     );
+  }
+
+  @override
+  void didUpdateWidget(TimelineWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Controlled mode (I1): the editor owns the project. Adopt an
+    // externally-changed timeline (import / undo / redo / filter)
+    // when it differs from what we last emitted; our own drag
+    // updates come back identical, so they never reset drag state.
+    final incoming = widget.initialTimeline;
+    if (incoming != null && incoming != _timeline && _dragKind == null) {
+      _timeline = incoming;
+      if (_selectedClipId != null &&
+          _timeline.clipById(_selectedClipId!) == null) {
+        _selectedClipId = null;
+      }
+    }
+    if (widget.initialSelectedClipId != oldWidget.initialSelectedClipId) {
+      _selectedClipId = widget.initialSelectedClipId;
+    }
+    if (widget.initialPlayhead != oldWidget.initialPlayhead &&
+        widget.initialPlayhead != _playhead &&
+        !_scrubbing) {
+      _playhead = widget.initialPlayhead;
+    }
   }
 
   double _x(Duration d) => d.inMicroseconds / 1e6 * _pxPerSecond;
@@ -115,8 +154,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
     }
     if (_playhead <= clip.start || _playhead >= clip.end) {
       setState(
-        () => _status =
-            'Move the playhead inside "${clip.label}" to split it',
+        () => _status = 'Move the playhead inside "${clip.label}" to split it',
       );
       return;
     }
@@ -224,7 +262,10 @@ class _TimelineWidgetState extends State<TimelineWidget> {
             if (newIndex == oldIndex) rethrow;
             final next = base.reorderClip(track.id, clip.id, newIndex);
             setState(() => _snapTime = null);
-            _apply(next, 'Reordered "${clip.label}" to position ${newIndex + 1}');
+            _apply(
+              next,
+              'Reordered "${clip.label}" to position ${newIndex + 1}',
+            );
           }
         case _DragKind.trimStart:
           var newStart = clip.start + delta;
@@ -320,14 +361,12 @@ class _TimelineWidgetState extends State<TimelineWidget> {
               children: [
                 const Text('Timeline', style: TcType.title),
                 const SizedBox(width: TcSpacing.sm),
-                const Flexible(
-                  child: Chip(
-                    label: Text(
-                      'demo data · S6',
-                      overflow: TextOverflow.ellipsis,
+                if (widget.initialTimeline == null)
+                  const Flexible(
+                    child: Chip(
+                      label: Text('demo data', overflow: TextOverflow.ellipsis),
                     ),
                   ),
-                ),
                 const Spacer(),
                 Text(
                   formatTimelineTime(_playhead),
@@ -386,8 +425,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                 child: Column(
                   children: [
                     const SizedBox(height: _rulerHeight),
-                    for (final track in _timeline.tracks)
-                      _trackHeader(track),
+                    for (final track in _timeline.tracks) _trackHeader(track),
                   ],
                 ),
               ),
@@ -479,12 +517,12 @@ class _TimelineWidgetState extends State<TimelineWidget> {
             key: Key('mute-${track.id}'),
             iconSize: 18,
             visualDensity: VisualDensity.compact,
-            tooltip: track.muted ? 'Unmute ${track.name}' : 'Mute ${track.name}',
+            tooltip: track.muted
+                ? 'Unmute ${track.name}'
+                : 'Mute ${track.name}',
             icon: Icon(
               track.muted ? Icons.volume_off : Icons.volume_up_outlined,
-              color: track.muted
-                  ? TcColors.matteLemon
-                  : TcColors.textSecondary,
+              color: track.muted ? TcColors.matteLemon : TcColors.textSecondary,
             ),
             onPressed: () => _toggleMute(track),
           ),
@@ -492,7 +530,9 @@ class _TimelineWidgetState extends State<TimelineWidget> {
             key: Key('lock-${track.id}'),
             iconSize: 18,
             visualDensity: VisualDensity.compact,
-            tooltip: track.locked ? 'Unlock ${track.name}' : 'Lock ${track.name}',
+            tooltip: track.locked
+                ? 'Unlock ${track.name}'
+                : 'Lock ${track.name}',
             icon: Icon(
               track.locked ? Icons.lock : Icons.lock_open_outlined,
               color: track.locked
@@ -539,6 +579,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
     if (time.isNegative) time = Duration.zero;
     if (time > _timeline.duration) time = _timeline.duration;
     setState(() => _playhead = time);
+    widget.onPlayheadChanged?.call(time);
   }
 
   Widget _trackLane(Track track, double width) {
@@ -601,9 +642,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                   ),
                   child: Text(
                     clip.label,
-                    style: TcType.caption.copyWith(
-                      color: TcColors.textPrimary,
-                    ),
+                    style: TcType.caption.copyWith(color: TcColors.textPrimary),
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
                   ),

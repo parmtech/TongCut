@@ -1,5 +1,5 @@
 name: tongcut
-description: "A new Flutter project."
+description: "TongCut — offline premium cross-platform video editor (own code/assets)."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -37,6 +37,10 @@ dependencies:
   cupertino_icons: ^1.0.8
   tongcut_core:
     path: ../../packages/tongcut_core
+  tongcut_media:
+    path: ../../packages/tongcut_media
+  tongcut_export:
+    path: ../../packages/tongcut_export
   tongcut_render:
     path: ../../packages/tongcut_render
 

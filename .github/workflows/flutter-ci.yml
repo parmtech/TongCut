@@ -13,6 +13,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - run: flutter --version
+      # Real-FFmpeg integration test (I1) needs ffmpeg/ffprobe.
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - working-directory: apps/tongcut
         run: flutter pub get
       - working-directory: apps/tongcut
