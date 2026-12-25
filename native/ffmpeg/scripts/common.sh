@@ -116,7 +116,7 @@ tc_common_flags() {
     # gblur (boxblur), nlmeans (hqdn3d). Render code must not emit
     # the GPL filter names; color/anullsrc are in the main list
     # because export gap segments need them in shipped builds.
-    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,fade,hue,curves,lut,lutrgb,lutyuv,lut3d,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,color,anullsrc,volume,amix,amerge,afade,aresample,aformat,anull,null,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse
+    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,asetpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,fade,hue,curves,lut,lutrgb,lutyuv,lut3d,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,color,anullsrc,volume,amix,amerge,afade,aresample,aformat,anull,null,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse
     --enable-swscale --enable-swresample --enable-avfilter
     --enable-avcodec --enable-avformat --enable-avutil
   )
@@ -136,7 +136,7 @@ tc_common_flags() {
 # list extra CONFIG_* names (platform HW encoders).
 tc_assert_components() {
   local build="$1" cfg fail=0
-  local -a expect=(CONFIG_SCALE_FILTER CONFIG_CROP_FILTER CONFIG_XFADE_FILTER CONFIG_OVERLAY_FILTER CONFIG_LUTYUV_FILTER CONFIG_COLORCHANNELMIXER_FILTER CONFIG_COLOR_FILTER CONFIG_ANULLSRC_FILTER)
+  local -a expect=(CONFIG_SCALE_FILTER CONFIG_CROP_FILTER CONFIG_XFADE_FILTER CONFIG_OVERLAY_FILTER CONFIG_LUTYUV_FILTER CONFIG_COLORCHANNELMIXER_FILTER CONFIG_COLOR_FILTER CONFIG_ANULLSRC_FILTER CONFIG_ASETPTS_FILTER)
   local dep
   for dep in ${TC_DEPS:-}; do
     case "$dep" in
