@@ -95,6 +95,9 @@ class FakeGateway implements MediaGateway {
   );
 
   @override
+  Future<String> pickH264Encoder() async => 'libopenh264';
+
+  @override
   ExportRun runExport(
     List<String> args, {
     required Duration totalDuration,
@@ -229,7 +232,8 @@ void main() {
       // Preview graph hash == export graph hash for the same clip.
       expect(plan.graphHashes.first, descriptor.graphHash);
       expect(plan.args.join(' '), contains('concat=n=2:v=1:a=1'));
-      expect(plan.args.join(' '), contains('eq='));
+      expect(plan.args.join(' '), contains('colorbalance='));
+      expect(plan.args.join(' '), isNot(contains('eq=')));
 
       // Export through the dialog; file is promoted from .part.
       final outPath = '${tempDir.path}/exported.mp4';
@@ -279,7 +283,7 @@ void main() {
     );
     timeline = timeline.setClipSpeed(clip.id, 2.0);
     controller.applyTimeline(timeline);
-    // A text clip that export must warn about, not silently drop.
+    // A text clip: J1 composites it with drawtext (no warning).
     controller.applyTimeline(
       controller.timeline.addClip(
         'track-text',
@@ -304,7 +308,10 @@ void main() {
     expect(joined, contains('concat=n=2:v=1:a=1'));
     expect(joined, contains('setpts=(PTS-STARTPTS)/2'));
     expect(joined, contains('atempo=2'));
-    expect(plan.warnings.join(' '), contains('Text track'));
+    expect(joined, contains('drawtext='));
+    expect(joined, contains("text='Title'"));
+    expect(plan.compositedClipIds, contains('title-1'));
+    expect(plan.warnings.join(' '), isNot(contains('Text track')));
     expect(plan.duration, const Duration(seconds: 5));
   });
 

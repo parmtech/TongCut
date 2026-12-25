@@ -42,6 +42,14 @@ abstract class MediaGateway {
   /// capability check in tongcut_export. Unknown when probing fails.
   Future<EncoderProbeResult> probeEncoders();
 
+  /// Best available H.264 encoder name for this FFmpeg, LGPL /
+  /// hardware first (libopenh264, VideoToolbox, MediaCodec, VAAPI,
+  /// MediaFoundation), GPL libx264 only as a distro-system last
+  /// resort. Export must use a probed encoder: the pinned LGPL
+  /// build has no libx264 and distro FFmpeg may have no
+  /// libopenh264 (J1).
+  Future<String> pickH264Encoder();
+
   /// Runs FFmpeg with [args] (excluding the binary name), reporting
   /// 0..1 progress against [totalDuration]. The returned handle can
   /// cancel the process; [ExportRun.done] completes with the exit
@@ -137,8 +145,10 @@ class ProcessMediaGateway implements MediaGateway {
         '1',
         '-vf',
         'scale=$maxWidth:-2',
+        // image2 (not image2pipe): the pinned LGPL build's muxer
+        // allowlist has image2 only (J1).
         '-f',
-        'image2pipe',
+        'image2',
         '-vcodec',
         'png',
         '-',
@@ -160,6 +170,10 @@ class ProcessMediaGateway implements MediaGateway {
     int fps = 30,
   }) async {
     final seconds = duration.inMicroseconds / 1e6;
+    // LGPL-clean encoder first (J1): the pinned build has
+    // libopenh264 / hardware encoders, never GPL libx264. libx264
+    // is only a last-resort pick on a distro system FFmpeg.
+    final encoder = await pickH264Encoder();
     final result = await _run(ffmpeg, [
       '-y',
       '-v',
@@ -173,7 +187,7 @@ class ProcessMediaGateway implements MediaGateway {
       '-i',
       'sine=frequency=440:sample_rate=48000:duration=$seconds',
       '-c:v',
-      'libx264',
+      encoder,
       '-pix_fmt',
       'yuv420p',
       '-c:a',
@@ -190,6 +204,61 @@ class ProcessMediaGateway implements MediaGateway {
     return outputPath;
   }
 
+  String? _pickedEncoder;
+
+  @override
+  Future<String> pickH264Encoder() async {
+    if (_pickedEncoder != null) return _pickedEncoder!;
+    try {
+      final result = await _run(ffmpeg, ['-hide_banner', '-encoders']);
+      final out = result.stdout as String;
+      for (final name in [
+        'libopenh264',
+        'h264_videotoolbox',
+        'h264_mediacodec',
+        'h264_vaapi',
+        'h264_mf',
+        'libx264',
+      ]) {
+        if (!RegExp(
+          '^\\s*[A-Z.]{6}\\s+$name\\s',
+          multiLine: true,
+        ).hasMatch(out)) {
+          continue;
+        }
+        // Listed != working (encoder-matrix rule): trial-encode
+        // one tiny frame. Hardware encoders listed on a host with
+        // no GPU (e.g. h264_vaapi in CI) fail here and fall through
+        // to the next candidate instead of failing the export.
+        final trial = await Process.run(ffmpeg, [
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=black:s=64x64:r=1:d=1',
+          '-frames:v',
+          '1',
+          '-c:v',
+          name,
+          '-pix_fmt',
+          'yuv420p',
+          '-f',
+          'null',
+          '-',
+        ], stdoutEncoding: null);
+        if (trial.exitCode == 0) {
+          return _pickedEncoder = name;
+        }
+      }
+    } on MediaGatewayException {
+      // Fall through to the LGPL name; generation will fail honestly.
+    } on ProcessException {
+      // Same honest fallthrough.
+    }
+    return _pickedEncoder = 'libopenh264';
+  }
+
   @override
   Future<EncoderProbeResult> probeEncoders() async {
     try {
@@ -199,8 +268,22 @@ class ProcessMediaGateway implements MediaGateway {
       bool has(String name) =>
           RegExp('^\\s*[A-Z.]{6}\\s+$name\\s', multiLine: true).hasMatch(out);
       final encoders = <EncoderKind>{
-        if (has('libx264')) EncoderKind.h264,
-        if (has('libx265')) EncoderKind.h265,
+        // LGPL software (libopenh264/libkvazaar) and hardware
+        // encoders count; GPL libx264/libx265 only prove a distro
+        // system FFmpeg, never the shipped build (J1).
+        if (has('libopenh264') ||
+            has('h264_videotoolbox') ||
+            has('h264_mediacodec') ||
+            has('h264_vaapi') ||
+            has('h264_mf') ||
+            has('libx264'))
+          EncoderKind.h264,
+        if (has('libkvazaar') ||
+            has('hevc_videotoolbox') ||
+            has('hevc_mediacodec') ||
+            has('hevc_vaapi') ||
+            has('libx265'))
+          EncoderKind.h265,
         if (has('aac')) EncoderKind.aac,
         if (has('libmp3lame')) EncoderKind.mp3,
         if (has('pcm_s16le')) EncoderKind.pcmWav,

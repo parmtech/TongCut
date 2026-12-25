@@ -63,7 +63,7 @@ class CompiledRender {
   final List<ValidationIssue> warnings;
 
   /// Ordered filter names in [filterComplex], e.g.
-  /// `[trim, setpts, crop, eq, scale, ...]`. Preview/export parity
+  /// `[trim, setpts, crop, colorbalance, curves, hue, scale, ...]`. Preview/export parity
   /// checks compare this sequence: same graph, same filters, only
   /// dimension-bearing numbers may differ.
   List<String> get filterSequence {
@@ -96,8 +96,10 @@ class CompiledRender {
         trimmed = trimmed.substring(close + 1);
       }
       if (trimmed.isEmpty) continue;
-      final name =
-          trimmed.split('=').first.replaceAll(RegExp(r'\[[^\]]*\]$'), '');
+      final name = trimmed
+          .split('=')
+          .first
+          .replaceAll(RegExp(r'\[[^\]]*\]$'), '');
       if (name.isNotEmpty) names.add(name);
     }
     return names;
@@ -158,9 +160,7 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
     );
   }
   if (errors.isNotEmpty) {
-    throw RenderValidationException(
-      ValidationReport(errors, report.warnings),
-    );
+    throw RenderValidationException(ValidationReport(errors, report.warnings));
   }
 
   final source = graph.source;
@@ -184,19 +184,7 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
   var composited = false;
 
   void applyColour(ColourParams params) {
-    if (!params.eqIsIdentity) {
-      video.add(
-        'eq=brightness=${formatFilterNumber(params.brightness)}'
-        ':contrast=${formatFilterNumber(params.contrast)}'
-        ':saturation=${formatFilterNumber(params.saturation)}',
-      );
-    }
-    if (!params.hueIsIdentity) {
-      video.add(
-        'hue=h=${formatFilterNumber(params.hueDegrees)}'
-        ':s=${formatFilterNumber(params.hueSaturation)}',
-      );
-    }
+    video.addAll(colourFiltersForParams(params));
   }
 
   for (final node in graph.nodes) {
@@ -243,9 +231,7 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
           );
         }
         if (node.opacity != 1.0) {
-          video.add(
-            'colorchannelmixer=aa=${formatFilterNumber(node.opacity)}',
-          );
+          video.add('colorchannelmixer=aa=${formatFilterNumber(node.opacity)}');
         }
         final durationSec = source.duration.inMicroseconds / 1e6;
         chains.add('[0:v]${video.join(',')}[fg]');
@@ -262,6 +248,20 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
         composited = true;
         frameWidth = target.width;
         frameHeight = target.height;
+      case BlurNode():
+        // LGPL gblur replaces GPL boxblur (absent from the pinned
+        // LGPL FFmpeg build). Sigma 0 is a documented no-op.
+        if (node.sigma > 0) {
+          video.add('gblur=sigma=${formatFilterNumber(node.sigma)}');
+        }
+      case DenoiseNode():
+        // LGPL nlmeans replaces GPL hqdn3d. Strength 0 = no-op;
+        // nlmeans itself only accepts s in [1, 30].
+        if (node.strength > 0) {
+          video.add(
+            'nlmeans=s=${formatFilterNumber(node.strength.clamp(1, 30))}',
+          );
+        }
       case TextOverlayNode():
         final fontSize = math.max(
           1,
@@ -271,9 +271,7 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
         final y = (node.y * frameHeight).round();
         final buffer = StringBuffer('drawtext=');
         if (node.fontFile != null) {
-          buffer.write(
-            "fontfile='${escapeFilterQuoted(node.fontFile!)}':",
-          );
+          buffer.write("fontfile='${escapeFilterQuoted(node.fontFile!)}':");
         }
         buffer
           ..write("text='${escapeFilterQuoted(node.text)}'")
@@ -358,6 +356,76 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
     audioLabel: audioLabel,
     warnings: report.warnings,
   );
+}
+
+/// LGPL-clean FFmpeg filters for one colour stage (J1).
+///
+/// The GPL `eq` filter is absent from the pinned LGPL FFmpeg build
+/// (`--disable-gpl`, see native/ffmpeg/ENCODER_MATRIX.md), so the
+/// stage compiles to LGPL filters only:
+///
+/// - brightness -> `colorbalance` with all nine shadow/midtone/
+///   highlight values equal and `pl=0`. Measured on FFmpeg 9.1
+///   (raw RGB frames): equal values shift every channel uniformly
+///   by `0.698 * value`, so `value = brightness / 0.7` reproduces
+///   an additive RGB brightness of [ColourParams.brightness]
+///   (saturating at |brightness| = 0.7, the colorbalance range;
+///   validation warns beyond that).
+/// - contrast -> `curves` master line `y = 0.5 + (x - 0.5) * c`,
+///   sampled at collinear points so pchip interpolation stays on
+///   the line (measured within ~4/255 at the clip corners, ~1/255
+///   elsewhere on FFmpeg 9.1).
+/// - saturation + hue -> one `hue` filter: chroma scale is
+///   `saturation * hueSaturation`, rotation is `hueDegrees`.
+///
+/// The GPU shader / CPU preview (`shader_preview.dart`) implements
+/// exactly this math in the same order, so preview = export.
+List<String> colourFiltersForParams(ColourParams params) {
+  final filters = <String>[];
+  if (params.brightness != 0) {
+    final v = formatFilterNumber((params.brightness / 0.7).clamp(-1.0, 1.0));
+    filters.add(
+      'colorbalance=rs=$v:gs=$v:bs=$v:rm=$v:gm=$v:bm=$v'
+      ':rh=$v:gh=$v:bh=$v:pl=0',
+    );
+  }
+  if (params.contrast != 1.0) {
+    filters.add(_contrastCurve(params.contrast));
+  }
+  final chromaScale = params.saturation * params.hueSaturation;
+  if (params.hueDegrees != 0 || chromaScale != 1.0) {
+    filters.add(
+      'hue=h=${formatFilterNumber(params.hueDegrees)}'
+      ':s=${formatFilterNumber(chromaScale)}',
+    );
+  }
+  return filters;
+}
+
+String _contrastCurve(double contrast) {
+  String pt(double x, double y) =>
+      '${formatFilterNumber(x)}/${formatFilterNumber(y)}';
+  final points = <String>[];
+  if (contrast <= 0) {
+    points.addAll([pt(0, 0.5), pt(0.5, 0.5), pt(1, 0.5)]);
+  } else if (contrast < 1) {
+    for (var i = 0; i <= 8; i++) {
+      final x = i / 8;
+      points.add(pt(x, 0.5 + (x - 0.5) * contrast));
+    }
+  } else {
+    final x0 = (contrast - 1) / (2 * contrast);
+    final x1 = (contrast + 1) / (2 * contrast);
+    points.add(pt(0, 0));
+    points.add(pt(x0, 0));
+    for (var i = 1; i < 8; i++) {
+      final x = x0 + (x1 - x0) * i / 8;
+      points.add(pt(x, 0.5 + (x - 0.5) * contrast));
+    }
+    points.add(pt(x1, 1));
+    points.add(pt(1, 1));
+  }
+  return "curves=master='${points.join(' ')}':interp=pchip";
 }
 
 /// Export encoding settings. Only H.264/AAC MP4-class output is
@@ -483,8 +551,10 @@ List<String> buildArgsForCompiled(
 
 /// POSIX-shell-quoted rendering of an argument list, for logs only.
 /// Never feed this back into a shell to execute; use the list form.
-String shellQuoteArgs(List<String> args) => args.map((arg) {
+String shellQuoteArgs(List<String> args) => args
+    .map((arg) {
       if (arg.isEmpty) return "''";
       if (RegExp(r'^[A-Za-z0-9_@%+=:,./-]+$').hasMatch(arg)) return arg;
       return "'${arg.replaceAll("'", r"'\''")}'";
-    }).join(' ');
+    })
+    .join(' ');

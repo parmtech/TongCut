@@ -23,3 +23,9 @@ jobs:
         run: dart analyze
       - working-directory: packages/tongcut_render
         run: dart test/run_tests.dart
+      - working-directory: packages/tongcut_colour
+        run: dart pub get
+      - working-directory: packages/tongcut_colour
+        run: dart analyze
+      - working-directory: packages/tongcut_colour
+        run: dart test/run_tests.dart

@@ -24,8 +24,8 @@ class ValidationIssue {
 /// Result of [validateGraph].
 class ValidationReport {
   ValidationReport(List<ValidationIssue> errors, List<ValidationIssue> warnings)
-      : errors = List.unmodifiable(errors),
-        warnings = List.unmodifiable(warnings);
+    : errors = List.unmodifiable(errors),
+      warnings = List.unmodifiable(warnings);
 
   final List<ValidationIssue> errors;
   final List<ValidationIssue> warnings;
@@ -203,13 +203,28 @@ ValidationReport validateGraph(RenderGraph graph) {
         if (node.params.isIdentity) {
           warn(location, 'colour EQ is identity (no-op)');
         }
+        if (node.brightness.abs() > 0.7) {
+          warn(
+            location,
+            'brightness ${node.brightness} exceeds the LGPL '
+            'colorbalance range; export brightness saturates at '
+            '${node.brightness < 0 ? -0.7 : 0.7}',
+          );
+        }
       case FilterPresetNode():
         range(location, 'intensity', node.intensity, 0, 1);
         if (node.intensity == 0) {
-          warn(
-            location,
-            'preset "${node.preset.name}" at intensity 0 (no-op)',
-          );
+          warn(location, 'preset "${node.preset.name}" at intensity 0 (no-op)');
+        }
+      case BlurNode():
+        range(location, 'sigma', node.sigma, 0, 100);
+        if (node.sigma == 0) {
+          warn(location, 'blur sigma is 0 (no-op)');
+        }
+      case DenoiseNode():
+        range(location, 'strength', node.strength, 0, 30);
+        if (node.strength == 0) {
+          warn(location, 'denoise strength is 0 (no-op)');
         }
       case TextOverlayNode():
         if (node.text.isEmpty) {

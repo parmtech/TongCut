@@ -1,15 +1,20 @@
 /// S12 basic colour adjustment model -> FFmpeg filters.
 ///
 /// Every editor slider is normalised to -100..100 (grain/fade 0..100),
-/// 0 = identity, matching CapCut-style panels. The mapping to FFmpeg is
+/// 0 = identity, matching CapCut-style panels. The GPL `eq` filter is
+/// absent from the pinned LGPL FFmpeg build, so brightness/contrast/
+/// saturation compile to `colorbalance`/`curves`/`hue` (J1), the same
+/// chain tongcut_render emits. The mapping to FFmpeg is
 /// an *approximation* of the GPU preview, not bit-identical: preview
 /// parity per tool needs on-device checks (NOT RUN here).
 ///
 /// | slider      | FFmpeg mapping                                             |
 /// |-------------|------------------------------------------------------------|
-/// | brightness  | `eq=brightness=v/200` (-0.5..0.5)                          |
-/// | contrast    | `eq=contrast=1+v/100` (0..2)                               |
-/// | saturation  | `eq=saturation=1+v/100` (0..2)                             |
+/// | brightness  | `colorbalance` equal values `(v/200)/0.7` (J1 LGPL;      |
+/// |             | measured uniform RGB shift `0.698*value`, so the         |
+/// |             | effective brightness is v/200, -0.5..0.5)                 |
+/// | contrast    | `curves` master line, slope `1+v/100` (0..2)              |
+/// | saturation  | `hue=s=1+v/100` (0..2)                                    |
 /// | exposure    | `exposure=exposure=v/50` stops (-2..2, filter range -3..3) |
 /// | highlights  | master `curves` point at x=0.75, dy=v*0.0015               |
 /// | shadows     | master `curves` point at x=0.25, dy=v*0.0015               |
@@ -39,18 +44,18 @@ class ColourAdjustment {
     double vignette = 0,
     double grain = 0,
     double fade = 0,
-  })  : brightness = checkRange(brightness, -100, 100, 'brightness'),
-        contrast = checkRange(contrast, -100, 100, 'contrast'),
-        saturation = checkRange(saturation, -100, 100, 'saturation'),
-        exposure = checkRange(exposure, -100, 100, 'exposure'),
-        highlights = checkRange(highlights, -100, 100, 'highlights'),
-        shadows = checkRange(shadows, -100, 100, 'shadows'),
-        temperature = checkRange(temperature, -100, 100, 'temperature'),
-        tint = checkRange(tint, -100, 100, 'tint'),
-        sharpness = checkRange(sharpness, -100, 100, 'sharpness'),
-        vignette = checkRange(vignette, -100, 100, 'vignette'),
-        grain = checkRange(grain, 0, 100, 'grain'),
-        fade = checkRange(fade, 0, 100, 'fade');
+  }) : brightness = checkRange(brightness, -100, 100, 'brightness'),
+       contrast = checkRange(contrast, -100, 100, 'contrast'),
+       saturation = checkRange(saturation, -100, 100, 'saturation'),
+       exposure = checkRange(exposure, -100, 100, 'exposure'),
+       highlights = checkRange(highlights, -100, 100, 'highlights'),
+       shadows = checkRange(shadows, -100, 100, 'shadows'),
+       temperature = checkRange(temperature, -100, 100, 'temperature'),
+       tint = checkRange(tint, -100, 100, 'tint'),
+       sharpness = checkRange(sharpness, -100, 100, 'sharpness'),
+       vignette = checkRange(vignette, -100, 100, 'vignette'),
+       grain = checkRange(grain, 0, 100, 'grain'),
+       fade = checkRange(fade, 0, 100, 'fade');
 
   factory ColourAdjustment.fromJson(Map<String, Object?> json) {
     double field(String key, [double min = -100]) =>
@@ -137,36 +142,35 @@ class ColourAdjustment {
     double? vignette,
     double? grain,
     double? fade,
-  }) =>
-      ColourAdjustment(
-        brightness: brightness ?? this.brightness,
-        contrast: contrast ?? this.contrast,
-        saturation: saturation ?? this.saturation,
-        exposure: exposure ?? this.exposure,
-        highlights: highlights ?? this.highlights,
-        shadows: shadows ?? this.shadows,
-        temperature: temperature ?? this.temperature,
-        tint: tint ?? this.tint,
-        sharpness: sharpness ?? this.sharpness,
-        vignette: vignette ?? this.vignette,
-        grain: grain ?? this.grain,
-        fade: fade ?? this.fade,
-      );
+  }) => ColourAdjustment(
+    brightness: brightness ?? this.brightness,
+    contrast: contrast ?? this.contrast,
+    saturation: saturation ?? this.saturation,
+    exposure: exposure ?? this.exposure,
+    highlights: highlights ?? this.highlights,
+    shadows: shadows ?? this.shadows,
+    temperature: temperature ?? this.temperature,
+    tint: tint ?? this.tint,
+    sharpness: sharpness ?? this.sharpness,
+    vignette: vignette ?? this.vignette,
+    grain: grain ?? this.grain,
+    fade: fade ?? this.fade,
+  );
 
   Map<String, Object?> toJson() => {
-        'brightness': brightness,
-        'contrast': contrast,
-        'saturation': saturation,
-        'exposure': exposure,
-        'highlights': highlights,
-        'shadows': shadows,
-        'temperature': temperature,
-        'tint': tint,
-        'sharpness': sharpness,
-        'vignette': vignette,
-        'grain': grain,
-        'fade': fade,
-      };
+    'brightness': brightness,
+    'contrast': contrast,
+    'saturation': saturation,
+    'exposure': exposure,
+    'highlights': highlights,
+    'shadows': shadows,
+    'temperature': temperature,
+    'tint': tint,
+    'sharpness': sharpness,
+    'vignette': vignette,
+    'grain': grain,
+    'fade': fade,
+  };
 
   /// Ordered FFmpeg filters; identity sliders emit nothing, so an
   /// identity adjustment returns an empty list (no-op chain).
@@ -177,12 +181,18 @@ class ColourAdjustment {
       filters.add('exposure=exposure=${fmtNum(exposure / 50)}');
     }
 
-    if (brightness != 0 || contrast != 0 || saturation != 0) {
+    if (brightness != 0) {
+      final v = fmtNum((brightness / 200 / 0.7).clamp(-1.0, 1.0));
       filters.add(
-        'eq=brightness=${fmtNum(brightness / 200)}'
-        ':contrast=${fmtNum(1 + contrast / 100)}'
-        ':saturation=${fmtNum(1 + saturation / 100)}',
+        'colorbalance=rs=$v:gs=$v:bs=$v:rm=$v:gm=$v:bm=$v'
+        ':rh=$v:gh=$v:bh=$v:pl=0',
       );
+    }
+    if (contrast != 0) {
+      filters.add(_contrastCurve(1 + contrast / 100));
+    }
+    if (saturation != 0) {
+      filters.add('hue=h=0:s=${fmtNum(1 + saturation / 100)}');
     }
 
     if (temperature != 0) {
@@ -221,6 +231,34 @@ class ColourAdjustment {
     }
 
     return filters;
+  }
+
+  /// Contrast as a `curves` master line `y = 0.5 + (x - 0.5) * c`
+  /// sampled at collinear points (pchip stays on the line). Mirrors
+  /// tongcut_render's LGPL colour chain.
+  String _contrastCurve(double c) {
+    String pt(double x, double y) => '${fmtNum(x)}/${fmtNum(y)}';
+    final points = <String>[];
+    if (c <= 0) {
+      points.addAll([pt(0, 0.5), pt(0.5, 0.5), pt(1, 0.5)]);
+    } else if (c < 1) {
+      for (var i = 0; i <= 8; i++) {
+        final x = i / 8;
+        points.add(pt(x, 0.5 + (x - 0.5) * c));
+      }
+    } else {
+      final x0 = (c - 1) / (2 * c);
+      final x1 = (c + 1) / (2 * c);
+      points.add(pt(0, 0));
+      points.add(pt(x0, 0));
+      for (var i = 1; i < 8; i++) {
+        final x = x0 + (x1 - x0) * i / 8;
+        points.add(pt(x, 0.5 + (x - 0.5) * c));
+      }
+      points.add(pt(x1, 1));
+      points.add(pt(1, 1));
+    }
+    return "curves=master='${points.join(' ')}':interp=pchip";
   }
 
   /// One master curve combining fade + shadows + highlights so the three
@@ -272,17 +310,17 @@ class ColourAdjustment {
 
   @override
   int get hashCode => Object.hash(
-        brightness,
-        contrast,
-        saturation,
-        exposure,
-        highlights,
-        shadows,
-        temperature,
-        tint,
-        sharpness,
-        vignette,
-        grain,
-        fade,
-      );
+    brightness,
+    contrast,
+    saturation,
+    exposure,
+    highlights,
+    shadows,
+    temperature,
+    tint,
+    sharpness,
+    vignette,
+    grain,
+    fade,
+  );
 }

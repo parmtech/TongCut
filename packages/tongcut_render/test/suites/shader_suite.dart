@@ -125,7 +125,7 @@ void registerShaderSuite(Harness h) {
     h.expectClose(floats[15], 1);
     // uControl: opacity, preStages, totalStages
     h.expectListEq(floats.sublist(16, 19), [0.5, 1.0, 1.0]);
-    // Stage 0: saturation 0 only -> eqLuma off, eqChroma on, hue off.
+    // Stage 0: saturation 0 only -> luma off, chroma on, hue off.
     h.expectListEq(
       floats.sublist(20, 28),
       [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0],
@@ -280,13 +280,11 @@ void registerShaderSuite(Harness h) {
       0,
       const ColourParams(saturation: 0),
     );
-    // Pure red luma is 0.299; eq saturation=0 centres chroma at
-    // 127 (measured), shifting the grey slightly below luma.
-    // Channels agree within ~0.011, not exactly: chroma centred at
-    // 127 instead of 128 tints the grey slightly, as in FFmpeg.
+    // Pure red luma is 0.299; hue s=0 centres chroma at 128, so
+    // the grey is the BT.601 luma (J1 LGPL chain).
     h.expectClose(out[0], out[1], 0.02);
     h.expectClose(out[1], out[2], 0.02);
-    h.expectClose(out[0], 0.293, 0.01);
+    h.expectClose(out[0], 0.299, 0.01);
   });
 
   h.test('colour stage math: hue 90 rotates red toward green', () {
@@ -466,5 +464,38 @@ void registerShaderSuite(Harness h) {
       ),
     );
     h.expectThrows<ArgumentError>(() => RgbaImage.solid(0, 4, 0, 0, 0));
+  });
+
+  h.test('J1: blur/denoise graphs are shader-unsupported, not dropped', () {
+    for (final node in const [
+      BlurNode(sigma: 2),
+      DenoiseNode(strength: 2),
+    ]) {
+      final program = buildGpuPreviewProgram(_graph([node]));
+      h.expectFalse(program.supported);
+      h.expectTrue(
+        program.unsupportedReasons.any((r) => r.contains('FFmpeg proxy')),
+        program.unsupportedReasons.join(';'),
+      );
+    }
+    // Identity blur/denoise stays supported (compiler emits nothing).
+    final identity = buildGpuPreviewProgram(
+      _graph(const [BlurNode(), DenoiseNode()]),
+    );
+    h.expectTrue(identity.supported);
+  });
+
+  h.test('J1: brightness+contrast stage math matches LGPL chain', () {
+    // Grey 0.5 + brightness 0.1 = 0.6; contrast 1.5 around 0.5:
+    // 0.5 + 0.1 * 1.5 = 0.65 on every channel.
+    final out = applyColourStageRgb(
+      0.5,
+      0.5,
+      0.5,
+      const ColourParams(brightness: 0.1, contrast: 1.5),
+    );
+    h.expectClose(out[0], 0.65, 1e-9);
+    h.expectClose(out[1], 0.65, 1e-9);
+    h.expectClose(out[2], 0.65, 1e-9);
   });
 }

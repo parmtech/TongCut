@@ -22,7 +22,7 @@ import 'dart:typed_data';
 import 'package:tongcut_render/tongcut_render.dart';
 
 /// Mean-abs-diff budget (0..255 scale) for the full graph. Residual
-/// sources, all measured rather than hidden: FFmpeg eq LUT rounding
+/// sources, all measured rather than hidden: FFmpeg LUT rounding
 /// (brightness is not perfectly linear), lanczos vs bilinear
 /// resampling under rotation/scale, YUV420 chroma subsampling in
 /// export vs RGB texture in preview. A deliberately wrong graph
@@ -176,7 +176,7 @@ Future<void> main() async {
   );
   final control = _compare(controlFrame.pixels, exportBytes);
 
-  // Colour-only check (no geometry): eq+hue math in isolation.
+  // Colour-only check (no geometry): colour-stage math in isolation.
   final colourGraph = RenderGraph(
     source: graph.source,
     canvas: graph.canvas,
@@ -263,7 +263,7 @@ ${width}x$height, one frame.
   ${control.meanAbs.toStringAsFixed(3)}/255 — the measurement
   detects divergence.
 
-Residuals: FFmpeg eq LUT rounding, lanczos (export) vs bilinear
+Residuals: FFmpeg LUT rounding, lanczos (export) vs bilinear
 (preview) resampling under rotation, YUV420 chroma subsampling in
 export vs RGB texture in preview.
 
