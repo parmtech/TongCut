@@ -31,7 +31,9 @@ if [[ "${TC_WIN_TOOLCHAIN:-mingw}" == "msvc" ]]; then
   flags+=(--toolchain=msvc)
 fi
 if [[ "${TC_WIN_NVENC:-0}" == "1" ]]; then
-  flags+=(--enable-nvenc --enable-encoder=h264_nvenc,hevc_nvenc,av1_nvenc)
+  # --disable-autodetect (common.sh) means ffnvcodec must be enabled
+  # explicitly or nvenc's dependency check fails (J3 CI finding).
+  flags+=(--enable-ffnvcodec --enable-nvenc --enable-encoder=h264_nvenc,hevc_nvenc,av1_nvenc)
   TC_EXPECT_CONFIG="$TC_EXPECT_CONFIG CONFIG_H264_NVENC_ENCODER CONFIG_HEVC_NVENC_ENCODER"
 fi
 if [[ "${TC_WIN_QSV:-0}" == "1" ]]; then
