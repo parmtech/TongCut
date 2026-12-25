@@ -224,6 +224,13 @@ for dep in $DEPS; do
       cmake_build kvazaar -DBUILD_TESTS=OFF
       ;;
     vpx)
+      # libvpx configure refuses --enable-shared on Android even
+      # though its generic ELF shared-lib rule works there; add
+      # android to the supported list (we ship shared libs only).
+      sed -i 's/linux|os2|solaris|darwin\*|iphonesimulator\*)/linux|android|os2|solaris|darwin*|iphonesimulator*)/' \
+        "$SRC/configure"
+      grep -q 'linux|android|os2' "$SRC/configure" || {
+        echo "FAIL: libvpx shared-on-Android patch did not apply" >&2; exit 1; }
       rm -rf "$BUILDS/vpx"; mkdir -p "$BUILDS/vpx"
       vpx_extra=()
       [[ "$ABI" == "x86_64" ]] && vpx_extra+=(--as=nasm)
