@@ -1,0 +1,20 @@
+name: tongcut_track
+description: >-
+  Pure-Dart stabilization / motion-tracking / optical-flow slow-motion
+  layer for TongCut (S14): own transform-based stabilization model
+  (smoothing window, crop/zoom compensation; libvidstab is GPL and
+  excluded), FFmpeg deshake filter builder, motion-track model with
+  interpolation, confidence and manual keyframe correction, layer
+  attachment, minterpolate slow-motion model with honest quality/perf
+  warnings, and reverse/freeze filter builders. No CV, no rendering.
+version: 0.1.0
+homepage: https://github.com/parmtech/TongCut
+
+environment:
+  sdk: ^3.0.0
+
+# Zero dependencies by design: feature detection / optical flow / GPU
+# preview are the platform layer's job; this package is the testable
+# model + maths + FFmpeg filter-string logic around them and must stay
+# offline-buildable. Tests use a plain runner (test/run_tests.dart)
+# until package:test is available in CI.
