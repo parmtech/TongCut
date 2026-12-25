@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
@@ -457,6 +458,79 @@ class EditorController extends ChangeNotifier {
     _refreshPreview();
   }
 
+  /// Beauty settings saved on [clip] (K3), identity when none or
+  /// when the stored value is unreadable (fail closed to original).
+  beauty.BeautySettings beautySettingsFor(core.Clip? clip) {
+    final raw = clip?.properties['beauty'];
+    if (raw is Map) {
+      try {
+        return beauty.BeautySettings.fromJson(
+          raw.map((k, v) => MapEntry(k.toString(), v)),
+        );
+      } on Object {
+        return beauty.BeautySettings.identity;
+      }
+    }
+    return beauty.BeautySettings.identity;
+  }
+
+  beauty.BeautySettings get selectedBeauty => beautySettingsFor(selectedClip);
+
+  /// Saves beauty [settings] on the selected clip as one undoable
+  /// command (identity clears them). Stored in clip properties so
+  /// they round-trip the project format. Honest scope: no landmark
+  /// model is bundled yet, so preview is a labelled synthetic CPU
+  /// reference and export does not apply beauty — the status line
+  /// and the export planner both say so.
+  void setSelectedBeauty(beauty.BeautySettings settings) {
+    final clip = selectedClip;
+    if (clip == null) {
+      _setStatus('Select a clip before applying beauty.');
+      notifyListeners();
+      return;
+    }
+    _session.execute(
+      core.TransformProjectCommand('Apply beauty', (p) {
+        final located = p.timeline.locateClip(clip.id);
+        if (located == null) return p;
+        final (track, current) = located;
+        final properties = {...current.properties};
+        // Colour-only settings are kept: the user may pick a
+        // colour before raising its strength slider.
+        if (settings.isIdentity && settings.colours.isEmpty) {
+          properties.remove('beauty');
+        } else {
+          properties['beauty'] = settings.toJson();
+        }
+        final updated = current.copyWith(properties: properties);
+        final tl = core.Timeline(
+          tracks: [
+            for (final t in p.timeline.tracks)
+              if (t.id == track.id)
+                t.copyWith(
+                  clips: [
+                    for (final c in t.clips) c.id == clip.id ? updated : c,
+                  ],
+                )
+              else
+                t,
+          ],
+          transitions: p.timeline.transitions,
+          markers: p.timeline.markers,
+        );
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _setStatus(
+      settings.isIdentity && settings.colours.isEmpty
+          ? 'Beauty cleared on "${clip.label}".'
+          : 'Beauty saved on "${clip.label}" '
+                '(${settings.activeParameters.length} effects). '
+                'Not applied in export yet — no landmark model bundled.',
+    );
+    notifyListeners();
+  }
+
   // --- preview / playback ----------------------------------------------
 
   void togglePlay() => _playing ? pause() : play();
@@ -603,7 +677,8 @@ class EditorController extends ChangeNotifier {
         bin: _bin,
         preset: preset,
         tempOutputPath: job.tempOutputPath,
-        videoEncoder: gateway.exportVideoEncoder ?? await gateway.pickH264Encoder(),
+        videoEncoder:
+            gateway.exportVideoEncoder ?? await gateway.pickH264Encoder(),
       );
     } on StateError catch (e) {
       _setStatus(e.message);
