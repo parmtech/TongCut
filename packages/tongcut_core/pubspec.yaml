@@ -1,0 +1,14 @@
+name: tongcut_core
+description: >-
+  Pure-Dart core for TongCut: project/timeline/track/clip model, keyframes,
+  undo/redo commands, versioned .tongcut JSON format with migrations,
+  autosave snapshots, and AI provider hooks (AI itself is out of scope).
+version: 0.1.0
+homepage: https://github.com/parmtech/TongCut
+
+environment:
+  sdk: ^3.0.0
+
+# Zero dependencies by design: the core must stay platform-free and
+# offline-buildable. Tests use a plain runner (test/run_tests.dart)
+# until package:test is available in CI.
