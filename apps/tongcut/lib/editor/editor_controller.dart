@@ -1,0 +1,603 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:tongcut_core/tongcut_core.dart' as core;
+import 'package:tongcut_export/tongcut_export.dart';
+import 'package:tongcut_media/tongcut_media.dart' as media;
+import 'package:tongcut_render/tongcut_render.dart';
+
+import 'export_planner.dart';
+import 'media_gateway.dart';
+
+/// Editor state + operations for the I1 end-to-end flow:
+/// import → timeline edit → preview → export.
+///
+/// Owns the core [core.EditorSession] (undo/redo), the probed media
+/// bin (tongcut_media), the preview descriptor (tongcut_render, same
+/// graph as export) and the export queue (tongcut_export). All media
+/// execution goes through [MediaGateway] so widget tests can fake
+/// FFmpeg while integration tests run the real thing.
+class EditorController extends ChangeNotifier {
+  EditorController({
+    MediaGateway? gateway,
+    core.Project? project,
+    DateTime Function()? clock,
+  }) : gateway = gateway ?? ProcessMediaGateway(),
+       _clock = clock ?? DateTime.now,
+       _session = core.EditorSession(project ?? _newProject(clock)) {
+    _refreshPreview();
+  }
+
+  final MediaGateway gateway;
+  final DateTime Function() _clock;
+  final core.EditorSession _session;
+  final ExportQueue exportQueue = ExportQueue();
+
+  final Map<String, media.ProbedMediaAsset> _bin = {};
+  int _mediaCounter = 0;
+  int _clipCounter = 0;
+  int _jobCounter = 0;
+
+  Duration _playhead = Duration.zero;
+  String? _selectedClipId;
+  bool _playing = false;
+  Timer? _playTimer;
+  bool _busy = false;
+  String _status = 'Import media or add a sample clip to start editing.';
+  List<String> _warnings = const [];
+
+  Uint8List? _previewFrame;
+  PreviewDescriptor? _previewDescriptor;
+  String? _previewClipId;
+  int _previewGeneration = 0;
+
+  ExportJob? _activeJob;
+  ExportRun? _activeRun;
+  CapabilityReport? _capability;
+
+  static core.Project _newProject(DateTime Function()? clock) {
+    final now = (clock ?? DateTime.now)().toUtc();
+    return core.Project(
+      id: 'project-${now.microsecondsSinceEpoch}',
+      name: 'Untitled project',
+      canvas: core.CanvasSettings.vertical9x16(),
+      timeline: core.Timeline(
+        tracks: [
+          core.Track(
+            id: 'track-video',
+            type: core.TrackType.video,
+            name: 'Video',
+          ),
+          core.Track(id: 'track-text', type: core.TrackType.text, name: 'Text'),
+          core.Track(
+            id: 'track-audio',
+            type: core.TrackType.audio,
+            name: 'Audio',
+          ),
+        ],
+      ),
+      createdAt: now,
+      modifiedAt: now,
+    );
+  }
+
+  core.Project get project => _session.project;
+  core.Timeline get timeline => project.timeline;
+  Duration get playhead => _playhead;
+  String? get selectedClipId => _selectedClipId;
+  bool get playing => _playing;
+  bool get busy => _busy;
+  String get status => _status;
+  List<String> get warnings => _warnings;
+  bool get canUndo => _session.canUndo;
+  bool get canRedo => _session.canRedo;
+  List<media.ProbedMediaAsset> get mediaBin => List.unmodifiable(_bin.values);
+  Map<String, media.ProbedMediaAsset> get binById => Map.unmodifiable(_bin);
+  Uint8List? get previewFrame => _previewFrame;
+  PreviewDescriptor? get previewDescriptor => _previewDescriptor;
+  ExportJob? get activeJob => _activeJob;
+  CapabilityReport? get capability => _capability;
+
+  core.Clip? get selectedClip =>
+      _selectedClipId == null ? null : timeline.clipById(_selectedClipId!);
+
+  /// First video track (the one import appends to and export reads).
+  core.Track? get videoTrack {
+    for (final track in timeline.tracks) {
+      if (track.type == core.TrackType.video) return track;
+    }
+    return null;
+  }
+
+  /// Video clip under the playhead, if any.
+  core.Clip? get clipAtPlayhead => videoTrack?.clipAt(_playhead);
+
+  // --- import ---------------------------------------------------------
+
+  /// Probes, validates and imports [path], appending a clip for it to
+  /// the video track (audio media goes to the audio track). Returns
+  /// true on success; on failure [status] explains honestly and the
+  /// project is untouched.
+  Future<bool> importFile(String path) async {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) {
+      _setStatus('Enter a media file path to import.');
+      return false;
+    }
+    _busy = true;
+    notifyListeners();
+    try {
+      final json = await gateway.probeJson(trimmed);
+      final id = 'media-${++_mediaCounter}';
+      final asset = media.FfprobeParser.parseAsset(
+        json,
+        id: id,
+        uri: trimmed,
+        importedAt: _clock().toUtc(),
+      );
+      final validation = media.ImportValidator.validate(
+        trimmed,
+        probe: asset.probe,
+      );
+      if (!validation.isAccepted) {
+        _setStatus(
+          'Import rejected: '
+          '${validation.issues.where((i) => i.isError).map((i) => i.message).join(' ')}',
+        );
+        return false;
+      }
+      _bin[id] = asset;
+      _warnings = [
+        for (final issue in validation.issues)
+          if (!issue.isError) issue.message,
+      ];
+      _appendClipFor(asset);
+      _setStatus(
+        'Imported ${asset.displayName} '
+        '(${asset.kind.name}, ${_formatDuration(asset.duration)}) '
+        'and added it to the timeline.',
+      );
+      return true;
+    } on media.ProbeException catch (e) {
+      _setStatus('Import failed: ${e.message}');
+      return false;
+    } on MediaGatewayException catch (e) {
+      _setStatus('Import failed: ${e.message}');
+      return false;
+    } finally {
+      _busy = false;
+      notifyListeners();
+      _refreshPreview();
+    }
+  }
+
+  /// Generates a synthetic sample clip with FFmpeg and imports it
+  /// through the exact same path as a user file.
+  Future<bool> addSampleClip({String? directory}) async {
+    final dir = directory ?? Directory.systemTemp.path;
+    final path = '$dir/tongcut-sample-${_clock().microsecondsSinceEpoch}.mp4';
+    _busy = true;
+    notifyListeners();
+    try {
+      await gateway.generateSampleClip(path);
+    } on MediaGatewayException catch (e) {
+      _busy = false;
+      _setStatus('Sample clip failed: ${e.message}');
+      notifyListeners();
+      return false;
+    }
+    _busy = false;
+    return importFile(path);
+  }
+
+  void _appendClipFor(media.ProbedMediaAsset asset) {
+    final isAudio = asset.kind == media.MediaKind.audio;
+    final trackType = isAudio ? core.TrackType.audio : core.TrackType.video;
+    var track = timeline.tracks.where((t) => t.type == trackType).firstOrNull;
+    final duration = asset.duration ?? const Duration(seconds: 3);
+    final clip = core.Clip(
+      id: 'clip-${++_clipCounter}',
+      start: track == null || track.clips.isEmpty
+          ? Duration.zero
+          : track.clips.last.end,
+      duration: duration,
+      mediaId: asset.id,
+      label: asset.displayName,
+    );
+    final coreAsset = core.MediaAsset.fromJson(asset.toCoreMediaJson());
+    _session.execute(
+      core.TransformProjectCommand('Import ${asset.displayName}', (p) {
+        var next = p.mediaById(asset.id) == null ? p.addMedia(coreAsset) : p;
+        var tl = next.timeline;
+        track = tl.tracks.where((t) => t.type == trackType).firstOrNull;
+        if (track == null) {
+          final created = core.Track(
+            id: 'track-${trackType.name}-imported',
+            type: trackType,
+            name: trackType.name,
+          );
+          tl = tl.addTrack(created);
+          track = created;
+        }
+        // Recompute start against the live track inside the command.
+        final start = track!.clips.isEmpty
+            ? Duration.zero
+            : track!.clips.last.end;
+        tl = tl.addClip(
+          track!.id,
+          core.Clip(
+            id: clip.id,
+            start: start,
+            duration: clip.duration,
+            mediaId: clip.mediaId,
+            label: clip.label,
+          ),
+        );
+        return next.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _selectedClipId = clip.id;
+  }
+
+  /// Adds another clip for an already-imported bin asset.
+  void addBinAssetToTimeline(String mediaId) {
+    final asset = _bin[mediaId];
+    if (asset == null) return;
+    _appendClipFor(asset);
+    _setStatus('Added ${asset.displayName} to the timeline again.');
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  // --- timeline editing -------------------------------------------------
+
+  /// Applies a timeline produced by the timeline widget (split / trim
+  /// / move / reorder / mute / lock) as one undoable command.
+  /// Consecutive drag updates coalesce via mergeKey.
+  void applyTimeline(core.Timeline next) {
+    if (next == timeline) return;
+    _session.execute(
+      core.TransformProjectCommand(
+        'Edit timeline',
+        (p) => p.copyWith(timeline: next).touched(_clock()),
+        mergeKey: 'timeline-drag',
+      ),
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  void selectClip(String? clipId) {
+    _selectedClipId = clipId;
+    notifyListeners();
+  }
+
+  void setPlayhead(Duration time) {
+    final clamped = time.isNegative
+        ? Duration.zero
+        : time > timeline.duration
+        ? timeline.duration
+        : time;
+    if (clamped == _playhead) return;
+    _playhead = clamped;
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  void _pruneSelection() {
+    if (_selectedClipId != null &&
+        timeline.clipById(_selectedClipId!) == null) {
+      _selectedClipId = null;
+    }
+  }
+
+  void undo() {
+    if (_session.undo()) {
+      _pruneSelection();
+      _setStatus('Undid: ${_session.redoLabel ?? 'edit'}');
+      notifyListeners();
+      _refreshPreview();
+    }
+  }
+
+  void redo() {
+    if (_session.redo()) {
+      _pruneSelection();
+      _setStatus('Redid: ${_session.undoLabel ?? 'edit'}');
+      notifyListeners();
+      _refreshPreview();
+    }
+  }
+
+  void setCanvas(core.CanvasSettings canvas) {
+    _session.execute(
+      core.TransformProjectCommand(
+        'Change canvas',
+        (p) => p.copyWith(canvas: canvas).touched(_clock()),
+      ),
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Applies (or clears, with null) a render filter preset on the
+  /// selected clip. Stored in clip properties so it round-trips the
+  /// project format and reaches both preview and export graphs.
+  void setSelectedFilter(String? filterName) {
+    final clip = selectedClip;
+    if (clip == null) {
+      _setStatus('Select a clip before applying a filter.');
+      notifyListeners();
+      return;
+    }
+    _session.execute(
+      core.TransformProjectCommand('Apply filter', (p) {
+        final located = p.timeline.locateClip(clip.id);
+        if (located == null) return p;
+        final (track, current) = located;
+        final properties = {...current.properties};
+        if (filterName == null) {
+          properties.remove('filter');
+        } else {
+          properties['filter'] = filterName;
+        }
+        final updated = current.copyWith(properties: properties);
+        // updateTrack only allows name/flags; rebuild the timeline
+        // with the edited clip in place.
+        final tl = core.Timeline(
+          tracks: [
+            for (final t in p.timeline.tracks)
+              if (t.id == track.id)
+                t.copyWith(
+                  clips: [
+                    for (final c in t.clips) c.id == clip.id ? updated : c,
+                  ],
+                )
+              else
+                t,
+          ],
+          transitions: p.timeline.transitions,
+          markers: p.timeline.markers,
+        );
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _setStatus(
+      filterName == null
+          ? 'Filter cleared on "${clip.label}".'
+          : 'Filter "$filterName" applied to "${clip.label}" '
+                '(preview and export share the render graph).',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  // --- preview / playback ----------------------------------------------
+
+  void togglePlay() => _playing ? pause() : play();
+
+  void play() {
+    if (timeline.duration == Duration.zero) {
+      _setStatus('Nothing to play yet — import a clip first.');
+      notifyListeners();
+      return;
+    }
+    if (_playhead >= timeline.duration) _playhead = Duration.zero;
+    _playing = true;
+    _playTimer?.cancel();
+    _playTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      final next = _playhead + const Duration(milliseconds: 250);
+      if (next >= timeline.duration) {
+        _playhead = timeline.duration;
+        pause();
+      } else {
+        _playhead = next;
+      }
+      notifyListeners();
+      _refreshPreview();
+    });
+    notifyListeners();
+  }
+
+  void pause() {
+    _playing = false;
+    _playTimer?.cancel();
+    _playTimer = null;
+    notifyListeners();
+  }
+
+  /// Rebuilds the preview descriptor + frame for the clip under the
+  /// playhead. The descriptor compiles the same render graph export
+  /// uses, at proxy scale.
+  Future<void> _refreshPreview() async {
+    final generation = ++_previewGeneration;
+    final clip = clipAtPlayhead;
+    final asset = clip?.mediaId == null ? null : _bin[clip!.mediaId];
+    if (clip == null || asset == null) {
+      _previewDescriptor = null;
+      _previewFrame = null;
+      _previewClipId = null;
+      return;
+    }
+    try {
+      // Preview compiles the exact graph export will use (720p-tier
+      // canvas), at proxy scale — same graph hash, by construction.
+      final preset = presetForCanvas(project.canvas, fps: project.fps);
+      final graph = graphForClip(
+        project: project,
+        clip: clip,
+        asset: asset,
+        canvasWidth: preset.width!,
+        canvasHeight: preset.height!,
+      );
+      _previewDescriptor = buildPreviewDescriptor(graph, proxyScale: 0.5);
+    } catch (_) {
+      _previewDescriptor = null;
+    }
+    _previewClipId = clip.id;
+    final local = _playhead - clip.start;
+    final sourceTime =
+        clip.sourceIn +
+        Duration(microseconds: (local.inMicroseconds * clip.speed).round());
+    final frame = await gateway.extractFrame(asset.uri, at: sourceTime);
+    if (generation != _previewGeneration) return; // superseded
+    _previewFrame = frame;
+    notifyListeners();
+  }
+
+  String? get previewClipId => _previewClipId;
+
+  // --- export ------------------------------------------------------------
+
+  /// Checks [preset] against the real encoder probe. Unknown probe
+  /// stays a warning (tongcut_export rule), never an OK.
+  Future<CapabilityReport> checkCapability(ExportPreset preset) async {
+    final probe = await gateway.probeEncoders();
+    _capability = const CapabilityChecker().check(preset, probe);
+    notifyListeners();
+    return _capability!;
+  }
+
+  /// Exports the timeline to [finalOutputPath] via the export queue:
+  /// encode to the job's temp path, promote only on success, delete
+  /// the partial on failure/cancel. Returns true on success.
+  Future<bool> exportTo({
+    required String finalOutputPath,
+    ResolutionTier tier = ResolutionTier.p720,
+  }) async {
+    if (_activeJob != null && _activeJob!.state == ExportJobState.running) {
+      _setStatus('An export is already running.');
+      notifyListeners();
+      return false;
+    }
+    final preset = presetForCanvas(
+      project.canvas,
+      tier: tier,
+      fps: project.fps,
+    );
+    final capability = await checkCapability(preset);
+    if (!capability.canExport) {
+      _setStatus(
+        'Export refused by capability check: '
+        '${capability.issues.map((i) => i.message).join(' ')}',
+      );
+      notifyListeners();
+      return false;
+    }
+    final ExportPlan plan;
+    final ExportJob job;
+    try {
+      job = ExportJob(
+        id: 'export-${++_jobCounter}',
+        preset: preset,
+        inputPath: videoTrack?.clips.firstOrNull?.mediaId ?? '',
+        finalOutputPath: finalOutputPath,
+      );
+      plan = planExport(
+        project: project,
+        bin: _bin,
+        preset: preset,
+        tempOutputPath: job.tempOutputPath,
+      );
+    } on StateError catch (e) {
+      _setStatus(e.message);
+      notifyListeners();
+      return false;
+    } on ArgumentError catch (e) {
+      _setStatus('Export setup failed: ${e.message}');
+      notifyListeners();
+      return false;
+    }
+    _warnings = plan.warnings;
+    exportQueue.enqueue(job);
+    exportQueue.startNext();
+    _activeJob = job;
+    _setStatus(
+      'Exporting ${preset.label} to $finalOutputPath'
+      '${capability.verdict == CapabilityVerdict.warn ? ' (capability warnings apply)' : ''}…',
+    );
+    notifyListeners();
+
+    final run = gateway.runExport(
+      plan.args,
+      totalDuration: plan.duration,
+      onProgress: (progress) {
+        if (job.state == ExportJobState.running) {
+          exportQueue.updateProgress(job.id, progress);
+          notifyListeners();
+        }
+      },
+    );
+    _activeRun = run;
+    try {
+      await run.done;
+      if (job.state != ExportJobState.running) {
+        // Cancelled while encoding: never promote the partial.
+        await _deleteQuietly(job.tempOutputPath);
+        notifyListeners();
+        return false;
+      }
+      // Promote temp -> final only now (no partial in the gallery).
+      final temp = File(job.tempOutputPath);
+      final target = File(finalOutputPath);
+      target.parent.createSync(recursive: true);
+      if (target.existsSync()) target.deleteSync();
+      temp.renameSync(finalOutputPath);
+      exportQueue.complete(job.id);
+      exportQueue.acknowledgeFileAction(job.id);
+      _setStatus('Export complete: $finalOutputPath');
+      notifyListeners();
+      return true;
+    } on MediaGatewayException catch (e) {
+      if (job.state == ExportJobState.running) {
+        exportQueue.fail(job.id, e.message);
+        exportQueue.acknowledgeFileAction(job.id);
+      }
+      await _deleteQuietly(job.tempOutputPath);
+      _setStatus('Export failed: ${e.message}');
+      notifyListeners();
+      return false;
+    } finally {
+      _activeRun = null;
+    }
+  }
+
+  void cancelExport() {
+    final job = _activeJob;
+    if (job == null || job.state != ExportJobState.running) return;
+    exportQueue.cancel(job.id);
+    exportQueue.acknowledgeFileAction(job.id);
+    _activeRun?.cancel();
+    _deleteQuietly(job.tempOutputPath);
+    _setStatus('Export cancelled; partial file deleted.');
+    notifyListeners();
+  }
+
+  Future<void> _deleteQuietly(String path) async {
+    try {
+      final file = File(path);
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {
+      // Best effort: the status line already told the truth.
+    }
+  }
+
+  void _setStatus(String status) => _status = status;
+
+  static String _formatDuration(Duration? d) {
+    if (d == null) return 'still image';
+    final seconds = d.inMicroseconds / 1e6;
+    return '${seconds.toStringAsFixed(1)}s';
+  }
+
+  @override
+  void dispose() {
+    _playTimer?.cancel();
+    super.dispose();
+  }
+}
+
+extension<T> on Iterable<T> {
+  T? get firstOrNull => isEmpty ? null : first;
+}

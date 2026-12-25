@@ -1,10 +1,10 @@
 name: flutter-ci
 on:
   pull_request:
-    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', '.github/workflows/flutter-ci.yml']
+    paths: ['apps/**', '.github/workflows/flutter-ci.yml']
   push:
     branches: [main]
-    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', '.github/workflows/flutter-ci.yml']
+    paths: ['apps/**', '.github/workflows/flutter-ci.yml']
 jobs:
   analyze-test:
     runs-on: ubuntu-latest
@@ -13,6 +13,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - run: flutter --version
+      # Real-FFmpeg integration test (I1) needs ffmpeg/ffprobe.
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - working-directory: apps/tongcut
         run: flutter pub get
       - working-directory: apps/tongcut

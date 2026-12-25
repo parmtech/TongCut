@@ -49,7 +49,7 @@ void main() {
   ) async {
     await pumpTimeline(tester);
     expect(find.byKey(const Key('timeline-widget')), findsOneWidget);
-    expect(find.text('demo data · S6'), findsOneWidget);
+    expect(find.text('demo data'), findsOneWidget);
     for (final label in ['Video', 'Overlay', 'Text', 'Audio']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }

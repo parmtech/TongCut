@@ -1,72 +1,257 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:io';
 
+import 'package:material_ui/material_ui.dart';
+import 'package:tongcut_core/tongcut_core.dart' as core;
+import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_render/tongcut_render.dart';
 
 import '../design/theme.dart';
 import '../design/tokens.dart';
-import '../preview/gpu_preview.dart';
+import '../editor/editor_controller.dart';
 import '../timeline/timeline_widget.dart';
 
-/// One editor tool entry. [slice] is where it gets built (blueprint §10);
-/// until then tapping it shows an honest "coming in Sx" notice.
+/// One editor tool entry. Tools whose feature UI is not wired yet say
+/// so honestly instead of pretending.
 class _Tool {
   const _Tool(this.icon, this.label, this.slice);
   final IconData icon;
   final String label;
-  final String slice;
+  final String? slice; // null = wired in I1
 }
 
 const _tools = <_Tool>[
-  _Tool(Icons.content_cut, 'Edit', 'S6'),
-  _Tool(Icons.audiotrack_outlined, 'Audio', 'S10'),
-  _Tool(Icons.text_fields, 'Text', 'S9'),
-  _Tool(Icons.emoji_emotions_outlined, 'Stickers', 'S9'),
-  _Tool(Icons.auto_awesome_outlined, 'Effects', 'S7'),
-  _Tool(Icons.filter_outlined, 'Filters', 'S12'),
-  _Tool(Icons.closed_caption_outlined, 'Captions', 'S9'),
-  _Tool(Icons.face_retouching_natural_outlined, 'Beauty', 'S15'),
-  _Tool(Icons.aspect_ratio, 'Canvas', 'S6'),
+  _Tool(Icons.content_cut, 'Edit', null),
+  _Tool(Icons.filter_outlined, 'Filters', null),
+  _Tool(Icons.audiotrack_outlined, 'Audio', 'S10 UI'),
+  _Tool(Icons.text_fields, 'Text', 'S9 UI'),
+  _Tool(Icons.emoji_emotions_outlined, 'Stickers', 'S9 UI'),
+  _Tool(Icons.auto_awesome_outlined, 'Effects', 'S7 UI'),
+  _Tool(Icons.closed_caption_outlined, 'Captions', 'S9 UI'),
+  _Tool(Icons.face_retouching_natural_outlined, 'Beauty', 'S15 UI'),
+  _Tool(Icons.aspect_ratio, 'Canvas', null),
 ];
 
-void _toolTap(BuildContext context, _Tool tool) {
-  if (tool.label == 'Edit') {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Timeline below — split, trim, reorder (demo data)'),
-      ),
-    );
-  } else {
-    showComingIn(context, tool.label, tool.slice);
-  }
-}
-
-/// Canvas ratios from blueprint §5. Selecting one really re-shapes the
-/// preview stage (shell state); rendering into it is the I2 GPU
-/// shader preview once import/decode supplies source frames.
-const _ratios = <String, double>{
-  '9:16': 9 / 16,
-  '16:9': 16 / 9,
-  '1:1': 1,
-  '4:5': 4 / 5,
+const _ratios = <String, core.CanvasSettings Function()>{
+  '9:16': core.CanvasSettings.vertical9x16,
+  '16:9': core.CanvasSettings.horizontal16x9,
+  '1:1': core.CanvasSettings.square1x1,
+  '4:5': core.CanvasSettings.portrait4x5,
 };
 
-/// Editor shell (S4+S6): preview stage, real multi-track timeline
-/// (demo data until S5 import), bottom
-/// toolbar on phone, side inspector on tablet/desktop, export button.
-/// No fake playback/editing — unbuilt actions name their slice.
+String _ratioLabel(core.CanvasSettings canvas) => switch (canvas.ratio) {
+  core.CanvasRatio.vertical9x16 => '9:16',
+  core.CanvasRatio.horizontal16x9 => '16:9',
+  core.CanvasRatio.square1x1 => '1:1',
+  core.CanvasRatio.portrait4x5 => '4:5',
+  _ => '9:16',
+};
+
+/// Editor (I1 end-to-end): real import (ffprobe + validation) →
+/// timeline edit (split/trim/reorder, undo/redo) → preview frame +
+/// render-graph descriptor → export (preset + capability check +
+/// FFmpeg encode with progress/cancel). Linux/desktop first via
+/// system FFmpeg; see MediaGateway for the honest mobile status.
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key});
+  const EditorScreen({super.key, this.controller});
+
+  /// Injectable for tests; the app creates a real one.
+  final EditorController? controller;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
 }
 
 class _EditorScreenState extends State<EditorScreen> {
-  String _ratio = '9:16';
+  late final EditorController _controller;
+  late final bool _ownsController;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsController = widget.controller == null;
+    _controller = widget.controller ?? EditorController();
+    _controller.addListener(_onChanged);
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onChanged);
+    if (_ownsController) _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _importDialog() async {
+    final pathController = TextEditingController();
+    final path = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Import media'),
+        content: TextField(
+          key: const Key('import-path-field'),
+          controller: pathController,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Media file path',
+            hintText: '/home/you/Videos/clip.mp4',
+          ),
+          onSubmitted: (v) => Navigator.of(context).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('import-confirm'),
+            onPressed: () => Navigator.of(context).pop(pathController.text),
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+    if (path != null && path.trim().isNotEmpty) {
+      await _controller.importFile(path);
+    }
+  }
+
+  Future<void> _exportDialog() async {
+    final home = Platform.environment['HOME'] ?? Directory.systemTemp.path;
+    final pathController = TextEditingController(
+      text: '$home/tongcut-export.mp4',
+    );
+    var tier = ResolutionTier.p720;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: const Text('Export'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                key: const Key('export-path-field'),
+                controller: pathController,
+                decoration: const InputDecoration(
+                  labelText: 'Output file (.mp4)',
+                ),
+              ),
+              const SizedBox(height: TcSpacing.md),
+              const Text('Resolution', style: TcType.label),
+              Wrap(
+                spacing: TcSpacing.xs,
+                children: [
+                  for (final t in ResolutionTier.values)
+                    ChoiceChip(
+                      label: Text(t.label),
+                      selected: tier == t,
+                      onSelected: (_) => setLocal(() => tier = t),
+                    ),
+                ],
+              ),
+              const SizedBox(height: TcSpacing.sm),
+              const Text(
+                'H.264/AAC MP4 via FFmpeg. Capability is checked '
+                'against the real encoder probe before encoding; '
+                'the file appears only when export completes.',
+                style: TcType.caption,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('export-confirm'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Export'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed == true) {
+      await _controller.exportTo(
+        finalOutputPath: pathController.text.trim(),
+        tier: tier,
+      );
+    }
+  }
+
+  void _toolTap(_Tool tool) {
+    switch (tool.label) {
+      case 'Edit':
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Timeline below — split, trim, drag to reorder'),
+          ),
+        );
+      case 'Filters':
+        _filterSheet();
+      case 'Canvas':
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Canvas ratios are above the timeline')),
+        );
+      default:
+        showComingIn(context, tool.label, tool.slice ?? 'later');
+    }
+  }
+
+  void _filterSheet() {
+    final clip = _controller.selectedClip;
+    if (clip == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select a clip, then apply a filter')),
+      );
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(TcSpacing.md),
+          child: Wrap(
+            spacing: TcSpacing.sm,
+            runSpacing: TcSpacing.sm,
+            children: [
+              ChoiceChip(
+                key: const Key('filter-none'),
+                label: const Text('None'),
+                selected: clip.properties['filter'] == null,
+                onSelected: (_) {
+                  _controller.setSelectedFilter(null);
+                  Navigator.of(context).pop();
+                },
+              ),
+              for (final preset in FilterPreset.values)
+                ChoiceChip(
+                  key: Key('filter-${preset.name}'),
+                  label: Text(preset.name),
+                  selected: clip.properties['filter'] == preset.name,
+                  onSelected: (_) {
+                    _controller.setSelectedFilter(preset.name);
+                    Navigator.of(context).pop();
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final layout = TcBreakpoints.of(context);
+    final controller = _controller;
+    final job = controller.activeJob;
+    final exporting = job != null && job.state == ExportJobState.running;
     return Scaffold(
       key: Key('editor-${layout.name}'),
       appBar: AppBar(
@@ -75,112 +260,184 @@ class _EditorScreenState extends State<EditorScreen> {
           tooltip: 'Back to home',
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text('Untitled project', style: TcType.title),
+        title: Text(controller.project.name, style: TcType.title),
         actions: [
           IconButton(
-            icon: const Icon(Icons.undo),
-            tooltip: 'Undo',
-            onPressed: () => showComingIn(context, 'Undo/redo', 'S2'),
+            key: const Key('import-button'),
+            icon: const Icon(Icons.file_open_outlined),
+            tooltip: 'Import media',
+            onPressed: controller.busy ? null : _importDialog,
           ),
           IconButton(
+            key: const Key('sample-button'),
+            icon: const Icon(Icons.science_outlined),
+            tooltip: 'Add sample clip',
+            onPressed: controller.busy
+                ? null
+                : () => controller.addSampleClip(),
+          ),
+          IconButton(
+            key: const Key('undo-button'),
+            icon: const Icon(Icons.undo),
+            tooltip: 'Undo',
+            onPressed: controller.canUndo ? controller.undo : null,
+          ),
+          IconButton(
+            key: const Key('redo-button'),
             icon: const Icon(Icons.redo),
             tooltip: 'Redo',
-            onPressed: () => showComingIn(context, 'Undo/redo', 'S2'),
+            onPressed: controller.canRedo ? controller.redo : null,
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: TcSpacing.sm),
             child: FilledButton.icon(
               key: const Key('export-button'),
-              onPressed: () => showComingIn(context, 'Export', 'S8'),
+              onPressed: exporting ? null : _exportDialog,
               icon: const Icon(Icons.ios_share, size: 18),
               label: const Text('Export'),
             ),
           ),
         ],
       ),
-      body: layout.isPhone
-          ? Column(
-              children: [
-                Expanded(child: _PreviewStage(ratio: _ratios[_ratio]!)),
-                _RatioBar(
-                  selected: _ratio,
-                  onSelected: (r) => setState(() => _ratio = r),
-                ),
-                const TimelineWidget(),
-              ],
-            )
-          : Row(
-              children: [
-                Expanded(
-                  child: Column(
+      body: Column(
+        children: [
+          if (controller.busy || exporting)
+            LinearProgressIndicator(
+              key: const Key('editor-progress'),
+              value: exporting ? job.progress : null,
+            ),
+          Expanded(
+            child: layout.isPhone
+                ? Column(children: _editorColumn(controller))
+                : Row(
                     children: [
-                      Expanded(child: _PreviewStage(ratio: _ratios[_ratio]!)),
-                      _RatioBar(
-                        selected: _ratio,
-                        onSelected: (r) => setState(() => _ratio = r),
+                      Expanded(
+                        child: Column(children: _editorColumn(controller)),
                       ),
-                      const TimelineWidget(),
+                      const VerticalDivider(width: 1),
+                      _Inspector(
+                        layout: layout,
+                        controller: controller,
+                        onToolTap: _toolTap,
+                      ),
                     ],
                   ),
-                ),
-                const VerticalDivider(width: 1),
-                _Inspector(layout: layout),
-              ],
-            ),
-      bottomNavigationBar: layout.isPhone ? const _BottomToolbar() : null,
+          ),
+          _StatusBar(controller: controller),
+        ],
+      ),
+      bottomNavigationBar: layout.isPhone
+          ? _BottomToolbar(onToolTap: _toolTap)
+          : null,
     );
+  }
+
+  List<Widget> _editorColumn(EditorController controller) {
+    return [
+      Expanded(child: _PreviewStage(controller: controller)),
+      _RatioBar(
+        selected: _ratioLabel(controller.project.canvas),
+        onSelected: (r) => controller.setCanvas(_ratios[r]!()),
+      ),
+      if (controller.mediaBin.isNotEmpty) _MediaBin(controller: controller),
+      TimelineWidget(
+        initialTimeline: controller.timeline,
+        initialPlayhead: controller.playhead,
+        onChanged: controller.applyTimeline,
+        onSelectionChanged: controller.selectClip,
+        onPlayheadChanged: controller.setPlayhead,
+        initialSelectedClipId: controller.selectedClipId,
+      ),
+    ];
   }
 }
 
 class _PreviewStage extends StatelessWidget {
-  const _PreviewStage({required this.ratio});
-  final double ratio;
+  const _PreviewStage({required this.controller});
+  final EditorController controller;
 
   @override
   Widget build(BuildContext context) {
-    // I2: the stage renders the export graph through the GPU shader
-    // preview. No source frame exists until import/decode integration
-    // supplies one, so the widget shows its honest unsupported state
-    // (never a fake or unfiltered preview).
-    final canvasHeight = 720;
-    final canvasWidth = (canvasHeight * ratio).round() ~/ 2 * 2;
-    final graph = RenderGraph(
-      source: const SourceClip(
-        // Placeholder until import supplies a real clip path.
-        inputPath: 'import-pending',
-        width: 1280,
-        height: 720,
-        duration: Duration(seconds: 1),
-        hasAudio: false,
-      ),
-      canvas: RenderCanvas(width: canvasWidth, height: canvasHeight),
-    );
+    final canvas = controller.project.canvas;
+    final frame = controller.previewFrame;
+    final descriptor = controller.previewDescriptor;
+    final clip = controller.clipAtPlayhead;
     return Container(
       key: const Key('preview-stage'),
       color: TcColors.carbon900,
       alignment: Alignment.center,
       padding: const EdgeInsets.all(TcSpacing.md),
       child: AspectRatio(
-        aspectRatio: ratio,
+        aspectRatio: canvas.aspectRatio,
         child: Container(
           decoration: BoxDecoration(
             color: TcColors.carbon700,
             borderRadius: BorderRadius.circular(TcRadius.md),
             border: Border.all(color: TcColors.carbon500),
           ),
+          clipBehavior: Clip.antiAlias,
           child: Stack(
             fit: StackFit.expand,
             children: [
-              TongCutGpuPreview(graph: graph),
+              if (frame != null)
+                Image.memory(
+                  frame,
+                  key: const Key('preview-frame'),
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                )
+              else
+                const Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.movie_creation_outlined,
+                      size: 32,
+                      color: TcColors.textMuted,
+                    ),
+                    SizedBox(height: TcSpacing.sm),
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: TcSpacing.md),
+                      child: Text(
+                        'Import media or add a sample clip — preview '
+                        'frames come from the same render graph as export',
+                        textAlign: TextAlign.center,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TcType.bodySecondary,
+                      ),
+                    ),
+                  ],
+                ),
               Positioned(
+                left: TcSpacing.sm,
                 right: TcSpacing.sm,
                 bottom: TcSpacing.sm,
-                child: IconButton.filled(
-                  key: const Key('play-button'),
-                  icon: const Icon(Icons.play_arrow),
-                  tooltip: 'Play',
-                  onPressed: () =>
-                      showComingIn(context, 'Playback', 'import/decode'),
+                child: Row(
+                  children: [
+                    IconButton.filled(
+                      key: const Key('play-button'),
+                      icon: Icon(
+                        controller.playing ? Icons.pause : Icons.play_arrow,
+                      ),
+                      tooltip: controller.playing ? 'Pause' : 'Play',
+                      onPressed: controller.togglePlay,
+                    ),
+                    const SizedBox(width: TcSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        clip == null
+                            ? 'No clip at playhead'
+                            : '${clip.label} · '
+                                  '${formatTimelineTime(controller.playhead)}'
+                                  '${descriptor == null ? '' : ' · preview ${descriptor.target} · graph ${descriptor.graphHash}'}',
+                        key: const Key('preview-info'),
+                        style: TcType.caption,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -225,9 +482,81 @@ class _RatioBar extends StatelessWidget {
   }
 }
 
-/// Phone: CapCut-style bottom tool strip (own icons/labels).
+/// Imported media bin; tapping an item adds another clip of it.
+class _MediaBin extends StatelessWidget {
+  const _MediaBin({required this.controller});
+  final EditorController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: const Key('media-bin'),
+      height: 44,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: TcSpacing.md),
+        itemCount: controller.mediaBin.length,
+        separatorBuilder: (_, _) => const SizedBox(width: TcSpacing.xs),
+        itemBuilder: (context, i) {
+          final asset = controller.mediaBin[i];
+          return ActionChip(
+            key: Key('bin-${asset.id}'),
+            avatar: Icon(
+              asset.kind.name == 'audio'
+                  ? Icons.audiotrack_outlined
+                  : Icons.movie_outlined,
+              size: 16,
+            ),
+            label: Text(asset.displayName),
+            onPressed: () => controller.addBinAssetToTimeline(asset.id),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _StatusBar extends StatelessWidget {
+  const _StatusBar({required this.controller});
+  final EditorController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final job = controller.activeJob;
+    final exporting = job != null && job.state == ExportJobState.running;
+    return Container(
+      color: TcColors.carbon700,
+      padding: const EdgeInsets.symmetric(
+        horizontal: TcSpacing.md,
+        vertical: TcSpacing.xs,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              [controller.status, ...controller.warnings].join(' '),
+              key: const Key('editor-status'),
+              style: TcType.caption,
+              overflow: TextOverflow.ellipsis,
+              maxLines: 2,
+            ),
+          ),
+          if (exporting)
+            TextButton(
+              key: const Key('export-cancel'),
+              onPressed: controller.cancelExport,
+              child: Text('Cancel export ${(job.progress * 100).round()}%'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Phone: bottom tool strip (own icons/labels).
 class _BottomToolbar extends StatelessWidget {
-  const _BottomToolbar();
+  const _BottomToolbar({required this.onToolTap});
+  final void Function(_Tool) onToolTap;
 
   @override
   Widget build(BuildContext context) {
@@ -246,7 +575,7 @@ class _BottomToolbar extends StatelessWidget {
               final tool = _tools[i];
               return InkWell(
                 borderRadius: BorderRadius.circular(TcRadius.md),
-                onTap: () => _toolTap(context, tool),
+                onTap: () => onToolTap(tool),
                 child: SizedBox(
                   width: 64,
                   child: Column(
@@ -267,14 +596,20 @@ class _BottomToolbar extends StatelessWidget {
   }
 }
 
-/// Tablet/desktop: side inspector with the same tools plus properties
-/// placeholder (real property panels arrive with their feature slices).
+/// Tablet/desktop: side inspector with tools + selected-clip properties.
 class _Inspector extends StatelessWidget {
-  const _Inspector({required this.layout});
+  const _Inspector({
+    required this.layout,
+    required this.controller,
+    required this.onToolTap,
+  });
   final TcLayout layout;
+  final EditorController controller;
+  final void Function(_Tool) onToolTap;
 
   @override
   Widget build(BuildContext context) {
+    final clip = controller.selectedClip;
     return SizedBox(
       key: const Key('side-inspector'),
       width: layout.isDesktop ? 300 : 240,
@@ -288,17 +623,28 @@ class _Inspector extends StatelessWidget {
               dense: true,
               leading: Icon(tool.icon, color: TcColors.matteLemon),
               title: Text(tool.label),
-              trailing: Text(tool.slice, style: TcType.caption),
-              onTap: () => _toolTap(context, tool),
+              trailing: tool.slice == null
+                  ? null
+                  : Text(tool.slice!, style: TcType.caption),
+              onTap: () => onToolTap(tool),
             ),
           const Divider(),
           const Text('Properties', style: TcType.title),
           const SizedBox(height: TcSpacing.xs),
-          const Text(
-            'Select a clip on the timeline. Property panels arrive with '
-            'their feature slices (S7+).',
-            style: TcType.bodySecondary,
-          ),
+          if (clip == null)
+            const Text(
+              'Select a clip on the timeline.',
+              style: TcType.bodySecondary,
+            )
+          else ...[
+            Text(clip.label, style: TcType.bodySecondary),
+            Text(
+              '${formatTimelineTime(clip.start)} – '
+              '${formatTimelineTime(clip.end)} · speed ${clip.speed}x'
+              '${clip.properties['filter'] == null ? '' : ' · filter ${clip.properties['filter']}'}',
+              style: TcType.caption,
+            ),
+          ],
         ],
       ),
     );

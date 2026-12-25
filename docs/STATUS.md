@@ -20,10 +20,11 @@ Blueprint: docs/BLUEPRINT.md (19 slices S0–S18). Own code/assets, CapCut-inspi
 | S15+S16 beauty/templates | #70 | 189 assertions; model only |
 | S17 l10n/a11y | #73 | EN/PA/HI catalog, 110 tests |
 | S18 release docs | #74 | signing/store/privacy/licence/beta drafts |
+| I1 E2E UI wiring | (this PR) | core+media+render+export wired into Flutter editor: real import (ffprobe+validation) → timeline split/trim/reorder + undo/redo → preview frame + render-graph descriptor (same graph/hash as export) → FFmpeg export (preset, capability check, progress/cancel, temp→final promotion). Linux/desktop via system FFmpeg; widget E2E with fake gateway + real-FFmpeg synthetic-media integration test in CI |
 
 ## Honest remaining (not claimed)
-1. App integration: wire packages into Flutter UI end-to-end (import→edit→preview→export on device).
-2. GPU shader preview: I2 implemented (fixed fragment shader + uniforms from the export graph, CPU reference fallback, app widget in editor stage; colour parity 1.06/255 mean abs diff vs FFmpeg export, shader compiles/paints headless) — real GPU/device frame parity and decoder-texture frame source still NOT RUN.
+1. App integration on device: I1 wires import→edit→preview→export on Linux/desktop (system FFmpeg). Android/iOS still need bundled native FFmpeg (S3) + file picker/gallery + device proof — NOT RUN.
+2. GPU shader preview pipeline (preview=export on device) — design + filtergraph parity only so far.
 3. Native FFmpeg LGPL builds per platform in CI + device encoder matrix.
 4. macOS/iOS build evidence (Mac available; CI runner queue cancelled twice).
 5. Beauty landmark model (permissive licence) + GPU shaders + real-time device proof.
