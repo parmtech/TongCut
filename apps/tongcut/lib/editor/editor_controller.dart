@@ -475,8 +475,7 @@ class EditorController extends ChangeNotifier {
   /// Layers export composites at the playhead (J1 preview parity):
   /// base + overlay/text/audio in paint/mix order, same rules as
   /// the export planner.
-  List<CompositeLayer> get previewLayers =>
-      previewLayersAt(project, _playhead);
+  List<CompositeLayer> get previewLayers => previewLayersAt(project, _playhead);
 
   // --- export ------------------------------------------------------------
 
@@ -529,6 +528,7 @@ class EditorController extends ChangeNotifier {
         bin: _bin,
         preset: preset,
         tempOutputPath: job.tempOutputPath,
+        videoEncoder: await gateway.pickH264Encoder(),
       );
     } on StateError catch (e) {
       _setStatus(e.message);
@@ -555,8 +555,7 @@ class EditorController extends ChangeNotifier {
       onProgress: (progress) {
         // FFmpeg progress can regress (e.g. faststart second pass);
         // the queue rightly forbids that, so clamp monotonic here.
-        if (job.state == ExportJobState.running &&
-            progress > job.progress) {
+        if (job.state == ExportJobState.running && progress > job.progress) {
           exportQueue.updateProgress(job.id, progress);
           notifyListeners();
         }

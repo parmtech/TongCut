@@ -177,14 +177,22 @@ ExportPreset _preset() => ExportPreset(
   heightOverride: 240,
 );
 
-bool _hasFfmpegWithOpenH264() {
+/// H.264 encoder available on this host, LGPL first. The pinned
+/// LGPL build has libopenh264; distro CI FFmpeg may only have
+/// libx264. Either proves the compositing graph; the LGPL-encoder
+/// proof is the local LGPL-build run recorded in docs/STATUS.md.
+String? _h264Encoder() {
   try {
     final enc = Process.runSync('ffmpeg', ['-hide_banner', '-encoders']);
-    return enc.exitCode == 0 &&
-        enc.stdout.toString().contains('libopenh264') &&
-        Process.runSync('ffprobe', ['-version']).exitCode == 0;
+    if (enc.exitCode != 0) return null;
+    if (Process.runSync('ffprobe', ['-version']).exitCode != 0) return null;
+    final out = enc.stdout.toString();
+    for (final name in ['libopenh264', 'libx264']) {
+      if (out.contains(name)) return name;
+    }
+    return null;
   } catch (_) {
-    return false;
+    return null;
   }
 }
 
@@ -282,7 +290,7 @@ void main() {
         '-i',
         'sine=frequency=440:sample_rate=48000:d=4',
         '-c:v',
-        'libopenh264',
+        _h264Encoder()!,
         '-pix_fmt',
         'yuv420p',
         '-c:a',
@@ -300,7 +308,7 @@ void main() {
         '-i',
         'sine=frequency=880:sample_rate=48000:d=4',
         '-c:v',
-        'libopenh264',
+        _h264Encoder()!,
         '-pix_fmt',
         'yuv420p',
         '-c:a',
@@ -386,6 +394,7 @@ void main() {
         bin: bin,
         preset: _preset(),
         tempOutputPath: out,
+        videoEncoder: _h264Encoder(),
       );
       final run = await Process.run('ffmpeg', plan.args);
       expect(run.exitCode, 0, reason: '${run.stderr}');
@@ -512,9 +521,9 @@ void main() {
         reason: 'mix $mixed dB vs base-only $solo dB',
       );
     },
-    skip: _hasFfmpegWithOpenH264()
+    skip: _h264Encoder() != null
         ? false
-        : 'ffmpeg with libopenh264/ffprobe not on PATH',
+        : 'ffmpeg with an H.264 encoder/ffprobe not on PATH',
     timeout: const Timeout(Duration(minutes: 3)),
   );
 }

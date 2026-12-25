@@ -257,6 +257,12 @@ ExportPlan planExport({
   required Map<String, media.ProbedMediaAsset> bin,
   required ExportPreset preset,
   required String tempOutputPath,
+
+  /// Probed H.264 encoder name (see MediaGateway.pickH264Encoder).
+  /// Defaults to the preset's LGPL software encoder; callers on a
+  /// distro system FFmpeg without libopenh264 pass the probed name
+  /// instead of failing the export (J1).
+  String? videoEncoder,
 }) {
   final width = preset.width;
   final height = preset.height;
@@ -673,7 +679,7 @@ ExportPlan planExport({
     '-filter_complex', chains.join(';'),
     '-map', '[vfinal]',
     '-map', '[afinal]',
-    '-c:v', preset.videoCodec.softwareEncoder,
+    '-c:v', videoEncoder ?? preset.videoCodec.softwareEncoder,
     '-b:v', '${preset.videoBitrateKbps}k',
     '-maxrate', '${preset.videoBitrateKbps}k',
     '-bufsize', '${preset.videoBitrateKbps * 2}k',

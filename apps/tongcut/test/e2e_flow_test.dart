@@ -95,6 +95,9 @@ class FakeGateway implements MediaGateway {
   );
 
   @override
+  Future<String> pickH264Encoder() async => 'libopenh264';
+
+  @override
   ExportRun runExport(
     List<String> args, {
     required Duration totalDuration,
