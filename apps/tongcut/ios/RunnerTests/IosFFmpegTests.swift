@@ -82,7 +82,7 @@ final class IosFFmpegTests: XCTestCase {
     )
     defer { try? FileManager.default.removeItem(at: dir) }
 
-    NSLog("TongCutK1 stage generate")
+    FileHandle.standardError.write(Data("TongCutK1 stage generate\n".utf8))
     // Generate a synthetic clip with VideoToolbox H.264 + AAC,
     // exactly like the Dart gateway's sample clip.
     let sample = dir.appendingPathComponent("sample.mp4").path
@@ -96,7 +96,7 @@ final class IosFFmpegTests: XCTestCase {
     XCTAssertEqual(result.exitCode, 0, result.stderr)
     XCTAssertTrue(FileManager.default.fileExists(atPath: sample))
 
-    NSLog("TongCutK1 stage probe")
+    FileHandle.standardError.write(Data("TongCutK1 stage probe\n".utf8))
     // Probe it back with the in-process ffprobe.
     result = try runFfmpeg(
       [
@@ -109,7 +109,7 @@ final class IosFFmpegTests: XCTestCase {
     XCTAssertTrue(json.contains("\"codec_name\": \"h264\""), json)
     XCTAssertTrue(json.contains("\"codec_name\": \"aac\""), json)
 
-    NSLog("TongCutK1 stage frame")
+    FileHandle.standardError.write(Data("TongCutK1 stage frame\n".utf8))
     // Extract one preview frame as PNG bytes on stdout.
     result = try runFfmpeg([
       "-v", "error", "-ss", "0.500", "-i", sample,
@@ -122,7 +122,7 @@ final class IosFFmpegTests: XCTestCase {
       "frame extract did not return PNG bytes"
     )
 
-    NSLog("TongCutK1 stage export")
+    FileHandle.standardError.write(Data("TongCutK1 stage export\n".utf8))
     // Export transcode with progress, like a timeline export.
     let exported = dir.appendingPathComponent("export.mp4").path
     let progressExpectation = expectation(description: "export progress")
@@ -156,13 +156,13 @@ final class IosFFmpegTests: XCTestCase {
       .attributesOfItem(atPath: exported)[.size] as? Int ?? 0
     XCTAssertGreaterThan(size, 1024)
 
-    NSLog("TongCutK1 stage reuse")
+    FileHandle.standardError.write(Data("TongCutK1 stage reuse\n".utf8))
     // A second run after the export proves in-process reuse (the
     // front-end global state resets between runs).
     result = try runFfmpeg(["-hide_banner", "-encoders"])
     XCTAssertEqual(result.exitCode, 0, result.stderr)
 
-    NSLog("TongCutK1 stage photos")
+    FileHandle.standardError.write(Data("TongCutK1 stage photos\n".utf8))
     // Save the export to Photos through the bridge's own code
     // path. CI pre-grants photos-add on the simulator
     // (simctl privacy grant); without authorization this fails
