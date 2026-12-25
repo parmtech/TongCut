@@ -1,0 +1,17 @@
+
+Input #0, png_pipe, from 'export_frame.png':
+  Duration: N/A, bitrate: N/A
+  Stream #0:0: Video: png, rgb24(pc, gbr/unknown/unknown), 640x360 [SAR 1:1 DAR 16:9], 25 fps, 25 tbr, 25 tbn
+Stream mapping:
+  Stream #0:0 -> #0:0 (png (native) -> png (native))
+Press [q] to stop, [?] for help
+Output #0, image2, to 'export_frame_down_up.png':
+  Metadata:
+    encoder         : Lavf63.16.100
+  Stream #0:0: Video: png, rgb24(pc, gbr/unknown/unknown, progressive), 640x360 [SAR 1:1 DAR 16:9], q=2-31, 200 kb/s, 25 fps, 25 tbn
+    Metadata:
+      encoder         : Lavc63.24.100 png
+[image2 @ 0x5f717a0d1bc0] The specified filename 'export_frame_down_up.png' does not contain an image sequence pattern or a pattern is invalid.
+[image2 @ 0x5f717a0d1bc0] Use a pattern such as %03d for an image sequence or use the -update option (with -frames:v 1 if needed) to write a single image.
+[out#0/image2 @ 0x5f717a0d1ac0] video:115KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+frame=    1 fps=0.0 q=-0.0 Lsize=N/A time=00:00:00.04 bitrate=N/A speed=0.659x elapsed=0:00:00.06    

@@ -1,0 +1,58 @@
+
+Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'input.mp4':
+  Metadata:
+    major_brand     : isom
+    minor_version   : 512
+    compatible_brands: isomiso2avc1mp41
+    encoder         : Lavf63.16.100
+  Duration: 00:00:02.00, start: 0.000000, bitrate: 207 kb/s
+  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 640x360 [SAR 1:1 DAR 16:9], 124 kb/s, 30 fps, 30 tbr, 15360 tbn (default)
+    Metadata:
+      handler_name    : VideoHandler
+      encoder         : Lavc63.24.100 libx264
+  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, mono, fltp, 67 kb/s (default)
+    Metadata:
+      handler_name    : SoundHandler
+Stream mapping:
+  Stream #0:0 (h264) -> trim:default
+  Stream #0:1 (aac) -> atrim:default
+  format:default -> Stream #0:0 (libx264)
+  afade:default -> Stream #0:1 (aac)
+Press [q] to stop, [?] for help
+[libx264 @ 0x5e44c1277800] using SAR=1/1
+[libx264 @ 0x5e44c1277800] using cpu capabilities: MMX2 SSE2Fast SSSE3 SSE4.2 AVX FMA3 BMI2 AVX2 AVX512
+[libx264 @ 0x5e44c1277800] profile High, level 3.0, 4:2:0, 8-bit
+[libx264 @ 0x5e44c1277800] 264 - core 164 r3108 31e19f9 - H.264/MPEG-4 AVC codec - Copyleft 2003-2023 - http://www.videolan.org/x264.html - options: cabac=1 ref=3 deblock=1:0:0 analyse=0x3:0x113 me=hex subme=7 psy=1 psy_rd=1.00:0.00 mixed_ref=1 me_range=16 chroma_me=1 trellis=1 8x8dct=1 cqm=0 deadzone=21,11 fast_pskip=1 chroma_qp_offset=-2 threads=6 lookahead_threads=1 sliced_threads=0 nr=0 decimate=1 interlaced=0 bluray_compat=0 constrained_intra=0 bframes=3 b_pyramid=2 b_adapt=1 b_bias=0 direct=1 weightb=1 open_gop=0 weightp=2 keyint=250 keyint_min=25 scenecut=40 intra_refresh=0 rc_lookahead=40 rc=crf mbtree=1 crf=18.0 qcomp=0.60 qpmin=0 qpmax=69 qpstep=4 ip_ratio=1.40 aq=1:1.00
+Output #0, mp4, to 'export.mp4':
+  Metadata:
+    encoder         : Lavf63.16.100
+  Stream #0:0: Video: h264 (avc1 / 0x31637661), yuv420p(tv, progressive), 640x360 [SAR 1:1 DAR 16:9], q=2-31, 30 fps, 15360 tbn
+    Metadata:
+      encoder         : Lavc63.24.100 libx264
+    Side data:
+      CPB properties: bitrate max/min/avg: 0/0/0 buffer size: 0 vbv_delay: N/A
+  Stream #0:1: Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, mono, fltp, 192 kb/s
+    Metadata:
+      encoder         : Lavc63.24.100 aac
+frame=    6 fps=0.0 q=24.0 size=       0KiB time=00:00:01.95 bitrate=   0.2kbits/s speed= 3.9x elapsed=0:00:00.50    [mp4 @ 0x5e44c127bd80] Starting second pass: moving the moov atom to the beginning of the file
+[out#0/mp4 @ 0x5e44c1384280] video:45KiB audio:44KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 3.904253%
+frame=   60 fps=0.0 q=-1.0 Lsize=      93KiB time=00:00:02.00 bitrate= 382.2kbits/s speed= 2.9x elapsed=0:00:00.69    
+[libx264 @ 0x5e44c1277800] frame I:1     Avg QP:12.84  size: 19825
+[libx264 @ 0x5e44c1277800] frame P:15    Avg QP:18.13  size:  1309
+[libx264 @ 0x5e44c1277800] frame B:44    Avg QP:21.78  size:   145
+[libx264 @ 0x5e44c1277800] consecutive B-frames:  1.7%  0.0%  5.0% 93.3%
+[libx264 @ 0x5e44c1277800] mb I  I16..4: 50.8% 13.0% 36.2%
+[libx264 @ 0x5e44c1277800] mb P  I16..4:  0.5%  0.6%  0.1%  P16..4:  8.0%  3.7%  1.7%  0.0%  0.0%    skip:85.3%
+[libx264 @ 0x5e44c1277800] mb B  I16..4:  0.1%  0.3%  0.0%  B16..8:  6.2%  0.3%  0.0%  direct: 0.2%  skip:93.0%  L0:44.3% L1:49.1% BI: 6.6%
+[libx264 @ 0x5e44c1277800] 8x8 transform intra:25.6% inter:56.0%
+[libx264 @ 0x5e44c1277800] coded y,uvDC,uvAC intra: 19.6% 45.3% 36.9% inter: 0.7% 3.0% 1.5%
+[libx264 @ 0x5e44c1277800] i16 v,h,dc,p: 79%  6%  1% 13%
+[libx264 @ 0x5e44c1277800] i8 v,h,dc,ddl,ddr,vr,hd,vl,hu: 24% 22% 51%  0%  0%  0%  0%  1%  0%
+[libx264 @ 0x5e44c1277800] i4 v,h,dc,ddl,ddr,vr,hd,vl,hu: 48% 25% 17%  2%  1%  1%  2%  3%  1%
+[libx264 @ 0x5e44c1277800] i8c dc,h,v,p: 45% 20% 28%  7%
+[libx264 @ 0x5e44c1277800] Weighted P-Frames: Y:0.0% UV:0.0%
+[libx264 @ 0x5e44c1277800] ref P L0: 66.1%  4.4% 25.4%  4.1%
+[libx264 @ 0x5e44c1277800] ref B L0: 76.4% 19.0%  4.6%
+[libx264 @ 0x5e44c1277800] ref B L1: 92.2%  7.8%
+[libx264 @ 0x5e44c1277800] kb/s:183.31
+[aac @ 0x5e44c12d1dc0] Qavg: 0.000  Tr: 0.0%  TNS(L): 0.0%  TNS(S): 0.0%  M/S: 0.0%  I/S: 0.0%  PNS: 0.0%

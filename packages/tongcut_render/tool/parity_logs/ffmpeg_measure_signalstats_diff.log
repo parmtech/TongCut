@@ -1,0 +1,49 @@
+
+Input #0, png_pipe, from 'export_frame.png':
+  Duration: N/A, bitrate: N/A
+  Stream #0:0: Video: png, rgb24(pc, gbr/unknown/unknown), 640x360 [SAR 1:1 DAR 16:9], 25 fps, 25 tbr, 25 tbn
+Input #1, png_pipe, from 'preview_frame_up.png':
+  Duration: N/A, bitrate: N/A
+  Stream #1:0: Video: png, rgb24(pc, gbr/unknown/unknown), 640x360 [SAR 1:1 DAR 16:9], 25 fps, 25 tbr, 25 tbn
+Stream mapping:
+  Stream #0:0 (png) -> format:default
+  Stream #1:0 (png) -> format:default
+  metadata:default -> Stream #0:0 (wrapped_avframe)
+Press [q] to stop, [?] for help
+[Parsed_metadata_4 @ 0x7afa64002940] frame:0    pts:0       pts_time:0
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.YMIN=0
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.YLOW=0
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.YAVG=5.07962
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.YHIGH=9
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.YMAX=218
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.UMIN=0
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.ULOW=0
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.UAVG=3.32854
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.UHIGH=6
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.UMAX=170
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.VMIN=0
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.VLOW=0
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.VAVG=4.38868
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.VHIGH=7
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.VMAX=164
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.SATMIN=47
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.SATLOW=170
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.SATAVG=175.647
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.SATHIGH=181
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.SATMAX=181
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.HUEMED=45
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.HUEAVG=45.3972
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.YDIF=0
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.UDIF=0
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.VDIF=0
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.YBITDEPTH=8
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.UBITDEPTH=8
+[Parsed_metadata_4 @ 0x7afa64002940] lavfi.signalstats.VBITDEPTH=8
+Output #0, null, to 'pipe:':
+  Metadata:
+    encoder         : Lavf63.16.100
+  Stream #0:0: Video: wrapped_avframe, yuv420p(progressive), 640x360 [SAR 1:1 DAR 16:9], q=2-31, 200 kb/s, 25 fps, 25 tbn
+    Metadata:
+      encoder         : Lavc63.24.100 wrapped_avframe
+[out#0/null @ 0x5e57fedbd200] video:0KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+frame=    1 fps=0.0 q=-0.0 Lsize=N/A time=00:00:00.04 bitrate=N/A speed=1.71x elapsed=0:00:00.02    

@@ -1,0 +1,288 @@
+/// Graph validation with honest, collected errors.
+///
+/// Nothing is clamped, defaulted or silently dropped: every value the
+/// compiler cannot honour exactly is reported here, all at once, and
+/// compilation of a graph with errors throws. Warnings mark things
+/// that compile fine but the user/platform layer must know about
+/// (placeholder text, no-op nodes, invisible/muted output).
+library;
+
+import 'ir.dart';
+
+/// One validation problem or warning, tied to a graph location.
+class ValidationIssue {
+  const ValidationIssue(this.location, this.message);
+
+  /// e.g. `source`, `canvas`, `nodes[2] (transform)`.
+  final String location;
+  final String message;
+
+  @override
+  String toString() => '$location: $message';
+}
+
+/// Result of [validateGraph].
+class ValidationReport {
+  ValidationReport(List<ValidationIssue> errors, List<ValidationIssue> warnings)
+      : errors = List.unmodifiable(errors),
+        warnings = List.unmodifiable(warnings);
+
+  final List<ValidationIssue> errors;
+  final List<ValidationIssue> warnings;
+
+  bool get isValid => errors.isEmpty;
+
+  @override
+  String toString() {
+    final buffer = StringBuffer(
+      'ValidationReport(${errors.length} errors, ${warnings.length} warnings)',
+    );
+    for (final error in errors) {
+      buffer.write('\n  ERROR $error');
+    }
+    for (final warning in warnings) {
+      buffer.write('\n  WARN  $warning');
+    }
+    return buffer.toString();
+  }
+}
+
+/// Thrown when compiling (or building export args for) an invalid graph.
+class RenderValidationException implements Exception {
+  RenderValidationException(this.report);
+
+  final ValidationReport report;
+
+  @override
+  String toString() =>
+      'RenderValidationException: graph is not compilable\n$report';
+}
+
+/// Validates [graph] completely; never throws for bad values.
+ValidationReport validateGraph(RenderGraph graph) {
+  final errors = <ValidationIssue>[];
+  final warnings = <ValidationIssue>[];
+  void error(String location, String message) =>
+      errors.add(ValidationIssue(location, message));
+  void warn(String location, String message) =>
+      warnings.add(ValidationIssue(location, message));
+
+  bool finite(String location, String field, double value) {
+    if (value.isNaN || value.isInfinite) {
+      error(location, '$field must be a finite number, got $value');
+      return false;
+    }
+    return true;
+  }
+
+  void range(
+    String location,
+    String field,
+    double value,
+    double min,
+    double max, {
+    bool minExclusive = false,
+  }) {
+    if (!finite(location, field, value)) return;
+    final belowMin = minExclusive ? value <= min : value < min;
+    if (belowMin || value > max) {
+      error(
+        location,
+        '$field must be in ${minExclusive ? '(' : '['}$min, $max], '
+        'got $value',
+      );
+    }
+  }
+
+  // --- Source -------------------------------------------------------------
+  final source = graph.source;
+  if (source.inputPath.isEmpty) {
+    error('source', 'inputPath must not be empty');
+  }
+  if (source.width <= 0 || source.height <= 0) {
+    error(
+      'source',
+      'dimensions must be positive, got ${source.width}x${source.height}',
+    );
+  }
+  if (source.duration <= Duration.zero) {
+    error('source', 'duration must be > 0, got ${source.duration}');
+  }
+  if (source.sourceIn.isNegative) {
+    error('source', 'sourceIn must be >= 0, got ${source.sourceIn}');
+  }
+  if (finite('source', 'fps', source.fps) && source.fps <= 0) {
+    error('source', 'fps must be > 0, got ${source.fps}');
+  }
+
+  // --- Canvas -------------------------------------------------------------
+  final canvas = graph.canvas;
+  if (canvas.width <= 0 || canvas.height <= 0) {
+    error(
+      'canvas',
+      'dimensions must be positive, got ${canvas.width}x${canvas.height}',
+    );
+  } else if (canvas.width.isOdd || canvas.height.isOdd) {
+    // Export pixel format is yuv420p, which needs even dimensions.
+    // Refuse rather than silently resize the user's canvas.
+    error(
+      'canvas',
+      'dimensions must be even for yuv420p export, '
+          'got ${canvas.width}x${canvas.height}',
+    );
+  }
+
+  // --- Nodes --------------------------------------------------------------
+  final seenSingletons = <String, int>{};
+  for (var i = 0; i < graph.nodes.length; i++) {
+    final node = graph.nodes[i];
+    final location = 'nodes[$i] (${node.type})';
+
+    if (node is CropNode || node is TransformNode || node is AudioNode) {
+      final first = seenSingletons[node.type];
+      if (first != null) {
+        error(
+          location,
+          'duplicate ${node.type} node (first at nodes[$first]); '
+          'at most one ${node.type} per graph',
+        );
+      } else {
+        seenSingletons[node.type] = i;
+      }
+    }
+
+    switch (node) {
+      case CropNode():
+        range(location, 'left', node.left, 0, 1, minExclusive: false);
+        range(location, 'top', node.top, 0, 1);
+        range(location, 'width', node.width, 0, 1, minExclusive: true);
+        range(location, 'height', node.height, 0, 1, minExclusive: true);
+        if (node.left + node.width > 1 + 1e-9) {
+          error(
+            location,
+            'left + width must be <= 1, got ${node.left} + ${node.width}',
+          );
+        }
+        if (node.top + node.height > 1 + 1e-9) {
+          error(
+            location,
+            'top + height must be <= 1, got ${node.top} + ${node.height}',
+          );
+        }
+        if (source.width > 0 && source.height > 0) {
+          final pixelWidth = (node.width * source.width).round();
+          final pixelHeight = (node.height * source.height).round();
+          if (pixelWidth < 2 || pixelHeight < 2) {
+            error(
+              location,
+              'crop resolves to ${pixelWidth}x$pixelHeight px of the '
+              '${source.width}x${source.height} source; minimum is 2x2',
+            );
+          }
+        }
+        if (node.left == 0 &&
+            node.top == 0 &&
+            node.width == 1 &&
+            node.height == 1) {
+          warn(location, 'crop covers the whole frame (no-op)');
+        }
+      case TransformNode():
+        range(location, 'scale', node.scale, 0, 8, minExclusive: true);
+        finite(location, 'rotationDegrees', node.rotationDegrees);
+        range(location, 'opacity', node.opacity, 0, 1);
+        if (node.opacity == 0) {
+          warn(location, 'opacity is 0; clip will be invisible');
+        }
+        if (node.isIdentity) {
+          warn(location, 'transform is identity (no-op)');
+        }
+      case ColourEqNode():
+        range(location, 'brightness', node.brightness, -1, 1);
+        range(location, 'contrast', node.contrast, 0, 2);
+        range(location, 'saturation', node.saturation, 0, 3);
+        if (node.params.isIdentity) {
+          warn(location, 'colour EQ is identity (no-op)');
+        }
+      case FilterPresetNode():
+        range(location, 'intensity', node.intensity, 0, 1);
+        if (node.intensity == 0) {
+          warn(
+            location,
+            'preset "${node.preset.name}" at intensity 0 (no-op)',
+          );
+        }
+      case TextOverlayNode():
+        if (node.text.isEmpty) {
+          error(location, 'text must not be empty');
+        }
+        if (node.text.contains('\n') || node.text.contains('\r')) {
+          error(
+            location,
+            'multi-line text is not supported by the S7 placeholder; '
+            'split into one node per line',
+          );
+        }
+        range(location, 'x', node.x, 0, 1);
+        range(location, 'y', node.y, 0, 1);
+        range(
+          location,
+          'fontSizeFraction',
+          node.fontSizeFraction,
+          0,
+          0.5,
+          minExclusive: true,
+        );
+        if (node.fontFile != null && node.fontFile!.isEmpty) {
+          error(location, 'fontFile must not be empty when given');
+        }
+        warn(
+          location,
+          'text overlay is an S7 placeholder compiled via drawtext; '
+          'final shaping/rasterization is S9, text pixels are not '
+          'guaranteed identical across hosts',
+        );
+        if (node.fontFile == null) {
+          warn(
+            location,
+            'no fontFile given; FFmpeg/fontconfig default font will be '
+            'used, which varies by host',
+          );
+        }
+      case AudioNode():
+        range(location, 'volume', node.volume, 0, 4);
+        if (node.fadeIn.isNegative || node.fadeOut.isNegative) {
+          error(location, 'fade durations must be >= 0');
+        }
+        if (node.fadeIn + node.fadeOut > source.duration) {
+          error(
+            location,
+            'fadeIn + fadeOut (${node.fadeIn + node.fadeOut}) exceeds '
+            'clip duration (${source.duration})',
+          );
+        }
+        if (!source.hasAudio) {
+          error(
+            location,
+            'audio node present but source.hasAudio is false; '
+            'there is no audio stream to process',
+          );
+        }
+        if (node.volume == 0) {
+          warn(location, 'volume is 0; audio will be silent');
+        }
+        if (node.isIdentity) {
+          warn(location, 'audio node is identity (no-op)');
+        }
+    }
+  }
+
+  return ValidationReport(errors, warnings);
+}
+
+/// Throws [RenderValidationException] if [graph] has validation errors.
+/// Returns the report (warnings included) when valid.
+ValidationReport requireValid(RenderGraph graph) {
+  final report = validateGraph(graph);
+  if (!report.isValid) throw RenderValidationException(report);
+  return report;
+}

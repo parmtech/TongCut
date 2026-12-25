@@ -1,0 +1,41 @@
+{
+  "generatedUtc": "2026-12-25T10:26:47.702281Z",
+  "ffmpegVersion": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "graphHash": "9d6bdcd42a5c22d5",
+  "exportTarget": "640x360",
+  "previewTarget": "320x180",
+  "proxyScale": 0.5,
+  "filterSequenceEqual": true,
+  "validationWarnings": [
+    "nodes[4] (textOverlay): text overlay is an S7 placeholder compiled via drawtext; final shaping/rasterization is S9, text pixels are not guaranteed identical across hosts"
+  ],
+  "ssimAll": 0.878569,
+  "ssimY": 0.86254,
+  "ssimSelfSanity": 1.0,
+  "ssimResamplingBaseline": 0.978086,
+  "psnrAverageDb": 23.534418,
+  "meanAbsDiffY": 5.07962,
+  "meanAbsDiffU": 3.32854,
+  "meanAbsDiffV": 4.38868,
+  "exportMeanVolumeDb": -24.2,
+  "previewMeanVolumeDb": -24.2,
+  "ssimThreshold": 0.85,
+  "planeMeanTolerance": 2.0,
+  "exportPlaneMeansYUV": [
+    101.985,
+    131.496,
+    124.188
+  ],
+  "previewPlaneMeansYUV": [
+    102.626,
+    131.314,
+    124.316
+  ],
+  "planeMeanDiffsYUV": [
+    0.6410000000000053,
+    0.18200000000001637,
+    0.1280000000000001
+  ],
+  "result": "PASS",
+  "gpuShaderPreview": "NOT RUN: GPU shader preview is platform-layer work and is not implemented or verified in tongcut_render. This descriptor is the contract it must match; do not claim GPU preview = export until the platform layer passes a parity test against it."
+}
