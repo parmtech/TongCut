@@ -209,6 +209,14 @@ for dep in $DEPS; do
       meson_build openh264 -Dtests=disabled
       ;;
     kvazaar)
+      # CMake FindThreads cannot probe pthread under the NDK
+      # toolchain (pthread is in Android libc, there is no
+      # libpthread); replace the probe with an interface target
+      # carrying -pthread, which Android clang accepts.
+      perl -0pi -e 's/find_package\(Threads REQUIRED\)/add_library(Threads::Threads INTERFACE IMPORTED)\n  target_compile_options(Threads::Threads INTERFACE -pthread)/' \
+        "$SRC/CMakeLists.txt"
+      grep -q 'Threads::Threads INTERFACE' "$SRC/CMakeLists.txt" || {
+        echo "FAIL: kvazaar Threads patch did not apply" >&2; exit 1; }
       cmake_build kvazaar -DBUILD_TESTS=OFF
       ;;
     vpx)

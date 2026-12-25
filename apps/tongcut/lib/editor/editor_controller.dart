@@ -605,14 +605,22 @@ class EditorController extends ChangeNotifier {
       // fontconfig/system fonts). Failure is a warning, not a
       // refusal: the planner then falls back with its own warning.
       var bundledFontPaths = const <String, String>{};
-      try {
-        final bridge = androidBridge;
-        final fontsDir = bridge != null
+      final needsFonts = project.timeline.tracks.any(
+        (t) =>
+            (t.type == core.TrackType.text ||
+                t.type == core.TrackType.caption) &&
+            t.clips.isNotEmpty,
+      );
+      if (needsFonts) {
+        try {
+          final bridge = androidBridge;
+          final fontsDir = bridge != null
             ? '${(await bridge.nativePaths()).filesDir}/fonts'
             : '${Directory.systemTemp.path}/tongcut-fonts';
-        bundledFontPaths = await installBundledFonts(fontsDir);
-      } on Exception catch (e) {
-        fontWarning = 'Bundled font pack install failed: $e';
+          bundledFontPaths = await installBundledFonts(fontsDir);
+        } on Exception catch (e) {
+          fontWarning = 'Bundled font pack install failed: $e';
+        }
       }
       plan = planExport(
         project: project,
