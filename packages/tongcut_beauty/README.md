@@ -18,7 +18,12 @@ contract the platform layer implements against.
   and values; no third-party preset material.
 - **Face landmarks** (`landmarks.dart`): 468-point abstraction —
   `FaceLandmarkSet`, semantic regions/anchors via `LandmarkTopology`,
-  `FaceLandmarkProvider` interface. **No model is bundled or chosen.**
+  `FaceLandmarkProvider` interface. **No model is bundled.**
+- **MediaPipe adapter** (`mediapipe_adapter.dart`, L3): licence record
+  for MediaPipe Face Landmarker (Apache-2.0 code+weights, 478 points,
+  SHA-256 pinned, not bundled), fail-closed bundling gate, documented
+  topology (image-left), strict 478->468 conversion, provider over an
+  injected platform detector, synthetic 478-point fixture.
 - **Shader uniforms** (`shader_uniforms.dart`): uniform naming, pass
   order/skipping, std140 block layout, landmark data-texture design
   (468×1 RGBA float). Design only — no shader code.
@@ -40,11 +45,11 @@ contract the platform layer implements against.
 ## NOT RUN / not in this package
 
 - Real face detection / landmark inference — no model bundled.
-  **Decision needed:** choose a permissively licensed (Apache-2.0/MIT
-  class) 468-point landmark model whose *weights* licence also allows
-  commercial redistribution inside the app, verify both licences, then
-  fill `LandmarkTopology` from its documented topology.
-  `landmarkModelRequirement` records these constraints in code.
+  MediaPipe Face Landmarker is the K3-recommended model and L3 landed
+  its adapter/topology/synthetic proof; **owner approval to bundle**
+  (plus platform floors, notices, privacy wording) is still needed —
+  see `docs/BEAUTY_MODEL_LICENCES.md`. `landmarkModelRequirement`
+  records the licence constraints in code.
 - GPU shaders implementing the uniform contract.
 - Device real-time performance proof (preview fps, thermals).
 - Hair segmentation, body-pose estimation (body reshape will need its
@@ -56,4 +61,6 @@ contract the platform layer implements against.
 ~/workspace/tools/dart-sdk/bin/dart pub get --offline
 ~/workspace/tools/dart-sdk/bin/dart analyze
 ~/workspace/tools/dart-sdk/bin/dart test/run_tests.dart
+dart test/run_pipeline_tests.dart
+dart test/run_landmark_adapter_tests.dart
 ```
