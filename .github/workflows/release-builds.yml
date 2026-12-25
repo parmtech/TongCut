@@ -1,0 +1,179 @@
+name: release-builds
+# Manual only. Builds signed artefacts and uploads them as CI artefacts
+# for the owner to inspect. It NEVER submits to any store; submission
+# happens only on the owner's explicit go-ahead, outside this workflow.
+# Secret NAMES only in this file — values live in GitHub Actions secrets
+# (see release/SIGNING.md). If a platform's secrets are absent, that job
+# fails closed instead of producing a debug-signed "release".
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to build
+        type: choice
+        options: [android, ios, macos, windows, linux]
+        required: true
+      build_name:
+        description: Version name (e.g. 1.0.0)
+        required: true
+      build_number:
+        description: Build number (monotonic, never reuse an uploaded one)
+        required: true
+permissions:
+  contents: read
+jobs:
+  android:
+    if: inputs.platform == 'android'
+    runs-on: ubuntu-latest
+    env:
+      TONGCUT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      TONGCUT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      TONGCUT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      TONGCUT_REQUIRE_RELEASE_SIGNING: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "ANDROID_KEYSTORE_BASE64 secret missing"; exit 1; }
+          test -n "$TONGCUT_KEYSTORE_PASSWORD" || { echo "ANDROID_KEYSTORE_PASSWORD secret missing"; exit 1; }
+          test -n "$TONGCUT_KEY_ALIAS" || { echo "ANDROID_KEY_ALIAS secret missing"; exit 1; }
+          test -n "$TONGCUT_KEY_PASSWORD" || { echo "ANDROID_KEY_PASSWORD secret missing"; exit 1; }
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/tongcut-upload.jks"
+          echo "TONGCUT_KEYSTORE_PATH=$RUNNER_TEMP/tongcut-upload.jks" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '17'}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - working-directory: apps/tongcut
+        run: >-
+          flutter build appbundle --release
+          --build-name=${{ inputs.build_name }}
+          --build-number=${{ inputs.build_number }}
+      - name: Checksum
+        run: sha256sum apps/tongcut/build/app/outputs/bundle/release/*.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tongcut-android-${{ inputs.build_name }}+${{ inputs.build_number }}
+          path: apps/tongcut/build/app/outputs/bundle/release/*.aab
+          if-no-files-found: error
+  ios:
+    if: inputs.platform == 'ios'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require signing secrets
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          test -n "$APPLE_TEAM_ID" || { echo "APPLE_TEAM_ID secret missing"; exit 1; }
+          test -n "$APPLE_CERTIFICATE_BASE64" || { echo "APPLE_CERTIFICATE_BASE64 secret missing"; exit 1; }
+          test -n "$APPLE_PROVISIONING_PROFILE_BASE64" || { echo "APPLE_PROVISIONING_PROFILE_BASE64 secret missing"; exit 1; }
+          # Import cert/profile into a throwaway keychain on the runner.
+          # (Owner may instead build on their own Mac — see SIGNING.md.)
+          echo "$APPLE_CERTIFICATE_BASE64" | base64 -d > "$RUNNER_TEMP/dist.p12"
+          echo "$APPLE_PROVISIONING_PROFILE_BASE64" | base64 -d > "$RUNNER_TEMP/app.mobileprovision"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/app.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/"
+          security create-keychain -p "$RUNNER_TEMP" build.keychain
+          security import "$RUNNER_TEMP/dist.p12" -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security list-keychains -d user -s build.keychain login.keychain
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$RUNNER_TEMP" build.keychain
+          sed "s/OWNER_TEAM_ID/$APPLE_TEAM_ID/" apps/tongcut/ios/ExportOptions.plist.example > apps/tongcut/ios/ExportOptions.plist
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - working-directory: apps/tongcut
+        run: >-
+          flutter build ipa --release
+          --build-name=${{ inputs.build_name }}
+          --build-number=${{ inputs.build_number }}
+          --export-options-plist=ios/ExportOptions.plist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tongcut-ios-${{ inputs.build_name }}+${{ inputs.build_number }}
+          path: apps/tongcut/build/ios/ipa/*.ipa
+          if-no-files-found: error
+  macos:
+    if: inputs.platform == 'macos'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      # Unsigned CI build for inspection. Signed + notarized DMG is made
+      # on the owner's Mac (release/macos/package-dmg.sh) until Developer
+      # ID secrets are deliberately added — see release/SIGNING.md.
+      - working-directory: apps/tongcut
+        run: >-
+          flutter build macos --release
+          --build-name=${{ inputs.build_name }}
+          --build-number=${{ inputs.build_number }}
+      - run: ditto -c -k --keepParent apps/tongcut/build/macos/Build/Products/Release/tongcut.app "$RUNNER_TEMP/tongcut-macos-UNSIGNED.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tongcut-macos-UNSIGNED-${{ inputs.build_name }}+${{ inputs.build_number }}
+          path: ${{ runner.temp }}/tongcut-macos-UNSIGNED.zip
+          if-no-files-found: error
+  windows:
+    if: inputs.platform == 'windows'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - working-directory: apps/tongcut
+        run: >-
+          flutter build windows --release
+          --build-name=${{ inputs.build_name }}
+          --build-number=${{ inputs.build_number }}
+      # Code signing runs only if the owner has added a certificate
+      # secret; otherwise the artefact is explicitly labelled UNSIGNED.
+      - name: Sign if certificate secret present
+        shell: pwsh
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if ($env:WINDOWS_CERT_BASE64) {
+            [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", [Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
+            $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1).FullName
+            & $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f "$env:RUNNER_TEMP\cert.pfx" /p $env:WINDOWS_CERT_PASSWORD apps\tongcut\build\windows\x64\runner\Release\tongcut.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            "SIGNED" | Out-File "$env:RUNNER_TEMP\signing-status.txt"
+          } else {
+            "UNSIGNED - no WINDOWS_CERT_BASE64 secret; do not distribute as release" | Out-File "$env:RUNNER_TEMP\signing-status.txt"
+          }
+          Get-Content "$env:RUNNER_TEMP\signing-status.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tongcut-windows-${{ inputs.build_name }}+${{ inputs.build_number }}
+          path: |
+            apps/tongcut/build/windows/x64/runner/Release/
+            ${{ runner.temp }}/signing-status.txt
+          if-no-files-found: error
+  linux:
+    if: inputs.platform == 'linux'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - working-directory: apps/tongcut
+        run: >-
+          flutter build linux --release
+          --build-name=${{ inputs.build_name }}
+          --build-number=${{ inputs.build_number }}
+      - name: Tarball + checksum
+        run: |
+          tar -C apps/tongcut/build/linux/x64/release/bundle -czf "$RUNNER_TEMP/tongcut-linux-${{ inputs.build_name }}.tar.gz" .
+          sha256sum "$RUNNER_TEMP/tongcut-linux-${{ inputs.build_name }}.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tongcut-linux-${{ inputs.build_name }}+${{ inputs.build_number }}
+          path: ${{ runner.temp }}/tongcut-linux-*.tar.gz
+          if-no-files-found: error

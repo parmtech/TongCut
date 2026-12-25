@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Validate TongCut release configs (I4). Stdlib only, run from repo root.
+
+Checks: required files exist, no credential-looking values committed,
+signing templates contain placeholders only, ExportOptions examples
+parse, release workflow is manual-only and contains no store-upload
+command, device matrix keeps honest NOT RUN cells, store pack keeps
+the owner go-ahead gate. Exit 1 on any failure.
+"""
+import plistlib
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+failures = []
+checks = 0
+
+
+def check(name, ok):
+    global checks
+    checks += 1
+    if not ok:
+        failures.append(name)
+        print(f"FAIL: {name}")
+
+
+def read(rel):
+    p = ROOT / rel
+    return p.read_text(errors="replace") if p.exists() else ""
+
+
+REQUIRED = [
+    "release/SIGNING.md",
+    "release/store/README.md",
+    "release/store/google-play/data-safety.md",
+    "release/store/app-store/privacy-and-review.md",
+    "release/linux/au.parmtech.tongcut.desktop",
+    "release/linux/au.parmtech.tongcut.metainfo.xml",
+    "release/linux/au.parmtech.TongCut.yml",
+    "release/windows/tongcut.iss",
+    "release/macos/package-dmg.sh",
+    "apps/tongcut/android/key.properties.example",
+    "apps/tongcut/ios/ExportOptions.plist.example",
+    "apps/tongcut/macos/ExportOptions.plist.example",
+    ".github/workflows/release-builds.yml",
+    "docs/DEVICE_MATRIX.md",
+    "docs/BEAUTY_PIPELINE.md",
+]
+for rel in REQUIRED:
+    check(f"exists {rel}", (ROOT / rel).exists())
+
+# No credential material anywhere in the release/config surface.
+SECRET_PATTERNS = [
+    r"-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----",
+    r"(?i)(storePassword|keyPassword|password)[ \t]*=[ \t]*[\"']?(?!REPLACE|OWNER|release|keystore|signingValue|System|\$|\{)[A-Za-z0-9!@#%^&*]{8,}",
+    r"AKIA[0-9A-Z]{16}",
+]
+scan_roots = ["release", ".github/workflows", "apps/tongcut/android",
+              "apps/tongcut/ios", "apps/tongcut/macos", "docs"]
+for root in scan_roots:
+    for p in (ROOT / root).rglob("*"):
+        if not p.is_file() or p.suffix in {".png", ".ico", ".jar"}:
+            continue
+        if p.name == "validate_release_configs.py":
+            continue
+        text = p.read_text(errors="replace")
+        for pat in SECRET_PATTERNS:
+            check(f"no secret pattern in {p.relative_to(ROOT)}",
+                  not re.search(pat, text))
+        check(f"no keystore/cert file {p.relative_to(ROOT)}",
+              p.suffix not in {".jks", ".keystore", ".p12", ".pfx",
+                               ".mobileprovision", ".p8"})
+
+# Templates hold placeholders only.
+kp = read("apps/tongcut/android/key.properties.example")
+check("key.properties.example placeholders",
+      "REPLACE_FROM_PASSWORD_MANAGER" in kp and "outside/repo" in kp)
+for rel in ["apps/tongcut/ios/ExportOptions.plist.example",
+            "apps/tongcut/macos/ExportOptions.plist.example"]:
+    try:
+        data = plistlib.loads((ROOT / rel).read_bytes())
+        check(f"{rel} parses, placeholder team",
+              data.get("teamID") == "OWNER_TEAM_ID")
+    except Exception as exc:  # noqa: BLE001
+        check(f"{rel} parses ({exc})", False)
+
+# Gradle signing is env/key.properties driven and fail-closed capable.
+gradle = read("apps/tongcut/android/app/build.gradle.kts")
+check("gradle reads key.properties", "key.properties" in gradle)
+check("gradle env fallback", "TONGCUT_KEYSTORE_PATH" in gradle)
+check("gradle fail-closed flag", "TONGCUT_REQUIRE_RELEASE_SIGNING" in gradle)
+check("gradle no hardcoded password",
+      not re.search(r'storePassword\s*=\s*"', gradle))
+
+# Release workflow: manual only, secret names only, no store upload.
+wf = read(".github/workflows/release-builds.yml")
+check("release workflow manual only",
+      "workflow_dispatch" in wf and "pull_request" not in wf
+      and not re.search(r"^\s*push:", wf, re.M))
+for name in ["ANDROID_KEYSTORE_BASE64", "ANDROID_KEYSTORE_PASSWORD",
+             "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD", "APPLE_TEAM_ID",
+             "APPLE_CERTIFICATE_BASE64", "WINDOWS_CERT_BASE64"]:
+    check(f"workflow references secret name {name}",
+          f"secrets.{name}" in wf)
+for forbidden in ["fastlane supply", "upload_to_play_store",
+                  "altool --upload", "notarytool submit",
+                  "xcrun altool", "appcenter", "firebase"]:
+    check(f"workflow has no store upload: {forbidden}",
+          forbidden not in wf)
+check("workflow labels unsigned artefacts", "UNSIGNED" in wf)
+
+# Honesty gates.
+matrix = read("docs/DEVICE_MATRIX.md")
+check("device matrix has NOT RUN cells", matrix.count("NOT RUN") >= 10)
+check("device matrix covers 5 platforms",
+      all(s in matrix for s in ["Android", "iPhone", "Windows", "Mac",
+                                "Linux"]))
+signing = read("release/SIGNING.md")
+check("signing doc owner go-ahead gate",
+      "only on the owner's explicit go-ahead" in signing)
+check("signing doc secret names table",
+      "ANDROID_KEYSTORE_BASE64" in signing and "APPLE_TEAM_ID" in signing)
+store = read("release/store/README.md")
+check("store pack go-ahead gate", "owner go-ahead" in store)
+beauty = read("docs/BEAUTY_PIPELINE.md")
+check("beauty doc NOT RUN honesty", "NOT RUN" in beauty
+      and "no model chosen" in beauty)
+
+# .gitignore covers signing secrets.
+gi = read(".gitignore")
+for pat in ["key.properties", "*.p12", "*.pfx", "*.mobileprovision",
+            "ExportOptions.plist"]:
+    check(f".gitignore covers {pat}", pat in gi)
+
+print(f"passed={checks - len(failures)} failed={len(failures)}")
+sys.exit(1 if failures else 0)

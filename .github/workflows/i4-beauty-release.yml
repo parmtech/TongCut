@@ -1,0 +1,40 @@
+name: i4-beauty-release
+on:
+  pull_request:
+    paths:
+      - 'packages/tongcut_beauty/**'
+      - 'release/**'
+      - 'docs/DEVICE_MATRIX.md'
+      - 'docs/BEAUTY_PIPELINE.md'
+      - 'apps/tongcut/android/**'
+      - 'apps/tongcut/ios/ExportOptions.plist.example'
+      - 'apps/tongcut/macos/ExportOptions.plist.example'
+      - '.github/workflows/i4-beauty-release.yml'
+      - '.github/workflows/release-builds.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/tongcut_beauty/**'
+      - 'release/**'
+      - 'docs/DEVICE_MATRIX.md'
+      - 'docs/BEAUTY_PIPELINE.md'
+jobs:
+  beauty-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - working-directory: packages/tongcut_beauty
+        run: dart pub get
+      - working-directory: packages/tongcut_beauty
+        run: dart analyze
+      - working-directory: packages/tongcut_beauty
+        run: dart test/run_tests.dart
+      - working-directory: packages/tongcut_beauty
+        run: dart test/run_pipeline_tests.dart
+  release-configs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 release/validate_release_configs.py
+      - run: sh -n release/macos/package-dmg.sh

@@ -1,0 +1,60 @@
+# TongCut — Device Matrix (honest evidence record)
+
+Updated: 2026-12-25 (I4). Rule: a cell says **NOT RUN** unless a real run
+happened and is recorded with date + build + result. CI runner builds are
+build evidence, not device evidence. Nothing below claims a real-device
+test that did not happen.
+
+## Evidence that exists today
+
+| Evidence | Where | Result |
+|---|---|---|
+| Flutter analyze + widget tests | GitHub CI `flutter-ci` (ubuntu) | Pass (S1/S4 PRs) |
+| Linux release build | GitHub CI `flutter-ci` (ubuntu) | Pass |
+| Android debug APK build | GitHub CI `flutter-ci` (ubuntu) | Pass (debug-signed; not a release) |
+| Windows release build | GitHub CI `flutter-ci` (windows) | Pass (unsigned) |
+| macOS / iOS build | GitHub CI `flutter-ci` (macos) | **NOT RUN** — runner queue cancelled twice (S1); owner has a Mac, local build still to be recorded |
+| Pure-Dart package tests (core/media/render/export/text/motion/colour/track/beauty/l10n) | Local Linux host + CI for core | Pass, exact tallies in docs/STATUS.md |
+| Beauty pipeline on synthetic face/image | Local Linux host, `packages/tongcut_beauty/test/run_pipeline_tests.dart` | Pass (128 checks, I4); synthetic fixture only |
+| Beauty GPU shader compile/run | — | **NOT RUN** (no GPU/device run; shader text is contract-tested only) |
+| Real face landmark detection | — | **NOT RUN** (no model chosen/bundled; synthetic provider only) |
+
+## Real-device matrix — all NOT RUN until recorded
+
+| Device class | Example target | Install/launch | Import→edit→export smoke | Beauty real-time | Result |
+|---|---|---|---|---|---|
+| Android low-end (3–4 GB RAM) | TBD owner/beta device | NOT RUN | NOT RUN | NOT RUN | — |
+| Android mid/flagship | Pixel / Samsung A/S | NOT RUN | NOT RUN | NOT RUN | — |
+| Android tablet / foldable | Galaxy Tab / Pixel Fold | NOT RUN | NOT RUN | NOT RUN | — |
+| iPhone (12+) | Owner/beta iPhone | NOT RUN | NOT RUN | NOT RUN | — |
+| iPad | iPad Air/Pro | NOT RUN | NOT RUN | NOT RUN | — |
+| Windows laptop | Windows 10/11 x64 | NOT RUN (CI build only) | NOT RUN | NOT RUN | — |
+| Mac (Apple Silicon) | Owner's Mac | NOT RUN (build pending record) | NOT RUN | NOT RUN | — |
+| Mac (Intel) | TBD | NOT RUN | NOT RUN | NOT RUN | — |
+| Linux desktop | Ubuntu/Debian x64 | NOT RUN (CI build only) | NOT RUN | NOT RUN | — |
+
+## Smoke checklist per device (record every line)
+
+1. Install signed build (record version+build, commit, signing identity name).
+2. Launch offline (aeroplane mode): home screen, create project.
+3. Import own sample video/photo/audio; timeline trim/split/reorder.
+4. Preview with filter + text + beauty slider; note preview fps feel and
+   any jank/thermal warning (numbers if measurable, else say so).
+5. Export 1080p; play exported file in the platform player; check audio sync.
+6. Kill + relaunch: autosave/project recovery intact.
+7. Screen reader pass (TalkBack/VoiceOver/Narrator/Orca): home + editor
+   reachable controls announced. NOT RUN anywhere yet.
+8. Record: device model, OS version, build, date, tester, pass/fail per
+   line, issues filed. A row moves off NOT RUN only with this record.
+
+## Performance gates (to measure, not yet measured)
+
+- Beauty preview fps on a mid Android phone and an iPhone: **NOT RUN**.
+- 1080p/4K export time + peak memory per device class: **NOT RUN**.
+- Low-end proxy-editing smoothness: **NOT RUN**.
+
+## How to update this file
+
+Add a dated row under "Evidence that exists" and flip the matrix cell,
+linking the PR/issue with the raw record. Never delete a NOT RUN without
+replacing it with the run that superseded it.

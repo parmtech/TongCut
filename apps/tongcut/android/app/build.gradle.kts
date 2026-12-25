@@ -1,7 +1,51 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Release signing (I4). Credentials come from android/key.properties
+// (git-ignored, see key.properties.example) or CI environment variables.
+// No keystore or password ever lives in the repo. Without either, the
+// release build falls back to debug signing so local `flutter run
+// --release` still works — that artefact must never be shipped. CI
+// release jobs set TONGCUT_REQUIRE_RELEASE_SIGNING=true to fail closed.
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties()
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+}
+fun signingValue(property: String, env: String): String? =
+    keystoreProperties.getProperty(property)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(env)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = signingValue("storeFile", "TONGCUT_KEYSTORE_PATH")
+val releaseStorePassword =
+    signingValue("storePassword", "TONGCUT_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "TONGCUT_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "TONGCUT_KEY_PASSWORD")
+val hasReleaseSigning = listOf(
+    releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword
+).all { it != null }
+val requireReleaseSigning =
+    (project.findProperty("tongcutRequireReleaseSigning") as String?)
+        ?.toBoolean() == true ||
+        System.getenv("TONGCUT_REQUIRE_RELEASE_SIGNING") == "true"
+if (requireReleaseSigning && !hasReleaseSigning) {
+    throw GradleException(
+        "tongcutRequireReleaseSigning=true but no release signing config: " +
+            "provide android/key.properties or TONGCUT_KEYSTORE_PATH / " +
+            "TONGCUT_KEYSTORE_PASSWORD / TONGCUT_KEY_ALIAS / " +
+            "TONGCUT_KEY_PASSWORD (CI secrets, never committed)."
+    )
+}
+if (!hasReleaseSigning) {
+    println(
+        "WARNING: TongCut release build is DEBUG-signed (no " +
+            "key.properties / TONGCUT_* env). Do not distribute it."
+    )
 }
 
 android {
@@ -15,25 +59,31 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "au.parmtech.tongcut"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

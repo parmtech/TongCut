@@ -1,0 +1,6 @@
+# Copy to key.properties (git-ignored) on the release machine only.
+# storeFile must point OUTSIDE the repo tree. Never commit real values.
+storeFile=/absolute/path/outside/repo/tongcut-upload.jks
+storePassword=REPLACE_FROM_PASSWORD_MANAGER
+keyAlias=tongcut-upload
+keyPassword=REPLACE_FROM_PASSWORD_MANAGER

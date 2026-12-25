@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=TongCut
+GenericName=Video Editor
+Comment=Offline-first video editor
+Exec=tongcut %F
+Icon=au.parmtech.tongcut
+Terminal=false
+Categories=AudioVideo;VideoEditor;
+MimeType=video/mp4;video/quicktime;video/x-matroska;audio/mpeg;image/png;image/jpeg;
+StartupNotify=true

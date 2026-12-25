@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>au.parmtech.tongcut</id>
+  <name>TongCut</name>
+  <summary>Offline-first video editor</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>TongCut is an offline-first video editor for phone, tablet and
+    desktop. Media is processed on your device; no account is needed
+    to edit and nothing is uploaded for editing, beauty or export.</p>
+  </description>
+  <launchable type="desktop-id">au.parmtech.tongcut.desktop</launchable>
+  <categories>
+    <category>AudioVideo</category>
+    <category>VideoEditor</category>
+  </categories>
+  <!-- Screenshots, developer name, homepage and release history are
+       filled from the real build at submission time (owner go-ahead). -->
+</component>

@@ -1,0 +1,26 @@
+TongCut is an offline-first video editor for phone, tablet, and desktop.
+Your videos stay on your device — edit, preview, and export without
+uploading anything to a server.
+
+Create with:
+- Multi-track timeline: video, photo, text, stickers, and audio layers
+- Trim, split, merge, speed control, and reverse
+- Transitions, filters, adjustments, and effects
+- Keyframe animation for position, scale, rotation, and opacity
+- Text with fonts, outlines, shadows, and animation
+- Chroma key (green screen), masks, and blend modes
+- Beauty and retouch tools that run on your device — no photo upload
+- Audio tools: volume keyframes, fade in/out, voiceover, equalizer,
+  noise reduction, and voice effects
+- Captions and subtitles you can type, style, and time yourself
+- Export in common resolutions and frame rates, including vertical,
+  square, and widescreen formats for social sharing
+
+Private by design:
+- Works fully offline. No account needed to edit.
+- Media is processed on your device. Nothing is uploaded for editing,
+  beauty, or export.
+- Projects are stored locally; you choose where exports are saved.
+
+[INTERNAL — DELETE BEFORE SUBMISSION: remove every bullet not true of
+the submitted build; state exact export limits and pricing model.]

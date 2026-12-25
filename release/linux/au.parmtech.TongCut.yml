@@ -1,0 +1,26 @@
+# Flatpak manifest TEMPLATE (I4) — not yet built or submitted.
+# Finalise runtime version, SDK extensions and source pin against the
+# actual release tarball before any Flathub submission (owner go-ahead).
+app-id: au.parmtech.TongCut
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: tongcut
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  - --filesystem=home
+  # No --share=network: TongCut edits fully offline.
+modules:
+  - name: tongcut
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 tongcut /app/bin/tongcut
+      - cp -r data lib /app/ 2>/dev/null || true
+      - install -Dm644 au.parmtech.tongcut.desktop /app/share/applications/au.parmtech.tongcut.desktop
+      - install -Dm644 au.parmtech.tongcut.metainfo.xml /app/share/metainfo/au.parmtech.tongcut.metainfo.xml
+    sources:
+      - type: dir
+        path: .
