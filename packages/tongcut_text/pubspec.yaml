@@ -1,0 +1,16 @@
+name: tongcut_text
+description: >-
+  Pure-Dart text layer for TongCut (S9): text/caption/sticker models
+  (incl. Gurmukhi/Punjabi content), SRT parse+serialize, WebVTT export,
+  own caption style presets, and FFmpeg drawtext/subtitles filter-args
+  builder with escaping. No font rendering.
+version: 0.1.0
+homepage: https://github.com/parmtech/TongCut
+
+environment:
+  sdk: ^3.0.0
+
+# Zero dependencies by design: font rendering / GPU text is the platform
+# layer's job; this package is the testable model + format + filter-string
+# logic around it and must stay offline-buildable. Tests use a plain
+# runner (test/run_tests.dart) until package:test is available in CI.
