@@ -13,7 +13,7 @@ test that did not happen.
 | Linux release build | GitHub CI `flutter-ci` (ubuntu) | Pass |
 | Android debug APK build | GitHub CI `flutter-ci` (ubuntu) | Pass (debug-signed; not a release) |
 | Windows release build | GitHub CI `flutter-ci` (windows) | Pass (unsigned) |
-| macOS / iOS build | GitHub CI `flutter-ci` (macos) | **NOT RUN** — runner queue cancelled twice (S1); owner has a Mac, local build still to be recorded |
+| macOS release build + iOS release build (`--no-codesign`) | GitHub CI `flutter-ci` (macos), PR #77 head 2c3156b4 | Pass (build evidence only; unsigned, no device/simulator run; earlier S1 attempts were queue-cancelled) |
 | Pure-Dart package tests (core/media/render/export/text/motion/colour/track/beauty/l10n) | Local Linux host + CI for core | Pass, exact tallies in docs/STATUS.md |
 | Beauty pipeline on synthetic face/image | Local Linux host, `packages/tongcut_beauty/test/run_pipeline_tests.dart` | Pass (128 checks, I4); synthetic fixture only |
 | Beauty GPU shader compile/run | — | **NOT RUN** (no GPU/device run; shader text is contract-tested only) |
@@ -29,7 +29,7 @@ test that did not happen.
 | iPhone (12+) | Owner/beta iPhone | NOT RUN | NOT RUN | NOT RUN | — |
 | iPad | iPad Air/Pro | NOT RUN | NOT RUN | NOT RUN | — |
 | Windows laptop | Windows 10/11 x64 | NOT RUN (CI build only) | NOT RUN | NOT RUN | — |
-| Mac (Apple Silicon) | Owner's Mac | NOT RUN (build pending record) | NOT RUN | NOT RUN | — |
+| Mac (Apple Silicon) | Owner's Mac | NOT RUN (CI build only) | NOT RUN | NOT RUN | — |
 | Mac (Intel) | TBD | NOT RUN | NOT RUN | NOT RUN | — |
 | Linux desktop | Ubuntu/Debian x64 | NOT RUN (CI build only) | NOT RUN | NOT RUN | — |
 
