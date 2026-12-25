@@ -98,6 +98,9 @@ class IosNativeBridge implements NativeMediaBridge {
   @override
   Future<String> exportsDir() async => (await nativePaths()).exportsDir;
 
+  @override
+  Future<String> appFilesDir() async => (await nativePaths()).documentsDir;
+
   /// Runs the bundled in-process FFmpeg ([ffprobe] selects the
   /// ffprobe front-end) with [args] excluding the program name.
   /// [onProgressMs] receives `-progress` out_time values in

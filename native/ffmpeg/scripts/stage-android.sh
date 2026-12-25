@@ -54,28 +54,48 @@ command -v readelf >/dev/null || {
   echo "ERROR: $PREFIX/bin/ffmpeg|ffprobe missing -- build with" \
        "build-android.sh --with-programs first" >&2; exit 1; }
 
-# Bundled library set (LGPL FFmpeg core). External deps are not in
-# the Android build yet (native + MediaCodec only, see
-# build-android.sh), so this list is complete; if a dep is added,
-# stage it here too or the DT_NEEDED check below will fail closed.
-# libavdevice is included because --with-programs enables it for
-# the lavfi indev (sample clip / synthetic sources).
+# Bundled library set (LGPL FFmpeg core). libavdevice is included
+# because --with-programs enables it for the lavfi indev (sample
+# clip / synthetic sources).
 LIBS=(libavcodec libavformat libavfilter libavdevice libavutil libswscale libswresample)
+# External deps (K2): when TC_DEPS_PREFIX points at the per-ABI deps
+# prefix built by build-deps-android.sh, its shared libraries are
+# staged the same way (unversioned name, rewritten SONAME/DT_NEEDED)
+# so drawtext/subtitles (libass/freetype/fribidi/harfbuzz), MP3
+# (libmp3lame), Opus and the software encoders (openh264/kvazaar/
+# vpx/SvtAv1) load on device. A dep library missing from the prefix
+# fails staging closed; without TC_DEPS_PREFIX nothing extra is
+# staged and the DT_NEEDED check below still fails closed if the
+# FFmpeg build was linked against unstaged deps.
+DEP_LIBS=()
+if [[ -n "${TC_DEPS_PREFIX:-}" ]]; then
+  DEP_LIBS=(libass libfreetype libfribidi libharfbuzz libmp3lame
+            libopus libopenh264 libkvazaar libvpx libSvtAv1Enc)
+  [[ -d "$TC_DEPS_PREFIX/lib" ]] || {
+    echo "ERROR: TC_DEPS_PREFIX=$TC_DEPS_PREFIX has no lib/ -- run build-deps-android.sh first" >&2
+    exit 1; }
+fi
+ALL_LIBS=("${LIBS[@]}" ${DEP_LIBS[@]+"${DEP_LIBS[@]}"})
 
 mkdir -p "$DEST" "$ASSETS"
 # Start clean so a stale library from an older build can never ship.
 rm -f "$DEST"/*.so
 
-for lib in "${LIBS[@]}"; do
+for lib in "${ALL_LIBS[@]}"; do
   # Real file behind the symlink chain, e.g. libavcodec.so.62.3.100.
+  # FFmpeg libs live in $PREFIX, external deps in $TC_DEPS_PREFIX.
   src=""
-  for candidate in "$PREFIX/lib/$lib.so".*.* "$PREFIX/lib/$lib.so"; do
+  for candidate in "$PREFIX/lib/$lib.so".*.* "$PREFIX/lib/$lib.so" \
+      ${TC_DEPS_PREFIX:+"$TC_DEPS_PREFIX/lib/$lib.so".*.*} \
+      ${TC_DEPS_PREFIX:+"$TC_DEPS_PREFIX/lib/$lib.so"} \
+      ${TC_DEPS_PREFIX:+"$TC_DEPS_PREFIX/lib64/$lib.so".*.*} \
+      ${TC_DEPS_PREFIX:+"$TC_DEPS_PREFIX/lib64/$lib.so"}; do
     if [[ -f "$candidate" && ! -L "$candidate" ]]; then
       src="$candidate"; break
     fi
   done
   [[ -n "$src" ]] || {
-    echo "ERROR: $lib not found under $PREFIX/lib" >&2; exit 1; }
+    echo "ERROR: $lib not found under $PREFIX/lib${TC_DEPS_PREFIX:+ or $TC_DEPS_PREFIX/lib}" >&2; exit 1; }
   cp "$src" "$DEST/$lib.so"
   chmod 755 "$DEST/$lib.so"
   patchelf --set-soname "$lib.so" "$DEST/$lib.so"
@@ -89,7 +109,7 @@ chmod 755 "$DEST/libffmpeg.so" "$DEST/libffprobe.so"
 # versioned SONAME (libavcodec.so.62) to the staged name
 # (libavcodec.so), in libraries and executables alike.
 for f in "$DEST"/*.so; do
-  for lib in "${LIBS[@]}"; do
+  for lib in "${ALL_LIBS[@]}"; do
     while read -r needed; do
       case "$needed" in
         "$lib.so".*)
@@ -123,9 +143,11 @@ for f in "$DEST"/*.so; do
     [[ -z "$n" ]] && continue
     case "$n" in
       libavcodec.so|libavformat.so|libavfilter.so|libavdevice.so|\
-      libavutil.so|\
-      libswscale.so|libswresample.so)
-        ;; # bundled, staged above
+      libavutil.so|libswscale.so|libswresample.so|\
+      libass.so|libfreetype.so|libfribidi.so|libharfbuzz.so|\
+      libmp3lame.so|libopus.so|libopenh264.so|libkvazaar.so|\
+      libvpx.so|libSvtAv1Enc.so)
+        ;; # bundled, staged above (FFmpeg core + K2 external deps)
       libc.so|libm.so|libdl.so|liblog.so|libandroid.so|\
       libmediandk.so|libz.so|libstdc++.so|libc++_shared.so|\
       libOpenSLES.so|libEGL.so|libGLESv2.so|libjnigraphics.so|\
@@ -145,7 +167,7 @@ for f in "$DEST"/*.so; do
     *.so.*) echo "FAIL: $f has versioned SONAME $soname" >&2; fail=1 ;;
   esac
 done
-for lib in "${LIBS[@]}" libffmpeg libffprobe; do
+for lib in "${ALL_LIBS[@]}" libffmpeg libffprobe; do
   [[ -s "$DEST/$lib.so" ]] || {
     echo "FAIL: staged $lib.so missing/empty" >&2; fail=1; }
 done

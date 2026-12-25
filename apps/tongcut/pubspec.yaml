@@ -73,6 +73,34 @@ flutter:
   shaders:
     - shaders/tongcut_preview.frag
 
+  # K2 bundled OFL font pack for text/caption burn-in (drawtext
+  # fontfile= / libass fontsdir=; Android FFmpeg has no fontconfig).
+  # Provenance + hashes: assets/fonts/FONT_PACK.md. Licence texts
+  # ship as assets too so they are inside the app.
+  assets:
+    - assets/fonts/
+    - assets/fonts/licenses/
+
+  fonts:
+    - family: Noto Sans
+      fonts:
+        - asset: assets/fonts/NotoSans-Regular.ttf
+        - asset: assets/fonts/NotoSans-Bold.ttf
+          weight: 700
+    - family: Noto Sans Gurmukhi
+      fonts:
+        - asset: assets/fonts/NotoSansGurmukhi-Regular.ttf
+        - asset: assets/fonts/NotoSansGurmukhi-Bold.ttf
+          weight: 700
+    - family: Noto Sans Devanagari
+      fonts:
+        - asset: assets/fonts/NotoSansDevanagari-Regular.ttf
+        - asset: assets/fonts/NotoSansDevanagari-Bold.ttf
+          weight: 700
+    - family: Bebas Neue
+      fonts:
+        - asset: assets/fonts/BebasNeue-Regular.ttf
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

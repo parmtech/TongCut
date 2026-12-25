@@ -54,6 +54,9 @@ class AndroidNativeBridge implements NativeMediaBridge {
   @override
   Future<String> exportsDir() async => (await nativePaths()).exportsDir;
 
+  @override
+  Future<String> appFilesDir() async => (await nativePaths()).filesDir;
+
   /// Copies a finished export at [path] into the public gallery
   /// (Movies/TongCut via MediaStore on API 29+, app-specific Movies
   /// folder before that). Returns the gallery URI/path.

@@ -20,4 +20,8 @@ abstract class NativeMediaBridge {
   /// App-private directory exports are encoded into before
   /// publishing.
   Future<String> exportsDir();
+
+  /// App-private files/documents directory (bundled font pack
+  /// install target, K2).
+  Future<String> appFilesDir();
 }
