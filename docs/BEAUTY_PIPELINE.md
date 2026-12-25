@@ -84,7 +84,9 @@ scan of `lib/`.
 
 ## NOT RUN / not claimed
 
-- Real face detection / landmark inference — **no model bundled**.
+- Real face detection / landmark inference — **no model chosen**
+  for bundling yet and none bundled (MediaPipe is only recommended,
+  pending owner approval).
   K3 licence evaluation (`docs/BEAUTY_MODEL_LICENCES.md`)
   recommends MediaPipe Face Landmarker (Apache-2.0 code+weights,
   478 points); L3 landed the fail-closed adapter + documented
