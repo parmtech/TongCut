@@ -2,21 +2,21 @@
   "graphHash": "b37e13d977df1042",
   "size": "320x240",
   "fullGraph": {
-    "meanAbsDiff": 6.311245659722222,
-    "maxAbsDiff": 255.0,
-    "psnrDb": 19.588829352678875,
+    "meanAbsDiff": 6.5827734375,
+    "maxAbsDiff": 252.0,
+    "psnrDb": 19.486910183352272,
     "budgetMeanAbsDiff": 12.0,
     "withinBudget": true
   },
   "colourOnly": {
-    "meanAbsDiff": 1.056953125,
-    "maxAbsDiff": 16.0,
-    "psnrDb": 39.80855393566952
+    "meanAbsDiff": 1.0035112847222223,
+    "maxAbsDiff": 46.0,
+    "psnrDb": 38.73961901016964
   },
   "controlWrongPresetMono": {
-    "meanAbsDiff": 61.16206597222222,
-    "maxAbsDiff": 253.0,
-    "psnrDb": 9.391887730558459
+    "meanAbsDiff": 60.452447916666664,
+    "maxAbsDiff": 246.0,
+    "psnrDb": 9.80265196603112
   },
   "notRun": "real GPU/device shader execution; this measures the shader math via the CPU reference against FFmpeg export"
 }

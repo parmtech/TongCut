@@ -1,28 +1,51 @@
+import 'dart:math' as math;
+
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
 import 'package:tongcut_render/tongcut_render.dart';
 
 /// Turns a [core.Project] timeline into one FFmpeg export command
-/// (I1 integration).
+/// (I1 integration, J1 multi-track compositing).
 ///
-/// Every video-track clip becomes a tongcut_render [RenderGraph] —
-/// the same graph the preview descriptor is built from, so preview
-/// and export share one compiler (preview = export by construction).
-/// Per-clip filtergraphs are remapped to their input index and joined
-/// with `concat`; gaps on the timeline become black + silence
-/// segments so clip start times are honoured, and clips without an
-/// audio stream get a silence segment so concat stays A/V aligned.
+/// Every base video-track clip becomes a tongcut_render
+/// [RenderGraph] — the same graph the preview descriptor is built
+/// from, so preview and export share one compiler (preview = export
+/// by construction). Per-clip filtergraphs are remapped to their
+/// input index and joined with `concat`; gaps on the timeline
+/// become black + silence segments so clip start times are
+/// honoured, and clips without an audio stream get a silence
+/// segment so concat stays A/V aligned.
 ///
-/// Honest limits of this slice: only the first video track is
-/// composited. Overlay/text/sticker/audio-track clips are reported in
+/// J1 compositing: overlay tracks (and any additional video tracks)
+/// are composited over the base in track-list paint order with
+/// `overlay` (scale/position/rotation/opacity from clip base
+/// values, timed with `enable=between(t,...)`), text/caption
+/// tracks are drawn with `drawtext`, sticker clips with media
+/// composite like overlays, and audio-track clips (plus overlay
+/// clip audio) are delayed to their timeline position and mixed
+/// over the base audio with `amix` (normalize=0, levels preserved).
+/// Muted/hidden tracks are skipped with a warning; when any audio
+/// track is solo, non-solo audio is excluded with a warning.
+/// Effect tracks and media-less stickers are still reported in
 /// [ExportPlan.warnings], never silently dropped.
+///
+/// Clip property conventions read here (JSON-safe, round-trip the
+/// project format): `filter` (preset name), `blurSigma` (gblur
+/// sigma px), `denoise` (nlmeans strength), `fadeInMs`/`fadeOutMs`
+/// (audio fades), `textX`/`textY` (fractions of canvas),
+/// `fontSizeFraction`, `textColorArgb`, `fontFile`, `textBox`.
+///
+/// All emitted filters are LGPL-clean (J1): colour compiles to
+/// colorbalance/curves/hue, blur to gblur, denoise to nlmeans —
+/// never the GPL eq/boxblur/hqdn3d absent from the pinned build.
 class ExportPlan {
   const ExportPlan({
     required this.args,
     required this.duration,
     required this.warnings,
     required this.graphHashes,
+    this.compositedClipIds = const [],
   });
 
   /// FFmpeg arguments (excluding the binary name), ending with the
@@ -36,9 +59,118 @@ class ExportPlan {
   /// Things the user should know before exporting.
   final List<String> warnings;
 
-  /// Render-graph hash per exported clip, in timeline order. The
+  /// Render-graph hash per base video clip, in timeline order. The
   /// preview descriptor for a clip carries the same hash.
   final List<String> graphHashes;
+
+  /// Overlay/text/caption/sticker/audio clip ids composited into
+  /// the export (J1), in paint/mix order. Base clips are in
+  /// [graphHashes] instead.
+  final List<String> compositedClipIds;
+}
+
+/// One layer active at a timeline instant, for preview parity (J1):
+/// the preview stage lists exactly the layers export composites at
+/// the playhead, in the same order.
+class CompositeLayer {
+  const CompositeLayer({
+    required this.trackType,
+    required this.clipId,
+    required this.label,
+    required this.kind,
+  });
+
+  final core.TrackType trackType;
+  final String clipId;
+  final String label;
+
+  /// `base`, `overlay`, `text` or `audio`.
+  final String kind;
+
+  @override
+  String toString() => '$kind:${label.isEmpty ? clipId : label}';
+}
+
+bool _anySolo(core.Project project) =>
+    project.timeline.tracks.any((t) => t.solo && t.clips.isNotEmpty);
+
+/// Layers export composites at [time], in paint/mix order (base
+/// first, then overlay/text in track order, audio last). Hidden,
+/// muted and solo-excluded layers are omitted — the same rules
+/// [planExport] applies, so preview and export agree.
+List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
+  final layers = <CompositeLayer>[];
+  final solo = _anySolo(project);
+  core.Track? base;
+  for (final track in project.timeline.tracks) {
+    if (track.type == core.TrackType.video) {
+      base = track;
+      break;
+    }
+  }
+  final baseClip = base?.clipAt(time);
+  if (base != null && baseClip != null && !base.hidden) {
+    layers.add(
+      CompositeLayer(
+        trackType: base.type,
+        clipId: baseClip.id,
+        label: baseClip.label,
+        kind: 'base',
+      ),
+    );
+  }
+  for (final track in project.timeline.tracks) {
+    if (track.id == base?.id || track.hidden) continue;
+    final clip = track.clipAt(time);
+    if (clip == null) continue;
+    switch (track.type) {
+      case core.TrackType.video:
+      case core.TrackType.overlay:
+        layers.add(
+          CompositeLayer(
+            trackType: track.type,
+            clipId: clip.id,
+            label: clip.label,
+            kind: 'overlay',
+          ),
+        );
+      case core.TrackType.text:
+      case core.TrackType.caption:
+        layers.add(
+          CompositeLayer(
+            trackType: track.type,
+            clipId: clip.id,
+            label: clip.text ?? clip.label,
+            kind: 'text',
+          ),
+        );
+      case core.TrackType.sticker:
+        if (clip.mediaId != null) {
+          layers.add(
+            CompositeLayer(
+              trackType: track.type,
+              clipId: clip.id,
+              label: clip.label,
+              kind: 'overlay',
+            ),
+          );
+        }
+      case core.TrackType.audio:
+        if (!track.muted && !(solo && !track.solo)) {
+          layers.add(
+            CompositeLayer(
+              trackType: track.type,
+              clipId: clip.id,
+              label: clip.label,
+              kind: 'audio',
+            ),
+          );
+        }
+      case core.TrackType.effect:
+        break;
+    }
+  }
+  return layers;
 }
 
 /// Builds the render graph for one clip. Shared by preview and export
@@ -54,6 +186,14 @@ RenderGraph graphForClip({
   final filterName = clip.properties['filter'];
   if (filterName is String && filterName.isNotEmpty) {
     nodes.add(FilterPresetNode(preset: FilterPreset.byName(filterName)));
+  }
+  final blur = clip.properties['blurSigma'];
+  if (blur is num && blur > 0) {
+    nodes.add(BlurNode(sigma: blur.toDouble()));
+  }
+  final denoise = clip.properties['denoise'];
+  if (denoise is num && denoise > 0) {
+    nodes.add(DenoiseNode(strength: denoise.toDouble()));
   }
   final scale = clip.baseValues[core.KeyframeProperty.scale] ?? 1.0;
   final rotation = clip.baseValues[core.KeyframeProperty.rotation] ?? 0.0;
@@ -100,11 +240,18 @@ String _atempoChain(double speed) {
   return parts.join(',');
 }
 
+String _seconds(Duration d) => formatFilterNumber(d.inMicroseconds / 1e6);
+
+double _propNum(core.Clip clip, String key, double fallback) {
+  final value = clip.properties[key];
+  return value is num ? value.toDouble() : fallback;
+}
+
 /// Plans an export of [project] at [preset] to [tempOutputPath].
 ///
 /// [bin] is the probed media bin keyed by media id. Throws
 /// [StateError] with a user-readable message when there is nothing
-/// exportable (empty video track, missing media).
+/// exportable (no video/overlay/text clips, missing media).
 ExportPlan planExport({
   required core.Project project,
   required Map<String, media.ProbedMediaAsset> bin,
@@ -114,7 +261,7 @@ ExportPlan planExport({
   final width = preset.width;
   final height = preset.height;
   if (width == null || height == null) {
-    throw StateError('Audio-only export is not wired in I1 yet.');
+    throw StateError('Audio-only export is not wired yet.');
   }
   core.Track? videoTrack;
   for (final track in project.timeline.tracks) {
@@ -123,50 +270,79 @@ ExportPlan planExport({
       break;
     }
   }
-  final clips = videoTrack?.clips ?? const <core.Clip>[];
-  if (clips.isEmpty) {
+  final baseClips = (videoTrack == null || videoTrack.hidden)
+      ? const <core.Clip>[]
+      : videoTrack.clips;
+  final solo = _anySolo(project);
+  final warnings = <String>[];
+
+  bool audioAudible(core.Track track) =>
+      !track.hidden && !track.muted && !(solo && !track.solo);
+
+  // Total duration: base plus every composited layer, so an
+  // overlay/text/music tail past the base video is exported over
+  // black+silence instead of being cut off.
+  var total = Duration.zero;
+  void extendTotal(Duration end) {
+    if (end > total) total = end;
+  }
+
+  for (final clip in baseClips) {
+    extendTotal(clip.end);
+  }
+  for (final track in project.timeline.tracks) {
+    if (track.id == videoTrack?.id || track.hidden) continue;
+    for (final clip in track.clips) {
+      switch (track.type) {
+        case core.TrackType.video:
+        case core.TrackType.overlay:
+        case core.TrackType.text:
+        case core.TrackType.caption:
+          extendTotal(clip.end);
+        case core.TrackType.sticker:
+          if (clip.mediaId != null) extendTotal(clip.end);
+        case core.TrackType.audio:
+          if (audioAudible(track)) extendTotal(clip.end);
+        case core.TrackType.effect:
+          break;
+      }
+    }
+  }
+  if (total == Duration.zero) {
     throw StateError(
       'Nothing to export yet — import a clip onto the video track first.',
     );
   }
-
-  final warnings = <String>[];
-  for (final track in project.timeline.tracks) {
-    if (track.id == videoTrack!.id || track.clips.isEmpty) continue;
-    warnings.add(
-      '${track.name.isEmpty ? track.type.name : track.name} track '
-      '(${track.clips.length} clip(s)) is not composited into export '
-      'in this build yet.',
-    );
+  if (videoTrack != null && videoTrack.hidden && videoTrack.clips.isNotEmpty) {
+    warnings.add('Video track is hidden; export base is black canvas.');
   }
-  if (videoTrack!.muted) {
-    warnings.add('Video track is muted; export audio will be silent.');
+  final baseMuted =
+      videoTrack != null && (videoTrack.muted || (solo && !videoTrack.solo));
+  if (videoTrack != null && videoTrack.muted) {
+    warnings.add('Video track is muted; its audio is silent in export.');
+  } else if (videoTrack != null && solo && !videoTrack.solo) {
+    warnings.add('Solo is active; base video audio is excluded from the mix.');
   }
 
   final inputArgs = <String>[];
-  final chains = <String>[];
-  final graphHashes = <String>[];
-  var segment = 0;
-  var cursor = Duration.zero;
-
-  String seconds(Duration d) => formatFilterNumber(d.inMicroseconds / 1e6);
-
-  void addGap(Duration gap) {
-    if (gap <= Duration.zero) return;
-    chains.add(
-      'color=c=black:s=${width}x$height:r=${project.fps}'
-      ':d=${seconds(gap)},setsar=1,format=yuv420p,fps=${project.fps}'
-      '[v$segment]',
-    );
-    chains.add(
-      'anullsrc=channel_layout=stereo:sample_rate=48000'
-      ',atrim=0:${seconds(gap)},asetpts=PTS-STARTPTS[a$segment]',
-    );
-    segment++;
+  var inputCount = 0;
+  int addInput(media.ProbedMediaAsset asset, core.Clip clip) {
+    if (asset.kind == media.MediaKind.image) {
+      inputArgs.addAll([
+        '-loop',
+        '1',
+        '-t',
+        _seconds(clip.duration),
+        '-i',
+        asset.uri,
+      ]);
+    } else {
+      inputArgs.addAll(['-i', asset.uri]);
+    }
+    return inputCount++;
   }
 
-  for (final clip in clips) {
-    if (clip.start > cursor) addGap(clip.start - cursor);
+  media.ProbedMediaAsset assetFor(core.Clip clip) {
     final asset = clip.mediaId == null ? null : bin[clip.mediaId];
     if (asset == null) {
       throw StateError(
@@ -174,25 +350,33 @@ ExportPlan planExport({
         'media bin (broken link). Re-import it before exporting.',
       );
     }
-    final inputIndex = segment; // one input per non-gap segment below
-    // Inputs are appended in segment order; gaps use lavfi sources
-    // inside the filtergraph and consume no input. Track the real
-    // input index separately from the segment index.
-    final realInputIndex = inputArgs.where((a) => a == '-i').length;
-    if (asset.kind == media.MediaKind.image) {
-      inputArgs.addAll([
-        '-loop',
-        '1',
-        '-t',
-        seconds(clip.duration),
-        '-i',
-        asset.uri,
-      ]);
-    } else {
-      inputArgs.addAll(['-i', asset.uri]);
-    }
-    assert(inputIndex >= realInputIndex);
+    return asset;
+  }
 
+  // --- Base video track: concat of per-clip render graphs. --------
+  final chains = <String>[];
+  final graphHashes = <String>[];
+  var segment = 0;
+  var cursor = Duration.zero;
+
+  void addGap(Duration gap) {
+    if (gap <= Duration.zero) return;
+    chains.add(
+      'color=c=black:s=${width}x$height:r=${project.fps}'
+      ':d=${_seconds(gap)},setsar=1,format=yuv420p,fps=${project.fps}'
+      '[v$segment]',
+    );
+    chains.add(
+      'anullsrc=channel_layout=stereo:sample_rate=48000'
+      ',atrim=0:${_seconds(gap)},asetpts=PTS-STARTPTS[a$segment]',
+    );
+    segment++;
+  }
+
+  for (final clip in baseClips) {
+    if (clip.start > cursor) addGap(clip.start - cursor);
+    final asset = assetFor(clip);
+    final realInputIndex = addInput(asset, clip);
     final graph = graphForClip(
       project: project,
       clip: clip,
@@ -214,7 +398,7 @@ ExportPlan planExport({
         'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}',
       );
     }
-    if (videoTrack.muted && compiled.audioLabel != null) {
+    if (baseMuted && compiled.audioLabel != null) {
       filter = filter.replaceFirst(
         'asetpts=PTS-STARTPTS',
         'asetpts=PTS-STARTPTS,volume=0',
@@ -232,7 +416,7 @@ ExportPlan planExport({
     } else {
       chains.add(
         'anullsrc=channel_layout=stereo:sample_rate=48000'
-        ',atrim=0:${seconds(clip.duration)},asetpts=PTS-STARTPTS'
+        ',atrim=0:${_seconds(clip.duration)},asetpts=PTS-STARTPTS'
         '[a$segment]',
       );
     }
@@ -240,9 +424,248 @@ ExportPlan planExport({
     segment++;
     cursor = clip.end;
   }
-
+  if (cursor < total) addGap(total - cursor);
   final concatInputs = [for (var i = 0; i < segment; i++) '[v$i][a$i]'].join();
-  chains.add('${concatInputs}concat=n=$segment:v=1:a=1[vfinal][afinal]');
+  chains.add('${concatInputs}concat=n=$segment:v=1:a=1[vbase][abase]');
+
+  // --- Overlay / text / audio layers in track paint order. --------
+  final compositedClipIds = <String>[];
+  final mixLabels = <String>[];
+  var videoLabel = 'vbase';
+  var layer = 0;
+
+  String audioChainFor(
+    core.Clip clip,
+    media.ProbedMediaAsset asset,
+    int inputIndex,
+  ) {
+    final label = 'am${mixLabels.length}';
+    final filters = <String>[
+      'atrim=start=${_seconds(clip.sourceIn)}'
+          ':end=${_seconds(clip.sourceIn + (clip.freezeFrame ? clip.duration : clip.sourceDuration))}',
+      'asetpts=PTS-STARTPTS',
+      if (clip.speed != 1.0 && !clip.freezeFrame) _atempoChain(clip.speed),
+    ];
+    final volume = clip.baseValues[core.KeyframeProperty.volume] ?? 1.0;
+    if (volume != 1.0) filters.add('volume=${formatFilterNumber(volume)}');
+    final fadeInMs = _propNum(clip, 'fadeInMs', 0);
+    final fadeOutMs = _propNum(clip, 'fadeOutMs', 0);
+    if (fadeInMs > 0) {
+      filters.add('afade=t=in:st=0:d=${formatFilterNumber(fadeInMs / 1000)}');
+    }
+    if (fadeOutMs > 0) {
+      final start = clip.duration.inMicroseconds / 1e6 - fadeOutMs / 1000;
+      filters.add(
+        'afade=t=out:st=${formatFilterNumber(math.max(0, start))}'
+        ':d=${formatFilterNumber(fadeOutMs / 1000)}',
+      );
+    }
+    filters.add('aresample=48000');
+    filters.add('aformat=channel_layouts=stereo');
+    final delayMs = clip.start.inMilliseconds;
+    if (delayMs > 0) filters.add('adelay=$delayMs|$delayMs');
+    filters.add('apad');
+    filters.add('atrim=0:${_seconds(total)}');
+    chains.add('[$inputIndex:a]${filters.join(',')}[$label]');
+    mixLabels.add(label);
+    return label;
+  }
+
+  void compositeOverlay(core.Track track, core.Clip clip) {
+    final asset = assetFor(clip);
+    final inputIndex = addInput(asset, clip);
+    final sourceW = asset.probe.displayWidth ?? width;
+    final sourceH = asset.probe.displayHeight ?? height;
+    final scale = clip.baseValues[core.KeyframeProperty.scale] ?? 1.0;
+    final fit = math.min(width / sourceW, height / sourceH) * scale;
+    int even(double v) => math.max(2, (v / 2).round() * 2);
+    final filters = <String>[
+      'trim=start=${_seconds(clip.sourceIn)}'
+          ':end=${_seconds(clip.sourceIn + (clip.freezeFrame ? clip.duration : clip.sourceDuration))}',
+      clip.freezeFrame || clip.speed == 1.0
+          ? 'setpts=PTS-STARTPTS+${_seconds(clip.start)}/TB'
+          : 'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}'
+                '+${_seconds(clip.start)}/TB',
+      'fps=${project.fps}',
+    ];
+    final filterName = clip.properties['filter'];
+    if (filterName is String && filterName.isNotEmpty) {
+      filters.addAll(
+        colourFiltersForParams(FilterPreset.byName(filterName).params),
+      );
+    }
+    final blur = _propNum(clip, 'blurSigma', 0);
+    if (blur > 0) filters.add('gblur=sigma=${formatFilterNumber(blur)}');
+    final denoise = _propNum(clip, 'denoise', 0);
+    if (denoise > 0) {
+      filters.add('nlmeans=s=${formatFilterNumber(denoise.clamp(1, 30))}');
+    }
+    filters.add(
+      'scale=${even(sourceW * fit)}:${even(sourceH * fit)}'
+      ':flags=lanczos',
+    );
+    filters.add('format=rgba');
+    final rotation = clip.baseValues[core.KeyframeProperty.rotation] ?? 0.0;
+    if (rotation != 0) {
+      final radians = formatFilterNumber(rotation * math.pi / 180);
+      filters.add(
+        'rotate=$radians'
+        ':ow=ceil(rotw($radians)/2)*2'
+        ':oh=ceil(roth($radians)/2)*2:c=none',
+      );
+    }
+    final opacity = clip.baseValues[core.KeyframeProperty.opacity] ?? 1.0;
+    if (opacity != 1.0) {
+      filters.add('colorchannelmixer=aa=${formatFilterNumber(opacity)}');
+    }
+    filters.add('setsar=1');
+    final ovLabel = 'ov$layer';
+    chains.add('[$inputIndex:v]${filters.join(',')}[$ovLabel]');
+    final posX = clip.baseValues[core.KeyframeProperty.positionX] ?? 0.0;
+    final posY = clip.baseValues[core.KeyframeProperty.positionY] ?? 0.0;
+    final outLabel = 'vc${layer++}';
+    chains.add(
+      '[$videoLabel][$ovLabel]'
+      'overlay=x=(main_w-overlay_w)/2+${formatFilterNumber(posX * width)}'
+      ':y=(main_h-overlay_h)/2+${formatFilterNumber(posY * height)}'
+      ":enable='between(t,${_seconds(clip.start)},${_seconds(clip.end)})'"
+      ':eof_action=pass[$outLabel]',
+    );
+    videoLabel = outLabel;
+    compositedClipIds.add(clip.id);
+    // Overlay clip audio joins the mix unless muted/solo-excluded.
+    if (asset.probe.hasAudio && audioAudible(track)) {
+      audioChainFor(clip, asset, inputIndex);
+    }
+  }
+
+  void compositeText(core.Track track, core.Clip clip) {
+    final text = (clip.text ?? clip.label).trim();
+    if (text.isEmpty) {
+      warnings.add('Text clip "${clip.id}" is empty; skipped in export.');
+      return;
+    }
+    final fontSize = math.max(
+      1,
+      (_propNum(clip, 'fontSizeFraction', 0.05) * height).round(),
+    );
+    final x = (_propNum(clip, 'textX', 0.05) * width).round();
+    var y = (_propNum(clip, 'textY', 0.85) * height).round();
+    final argb = _propNum(clip, 'textColorArgb', 0xFFFFFFFF).toInt();
+    final color =
+        '0x${(argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}'
+        '@${formatFilterNumber(((argb >> 24) & 0xFF) / 255)}';
+    final fontFile = clip.properties['fontFile'];
+    if (fontFile is! String || fontFile.isEmpty) {
+      warnings.add(
+        'Text clip "${clip.label}" has no bundled font; '
+        'export uses the system default font, which varies by host.',
+      );
+    }
+    for (final line in text.split('\n')) {
+      if (line.isEmpty) {
+        y += fontSize;
+        continue;
+      }
+      final buffer = StringBuffer('drawtext=');
+      if (fontFile is String && fontFile.isNotEmpty) {
+        buffer.write("fontfile='${escapeFilterQuoted(fontFile)}':");
+      }
+      buffer
+        ..write("text='${escapeFilterQuoted(line)}'")
+        ..write(':expansion=none')
+        ..write(':fontsize=$fontSize')
+        ..write(':fontcolor=$color')
+        ..write(':x=$x:y=$y');
+      if (clip.properties['textBox'] == true) {
+        buffer.write(':box=1:boxcolor=black@0.5:boxborderw=8');
+      }
+      buffer.write(
+        ":enable='between(t,${_seconds(clip.start)},${_seconds(clip.end)})'",
+      );
+      final outLabel = 'vc${layer++}';
+      chains.add('[$videoLabel]$buffer[$outLabel]');
+      videoLabel = outLabel;
+      y += (fontSize * 1.2).round();
+    }
+    compositedClipIds.add(clip.id);
+  }
+
+  for (final track in project.timeline.tracks) {
+    if (track.id == videoTrack?.id || track.clips.isEmpty) continue;
+    final name = track.name.isEmpty ? track.type.name : track.name;
+    if (track.hidden) {
+      warnings.add(
+        '$name track (${track.clips.length} clip(s)) is hidden; '
+        'not composited into export.',
+      );
+      continue;
+    }
+    switch (track.type) {
+      case core.TrackType.video:
+      case core.TrackType.overlay:
+        for (final clip in track.clips) {
+          compositeOverlay(track, clip);
+        }
+      case core.TrackType.text:
+      case core.TrackType.caption:
+        for (final clip in track.clips) {
+          compositeText(track, clip);
+        }
+      case core.TrackType.sticker:
+        for (final clip in track.clips) {
+          if (clip.mediaId == null) {
+            warnings.add(
+              'Sticker clip "${clip.label}" has no media; '
+              'not composited into export yet.',
+            );
+          } else {
+            compositeOverlay(track, clip);
+          }
+        }
+      case core.TrackType.audio:
+        if (!audioAudible(track)) {
+          warnings.add(
+            '$name track is ${track.muted ? 'muted' : 'solo-excluded'}; '
+            'its audio is not in the export mix.',
+          );
+          break;
+        }
+        for (final clip in track.clips) {
+          final asset = assetFor(clip);
+          if (!asset.probe.hasAudio) {
+            warnings.add(
+              'Audio clip "${clip.label}" has no audio '
+              'stream; skipped in export mix.',
+            );
+            continue;
+          }
+          final inputIndex = addInput(asset, clip);
+          audioChainFor(clip, asset, inputIndex);
+          compositedClipIds.add(clip.id);
+        }
+      case core.TrackType.effect:
+        warnings.add(
+          '$name track (${track.clips.length} clip(s)) is not '
+          'composited into export in this build yet.',
+        );
+    }
+  }
+
+  if (videoLabel == 'vbase') {
+    chains.add('[vbase]null[vfinal]');
+  } else {
+    chains.add('[$videoLabel]null[vfinal]');
+  }
+  if (mixLabels.isEmpty) {
+    chains.add('[abase]anull[afinal]');
+  } else {
+    final inputs = ['[abase]', for (final l in mixLabels) '[$l]'].join();
+    chains.add(
+      '${inputs}amix=inputs=${mixLabels.length + 1}'
+      ':duration=first:dropout_transition=0:normalize=0[afinal]',
+    );
+  }
 
   final args = <String>[
     '-y',
@@ -250,7 +673,7 @@ ExportPlan planExport({
     '-filter_complex', chains.join(';'),
     '-map', '[vfinal]',
     '-map', '[afinal]',
-    '-c:v', preset.videoCodec.ffmpegEncoder,
+    '-c:v', preset.videoCodec.softwareEncoder,
     '-b:v', '${preset.videoBitrateKbps}k',
     '-maxrate', '${preset.videoBitrateKbps}k',
     '-bufsize', '${preset.videoBitrateKbps * 2}k',
@@ -269,9 +692,10 @@ ExportPlan planExport({
 
   return ExportPlan(
     args: args,
-    duration: cursor,
+    duration: total,
     warnings: warnings,
     graphHashes: graphHashes,
+    compositedClipIds: compositedClipIds,
   );
 }
 

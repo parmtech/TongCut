@@ -137,8 +137,10 @@ class ProcessMediaGateway implements MediaGateway {
         '1',
         '-vf',
         'scale=$maxWidth:-2',
+        // image2 (not image2pipe): the pinned LGPL build's muxer
+        // allowlist has image2 only (J1).
         '-f',
-        'image2pipe',
+        'image2',
         '-vcodec',
         'png',
         '-',
@@ -160,6 +162,10 @@ class ProcessMediaGateway implements MediaGateway {
     int fps = 30,
   }) async {
     final seconds = duration.inMicroseconds / 1e6;
+    // LGPL-clean encoder first (J1): the pinned build has
+    // libopenh264 / hardware encoders, never GPL libx264. libx264
+    // is only a last-resort pick on a distro system FFmpeg.
+    final encoder = await _pickH264Encoder();
     final result = await _run(ffmpeg, [
       '-y',
       '-v',
@@ -173,7 +179,7 @@ class ProcessMediaGateway implements MediaGateway {
       '-i',
       'sine=frequency=440:sample_rate=48000:duration=$seconds',
       '-c:v',
-      'libx264',
+      encoder,
       '-pix_fmt',
       'yuv420p',
       '-c:a',
@@ -190,6 +196,32 @@ class ProcessMediaGateway implements MediaGateway {
     return outputPath;
   }
 
+  /// First available H.264 encoder, LGPL/hardware first.
+  Future<String> _pickH264Encoder() async {
+    try {
+      final result = await _run(ffmpeg, ['-hide_banner', '-encoders']);
+      final out = result.stdout as String;
+      for (final name in [
+        'libopenh264',
+        'h264_videotoolbox',
+        'h264_mediacodec',
+        'h264_vaapi',
+        'h264_mf',
+        'libx264',
+      ]) {
+        if (RegExp(
+          '^\\s*[A-Z.]{6}\\s+$name\\s',
+          multiLine: true,
+        ).hasMatch(out)) {
+          return name;
+        }
+      }
+    } on MediaGatewayException {
+      // Fall through to the LGPL name; generation will fail honestly.
+    }
+    return 'libopenh264';
+  }
+
   @override
   Future<EncoderProbeResult> probeEncoders() async {
     try {
@@ -199,8 +231,22 @@ class ProcessMediaGateway implements MediaGateway {
       bool has(String name) =>
           RegExp('^\\s*[A-Z.]{6}\\s+$name\\s', multiLine: true).hasMatch(out);
       final encoders = <EncoderKind>{
-        if (has('libx264')) EncoderKind.h264,
-        if (has('libx265')) EncoderKind.h265,
+        // LGPL software (libopenh264/libkvazaar) and hardware
+        // encoders count; GPL libx264/libx265 only prove a distro
+        // system FFmpeg, never the shipped build (J1).
+        if (has('libopenh264') ||
+            has('h264_videotoolbox') ||
+            has('h264_mediacodec') ||
+            has('h264_vaapi') ||
+            has('h264_mf') ||
+            has('libx264'))
+          EncoderKind.h264,
+        if (has('libkvazaar') ||
+            has('hevc_videotoolbox') ||
+            has('hevc_mediacodec') ||
+            has('hevc_vaapi') ||
+            has('libx265'))
+          EncoderKind.h265,
         if (has('aac')) EncoderKind.aac,
         if (has('libmp3lame')) EncoderKind.mp3,
         if (has('pcm_s16le')) EncoderKind.pcmWav,

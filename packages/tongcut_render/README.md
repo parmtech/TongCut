@@ -14,7 +14,8 @@ and the Flutter app owns the shader asset + widget.
   opacity, composited centred over the canvas background),
   `ColourEqNode` (brightness/contrast/saturation), `FilterPresetNode`
   (vivid/warm/cool/mono/faded/dramatic — presets are nothing but named
-  eq+hue `ColourParams` scaled by intensity, so a preset and the
+  colorbalance/curves/hue `ColourParams` scaled by intensity (J1
+  LGPL chain), so a preset and the
   equivalent manual EQ compile byte-identically), `TextOverlayNode`
   (S7 **placeholder**: real node/geometry/export via `drawtext`, final
   shaping/rasterization is S9), `AudioNode` (volume + fade-in/out).
@@ -50,7 +51,8 @@ and the Flutter app owns the shader asset + widget.
   (scale/rotate/opacity over background), and up to 8 colour/filter
   stages in graph order (pre-transform stages recolour the clip
   only, post-transform stages the whole canvas — same sequential
-  semantics as export). Colour math mirrors FFmpeg `eq`+`hue` on
+  semantics as export). Colour math mirrors the LGPL
+  colorbalance/curves/hue chain on
   BT.601 limited-range YCbCr, measured against system FFmpeg raw
   YUV frames. `renderCpuReference` implements the identical math in
   pure Dart for headless golden tests and as the labelled fallback;
@@ -87,7 +89,7 @@ CPU reference (identical math to the shader) vs FFmpeg export
 filtergraph, same graph, testsrc2 320x240 — full graph (crop + warm
 preset + EQ + transform + post EQ) mean abs diff **6.31/255**, PSNR
 19.59 dB; colour-only mean abs diff **1.06/255**, PSNR 39.81 dB;
-wrong-preset control 61.16/255. Residuals: eq LUT rounding, lanczos
+wrong-preset control 61.16/255 (pre-J1 eq chain). Residuals: LUT rounding, lanczos
 vs bilinear resampling under rotation, YUV420 subsampling vs RGB
 texture. The app test additionally loads/compiles the fragment
 program headless and paints a frame with the expected warm pixel;

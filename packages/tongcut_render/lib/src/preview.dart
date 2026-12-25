@@ -63,7 +63,7 @@ class PreviewDescriptor {
   final CompiledRender compiled;
 
   /// Resolved per-node parameters, in graph order, for the platform
-  /// GPU preview to consume. Presets are already resolved to eq/hue
+  /// GPU preview to consume. Presets are already resolved to colour
   /// params; geometry stays normalized so it is scale-independent.
   final List<Map<String, Object?>> nodeSummaries;
 
@@ -96,15 +96,12 @@ PreviewDescriptor buildPreviewDescriptor(
       proxyScale <= 0 ||
       proxyScale > 1) {
     throw RenderValidationException(
-      ValidationReport(
-        [
-          ValidationIssue(
-            'preview',
-            'proxyScale must be in (0, 1], got $proxyScale',
-          ),
-        ],
-        const [],
-      ),
+      ValidationReport([
+        ValidationIssue(
+          'preview',
+          'proxyScale must be in (0, 1], got $proxyScale',
+        ),
+      ], const []),
     );
   }
   int even(double value) => math.max(2, (value / 2).round() * 2);
@@ -118,29 +115,23 @@ PreviewDescriptor buildPreviewDescriptor(
     proxyScale: proxyScale,
     target: target,
     compiled: compiled,
-    nodeSummaries: [
-      for (final node in graph.nodes) _summarizeNode(node),
-    ],
+    nodeSummaries: [for (final node in graph.nodes) _summarizeNode(node)],
     warnings: compiled.warnings,
   );
 }
 
 Map<String, Object?> _summarizeNode(EffectNode node) => switch (node) {
-      CropNode() => node.toJson(),
-      TransformNode() => node.toJson(),
-      ColourEqNode() => {
-          'type': node.type,
-          'params': node.params.toJson(),
-        },
-      FilterPresetNode() => {
-          'type': node.type,
-          'preset': node.preset.name,
-          'intensity': node.intensity,
-          'params': node.resolvedParams.toJson(),
-        },
-      TextOverlayNode() => {
-          ...node.toJson(),
-          'placeholder': true,
-        },
-      AudioNode() => node.toJson(),
-    };
+  CropNode() => node.toJson(),
+  TransformNode() => node.toJson(),
+  ColourEqNode() => {'type': node.type, 'params': node.params.toJson()},
+  FilterPresetNode() => {
+    'type': node.type,
+    'preset': node.preset.name,
+    'intensity': node.intensity,
+    'params': node.resolvedParams.toJson(),
+  },
+  BlurNode() => node.toJson(),
+  DenoiseNode() => node.toJson(),
+  TextOverlayNode() => {...node.toJson(), 'placeholder': true},
+  AudioNode() => node.toJson(),
+};
