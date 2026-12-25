@@ -14,6 +14,12 @@
 #      encoders present), generates a synthetic clip, transcodes it
 #      with a filter to H.264/AAC MP4 (the export shape), and the
 #      bundled ffprobe verifies the result.
+#   4. K2 external deps: drawtext/subtitles filters and the
+#      libmp3lame/libopus/libopenh264/libkvazaar/libvpx-vp9/
+#      libsvtav1 encoders are present; text (Latin + Gurmukhi) is
+#      burned in with drawtext + the bundled OFL font extracted
+#      from the APK, the frame is verified non-blank, and MP3 +
+#      software-encoder trial encodes are ffprobe-verified.
 set -euo pipefail
 
 APK="${1:?usage: emulator-smoke.sh <apk> [abi]}"
@@ -42,7 +48,9 @@ echo "nativeLibraryDir=$LIB_DIR"
 adb shell "ls -la $LIB_DIR" | tee /tmp/tc-libs.log
 for lib in libffmpeg.so libffprobe.so libavcodec.so libavformat.so \
            libavfilter.so libavdevice.so libavutil.so libswscale.so \
-           libswresample.so; do
+           libswresample.so libass.so libfreetype.so libfribidi.so \
+           libharfbuzz.so libmp3lame.so libopus.so libopenh264.so \
+           libkvazaar.so libvpx.so libSvtAv1.so; do
   grep -q "$lib" /tmp/tc-libs.log || {
     echo "FAIL: $lib not extracted to $LIB_DIR" >&2; exit 1; }
 done
@@ -65,6 +73,15 @@ fi
 run_bundled libffmpeg.so -hide_banner -encoders | tee /tmp/tc-encoders.log
 grep -q "h264_mediacodec" /tmp/tc-encoders.log
 grep -qw "aac" /tmp/tc-encoders.log
+for enc in libmp3lame libopus libopenh264 libkvazaar libvpx-vp9 libsvtav1; do
+  grep -qw "$enc" /tmp/tc-encoders.log || {
+    echo "FAIL: encoder $enc missing from bundled build" >&2; exit 1; }
+done
+run_bundled libffmpeg.so -hide_banner -filters | tee /tmp/tc-filters.log
+for filter in drawtext subtitles ass; do
+  grep -qw "$filter" /tmp/tc-filters.log || {
+    echo "FAIL: filter $filter missing from bundled build" >&2; exit 1; }
+done
 
 echo "== synthetic clip + filtered export (bundled ffmpeg only)"
 adb shell run-as "$PKG" mkdir -p files/imports files/exports
@@ -86,5 +103,74 @@ run_bundled libffprobe.so -v error -show_format -show_streams \
   -of json files/exports/smoke-export.mp4 | tee /tmp/tc-probe.json
 grep -q '"codec_name": "h264"' /tmp/tc-probe.json
 grep -q '"codec_name": "aac"' /tmp/tc-probe.json
+
+echo "== K2 drawtext burn-in with bundled OFL font (Latin + Gurmukhi)"
+# The font pack ships as Flutter assets; extract the Gurmukhi font
+# from the APK on the host and push it where run-as can read it.
+FONT_TMP="$(mktemp -d)"
+unzip -o -q "$APK" 'assets/flutter_assets/assets/fonts/*' -d "$FONT_TMP"
+ls -la "$FONT_TMP/assets/flutter_assets/assets/fonts/"
+for f in NotoSans-Regular.ttf NotoSans-Bold.ttf \
+         NotoSansGurmukhi-Regular.ttf NotoSansGurmukhi-Bold.ttf \
+         NotoSansDevanagari-Regular.ttf BebasNeue-Regular.ttf; do
+  test -s "$FONT_TMP/assets/flutter_assets/assets/fonts/$f" || {
+    echo "FAIL: bundled font $f missing from APK" >&2; exit 1; }
+done
+adb push "$FONT_TMP/assets/flutter_assets/assets/fonts/NotoSansGurmukhi-Bold.ttf" \
+  /data/local/tmp/tongcut-gurmukhi.ttf >/dev/null
+adb shell chmod 644 /data/local/tmp/tongcut-gurmukhi.ttf
+run_bundled libffmpeg.so -y -v error \
+  -f lavfi -i "color=c=black:s=640x360:r=30:d=1" \
+  -vf "drawtext=fontfile=/data/local/tmp/tongcut-gurmukhi.ttf:text='TongCut ਟੌਂਗਕੱਟ':expansion=none:fontsize=64:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2" \
+  -frames:v 1 files/exports/drawtext-frame.png
+# Non-blank proof: average luma of the burned-in frame must be
+# clearly above pure black (text covers a visible area).
+run_bundled libffmpeg.so -v info -i files/exports/drawtext-frame.png \
+  -vf "signalstats,metadata=print:key=lavfi.signalstats.YAVG" \
+  -frames:v 1 -f null - 2>&1 | tee /tmp/tc-yavg.log
+YAVG="$(grep -o 'lavfi.signalstats.YAVG=[0-9.]*' /tmp/tc-yavg.log | tail -1 | cut -d= -f2)"
+echo "drawtext frame YAVG=$YAVG"
+awk -v y="$YAVG" 'BEGIN { exit !(y > 2) }' || {
+  echo "FAIL: drawtext frame looks blank (YAVG=$YAVG)" >&2; exit 1; }
+
+echo "== K2 subtitles burn-in (libass shaping, fontsdir= bundled font)"
+# drawtext renders codepoints via freetype only; libass+harfbuzz is
+# the shaped path for Gurmukhi captions, so prove that too.
+printf '1\n00:00:00,000 --> 00:00:01,000\nTongCut \340\250\237\340\251\214\340\250\202\340\250\227\340\250\225\340\251\261\340\250\237\n' \
+  > "$FONT_TMP/smoke.srt"
+adb push "$FONT_TMP/smoke.srt" /data/local/tmp/tongcut-smoke.srt >/dev/null
+adb shell chmod 644 /data/local/tmp/tongcut-smoke.srt
+run_bundled libffmpeg.so -y -v error \
+  -f lavfi -i "color=c=black:s=640x360:r=30:d=1" \
+  -vf "subtitles=filename=/data/local/tmp/tongcut-smoke.srt:fontsdir=/data/local/tmp:force_style='FontName=Noto Sans Gurmukhi,FontSize=28,PrimaryColour=&HFFFFFF&'" \
+  -frames:v 1 files/exports/subtitles-frame.png
+run_bundled libffmpeg.so -v info -i files/exports/subtitles-frame.png \
+  -vf "signalstats,metadata=print:key=lavfi.signalstats.YAVG" \
+  -frames:v 1 -f null - 2>&1 | tee /tmp/tc-yavg-sub.log
+YAVG_SUB="$(grep -o 'lavfi.signalstats.YAVG=[0-9.]*' /tmp/tc-yavg-sub.log | tail -1 | cut -d= -f2)"
+echo "subtitles frame YAVG=$YAVG_SUB"
+awk -v y="$YAVG_SUB" 'BEGIN { exit !(y > 1) }' || {
+  echo "FAIL: subtitles frame looks blank (YAVG=$YAVG_SUB)" >&2; exit 1; }
+
+echo "== K2 MP3 + software encoder trial encodes"
+run_bundled libffmpeg.so -y -v error \
+  -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=1" \
+  -c:a libmp3lame -b:a 128k files/exports/smoke.mp3
+run_bundled libffprobe.so -v error -show_streams -of csv \
+  files/exports/smoke.mp3 | tee /tmp/tc-mp3-probe.log
+grep -q "mp3" /tmp/tc-mp3-probe.log
+for enc in libopenh264 libkvazaar libvpx-vp9 libsvtav1; do
+  case "$enc" in
+    libvpx-vp9) out=files/exports/smoke-$enc.webm ;;
+    *)          out=files/exports/smoke-$enc.mp4 ;;
+  esac
+  echo "-- trial encode $enc -> $out"
+  run_bundled libffmpeg.so -y -v error \
+    -f lavfi -i "testsrc2=size=160x120:rate=15:duration=1" \
+    -c:v "$enc" -b:v 200k -pix_fmt yuv420p "$out"
+  run_bundled libffprobe.so -v error -show_streams -of csv "$out" \
+    | tee "/tmp/tc-probe-$enc.log"
+  grep -q "video" "/tmp/tc-probe-$enc.log"
+done
 
 echo "OK emulator smoke passed (emulator only, not a real device)"

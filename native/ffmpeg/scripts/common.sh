@@ -127,7 +127,7 @@ tc_common_flags() {
     # lavfi indev needs avdevice; shipped builds keep it disabled.
     TC_COMMON_FLAGS+=(--enable-ffmpeg --enable-ffprobe --enable-avdevice
                       --enable-indev=lavfi --enable-demuxer=lavfi
-                      --enable-filter=testsrc2,sine,aevalsrc
+                      --enable-filter=testsrc2,sine,aevalsrc,signalstats,metadata
                       --enable-decoder=wrapped_avframe --enable-encoder=wrapped_avframe)
   else
     TC_COMMON_FLAGS+=(--disable-programs)
@@ -155,7 +155,7 @@ tc_assert_components() {
       aom) expect+=(CONFIG_LIBAOM_AV1_ENCODER) ;;
       kvazaar) expect+=(CONFIG_LIBKVAZAAR_ENCODER) ;;
       dav1d) expect+=(CONFIG_LIBDAV1D_DECODER) ;;
-      ass) expect+=(CONFIG_LIBASS) ;;
+      ass) expect+=(CONFIG_LIBASS CONFIG_LIBFREETYPE CONFIG_LIBFRIBIDI CONFIG_LIBHARFBUZZ CONFIG_DRAWTEXT_FILTER CONFIG_SUBTITLES_FILTER CONFIG_ASS_FILTER) ;;
       webp) expect+=(CONFIG_LIBWEBP_ENCODER) ;;
     esac
   done

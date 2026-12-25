@@ -1,9 +1,14 @@
 name: android-ffmpeg
 # J2: bundled LGPL FFmpeg for Android (arm64-v8a shipped build +
 # x86_64 emulator proof), system picker/gallery import, MediaStore
-# export publishing. The .so set is a CI-built artefact staged into
-# jniLibs by native/ffmpeg/scripts/stage-android.sh; binaries are
-# never committed. Emulator proof is NOT real-device proof
+# export publishing. K2: pinned external deps cross-built per ABI
+# (libass/freetype/fribidi/harfbuzz drawtext+subtitles, lame MP3,
+# opus, openh264/kvazaar/vpx/svt-av1 software encoders) + bundled
+# OFL font pack, proven on the emulator (drawtext/subtitles burn-in
+# with the APK's own font, MP3 + software trial encodes). The .so
+# set is a CI-built artefact staged into jniLibs by
+# native/ffmpeg/scripts/stage-android.sh; binaries are never
+# committed. Emulator proof is NOT real-device proof
 # (docs/DEVICE_MATRIX.md).
 on:
   pull_request:
@@ -12,6 +17,10 @@ on:
       - 'apps/tongcut/lib/editor/**'
       - 'apps/tongcut/lib/screens/editor_screen.dart'
       - 'apps/tongcut/test/android_media_test.dart'
+      - 'apps/tongcut/test/font_pack_test.dart'
+      - 'apps/tongcut/assets/fonts/**'
+      - 'apps/tongcut/lib/editor/font_pack.dart'
+      - 'apps/tongcut/pubspec.yaml'
       - 'native/ffmpeg/**'
       - '.github/workflows/android-ffmpeg.yml'
   push:
@@ -21,6 +30,10 @@ on:
       - 'apps/tongcut/lib/editor/**'
       - 'apps/tongcut/lib/screens/editor_screen.dart'
       - 'apps/tongcut/test/android_media_test.dart'
+      - 'apps/tongcut/test/font_pack_test.dart'
+      - 'apps/tongcut/assets/fonts/**'
+      - 'apps/tongcut/lib/editor/font_pack.dart'
+      - 'apps/tongcut/pubspec.yaml'
       - 'native/ffmpeg/**'
       - '.github/workflows/android-ffmpeg.yml'
   workflow_dispatch:
@@ -41,12 +54,24 @@ jobs:
         with:
           ndk-version: r27c
       - name: Install staging tools
-        run: sudo apt-get update && sudo apt-get install -y patchelf nasm
+        run: sudo apt-get update && sudo apt-get install -y patchelf nasm meson ninja-build pkg-config cmake
       - name: Fetch + PGP/SHA256 verify pinned FFmpeg
         run: native/ffmpeg/scripts/fetch-verify.sh
+      - name: Cache Android external deps (arm64-v8a)
+        uses: actions/cache@v4
+        with:
+          path: third_party/deps/android/arm64-v8a
+          key: android-deps-arm64-v8a-${{ hashFiles('native/ffmpeg/DEPS_PIN.txt', 'native/ffmpeg/scripts/build-deps-android.sh') }}
+      - name: Cross-build pinned external deps (arm64-v8a)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          native/ffmpeg/scripts/build-deps-android.sh arm64-v8a 2>&1 | tee /tmp/deps-arm64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps: $(grep -E 'FAIL|ERROR|error:' /tmp/deps-arm64.log | tail -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::deps tail: $(tail -25 /tmp/deps-arm64.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - name: Build Android arm64-v8a LGPL FFmpeg (with CLI executables)
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          TC_DEPS_PREFIX: ${{ github.workspace }}/third_party/deps/android
         run: |
           native/ffmpeg/scripts/build-android.sh --with-programs \
             2>&1 | tee /tmp/build-arm64.log
@@ -58,6 +83,7 @@ jobs:
       - name: Stage into jniLibs/arm64-v8a (unversioned .so + executables)
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          TC_DEPS_PREFIX: ${{ github.workspace }}/third_party/deps/android/arm64-v8a
         run: |
           export TC_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
           native/ffmpeg/scripts/stage-android.sh arm64-v8a 2>&1 | tee /tmp/stage-arm64.log
@@ -96,6 +122,20 @@ jobs:
                    lib/arm64-v8a/libavutil.so \
                    lib/arm64-v8a/libswscale.so \
                    lib/arm64-v8a/libswresample.so \
+                   lib/arm64-v8a/libass.so \
+                   lib/arm64-v8a/libfreetype.so \
+                   lib/arm64-v8a/libfribidi.so \
+                   lib/arm64-v8a/libharfbuzz.so \
+                   lib/arm64-v8a/libmp3lame.so \
+                   lib/arm64-v8a/libopus.so \
+                   lib/arm64-v8a/libopenh264.so \
+                   lib/arm64-v8a/libkvazaar.so \
+                   lib/arm64-v8a/libvpx.so \
+                   lib/arm64-v8a/libSvtAv1.so \
+                   assets/flutter_assets/assets/fonts/NotoSans-Regular.ttf \
+                   assets/flutter_assets/assets/fonts/NotoSansGurmukhi-Bold.ttf \
+                   assets/flutter_assets/assets/fonts/BebasNeue-Regular.ttf \
+                   assets/flutter_assets/assets/fonts/licenses/NotoSansGurmukhi-OFL.txt \
                    assets/ffmpeg/LICENCE_NOTICES.md \
                    assets/ffmpeg/BUILD_INFO.txt; do
             grep -q "$f" /tmp/apk-contents.txt || {
@@ -130,13 +170,25 @@ jobs:
           ndk-version: r27c
       - name: Install staging tools
         # nasm: FFmpeg x86_64 asm requires it at configure time.
-        run: sudo apt-get update && sudo apt-get install -y patchelf nasm
+        run: sudo apt-get update && sudo apt-get install -y patchelf nasm meson ninja-build pkg-config cmake
       - name: Fetch + PGP/SHA256 verify pinned FFmpeg
         run: native/ffmpeg/scripts/fetch-verify.sh
+      - name: Cache Android external deps (x86_64)
+        uses: actions/cache@v4
+        with:
+          path: third_party/deps/android/x86_64
+          key: android-deps-x86_64-${{ hashFiles('native/ffmpeg/DEPS_PIN.txt', 'native/ffmpeg/scripts/build-deps-android.sh') }}
+      - name: Cross-build pinned external deps (x86_64)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          native/ffmpeg/scripts/build-deps-android.sh x86_64 2>&1 | tee /tmp/deps-x86_64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps: $(grep -E 'FAIL|ERROR|error:' /tmp/deps-x86_64.log | tail -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::deps tail: $(tail -25 /tmp/deps-x86_64.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - name: Build Android x86_64 LGPL FFmpeg (emulator ABI only)
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           TC_ANDROID_ABIS: x86_64
+          TC_DEPS_PREFIX: ${{ github.workspace }}/third_party/deps/android
         run: |
           native/ffmpeg/scripts/build-android.sh --with-programs \
             2>&1 | tee /tmp/build-x86_64.log
@@ -146,6 +198,7 @@ jobs:
       - name: Stage into jniLibs/x86_64
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          TC_DEPS_PREFIX: ${{ github.workspace }}/third_party/deps/android/x86_64
         run: |
           export TC_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
           native/ffmpeg/scripts/stage-android.sh x86_64 2>&1 | tee /tmp/stage-x86_64.log

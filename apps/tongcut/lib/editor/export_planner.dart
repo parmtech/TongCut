@@ -5,6 +5,8 @@ import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
 import 'package:tongcut_render/tongcut_render.dart';
 
+import 'font_pack.dart';
+
 /// Turns a [core.Project] timeline into one FFmpeg export command
 /// (I1 integration, J1 multi-track compositing).
 ///
@@ -34,7 +36,8 @@ import 'package:tongcut_render/tongcut_render.dart';
 /// project format): `filter` (preset name), `blurSigma` (gblur
 /// sigma px), `denoise` (nlmeans strength), `fadeInMs`/`fadeOutMs`
 /// (audio fades), `textX`/`textY` (fractions of canvas),
-/// `fontSizeFraction`, `textColorArgb`, `fontFile`, `textBox`.
+/// `fontSizeFraction`, `textColorArgb`, `fontFile`, `fontId`
+/// (bundled OFL pack id, see font_pack.dart), `fontBold`, `textBox`.
 ///
 /// All emitted filters are LGPL-clean (J1): colour compiles to
 /// colorbalance/curves/hue, blur to gblur, denoise to nlmeans —
@@ -263,6 +266,14 @@ ExportPlan planExport({
   /// distro system FFmpeg without libopenh264 pass the probed name
   /// instead of failing the export (J1).
   String? videoEncoder,
+
+  /// Installed bundled-font paths by pack id (K2, see
+  /// [installBundledFonts]). Text clips without an explicit
+  /// `fontFile` property resolve through the pack — by `fontId`
+  /// property, else by detected script (Gurmukhi/Devanagari/Latin)
+  /// and `fontBold` — so drawtext always gets a real `fontfile=`
+  /// on Android, whose FFmpeg build has no fontconfig/system fonts.
+  Map<String, String> bundledFontPaths = const {},
 }) {
   final width = preset.width;
   final height = preset.height;
@@ -561,8 +572,21 @@ ExportPlan planExport({
     final color =
         '0x${(argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}'
         '@${formatFilterNumber(((argb >> 24) & 0xFF) / 255)}';
-    final fontFile = clip.properties['fontFile'];
-    if (fontFile is! String || fontFile.isEmpty) {
+    final fontFileProp = clip.properties['fontFile'];
+    String? fontFile =
+        (fontFileProp is String && fontFileProp.isNotEmpty)
+            ? fontFileProp
+            : null;
+    if (fontFile == null && bundledFontPaths.isNotEmpty) {
+      final fontIdProp = clip.properties['fontId'];
+      final font = fontForText(
+        text,
+        fontId: fontIdProp is String ? fontIdProp : null,
+        bold: clip.properties['fontBold'] == true,
+      );
+      fontFile = bundledFontPaths[font.id];
+    }
+    if (fontFile == null || fontFile.isEmpty) {
       warnings.add(
         'Text clip "${clip.label}" has no bundled font; '
         'export uses the system default font, which varies by host.',
@@ -574,7 +598,7 @@ ExportPlan planExport({
         continue;
       }
       final buffer = StringBuffer('drawtext=');
-      if (fontFile is String && fontFile.isNotEmpty) {
+      if (fontFile != null && fontFile.isNotEmpty) {
         buffer.write("fontfile='${escapeFilterQuoted(fontFile)}':");
       }
       buffer
