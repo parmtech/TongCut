@@ -127,7 +127,7 @@ tc_common_flags() {
     # lavfi indev needs avdevice; shipped builds keep it disabled.
     TC_COMMON_FLAGS+=(--enable-ffmpeg --enable-ffprobe --enable-avdevice
                       --enable-indev=lavfi --enable-demuxer=lavfi
-                      --enable-filter=testsrc2,sine,aevalsrc,signalstats,metadata
+                      --enable-filter=testsrc2,sine,aevalsrc
                       --enable-decoder=wrapped_avframe --enable-encoder=wrapped_avframe)
   else
     TC_COMMON_FLAGS+=(--disable-programs)

@@ -123,15 +123,19 @@ run_bundled libffmpeg.so -y -v error \
   -f lavfi -i "color=c=black:s=640x360:r=30:d=1" \
   -vf "drawtext=fontfile=/data/local/tmp/tongcut-gurmukhi.ttf:text='TongCut ਟੌਂਗਕੱਟ':expansion=none:fontsize=64:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2" \
   -frames:v 1 files/exports/drawtext-frame.png
-# Non-blank proof: average luma of the burned-in frame must be
-# clearly above pure black (text covers a visible area).
-run_bundled libffmpeg.so -v info -i files/exports/drawtext-frame.png \
-  -vf "signalstats,metadata=print:key=lavfi.signalstats.YAVG" \
-  -frames:v 1 -f null - 2>&1 | tee /tmp/tc-yavg.log
-YAVG="$(grep -o 'lavfi.signalstats.YAVG=[0-9.]*' /tmp/tc-yavg.log | tail -1 | cut -d= -f2)"
-echo "drawtext frame YAVG=$YAVG"
-awk -v y="$YAVG" 'BEGIN { exit !(y > 2) }' || {
-  echo "FAIL: drawtext frame looks blank (YAVG=$YAVG)" >&2; exit 1; }
+# Non-blank proof: the burned-in frame PNG must be far larger than
+# a pure-black frame PNG (text edges do not compress away). No
+# signalstats/metadata filter: metadata depends on libavformat,
+# which breaks the macOS shared-library link (circular dep).
+run_bundled libffmpeg.so -y -v error \
+  -f lavfi -i "color=c=black:s=640x360:r=30:d=1" \
+  -frames:v 1 files/exports/blank-frame.png
+adb shell run-as "$PKG" ls -la files/exports/ | tee /tmp/tc-exports.log
+TEXT_SIZE="$(grep 'drawtext-frame.png' /tmp/tc-exports.log | awk '{print $5}')"
+BLANK_SIZE="$(grep 'blank-frame.png' /tmp/tc-exports.log | awk '{print $5}')"
+echo "drawtext frame PNG=$TEXT_SIZE bytes, blank=$BLANK_SIZE bytes"
+awk -v t="$TEXT_SIZE" -v b="$BLANK_SIZE" 'BEGIN { exit !(t > b * 3) }' || {
+  echo "FAIL: drawtext frame looks blank ($TEXT_SIZE vs $BLANK_SIZE)" >&2; exit 1; }
 
 echo "== K2 subtitles burn-in (libass shaping, fontsdir= bundled font)"
 # drawtext renders codepoints via freetype only; libass+harfbuzz is
@@ -144,13 +148,11 @@ run_bundled libffmpeg.so -y -v error \
   -f lavfi -i "color=c=black:s=640x360:r=30:d=1" \
   -vf "subtitles=filename=/data/local/tmp/tongcut-smoke.srt:fontsdir=/data/local/tmp:force_style='FontName=Noto Sans Gurmukhi,FontSize=28,PrimaryColour=&HFFFFFF&'" \
   -frames:v 1 files/exports/subtitles-frame.png
-run_bundled libffmpeg.so -v info -i files/exports/subtitles-frame.png \
-  -vf "signalstats,metadata=print:key=lavfi.signalstats.YAVG" \
-  -frames:v 1 -f null - 2>&1 | tee /tmp/tc-yavg-sub.log
-YAVG_SUB="$(grep -o 'lavfi.signalstats.YAVG=[0-9.]*' /tmp/tc-yavg-sub.log | tail -1 | cut -d= -f2)"
-echo "subtitles frame YAVG=$YAVG_SUB"
-awk -v y="$YAVG_SUB" 'BEGIN { exit !(y > 1) }' || {
-  echo "FAIL: subtitles frame looks blank (YAVG=$YAVG_SUB)" >&2; exit 1; }
+adb shell run-as "$PKG" ls -la files/exports/ | tee /tmp/tc-exports-sub.log
+SUB_SIZE="$(grep 'subtitles-frame.png' /tmp/tc-exports-sub.log | awk '{print $5}')"
+echo "subtitles frame PNG=$SUB_SIZE bytes, blank=$BLANK_SIZE bytes"
+awk -v t="$SUB_SIZE" -v b="$BLANK_SIZE" 'BEGIN { exit !(t > b * 3) }' || {
+  echo "FAIL: subtitles frame looks blank ($SUB_SIZE vs $BLANK_SIZE)" >&2; exit 1; }
 
 echo "== K2 MP3 + software encoder trial encodes"
 run_bundled libffmpeg.so -y -v error \
