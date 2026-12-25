@@ -59,7 +59,7 @@ void registerPreviewSuite(Harness h) {
     h.expectEq(text['placeholder'], true);
   });
 
-  h.test('GPU shader preview is explicitly NOT RUN', () {
+  h.test('GPU device execution is explicitly NOT RUN (I2 implemented)', () {
     final preview = buildPreviewDescriptor(fullGraph());
     h.expectTrue(preview.gpuShaderPreviewStatus.contains('NOT RUN'));
     h.expectTrue(gpuShaderPreviewNotRun.contains('platform'));

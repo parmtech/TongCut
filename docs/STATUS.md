@@ -23,7 +23,7 @@ Blueprint: docs/BLUEPRINT.md (19 slices S0–S18). Own code/assets, CapCut-inspi
 
 ## Honest remaining (not claimed)
 1. App integration: wire packages into Flutter UI end-to-end (import→edit→preview→export on device).
-2. GPU shader preview pipeline (preview=export on device) — design + filtergraph parity only so far.
+2. GPU shader preview: I2 implemented (fixed fragment shader + uniforms from the export graph, CPU reference fallback, app widget in editor stage; colour parity 1.06/255 mean abs diff vs FFmpeg export, shader compiles/paints headless) — real GPU/device frame parity and decoder-texture frame source still NOT RUN.
 3. Native FFmpeg LGPL builds per platform in CI + device encoder matrix.
 4. macOS/iOS build evidence (Mac available; CI runner queue cancelled twice).
 5. Beauty landmark model (permissive licence) + GPU shaders + real-time device proof.

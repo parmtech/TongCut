@@ -1,10 +1,10 @@
 name: flutter-ci
 on:
   pull_request:
-    paths: ['apps/**', '.github/workflows/flutter-ci.yml']
+    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', '.github/workflows/flutter-ci.yml']
   push:
     branches: [main]
-    paths: ['apps/**', '.github/workflows/flutter-ci.yml']
+    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', '.github/workflows/flutter-ci.yml']
 jobs:
   analyze-test:
     runs-on: ubuntu-latest

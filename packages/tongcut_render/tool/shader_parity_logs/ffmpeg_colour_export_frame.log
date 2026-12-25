@@ -1,0 +1,2 @@
+ffmpeg -hide_banner -v error -f lavfi -i testsrc2=s=320x240:r=25:d=0.04 -filter_complex [0:v]trim=start=0:end=0.04,setpts=PTS-STARTPTS,eq=brightness=0.024:contrast=1.04:saturation=1.12,hue=h=-8:s=1.04,eq=brightness=0.03:contrast=1.1:saturation=1.15,setsar=1,format=yuv420p[vout] -map [vout] -frames:v 1 -f rawvideo -pix_fmt rgba -
+exit=0

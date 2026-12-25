@@ -10,6 +10,7 @@ import 'harness.dart';
 import 'suites/compiler_suite.dart';
 import 'suites/ir_suite.dart';
 import 'suites/preview_suite.dart';
+import 'suites/shader_suite.dart';
 import 'suites/validation_suite.dart';
 
 void main() {
@@ -18,5 +19,6 @@ void main() {
   registerValidationSuite(harness);
   registerCompilerSuite(harness);
   registerPreviewSuite(harness);
+  registerShaderSuite(harness);
   exit(harness.report());
 }

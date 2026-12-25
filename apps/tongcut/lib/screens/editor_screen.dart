@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:tongcut_render/tongcut_render.dart';
+
 import '../design/theme.dart';
 import '../design/tokens.dart';
+import '../preview/gpu_preview.dart';
 import '../timeline/timeline_widget.dart';
 
 /// One editor tool entry. [slice] is where it gets built (blueprint §10);
@@ -38,14 +41,14 @@ void _toolTap(BuildContext context, _Tool tool) {
 }
 
 /// Canvas ratios from blueprint §5. Selecting one really re-shapes the
-/// preview stage (shell state); rendering into it is S7.
+/// preview stage (shell state); rendering into it is the I2 GPU
+/// shader preview once import/decode supplies source frames.
 const _ratios = <String, double>{
   '9:16': 9 / 16,
   '16:9': 16 / 9,
   '1:1': 1,
   '4:5': 4 / 5,
 };
-
 
 /// Editor shell (S4+S6): preview stage, real multi-track timeline
 /// (demo data until S5 import), bottom
@@ -135,6 +138,23 @@ class _PreviewStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // I2: the stage renders the export graph through the GPU shader
+    // preview. No source frame exists until import/decode integration
+    // supplies one, so the widget shows its honest unsupported state
+    // (never a fake or unfiltered preview).
+    final canvasHeight = 720;
+    final canvasWidth = (canvasHeight * ratio).round() ~/ 2 * 2;
+    final graph = RenderGraph(
+      source: const SourceClip(
+        // Placeholder until import supplies a real clip path.
+        inputPath: 'import-pending',
+        width: 1280,
+        height: 720,
+        duration: Duration(seconds: 1),
+        hasAudio: false,
+      ),
+      canvas: RenderCanvas(width: canvasWidth, height: canvasHeight),
+    );
     return Container(
       key: const Key('preview-stage'),
       color: TcColors.carbon900,
@@ -148,30 +168,20 @@ class _PreviewStage extends StatelessWidget {
             borderRadius: BorderRadius.circular(TcRadius.md),
             border: Border.all(color: TcColors.carbon500),
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              const Icon(
-                Icons.movie_creation_outlined,
-                size: 48,
-                color: TcColors.textMuted,
-              ),
-              const SizedBox(height: TcSpacing.sm),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: TcSpacing.md),
-                child: Text(
-                  'Preview stage — import media in S5, '
-                  'GPU preview in S7',
-                  textAlign: TextAlign.center,
-                  style: TcType.bodySecondary,
+              TongCutGpuPreview(graph: graph),
+              Positioned(
+                right: TcSpacing.sm,
+                bottom: TcSpacing.sm,
+                child: IconButton.filled(
+                  key: const Key('play-button'),
+                  icon: const Icon(Icons.play_arrow),
+                  tooltip: 'Play',
+                  onPressed: () =>
+                      showComingIn(context, 'Playback', 'import/decode'),
                 ),
-              ),
-              const SizedBox(height: TcSpacing.md),
-              IconButton.filled(
-                key: const Key('play-button'),
-                icon: const Icon(Icons.play_arrow),
-                tooltip: 'Play',
-                onPressed: () => showComingIn(context, 'Playback', 'S7'),
               ),
             ],
           ),
