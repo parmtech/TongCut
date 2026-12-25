@@ -1,0 +1,162 @@
+name: ffmpeg-ci
+# I3: LGPL-clean FFmpeg build + encoder matrix + synthetic export proof.
+# Per-platform honesty: a job proves only what it runs. Windows is
+# dry-run only until the MSYS2/MSVC deps prefix lands; Android/iOS
+# builds compile but device hardware proof needs real devices.
+on:
+  pull_request:
+    paths: ['native/ffmpeg/**', 'packages/tongcut_export/**',
+            '.github/workflows/ffmpeg-ci.yml']
+  push:
+    branches: [main]
+    paths: ['native/ffmpeg/**', 'packages/tongcut_export/**',
+            '.github/workflows/ffmpeg-ci.yml']
+jobs:
+  scripts-and-dart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell syntax + dry-run every platform script
+        run: |
+          for f in native/ffmpeg/scripts/*.sh native/ffmpeg/smoke/*.sh; do
+            bash -n "$f"
+          done
+          native/ffmpeg/scripts/build-linux.sh --dry-run
+          TC_ANDROID_ABIS="arm64-v8a armeabi-v7a x86_64" \
+            native/ffmpeg/scripts/build-android.sh --dry-run
+          TC_MACOS_ARCHS="arm64 x86_64" \
+            native/ffmpeg/scripts/build-macos.sh --dry-run
+          TC_IOS_SLICES="device-arm64 sim-arm64 sim-x86_64" \
+            native/ffmpeg/scripts/build-ios.sh --dry-run
+          native/ffmpeg/scripts/build-windows.sh --dry-run
+      - name: GPL dep must be refused before configure
+        run: |
+          if native/ffmpeg/scripts/build-linux.sh --dry-run --deps x264; then
+            echo "FAIL: GPL dep accepted"; exit 1
+          fi
+          echo "OK: GPL dep refused"
+      - name: check-no-gpl gate fixtures
+        run: |
+          printf '%s\n' '--disable-gpl --disable-nonfree --disable-version3' > /tmp/good.txt
+          native/ffmpeg/scripts/check-no-gpl.sh --buildconf /tmp/good.txt
+          printf '%s\n' '--enable-gpl --enable-libx264' > /tmp/bad.txt
+          if native/ffmpeg/scripts/check-no-gpl.sh --buildconf /tmp/bad.txt; then
+            echo "FAIL: GPL buildconf accepted"; exit 1
+          fi
+          if native/ffmpeg/scripts/check-no-gpl.sh /tmp/does-not-exist; then
+            echo "FAIL: unverifiable build accepted"; exit 1
+          fi
+          echo "OK: licence gate fails closed"
+      - uses: dart-lang/setup-dart@v1
+      - working-directory: packages/tongcut_export
+        run: |
+          dart pub get
+          dart analyze
+          dart run test/run_tests.dart
+      - name: Integration export vs system FFmpeg (GPL build, matrix must refuse x264/x265)
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          cd packages/tongcut_export
+          dart run tool/integration_export.dart --platform linux \
+            --require vp9,av1
+  linux-lgpl-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LGPL/BSD dep headers (bootstrap; exact versions recorded)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm pkg-config libopus-dev \
+            libmp3lame-dev libvpx-dev libopenh264-dev libsvtav1enc-dev \
+            libdav1d-dev libass-dev libfreetype-dev libfribidi-dev libharfbuzz-dev \
+            libwebp-dev libva-dev libdrm-dev
+          dpkg -l | grep -E 'lib(opus|mp3lame|vpx|openh264|svtav1|ass|webp|va)' \
+            > /tmp/dep-versions.txt; cat /tmp/dep-versions.txt
+      - name: Fetch + PGP/SHA256 verify pinned FFmpeg
+        run: native/ffmpeg/scripts/fetch-verify.sh
+      - name: Build LGPL-clean FFmpeg (with CLI for CI proof)
+        run: |
+          native/ffmpeg/scripts/build-linux.sh --with-programs \
+            --prefix "$PWD/third_party/prefix/linux" \
+            --build-dir "$PWD/third_party/build/linux"
+      - name: Licence gate on built binary
+        run: |
+          export LD_LIBRARY_PATH="$PWD/third_party/prefix/linux/lib"
+          third_party/prefix/linux/bin/ffmpeg -hide_banner -buildconf \
+            > /tmp/buildconf.txt
+          cat /tmp/buildconf.txt
+          native/ffmpeg/scripts/check-no-gpl.sh --buildconf /tmp/buildconf.txt
+          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/linux
+      - name: Encoder probe (trial encode, LGPL software must pass)
+        run: |
+          export LD_LIBRARY_PATH="$PWD/third_party/prefix/linux/lib"
+          FFMPEG="$PWD/third_party/prefix/linux/bin/ffmpeg" \
+            native/ffmpeg/scripts/probe-encoders.sh linux \
+            --require libopenh264,libvpx-vp9,libsvtav1
+      - uses: dart-lang/setup-dart@v1
+      - name: Synthetic export integration (H.264/VP9/AV1 proven, H.265 recorded)
+        run: |
+          export LD_LIBRARY_PATH="$PWD/third_party/prefix/linux/lib"
+          cd packages/tongcut_export
+          dart pub get
+          dart run tool/integration_export.dart --platform linux \
+            --ffmpeg "$GITHUB_WORKSPACE/third_party/prefix/linux/bin/ffmpeg" \
+            --ffprobe "$GITHUB_WORKSPACE/third_party/prefix/linux/bin/ffprobe" \
+            --require h264,vp9,av1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-linux-build-info
+          path: |
+            third_party/prefix/linux/tongcut-ffmpeg-build-info.txt
+            /tmp/dep-versions.txt
+            /tmp/buildconf.txt
+  android-lgpl-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+      - name: Fetch + verify pinned FFmpeg
+        run: native/ffmpeg/scripts/fetch-verify.sh
+      - name: Build Android arm64-v8a (native + MediaCodec, shared .so)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          native/ffmpeg/scripts/build-android.sh
+          ls -la third_party/prefix/android/arm64-v8a/lib/
+          test -f third_party/prefix/android/arm64-v8a/lib/libavcodec.so
+  apple-lgpl-build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install nasm pkg-config || true
+      - name: Fetch + verify pinned FFmpeg
+        run: native/ffmpeg/scripts/fetch-verify.sh
+      - name: Build macOS arm64 (native + VideoToolbox, CLI for proof)
+        run: |
+          TC_MACOS_ARCHS=arm64 native/ffmpeg/scripts/build-macos.sh \
+            --with-programs
+          ls -la third_party/prefix/macos/arm64/lib/
+      - name: VideoToolbox trial-encode probe
+        run: |
+          export DYLD_LIBRARY_PATH="$PWD/third_party/prefix/macos/arm64/lib"
+          FFMPEG="$PWD/third_party/prefix/macos/arm64/bin/ffmpeg" \
+            native/ffmpeg/scripts/probe-encoders.sh macos \
+            --require h264_videotoolbox,hevc_videotoolbox
+      - name: Build iOS device-arm64 (compile proof; device run NOT in CI)
+        run: |
+          TC_IOS_SLICES=device-arm64 native/ffmpeg/scripts/build-ios.sh
+          ls -la third_party/prefix/ios/device-arm64/lib/
+  windows-dry-run:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Windows script (real MSVC build NOT RUN yet)
+        shell: bash
+        run: |
+          bash -n native/ffmpeg/scripts/build-windows.sh
+          bash native/ffmpeg/scripts/build-windows.sh --dry-run
+          TC_WIN_NVENC=1 TC_WIN_QSV=1 TC_WIN_AMF=1 \
+            bash native/ffmpeg/scripts/build-windows.sh --dry-run

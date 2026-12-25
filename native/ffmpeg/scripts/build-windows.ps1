@@ -1,9 +1,22 @@
-# Windows: MSVC toolchain (preferred for TongCut desktop) or MSYS2/clang64 fallback.
-# NOT RUN in prep (no MSVC/Windows here). CI: windows runner, pinned VS + Windows SDK.
-# FFmpeg MSVC: configure under MSYS2 bash with --toolchain=msvc, deps built with
-# MSVC (vcpkg manifest, pinned baseline) into prefix; ship DLLs beside exe (LGPL relink).
-# HW: --enable-mediafoundation --enable-encoder=h264_mf,hevc_mf
-#     --enable-d3d11va --enable-nvenc (nv-codec-headers) --enable-libvpl (QSV)
-#     --enable-amf (AMF headers, MIT) for AMD.
-# Sign DLLs+exe (Authenticode), test on clean VM without dev tools.
-Write-Error "TODO CI: implement per BUILD_PLAN.md Windows section"; exit 2
+# Windows entry point (I3): delegates to build-windows.sh under MSYS2
+# bash so there is ONE Windows configure definition, not two drifting
+# copies. Requires MSYS2 (MSYS2_ROOT, default C:\msys64) + VS Build
+# Tools for the MSVC toolchain. NOT RUN on Linux prep host.
+param(
+  [switch]$DryRun,
+  [switch]$WithPrograms,
+  [string]$Deps = ""
+)
+$ErrorActionPreference = "Stop"
+$msys2 = if ($env:MSYS2_ROOT) { $env:MSYS2_ROOT } else { "C:\msys64" }
+$bash = Join-Path $msys2 "usr\bin\bash.exe"
+if (-not (Test-Path $bash)) {
+  throw "MSYS2 bash not found at $bash (set MSYS2_ROOT)"
+}
+$script = Join-Path $PSScriptRoot "build-windows.sh"
+$argsList = @($script)
+if ($DryRun) { $argsList += "--dry-run" }
+if ($WithPrograms) { $argsList += "--with-programs" }
+if ($Deps) { $argsList += @("--deps", $Deps) }
+& $bash -lc ('"$@"' ) bash @argsList
+exit $LASTEXITCODE

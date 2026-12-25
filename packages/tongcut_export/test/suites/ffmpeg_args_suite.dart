@@ -13,7 +13,7 @@ void runFfmpegArgsSuite(Harness h) {
     );
     h.expectEq(args.first, '-y');
     h.expectArgPair(args, '-i', 'in.mp4');
-    h.expectArgPair(args, '-c:v', 'libx264');
+    h.expectArgPair(args, '-c:v', 'libopenh264');
     h.expectArgPair(args, '-pix_fmt', 'yuv420p');
     h.expectArgPair(args, '-r', '30');
     h.expectArgPair(args, '-c:a', 'aac');
@@ -28,7 +28,9 @@ void runFfmpegArgsSuite(Harness h) {
     h.expectFalse(args.contains('-af'), 'no chain, no -af');
   });
 
-  h.test('h265 gets libx265 + hvc1 tag; vertical dims in scale', () {
+  h.test(
+      'h265 gets libkvazaar (LGPL-clean, not GPL libx265) + hvc1 tag; vertical dims in scale',
+      () {
     final args = builder.build(
       preset: ExportPreset(
         id: 'v',
@@ -40,7 +42,7 @@ void runFfmpegArgsSuite(Harness h) {
       inputPath: 'in.mp4',
       outputPath: 'out.mp4.part',
     );
-    h.expectArgPair(args, '-c:v', 'libx265');
+    h.expectArgPair(args, '-c:v', 'libkvazaar');
     h.expectArgPair(args, '-tag:v', 'hvc1');
     h.expectContains(args[args.indexOf('-vf') + 1], 'scale=1080:1920');
     h.expectArgPair(args, '-r', '60');
@@ -53,8 +55,8 @@ void runFfmpegArgsSuite(Harness h) {
       outputPath: 'out.mp4.part',
     );
     h.expectArgPair(args, '-b:v', '8000k');
-    h.expectArgPair(args, '-maxrate', '8000k');
-    h.expectArgPair(args, '-bufsize', '16000k');
+    h.expectArgPair(args, '-maxrate', '12000k');
+    h.expectArgPair(args, '-bufsize', '24000k');
   });
 
   h.test('gif: no audio, gif encoder, loop', () {

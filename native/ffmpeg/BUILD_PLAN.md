@@ -1,15 +1,15 @@
 # TongCut — FFmpeg LGPL build plan (S3 prep, local only)
 
-Status: **plan + script skeletons + local smoke. Cross-platform builds NOT RUN**
-(no Android NDK / Xcode / MSVC in prep env). Nothing here is shipped or tested
-on device. CI must implement §7 before any release claim.
+Status (I3, 2026-12-25): **scripts implemented; Linux LGPL build proven
+locally; Android/macOS/iOS builds in CI; Windows dry-run only; no device
+proof yet.** See ENCODER_MATRIX.md for proven vs NOT RUN per platform.
+Nothing here is shipped; release still needs device matrix + counsel.
 
 ## 1. Pin
-- FFmpeg **9.1 "Gauss"** (2026-11-20, latest stable at 2026-12-25 prep).
-  See `VERSION_PIN.txt`. SHA-256 is a **fail-closed placeholder**: first CI
-  fetch must PGP-verify the official tarball (`ffmpeg.org/ffmpeg-devel.asc`,
-  `.tar.xz.asc`), then record SHA-256 in a reviewed commit. `scripts/fetch-verify.sh`
-  refuses to run until then. Same pin+PGP/checksum pattern for every external dep.
+- FFmpeg **9.1 "Gauss"** (2026-11-20). `VERSION_PIN.txt` now records the
+  SHA-256 and signing-key fingerprint from the I3 PGP-verified fetch;
+  `scripts/fetch-verify.sh` verifies both, fail-closed. External deps:
+  `DEPS_PIN.txt` (TODO rows must be pinned before those deps ship).
 - Local system ffmpeg is also 9.1 (libavcodec 63.24.100, libavfilter 12.8.100)
   but is an Ubuntu **GPL** build — smoke results do not validate this LGPL config.
 
@@ -40,7 +40,7 @@ on device. CI must implement §7 before any release claim.
   libavcodec/libavformat/libavfilter/libswscale/libswresample/libavutil, it does
   not exec an `ffmpeg` binary — required on iOS/Android store rules anyway).
 
-## 3. Per-platform (scripts in `scripts/`, all skeletons exiting TODO)
+## 3. Per-platform (scripts in `scripts/`, implemented I3; `--dry-run` prints configure)
 | Platform | Toolchain (CI-pinned) | Arch | HW encode | Packaging |
 |---|---|---|---|---|
 | Android | NDK r27+ clang, API 26+ | arm64-v8a, armeabi-v7a, x86_64 | MediaCodec `h264/hevc_mediacodec` | `.so` in AAB, 16 KB page align |
@@ -69,14 +69,22 @@ Result: exit 0; ffprobe: h264 High 960×540 yuv420p 30 fps 60 frames 2.000 s
 Caveat repeated: encoder was libx264 (GPL system build) — validates
 filtergraph/mux/probe only, **not** LGPL encoder availability or quality.
 
-## 7. What CI must do (not done here)
-1. Fill SHA-256 pin after PGP verify; create `third_party/PINS.txt` for all deps.
-2. Implement platform scripts (remove TODO exits); matrix build all 5 platforms/ABIs.
-3. `check-no-gpl.sh` + licence scan (e.g. ScanCode) on every artifact; fail on GPL/nonfree.
-4. Trial-encode probe tests + golden-frame parity tests (see parity doc) on real
-   devices/emulators per platform; HW encoder matrix recorded, not assumed.
-5. Size/startup budget check, symbol archiving, signing/notarization, SBOM generation.
-6. Counsel review: LGPL notices/source offer, H.264/HEVC/AAC patent position, libopenh264 terms.
+## 7. CI (`.github/workflows/ffmpeg-ci.yml`, I3) and what remains
+Done in CI: script dry-runs all platforms, GPL-dep refusal, licence-gate
+fixtures, Dart analyze/tests, Linux LGPL build + probe + synthetic export
+integration (H.264/VP9/AV1 required), Android arm64 build, macOS arm64 +
+iOS device-arm64 builds with VideoToolbox trial probe, Windows dry-run.
+Still remaining before release:
+1. Pin every external dep in `DEPS_PIN.txt` (version+URL+SHA-256) and
+   cross-build deps per platform/ABI (Android/iOS/macOS/Windows currently
+   native+hardware only).
+2. Windows real MSVC build (MSYS2 + vcpkg deps) replacing dry-run.
+3. Licence scan (e.g. ScanCode) + SBOM on every shipped artifact.
+4. Trial-encode + golden-frame parity on REAL devices per platform;
+   emulator/runner results are not hardware evidence.
+5. Size/startup budget, symbol archiving, signing/notarization.
+6. Counsel review: LGPL notices/source offer, H.264/HEVC/AAC patent
+   position, libopenh264 terms.
 
 Probe evidence (`smoke/PROBE_LOG.txt`, system ffmpeg): h264/hevc
 nvenc/qsv/vaapi are *listed* but all FAIL trial-encode here (e.g. nvenc:

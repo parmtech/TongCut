@@ -1,0 +1,44 @@
+TongCut I3 integration proof -- LGPL-clean FFmpeg 9.1 built locally
+(Linux x86_64, build-linux.sh --with-programs, deps opus/lame/vpx/
+openh264/svtav1/dav1d/ass/webp/zlib + VAAPI compiled in).
+Configure licence line: License: LGPL version 2.1 or later.
+check-no-gpl.sh: OK. VAAPI trial-encode FAIL (no GPU/render node on
+host) -- recorded below, not hidden. H.265 NOT PROVEN on this host
+(no Kvazaar dep, no working HW encoder).
+
+ffmpeg: ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers
+buildconf: --disable-gpl     --disable-nonfree     --disable-version3     --disable-autodetect     --enable-shared     --disable-static     --disable-doc     --disable-debug     --disable-network     --disable-avdevice     --enable-pic     --enable-pthreads     --disable-everything     --enable-protocol='file,pipe,data'     --enable-demuxer='mov,matroska,mp3,wav,flac,ogg,image2,image2pipe,gif,avi,mpegts,aac,concat,srt,ass'     --enable-muxer='mp4,mov,matroska,webm,mp3,wav,flac,ogg,image2,gif,null,srt,ass,webvtt'     --enable-parser='h264,hevc,vp9,av1,aac,mpegaudio,opus,vorbis,flac,png,mjpeg'     --enable-bsf='aac_adtstoasc,h264_mp4toannexb,hevc_mp4toannexb,extract_extradata,vp9_superframe,av1_frame_merge'     --enable-decoder='h264,hevc,vp9,av1,mpeg4,mjpeg,png,webp,gif,bmp,aac,mp3,opus,vorbis,flac,alac,pcm_s16le,pcm_s24le,pcm_f32le,pcm_s16be,srt,ass,movtext,webvtt'     --enable-encoder='aac,flac,alac,pcm_s16le,png,mjpeg,gif,srt,ass,movtext,webvtt'     --enable-filter='scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,fade,eq,hue,curves,lut3d,colorbalance,chromakey,gblur,boxblur,unsharp,vignette,zoompan,tblend,volume,amix,amerge,afade,aresample,aformat,anull,null,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,framerate,minterpolate,deflicker,hqdn3d,nlmeans,palettegen,paletteuse'     --enable-swscale     --enable-swresample     --enable-avfilter     --enable-avcodec     --enable-avformat     --enable-avutil     --enable-ffmpeg     --enable-ffprobe     --enable-avdevice     --enable-indev=lavfi     --enable-demuxer=lavfi     --enable-filter='testsrc2,sine,color,anullsrc,aevalsrc'     --enable-decoder=wrapped_avframe     --enable-encoder=wrapped_avframe     --enable-libopus     --enable-encoder=libopus     --enable-libmp3lame     --enable-encoder=libmp3lame     --enable-libvpx     --enable-encoder=libvpx_vp9     --enable-decoder=libvpx_vp9     --enable-libopenh264     --enable-encoder=libopenh264     --enable-libsvtav1     --enable-encoder=libsvtav1     --enable-libdav1d     --enable-decoder=libdav1d     --enable-libass     --enable-libfreetype     --enable-libfribidi     --enable-libharfbuzz     --enable-filter='subtitles,ass,drawtext'     --enable-libwebp     --enable-encoder=libwebp     --enable-decoder=libwebp     --enable-zlib     --target-os=linux     --enable-vaapi     --enable-libdrm     --enable-encoder='h264_vaapi,hevc_vaapi,vp9_vaapi,av1_vaapi'     --enable-hwaccel='h264_vaapi,hevc_vaapi,vp9_vaapi,av1_vaapi'     --prefix=<i3>/prefix-linux     --extra-cflags=-I<i3>/deps-root/usr/include     --extra-ldflags='-L<i3>/deps-root/usr/lib/x86_64-linux-gnu -Wl,-rpath,<i3>/deps-root/usr/lib/x86_64-linux-gnu'
+listed encoders parsed: 20
+probe h264_nvenc: ABSENT
+probe h264_qsv: ABSENT
+probe h264_vaapi: TRIAL-FAIL (Error parsing global options: Invalid argument)
+probe h264_v4l2m2m: ABSENT
+probe libopenh264: TRIAL-PASS
+probe hevc_nvenc: ABSENT
+probe hevc_qsv: ABSENT
+probe hevc_vaapi: TRIAL-FAIL (Error parsing global options: Invalid argument)
+probe hevc_v4l2m2m: ABSENT
+probe libkvazaar: ABSENT
+probe vp9_qsv: ABSENT
+probe vp9_vaapi: TRIAL-FAIL (Error parsing global options: Invalid argument)
+probe libvpx-vp9: TRIAL-PASS
+probe av1_nvenc: ABSENT
+probe av1_qsv: ABSENT
+probe av1_vaapi: TRIAL-FAIL (Error parsing global options: Invalid argument)
+probe libsvtav1: TRIAL-PASS
+probe libaom-av1: ABSENT
+select H.264 on linux: libopenh264 (software, trialPassed) — trial encode passed
+export h264 via libopenh264: ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30:duration=2 -f lavfi -i sine=frequency=440:sample_rate=48000:duration=2 -vf scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30 -c:v libopenh264 -b:v 2765k -maxrate 4147k -bufsize 8295k -pix_fmt yuv420p -r 30 -c:a aac -b:a 192k -ar 48000 -ac 2 -movflags +faststart <i3>/integration-lgpl/integration_h264.mp4
+verify h264: video codec h264=PASS 640x360=PASS fps 30=PASS audio aac=PASS duration ~2s=PASS non-trivial size=PASS full-decode=PASS (691779 bytes)
+RESULT h264: PROVEN via libopenh264 (software)
+select H.265 on linux: NO usable encoder — no trial-passed LGPL-clean encoder (hevc_nvenc=absent, hevc_qsv=absent, hevc_vaapi=trialFailed, hevc_v4l2m2m=absent, libkvazaar=absent)
+RESULT h265: NOT PROVEN on linux (no LGPL-clean trial-passed encoder)
+select VP9 on linux: libvpx-vp9 (software, trialPassed) — trial encode passed
+export vp9 via libvpx-vp9: ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30:duration=2 -f lavfi -i sine=frequency=440:sample_rate=48000:duration=2 -vf scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30 -c:v libvpx-vp9 -b:v 2212k -maxrate 3318k -bufsize 6636k -pix_fmt yuv420p -r 30 -c:a libopus -b:a 192k -ar 48000 -ac 2 <i3>/integration-lgpl/integration_vp9.webm
+verify vp9: video codec vp9=PASS 640x360=PASS fps 30=PASS audio opus=PASS duration ~2s=PASS non-trivial size=PASS full-decode=PASS (368312 bytes)
+RESULT vp9: PROVEN via libvpx-vp9 (software)
+select AV1 on linux: libsvtav1 (software, trialPassed) — trial encode passed
+export av1 via libsvtav1: ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30:duration=2 -f lavfi -i sine=frequency=440:sample_rate=48000:duration=2 -vf scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30 -c:v libsvtav1 -b:v 1659k -maxrate 2488k -bufsize 4977k -pix_fmt yuv420p -r 30 -c:a aac -b:a 192k -ar 48000 -ac 2 -movflags +faststart <i3>/integration-lgpl/integration_av1.mp4
+verify av1: video codec av1=PASS 640x360=PASS fps 30=PASS audio aac=PASS duration ~2s=PASS non-trivial size=PASS full-decode=PASS (482869 bytes)
+RESULT av1: PROVEN via libsvtav1 (software)
+integration tally: proven=3 notProven=1 failed=0 required=h264,vp9,av1

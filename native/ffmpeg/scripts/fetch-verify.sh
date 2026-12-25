@@ -1,19 +1,43 @@
 #!/usr/bin/env bash
+# Fetch the pinned FFmpeg tarball and verify PGP signature (against the
+# pinned release-key fingerprint) AND the recorded SHA-256. Fail closed
+# on any mismatch. Extracts to <repo>/third_party/ffmpeg-<version>.
+# Usage: fetch-verify.sh [dest-dir]   (default <repo>/third_party)
 set -euo pipefail
-# Fetch pinned tarball, verify PGP signature AND recorded SHA-256. Fail closed.
-source "$(dirname "$0")/../VERSION_PIN.txt" 2>/dev/null || { echo "pin file not shell-sourceable as-is; parse in CI"; }
-# NOTE: VERSION_PIN.txt is KEY=VALUE with comments — sourceable by bash. Verify:
-: "${FFMPEG_VERSION:?}" "${FFMPEG_SHA256:?}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/../VERSION_PIN.txt"
+DEST="${1:-$SCRIPT_DIR/../../third_party}"
+mkdir -p "$DEST"
+cd "$DEST"
+
 if [[ "$FFMPEG_SHA256" == REPLACE_* ]]; then
-  echo "FATAL: FFMPEG_SHA256 placeholder — fill from PGP-verified official tarball first" >&2; exit 1
+  echo "FATAL: FFMPEG_SHA256 placeholder in VERSION_PIN.txt" >&2; exit 1
 fi
-mkdir -p third_party && cd third_party
-curl -fLO "$FFMPEG_URL" && curl -fLO "$FFMPEG_SIG_URL"
-curl -fsSL https://ffmpeg.org/ffmpeg-devel.asc | gpg --import
-gpg --verify "${FFMPEG_TARBALL}.asc" "$FFMPEG_TARBALL"
-echo "${FFMPEG_SHA256}  ${FFMPEG_TARBALL}" | sha256sum -c -
-tar -xf "$FFMPEG_TARBALL"
-echo "OK ffmpeg-$FFMPEG_VERSION verified (PGP + SHA256)"
-# Same pattern required for EVERY external dep (opus, lame, vpx, openh264, ass,
-# freetype, fribidi, harfbuzz, webp, kvazaar if used): pin version+URL+SHA256 in
-# third_party/PINS.txt (to be created in CI), verify before build, no floating.
+[[ -f "$FFMPEG_TARBALL" ]] || curl -fLO "$FFMPEG_URL"
+[[ -f "$FFMPEG_TARBALL.asc" ]] || curl -fLO "$FFMPEG_SIG_URL"
+
+# Isolated keyring; import release key and REQUIRE the pinned
+# fingerprint, so a substituted key file cannot pass verification.
+export GNUPGHOME="$DEST/.gnupg-tongcut"
+mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
+curl -fsSL https://ffmpeg.org/ffmpeg-devel.asc -o ffmpeg-devel.asc
+gpg --batch --quiet --import ffmpeg-devel.asc
+actual_fp="$(gpg --batch --with-colons --fingerprint ffmpeg-devel@ffmpeg.org \
+  | awk -F: '/^fpr:/{print $10; exit}')"
+if [[ "$actual_fp" != "$FFMPEG_SIGNING_KEY_FPR" ]]; then
+  echo "FATAL: signing key fingerprint $actual_fp != pinned $FFMPEG_SIGNING_KEY_FPR" >&2
+  exit 1
+fi
+gpg --batch --verify "$FFMPEG_TARBALL.asc" "$FFMPEG_TARBALL"
+if command -v sha256sum >/dev/null; then
+  echo "${FFMPEG_SHA256}  ${FFMPEG_TARBALL}" | sha256sum -c -
+else # macOS without coreutils
+  echo "${FFMPEG_SHA256}  ${FFMPEG_TARBALL}" | shasum -a 256 -c -
+fi
+if [[ ! -d "ffmpeg-$FFMPEG_VERSION" ]]; then
+  tar -xf "$FFMPEG_TARBALL"
+fi
+echo "OK ffmpeg-$FFMPEG_VERSION verified (PGP fingerprint + SHA256) -> $DEST/ffmpeg-$FFMPEG_VERSION"
+# Same pattern required for EVERY external dep before it is enabled:
+# pin version+URL+SHA256 in native/ffmpeg/DEPS_PIN.txt, verify, no floating.

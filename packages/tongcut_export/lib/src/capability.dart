@@ -10,7 +10,7 @@ library;
 import 'presets.dart';
 
 /// Encoders a probe can report. Mirrors what presets can request.
-enum EncoderKind { h264, h265, aac, mp3, pcmWav, gif }
+enum EncoderKind { h264, h265, vp9, av1, aac, opus, mp3, pcmWav, gif }
 
 /// Result of probing the device's encoders, as reported by the platform
 /// layer. Any field left null means "the probe did not establish this" —
@@ -163,10 +163,18 @@ class CapabilityChecker {
       if (preset.container == ExportContainer.gif) {
         required.add(EncoderKind.gif);
       } else if (!preset.isAudioOnly) {
-        required.add(preset.videoCodec == VideoCodec.h265
-            ? EncoderKind.h265
-            : EncoderKind.h264);
-        required.add(EncoderKind.aac);
+        required.add(switch (preset.videoCodec) {
+          VideoCodec.h265 => EncoderKind.h265,
+          VideoCodec.vp9 => EncoderKind.vp9,
+          VideoCodec.av1 => EncoderKind.av1,
+          _ => EncoderKind.h264,
+        });
+        // WebM audio is Opus; MP4/MOV audio is AAC. Requiring the wrong
+        // one would refuse exports the device can do (and pass ones it
+        // cannot).
+        required.add(preset.container == ExportContainer.webm
+            ? EncoderKind.opus
+            : EncoderKind.aac);
       }
       if (preset.container == ExportContainer.mp3) {
         required.add(EncoderKind.mp3);
@@ -247,6 +255,18 @@ class CapabilityChecker {
     }
 
     // --- Container-intrinsic warnings (probe-independent) ----------------
+    if (preset.videoCodec == VideoCodec.av1) {
+      warn(
+          'av1_compatibility',
+          'AV1 software encoding is slow and older players cannot decode '
+              'it; H.264 is the safe share format.');
+    }
+    if (preset.container == ExportContainer.webm) {
+      warn(
+          'webm_compatibility',
+          'WebM does not play in Apple Photos/iMessage; use MP4 (H.264) '
+              'for Apple share targets.');
+    }
     if (preset.videoCodec == VideoCodec.h265) {
       warn(
           'h265_compatibility',
@@ -310,9 +330,18 @@ class CapabilityChecker {
       final codes = issues.map((i) => i.code).toSet();
       ExportPreset? next;
       if (codes.contains('missing_encoder') &&
-          candidate.videoCodec == VideoCodec.h265) {
+          candidate.videoCodec != VideoCodec.h264 &&
+          candidate.videoCodec != VideoCodec.none) {
+        // Downgrade codec to H.264; WebM cannot carry it, so the
+        // container must move to MP4 at the same time or the fallback
+        // preset would be invalid.
         next = candidate.copyWith(
-            id: '${preset.id}_fallback', videoCodec: VideoCodec.h264);
+          id: '${preset.id}_fallback',
+          videoCodec: VideoCodec.h264,
+          container: candidate.container == ExportContainer.webm
+              ? ExportContainer.mp4
+              : candidate.container,
+        );
       } else if (codes.contains('fps_too_high') ||
           (codes.contains('insufficient_storage') && candidate.fps > kMinFps)) {
         final lowerFps = kOfferedFps
