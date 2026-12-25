@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
@@ -34,7 +35,9 @@ import 'package:tongcut_render/tongcut_render.dart';
 /// project format): `filter` (preset name), `blurSigma` (gblur
 /// sigma px), `denoise` (nlmeans strength), `fadeInMs`/`fadeOutMs`
 /// (audio fades), `textX`/`textY` (fractions of canvas),
-/// `fontSizeFraction`, `textColorArgb`, `fontFile`, `textBox`.
+/// `fontSizeFraction`, `textColorArgb`, `fontFile`, `textBox`,
+/// `beauty` (BeautySettings JSON; saved per clip, NOT applied in
+/// export until a landmark model is bundled — warned, not dropped).
 ///
 /// All emitted filters are LGPL-clean (J1): colour compiles to
 /// colorbalance/curves/hue, blur to gblur, denoise to nlmeans —
@@ -318,6 +321,29 @@ ExportPlan planExport({
     throw StateError(
       'Nothing to export yet — import a clip onto the video track first.',
     );
+  }
+  // K3: beauty settings are saved per clip but cannot be applied
+  // in export until a face-landmark model is approved and bundled
+  // (docs/BEAUTY_MODEL_LICENCES.md). Warn per clip, never drop
+  // silently.
+  for (final clip in baseClips) {
+    final raw = clip.properties['beauty'];
+    if (raw is Map) {
+      var active = true;
+      try {
+        active = !beauty.BeautySettings.fromJson(
+          raw.map((k, v) => MapEntry(k.toString(), v)),
+        ).isIdentity;
+      } on Object {
+        active = true; // unreadable beauty data: still warn
+      }
+      if (active) {
+        warnings.add(
+          'Beauty settings on clip "${clip.label}" are saved but '
+          'not applied in export yet (no landmark model bundled).',
+        );
+      }
+    }
   }
   if (videoTrack != null && videoTrack.hidden && videoTrack.clips.isNotEmpty) {
     warnings.add('Video track is hidden; export base is black canvas.');

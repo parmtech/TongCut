@@ -5,6 +5,7 @@ import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_render/tongcut_render.dart';
 
+import '../beauty/beauty_panel.dart';
 import '../design/theme.dart';
 import '../design/tokens.dart';
 import '../editor/editor_controller.dart';
@@ -28,7 +29,7 @@ const _tools = <_Tool>[
   _Tool(Icons.emoji_emotions_outlined, 'Stickers', 'S9 UI'),
   _Tool(Icons.auto_awesome_outlined, 'Effects', 'S7 UI'),
   _Tool(Icons.closed_caption_outlined, 'Captions', 'S9 UI'),
-  _Tool(Icons.face_retouching_natural_outlined, 'Beauty', 'S15 UI'),
+  _Tool(Icons.face_retouching_natural_outlined, 'Beauty', null),
   _Tool(Icons.aspect_ratio, 'Canvas', null),
 ];
 
@@ -248,6 +249,8 @@ class _EditorScreenState extends State<EditorScreen> {
         );
       case 'Filters':
         _filterSheet();
+      case 'Beauty':
+        _beautySheet();
       case 'Canvas':
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Canvas ratios are above the timeline')),
@@ -295,6 +298,27 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  void _beautySheet() {
+    final clip = _controller.selectedClip;
+    if (clip == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select a clip, then apply beauty')),
+      );
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => FractionallySizedBox(
+        heightFactor: 0.92,
+        child: BeautyPanel(
+          initialSettings: _controller.selectedBeauty,
+          onCommit: _controller.setSelectedBeauty,
         ),
       ),
     );
@@ -703,7 +727,8 @@ class _Inspector extends StatelessWidget {
             Text(
               '${formatTimelineTime(clip.start)} – '
               '${formatTimelineTime(clip.end)} · speed ${clip.speed}x'
-              '${clip.properties['filter'] == null ? '' : ' · filter ${clip.properties['filter']}'}',
+              '${clip.properties['filter'] == null ? '' : ' · filter ${clip.properties['filter']}'}'
+              '${controller.selectedBeauty.isIdentity ? '' : ' · beauty ${controller.selectedBeauty.activeParameters.length} effects (saved, not in export yet)'}',
               style: TcType.caption,
             ),
           ],

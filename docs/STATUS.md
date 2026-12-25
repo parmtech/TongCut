@@ -1,4 +1,4 @@
-# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J1–J4 merged; K1 iOS FFmpeg)
+# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J1–J4 + K3/K4 merged; K1 iOS FFmpeg)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4). Own code/assets, CapCut-inspired UX only. AI skipped,
@@ -35,6 +35,8 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | J1 compositing + LGPL filters | (this PR) | Export planner composites overlay/additional-video (`overlay`), text/caption (`drawtext`), sticker-with-media, audio + overlay audio (`adelay`+`amix`, mute/solo); preview lists same layers at playhead. GPL `eq`/`boxblur`/`hqdn3d` replaced: `colorbalance`/`curves`/`hue`, `gblur` (BlurNode), `nlmeans` (DenoiseNode); shader/CPU math updated (blur/denoise shader-unsupported). Local tallies: render 68/68 (214 assertions), colour 60/60 (469), app flutter 42/42 on locally rebuilt LGPL FFmpeg 9.1 (synthetic compositing export ffprobe+pixel+RMS verified); shader parity colour-only meanAbs 1.004/255, full 6.583/255 |
 
 | J3 Windows build + deps pin + H.265 | #82 | Windows real MSYS2 UCRT64 FFmpeg 9.1 LGPL build in CI: MF/D3D11VA + NVENC/QSV/AMF compiled in, licence gate pass, software encoders (libopenh264/libkvazaar/libvpx-vp9/libsvtav1) trial-required and probe passed on windows-latest; DEPS_PIN.txt 17 deps pinned version+URL+SHA-256, zero TODO, check-deps-pin gates CI; kvazaar 2.3.1 H.265 software fallback default on Windows+Linux (local eval 640x360 30f in 0.74s ~41fps; Linux CI H.265 synthetic export required). MF/NVENC/QSV/AMF hardware trial on real GPU: NOT PROVEN. MSVC/vcpkg: NOT RUN |
+
+| K3 beauty UI wiring + landmark licence eval | #88 | Beauty tool opens panel: presets, 28 sliders by category, colour swatches, before/after hold+split, CPU-reference preview on synthetic fixture (labelled synthetic in UI); settings save per clip undoable in clip properties; export planner warns beauty saved-but-not-applied (no model bundled). Local: app flutter test 59/59 (47 baseline + 12 new beauty), analyze clean; beauty package 189/189 + 128/128. Licence eval docs/BEAUTY_MODEL_LICENCES.md: MediaPipe Face Landmarker recommended (Apache-2.0 code+weights, 478 pts), owner approval pending; dlib/InsightFace weights non-commercial, face-api.js/OpenCV LBF unclear — none bundled |
 | K1 iOS bundled FFmpeg + Photos picker | (this PR) | LGPL FFmpeg device-arm64 + sim-arm64 CI-built, staged as dynamic frameworks/XCFrameworks (libav* + TongCutFFmpeg in-process fftools, licence + privacy manifests in app), gateway runs bundled FFmpeg in-process with h264_videotoolbox export, PHPicker/Files import (copy to app-private, no Photos read permission), Photos add-only export save; ios-ffmpeg CI: unsigned device packaging verified + simulator XCTest (generate/probe/frame/export/Photos save); real iPhone NOT RUN — docs/IOS_FFMPEG.md |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
@@ -56,6 +58,10 @@ Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
   Windows, macOS, iOS `--no-codesign` (unsigned; build only).
 - Beauty pipeline math on a synthetic 468-point fixture face +
   seeded portrait (I4, 128 checks). No real face, no model.
+- Beauty editor UI wiring (K3): panel/sliders/presets/before-after
+  drive the CPU reference on the synthetic fixture; per-clip
+  settings save/undo/round-trip; export warns beauty not applied.
+  Synthetic only — no real-frame beauty proof.
 - Device smoke harness mechanics (J4): synthetic media generation
   and checklist record/validate/summarize, self-tested in CI.
 
@@ -77,8 +83,12 @@ Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
    macOS not bundled into the app yet; H.265 software path (Kvazaar) and
    hardware encode on devices NOT PROVEN; external deps not all
    version-pinned (`native/ffmpeg/DEPS_PIN.txt` TODO rows).
-5. Beauty: real landmark model (licence decision pending), GPU
-   shader compile/run, real-time fps, preview=export beauty parity.
+5. Beauty: real landmark model not bundled (K3 recommends
+   MediaPipe Face Landmarker, Apache-2.0 code+weights; owner
+   approval pending — docs/BEAUTY_MODEL_LICENCES.md), beauty not
+   applied to real clips or export yet (UI preview is a labelled
+   synthetic CPU reference; export warns), GPU shader compile/run,
+   real-time fps, preview=export beauty parity.
 6. Screen-reader traversal (TalkBack/VoiceOver/Narrator/Orca),
    large-text and touch-target behaviour on devices — checklist
    only (docs/SCREEN_READER_TRAVERSAL.md, docs/ACCESSIBILITY.md).
