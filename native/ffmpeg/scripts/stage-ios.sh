@@ -29,9 +29,12 @@
 #     it and runs encodes in-process (TongCutFFmpegRunner.swift).
 #     Two source-level adjustments are applied to the recompiled
 #     front-end files only (upstream sources are not modified):
-#       - ffmpeg.c: reset received_nb_signals/ffmpeg_exited at the
-#         start of each run, so cancelling one export (SIGINT)
-#         cannot poison the next in-process run.
+#       - ffmpeg.c: reset per-run globals at the start of each
+#         run (signal state, nb_input/output_files/filtergraphs/
+#         decoders counts whose arrays ffmpeg_cleanup frees but
+#         does not recount, stdin/stats flags), so a second
+#         in-process run cannot crash on stale counts or be
+#         poisoned by a cancelled export.
 #       - ffprobe.c: rename program_name/program_birth_year/
 #         show_help_default so both
 #         front-ends can live in one framework.
@@ -205,11 +208,11 @@ for slice in "${SLICES[@]}"; do
   mkdir -p "$patched"
   # ffmpeg.c: rename main + reset per-run signal state (see header).
   sed -e 's/^int main(int argc, char \*\*argv)/int tongcut_ffmpeg_main(int argc, char **argv)/' \
-      -e 's/init_dynload();/init_dynload(); received_nb_signals = 0; ffmpeg_exited = 0;/' \
+      -e 's/init_dynload();/init_dynload(); received_nb_signals = 0; received_sigterm = 0; ffmpeg_exited = 0; transcode_init_done = 0; nb_input_files = 0; nb_output_files = 0; nb_filtergraphs = 0; nb_decoders = 0; nb_output_dumped = 0; copy_ts_first_pts = AV_NOPTS_VALUE; progress_avio = NULL; vstats_file = NULL; stdin_interaction = 1; print_stats = -1; do_benchmark = 0; do_benchmark_all = 0; copy_ts = 0; start_at_zero = 0; exit_on_error = 0; filter_complex_nbthreads = 0;/' \
       "$SRC/fftools/ffmpeg.c" > "$patched/ffmpeg.c"
   grep -q "tongcut_ffmpeg_main" "$patched/ffmpeg.c" || {
     echo "ERROR: ffmpeg.c main rename failed (upstream changed?)" >&2; exit 1; }
-  grep -q "received_nb_signals = 0" "$patched/ffmpeg.c" || {
+  grep -q "nb_input_files = 0" "$patched/ffmpeg.c" || {
     echo "ERROR: ffmpeg.c signal-reset patch failed" >&2; exit 1; }
   # ffprobe.c: rename main + its program_name/program_birth_year
   # definitions (uses keep referring to the shared externs).
