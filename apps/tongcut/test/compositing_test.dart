@@ -229,8 +229,10 @@ void main() {
     }
     expect(plan.compositedClipIds, ['ov1', 'tx1', 'au1']);
     expect(plan.duration, const Duration(seconds: 4));
-    // Honest warnings: effect + hidden tracks, nothing else dropped.
-    expect(plan.warnings.join(' '), contains('Effect track'));
+    // Honest warnings: the fx clip names no known effect (L1
+    // composites known effect-range clips; unknown ones warn
+    // per clip) + hidden track, nothing else dropped.
+    expect(plan.warnings.join(' '), contains('unknown effect'));
     expect(plan.warnings.join(' '), contains('Hidden track'));
     expect(plan.graphHashes, hasLength(1));
   });
@@ -241,7 +243,8 @@ void main() {
     expect(at2.map((l) => l.kind), ['base', 'overlay', 'text', 'audio']);
     expect(at2.map((l) => l.clipId), ['base1', 'ov1', 'tx1', 'au1']);
     final at0 = previewLayersAt(project, Duration.zero);
-    expect(at0.map((l) => l.kind), ['base']);
+    // L1: the effect-range clip at t=0 is listed as a layer too.
+    expect(at0.map((l) => l.kind), ['base', 'effect']);
   });
 
   test('muted/solo audio rules reach the mix', () {

@@ -9,6 +9,8 @@ import '../beauty/beauty_panel.dart';
 import '../design/theme.dart';
 import '../design/tokens.dart';
 import '../editor/editor_controller.dart';
+import '../editor/font_pack.dart';
+import '../editor/tool_sheets.dart';
 import '../preview/gpu_preview.dart';
 import '../timeline/timeline_widget.dart';
 
@@ -24,11 +26,13 @@ class _Tool {
 const _tools = <_Tool>[
   _Tool(Icons.content_cut, 'Edit', null),
   _Tool(Icons.filter_outlined, 'Filters', null),
-  _Tool(Icons.audiotrack_outlined, 'Audio', 'S10 UI'),
-  _Tool(Icons.text_fields, 'Text', 'S9 UI'),
-  _Tool(Icons.emoji_emotions_outlined, 'Stickers', 'S9 UI'),
-  _Tool(Icons.auto_awesome_outlined, 'Effects', 'S7 UI'),
-  _Tool(Icons.closed_caption_outlined, 'Captions', 'S9 UI'),
+  // L1: Audio/Text/Stickers/Effects/Captions sheets wired to real
+  // timeline state (see editor/tool_sheets.dart).
+  _Tool(Icons.audiotrack_outlined, 'Audio', null),
+  _Tool(Icons.text_fields, 'Text', null),
+  _Tool(Icons.emoji_emotions_outlined, 'Stickers', null),
+  _Tool(Icons.auto_awesome_outlined, 'Effects', null),
+  _Tool(Icons.closed_caption_outlined, 'Captions', null),
   _Tool(Icons.face_retouching_natural_outlined, 'Beauty', null),
   _Tool(Icons.aspect_ratio, 'Canvas', null),
 ];
@@ -249,6 +253,16 @@ class _EditorScreenState extends State<EditorScreen> {
         );
       case 'Filters':
         _filterSheet();
+      case 'Audio':
+        showAudioSheet(context, _controller);
+      case 'Text':
+        showTextSheet(context, _controller);
+      case 'Stickers':
+        showStickersSheet(context, _controller);
+      case 'Effects':
+        showEffectsSheet(context, _controller);
+      case 'Captions':
+        showCaptionsSheet(context, _controller);
       case 'Beauty':
         _beautySheet();
       case 'Canvas':
@@ -454,84 +468,155 @@ class _PreviewStage extends StatelessWidget {
             border: Border.all(color: TcColors.carbon500),
           ),
           clipBehavior: Clip.antiAlias,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (controller.previewGraph != null &&
-                  controller.previewImage != null)
-                TongCutGpuPreview(
-                  key: const Key('preview-frame'),
-                  graph: controller.previewGraph!,
-                  sourceImage: controller.previewImage,
-                )
-              else if (frame != null)
-                Image.memory(
-                  frame,
-                  key: const Key('preview-frame'),
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                )
-              else
-                const Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.movie_creation_outlined,
-                      size: 32,
-                      color: TcColors.textMuted,
-                    ),
-                    SizedBox(height: TcSpacing.sm),
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: TcSpacing.md),
-                      child: Text(
-                        'Import media or add a sample clip — preview '
-                        'frames come from the same render graph as export',
-                        textAlign: TextAlign.center,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: TcType.bodySecondary,
+          child: LayoutBuilder(
+            builder: (context, constraints) => Stack(
+              fit: StackFit.expand,
+              children: [
+                if (controller.previewGraph != null &&
+                    controller.previewImage != null)
+                  TongCutGpuPreview(
+                    key: const Key('preview-frame'),
+                    graph: controller.previewGraph!,
+                    sourceImage: controller.previewImage,
+                  )
+                else if (frame != null)
+                  Image.memory(
+                    frame,
+                    key: const Key('preview-frame'),
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                  )
+                else
+                  const Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.movie_creation_outlined,
+                        size: 32,
+                        color: TcColors.textMuted,
+                      ),
+                      SizedBox(height: TcSpacing.sm),
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: TcSpacing.md),
+                        child: Text(
+                          'Import media or add a sample clip — preview '
+                          'frames come from the same render graph as export',
+                          textAlign: TextAlign.center,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TcType.bodySecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                // L1: text/caption/sticker clips at the playhead drawn
+                // over the frame at their export position/size/font,
+                // so the preview shows the same layers export burns in.
+                for (final overlay in _overlayClipsAt(controller))
+                  Positioned(
+                    left:
+                        _overlayNum(overlay, 'textX', 0.05) *
+                        constraints.maxWidth,
+                    top:
+                        _overlayNum(overlay, 'textY', 0.85) *
+                        constraints.maxHeight,
+                    right: TcSpacing.sm,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        key: Key('preview-overlay-${overlay.id}'),
+                        padding: overlay.properties['textBox'] == true
+                            ? const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              )
+                            : EdgeInsets.zero,
+                        color: overlay.properties['textBox'] == true
+                            ? const Color(0x80000000)
+                            : null,
+                        child: Text(
+                          overlay.text ?? overlay.label,
+                          style: TextStyle(
+                            fontSize:
+                                _overlayNum(overlay, 'fontSizeFraction', 0.05) *
+                                constraints.maxHeight,
+                            color: Color(
+                              _overlayNum(
+                                overlay,
+                                'textColorArgb',
+                                0xFFFFFFFF,
+                              ).toInt(),
+                            ),
+                            fontWeight: overlay.properties['fontBold'] == true
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                            fontFamily: fontForText(
+                              overlay.text ?? overlay.label,
+                              fontId: overlay.properties['fontId'] as String?,
+                              bold: overlay.properties['fontBold'] == true,
+                            ).family,
+                          ),
+                        ),
                       ),
                     ),
-                  ],
+                  ),
+                Positioned(
+                  left: TcSpacing.sm,
+                  right: TcSpacing.sm,
+                  bottom: TcSpacing.sm,
+                  child: Row(
+                    children: [
+                      IconButton.filled(
+                        key: const Key('play-button'),
+                        icon: Icon(
+                          controller.playing ? Icons.pause : Icons.play_arrow,
+                        ),
+                        tooltip: controller.playing ? 'Pause' : 'Play',
+                        onPressed: controller.togglePlay,
+                      ),
+                      const SizedBox(width: TcSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          clip == null
+                              ? 'No clip at playhead'
+                              : '${clip.label} · '
+                                    '${formatTimelineTime(controller.playhead)}'
+                                    '${descriptor == null ? '' : ' · preview ${descriptor.target} · graph ${descriptor.graphHash}'}'
+                                    '${controller.previewLayers.length <= 1 ? '' : ' · layers: ${controller.previewLayers.map((l) => l.kind).join('+')}'}',
+                          key: const Key('preview-info'),
+                          style: TcType.caption,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              Positioned(
-                left: TcSpacing.sm,
-                right: TcSpacing.sm,
-                bottom: TcSpacing.sm,
-                child: Row(
-                  children: [
-                    IconButton.filled(
-                      key: const Key('play-button'),
-                      icon: Icon(
-                        controller.playing ? Icons.pause : Icons.play_arrow,
-                      ),
-                      tooltip: controller.playing ? 'Pause' : 'Play',
-                      onPressed: controller.togglePlay,
-                    ),
-                    const SizedBox(width: TcSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        clip == null
-                            ? 'No clip at playhead'
-                            : '${clip.label} · '
-                                  '${formatTimelineTime(controller.playhead)}'
-                                  '${descriptor == null ? '' : ' · preview ${descriptor.target} · graph ${descriptor.graphHash}'}'
-                                  '${controller.previewLayers.length <= 1 ? '' : ' · layers: ${controller.previewLayers.map((l) => l.kind).join('+')}'}',
-                        key: const Key('preview-info'),
-                        style: TcType.caption,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Text/caption/sticker clips active at the playhead, in track
+/// (paint) order, hidden tracks excluded — the same layers the
+/// export planner composites at that instant.
+List<core.Clip> _overlayClipsAt(EditorController controller) => [
+  for (final track in controller.timeline.tracks)
+    if (!track.hidden &&
+        (track.type == core.TrackType.text ||
+            track.type == core.TrackType.caption ||
+            track.type == core.TrackType.sticker))
+      if (track.clipAt(controller.playhead) case final clip?)
+        if ((clip.text ?? '').trim().isNotEmpty) clip,
+];
+
+double _overlayNum(core.Clip clip, String key, double fallback) {
+  final value = clip.properties[key];
+  return value is num ? value.toDouble() : fallback;
 }
 
 class _RatioBar extends StatelessWidget {
@@ -728,6 +813,9 @@ class _Inspector extends StatelessWidget {
               '${formatTimelineTime(clip.start)} – '
               '${formatTimelineTime(clip.end)} · speed ${clip.speed}x'
               '${clip.properties['filter'] == null ? '' : ' · filter ${clip.properties['filter']}'}'
+              '${clip.properties['blurSigma'] == null ? '' : ' · blur ${clip.properties['blurSigma']}'}'
+              '${clip.properties['denoise'] == null ? '' : ' · denoise ${clip.properties['denoise']}'}'
+              '${clip.baseValues[core.KeyframeProperty.volume] == 1.0 ? '' : ' · volume ${clip.baseValues[core.KeyframeProperty.volume]}x'}'
               '${controller.selectedBeauty.isIdentity ? '' : ' · beauty ${controller.selectedBeauty.activeParameters.length} effects (saved, not in export yet)'}',
               style: TcType.caption,
             ),
