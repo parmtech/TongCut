@@ -1,0 +1,19 @@
+name: core-ci
+on:
+  pull_request:
+    paths: ['packages/**', '.github/workflows/core-ci.yml']
+  push:
+    branches: [main]
+    paths: ['packages/**', '.github/workflows/core-ci.yml']
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - working-directory: packages/tongcut_core
+        run: dart pub get
+      - working-directory: packages/tongcut_core
+        run: dart analyze
+      - working-directory: packages/tongcut_core
+        run: dart test/run_tests.dart
