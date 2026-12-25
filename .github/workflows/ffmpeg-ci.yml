@@ -56,9 +56,11 @@ jobs:
       - name: Integration export vs system FFmpeg (GPL build, matrix must refuse x264/x265)
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
+          ffmpeg -hide_banner -version | head -1
           cd packages/tongcut_export
           dart run tool/integration_export.dart --platform linux \
-            --require vp9,av1
+            --require vp9,av1 2>&1 | tee /tmp/integration.log
+          test ${PIPESTATUS[0]} -eq 0 || { tail -30 /tmp/integration.log | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
   linux-lgpl-build:
     runs-on: ubuntu-latest
     steps:
@@ -78,7 +80,8 @@ jobs:
         run: |
           native/ffmpeg/scripts/build-linux.sh --with-programs \
             --prefix "$PWD/third_party/prefix/linux" \
-            --build-dir "$PWD/third_party/build/linux"
+            --build-dir "$PWD/third_party/build/linux" 2>&1 | tee /tmp/build.log
+          test ${PIPESTATUS[0]} -eq 0 || { grep -E 'ERROR|FAIL|error:' /tmp/build.log | tail -20 | while IFS= read -r l; do echo "::error::$l"; done; tail -40 third_party/build/linux/ffbuild/config.log 2>/dev/null | while IFS= read -r l; do echo "::error::config: $l"; done; exit 1; }
       - name: Licence gate on built binary
         run: |
           export LD_LIBRARY_PATH="$PWD/third_party/prefix/linux/lib"
@@ -124,16 +127,19 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
-          native/ffmpeg/scripts/build-android.sh
+          native/ffmpeg/scripts/build-android.sh 2>&1 | tee /tmp/build.log
+          test ${PIPESTATUS[0]} -eq 0 || { grep -E 'ERROR|FAIL|error:' /tmp/build.log | tail -20 | while IFS= read -r l; do echo "::error::$l"; done; tail -40 third_party/build/android/arm64-v8a/ffbuild/config.log 2>/dev/null | while IFS= read -r l; do echo "::error::config: $l"; done; exit 1; }
           ls -la third_party/prefix/android/arm64-v8a/lib/
           test -f third_party/prefix/android/arm64-v8a/lib/libavcodec.so
   apple-lgpl-build:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: brew install nasm pkg-config || true
+      - run: brew install nasm pkg-config gnupg coreutils xz || true
       - name: Fetch + verify pinned FFmpeg
-        run: native/ffmpeg/scripts/fetch-verify.sh
+        run: |
+          native/ffmpeg/scripts/fetch-verify.sh 2>&1 | tee /tmp/fetch.log
+          test ${PIPESTATUS[0]} -eq 0 || { tail -20 /tmp/fetch.log | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
       - name: Build macOS arm64 (native + VideoToolbox, CLI for proof)
         run: |
           TC_MACOS_ARCHS=arm64 native/ffmpeg/scripts/build-macos.sh \
