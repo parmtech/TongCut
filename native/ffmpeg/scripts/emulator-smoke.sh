@@ -50,7 +50,7 @@ for lib in libffmpeg.so libffprobe.so libavcodec.so libavformat.so \
            libavfilter.so libavdevice.so libavutil.so libswscale.so \
            libswresample.so libass.so libfreetype.so libfribidi.so \
            libharfbuzz.so libmp3lame.so libopus.so libopenh264.so \
-           libkvazaar.so libvpx.so libSvtAv1.so; do
+           libkvazaar.so libvpx.so libSvtAv1Enc.so; do
   grep -q "$lib" /tmp/tc-libs.log || {
     echo "FAIL: $lib not extracted to $LIB_DIR" >&2; exit 1; }
 done

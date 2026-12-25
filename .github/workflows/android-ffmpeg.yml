@@ -131,7 +131,7 @@ jobs:
                    lib/arm64-v8a/libopenh264.so \
                    lib/arm64-v8a/libkvazaar.so \
                    lib/arm64-v8a/libvpx.so \
-                   lib/arm64-v8a/libSvtAv1.so \
+                   lib/arm64-v8a/libSvtAv1Enc.so \
                    assets/flutter_assets/assets/fonts/NotoSans-Regular.ttf \
                    assets/flutter_assets/assets/fonts/NotoSansGurmukhi-Bold.ttf \
                    assets/flutter_assets/assets/fonts/BebasNeue-Regular.ttf \

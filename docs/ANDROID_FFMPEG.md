@@ -29,7 +29,7 @@ git-ignored, never committed):
 |---|---|
 | `libffmpeg.so`, `libffprobe.so` | The FFmpeg/ffprobe **executables**, renamed so Android extracts them to the native library directory, the only place app code may execute from |
 | `libavcodec.so`, `libavformat.so`, `libavfilter.so`, `libavdevice.so`, `libavutil.so`, `libswscale.so`, `libswresample.so` | LGPL shared libraries, unversioned names + rewritten SONAME/DT_NEEDED (Android only packages plain `lib*.so`) |
-| `libass.so`, `libfreetype.so`, `libfribidi.so`, `libharfbuzz.so`, `libmp3lame.so`, `libopus.so`, `libopenh264.so`, `libkvazaar.so`, `libvpx.so`, `libSvtAv1.so` | K2 external deps, staged the same way from the per-ABI deps prefix (`TC_DEPS_PREFIX`); a missing dep fails staging closed |
+| `libass.so`, `libfreetype.so`, `libfribidi.so`, `libharfbuzz.so`, `libmp3lame.so`, `libopus.so`, `libopenh264.so`, `libkvazaar.so`, `libvpx.so`, `libSvtAv1Enc.so` | K2 external deps, staged the same way from the per-ABI deps prefix (`TC_DEPS_PREFIX`); a missing dep fails staging closed |
 | `assets/flutter_assets/assets/fonts/*.ttf` + `licenses/*-OFL.txt` | Bundled OFL font pack: Noto Sans, Noto Sans Gurmukhi, Noto Sans Devanagari (Regular+Bold), Bebas Neue — see `apps/tongcut/assets/fonts/FONT_PACK.md` |
 
 Packaging rules in `android/app/build.gradle.kts`:

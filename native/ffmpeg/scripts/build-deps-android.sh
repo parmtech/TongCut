@@ -265,7 +265,7 @@ declare -A PC=( [freetype]=freetype2 [fribidi]=fribidi \
 declare -A LIB=( [freetype]=libfreetype [fribidi]=libfribidi \
   [harfbuzz]=libharfbuzz [ass]=libass [lame]=libmp3lame \
   [opus]=libopus [openh264]=libopenh264 [kvazaar]=libkvazaar \
-  [vpx]=libvpx [svtav1]=libSvtAv1 )
+  [vpx]=libvpx [svtav1]=libSvtAv1Enc )
 fail=0
 for dep in $DEPS; do
   pc="${PC[$dep]:-}"; lib="${LIB[$dep]:-}"

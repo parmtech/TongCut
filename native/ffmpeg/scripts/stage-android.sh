@@ -146,7 +146,7 @@ for f in "$DEST"/*.so; do
       libavutil.so|libswscale.so|libswresample.so|\
       libass.so|libfreetype.so|libfribidi.so|libharfbuzz.so|\
       libmp3lame.so|libopus.so|libopenh264.so|libkvazaar.so|\
-      libvpx.so|libSvtAv1.so)
+      libvpx.so|libSvtAv1Enc.so)
         ;; # bundled, staged above (FFmpeg core + K2 external deps)
       libc.so|libm.so|libdl.so|liblog.so|libandroid.so|\
       libmediandk.so|libz.so|libstdc++.so|libc++_shared.so|\
