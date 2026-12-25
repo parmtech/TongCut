@@ -1,0 +1,27 @@
+# TongCut FFmpeg external-dep pins (I3). Every dep that a build enables
+# (TC_DEPS in scripts/common.sh) MUST have a row here with version, URL,
+# SHA-256 and licence, verified before build -- same fail-closed pattern
+# as VERSION_PIN.txt. Rows marked TODO are not yet pinned: builds that
+# need them must pin first (CI distro packages are a bootstrap only and
+# must be recorded with exact versions in the build artifact).
+#
+# name        version   licence                 source / status
+# opus        TODO      BSD-3-Clause            https://opus-codec.org/
+# lame        TODO      LGPL-2.0-or-later       https://lame.sourceforge.io/
+# vpx         TODO      BSD-3-Clause            https://chromium.googlesource.com/webm/libvpx
+# openh264    TODO      BSD-2-Clause            https://github.com/cisco/openh264
+# svtav1      TODO      BSD-3 + patent grant    https://gitlab.com/AOMediaCodec/SVT-AV1
+# aom         TODO      BSD-2-Clause            https://aomedia.googlesource.com/aom
+# dav1d       TODO      BSD-2-Clause            https://code.videolan.org/videolan/dav1d (AV1 software decode)
+# kvazaar     TODO      BSD-3-Clause            https://github.com/ultravideo/kvazaar (OPTIONAL, off by default)
+# ass         TODO      ISC (+freetype FTL, fribidi LGPL-2.1+, harfbuzz MIT)
+# webp        TODO      BSD-3-Clause            https://chromium.googlesource.com/webm/libwebp
+# zlib        system    zlib                    platform SDK / distro
+# nv-codec-headers TODO MIT                     https://github.com/FFmpeg/nv-codec-headers (opt-in NVENC)
+# libvpl      TODO      MIT                     https://github.com/intel/libvpl (opt-in QSV)
+# amf-headers TODO      MIT                     https://github.com/GPUOpen-LibrariesAndSDKs/AMF (opt-in AMF)
+#
+# FORBIDDEN (GPL/nonfree/version3, never pin, never enable):
+# libx264, libx265, libxvid, libfdk-aac, libvidstab, librubberband,
+# frei0r, libdvdread/nav, libcdio, libopencore-*, libvo-amrwbenc,
+# OpenSSL/GnuTLS with FFmpeg.

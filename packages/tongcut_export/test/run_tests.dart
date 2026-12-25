@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'harness.dart';
 import 'suites/audio_suite.dart';
+import 'suites/encoder_matrix_suite.dart';
 import 'suites/ffmpeg_args_suite.dart';
 import 'suites/job_queue_suite.dart';
 import 'suites/presets_capability_suite.dart';
@@ -18,5 +19,6 @@ void main() {
   runJobQueueSuite(h);
   runFfmpegArgsSuite(h);
   runAudioSuite(h);
+  runEncoderMatrixSuite(h);
   exit(h.report());
 }

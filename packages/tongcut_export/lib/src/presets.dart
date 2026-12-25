@@ -56,24 +56,40 @@ enum PlatformSize {
   }
 }
 
+/// Video codecs TongCut can export. The encoder used for a codec is
+/// chosen per device by the encoder matrix (encoder_matrix.dart):
+/// hardware first, LGPL-clean software fallback. There is deliberately
+/// no libx264/libx265 anywhere: those are GPL and the pinned FFmpeg
+/// build is LGPL-clean (native/ffmpeg/BUILD_PLAN.md).
 enum VideoCodec {
-  h264('H.264', 'libx264'),
-  h265('H.265', 'libx265'),
+  h264('H.264', 'libopenh264'),
+  h265('H.265', 'libkvazaar'),
+  vp9('VP9', 'libvpx-vp9'),
+  av1('AV1', 'libsvtav1'),
 
   /// No video stream (audio-only export).
   none('none', '');
 
-  const VideoCodec(this.label, this.ffmpegEncoder);
+  const VideoCodec(this.label, this.softwareEncoder);
 
   final String label;
 
-  /// FFmpeg encoder name ('' for [none]).
-  final String ffmpegEncoder;
+  /// LGPL-clean SOFTWARE fallback encoder ('' for [none]). Hardware
+  /// encoders (VideoToolbox/MediaCodec/NVENC/...) are preferred when
+  /// the probe proves them; see EncoderMatrix. Note libkvazaar is an
+  /// optional build dep: without it H.265 is hardware-only.
+  final String softwareEncoder;
+
+  /// Back-compat alias. Used to return the GPL libx264/libx265 names;
+  /// that was a licence bug (I3) and the values changed on purpose.
+  @Deprecated('Use softwareEncoder, or EncoderMatrix for the real pick')
+  String get ffmpegEncoder => softwareEncoder;
 }
 
 enum ExportContainer {
   mp4('mp4', 'video/mp4'),
   mov('mov', 'video/quicktime'),
+  webm('webm', 'video/webm'),
   gif('gif', 'image/gif'),
   mp3('mp3', 'audio/mpeg'),
   wav('wav', 'audio/wav');
@@ -161,11 +177,29 @@ class ExportPreset {
     }
     if (container.hasVideo && videoCodec == VideoCodec.none) {
       throw ArgumentError(
-          '${container.extension} needs a video codec (h264/h265)');
+          '${container.extension} needs a video codec (h264/h265/vp9/av1)');
     }
-    if (container == ExportContainer.gif && videoCodec == VideoCodec.h265) {
-      throw ArgumentError('GIF cannot carry H.265; use h264 as the '
-          'nominal codec (the gif encoder is used at build time)');
+    if (container == ExportContainer.gif && videoCodec != VideoCodec.h264) {
+      throw ArgumentError('GIF cannot carry ${videoCodec.label}; use h264 '
+          'as the nominal codec (the gif encoder is used at build time)');
+    }
+    // Container/codec honesty: only combinations players actually accept.
+    // WebM = VP9/AV1 + Opus; MP4/MOV = H.264/H.265/AV1 + AAC (VP9-in-MP4
+    // exists on paper but Apple/share targets reject it, so we refuse it
+    // here instead of producing a file that does not play where sent).
+    if (container == ExportContainer.webm &&
+        videoCodec != VideoCodec.vp9 &&
+        videoCodec != VideoCodec.av1) {
+      throw ArgumentError(
+          'WebM carries VP9/AV1, not ${videoCodec.label}; use MP4 for '
+          'H.264/H.265');
+    }
+    if ((container == ExportContainer.mp4 ||
+            container == ExportContainer.mov) &&
+        videoCodec == VideoCodec.vp9) {
+      throw ArgumentError(
+          'VP9 in ${container.extension.toUpperCase()} is not accepted by '
+          'share targets; use WebM for VP9');
     }
   }
 
@@ -214,8 +248,12 @@ class ExportPreset {
     if (codec == VideoCodec.none) return 1;
     final dims = size.dimensionsFor(tier);
     final pixelsPerSecond = dims.width * dims.height * fps;
-    // ~0.10 bits/pixel for H.264 at these sizes, ~0.06 for H.265.
-    final bpp = codec == VideoCodec.h265 ? 0.06 : 0.10;
+    // Bits/pixel budget: H.264 ~0.10, VP9 ~0.08, H.265/AV1 ~0.06.
+    final bpp = switch (codec) {
+      VideoCodec.h265 || VideoCodec.av1 => 0.06,
+      VideoCodec.vp9 => 0.08,
+      _ => 0.10,
+    };
     final kbps = (pixelsPerSecond * bpp / 1000).round();
     return kbps < 500 ? 500 : kbps;
   }
@@ -393,6 +431,15 @@ List<ExportPreset> builtInPresets() => [
           videoCodec: VideoCodec.h265,
           container: ExportContainer.mov),
       ExportPreset(id: 'film1080_24', label: '1080p 24fps MP4', fps: 24),
+      ExportPreset(
+          id: 'vp9_webm1080_30',
+          label: '1080p 30fps WebM (VP9)',
+          videoCodec: VideoCodec.vp9,
+          container: ExportContainer.webm),
+      ExportPreset(
+          id: 'av1_1080_30',
+          label: '1080p 30fps MP4 (AV1)',
+          videoCodec: VideoCodec.av1),
       ExportPreset(
         id: 'gif720',
         label: 'GIF 720 wide',

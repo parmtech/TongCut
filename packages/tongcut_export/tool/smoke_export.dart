@@ -25,11 +25,16 @@ Future<void> main() async {
     log.writeln(line);
   }
 
+  // VP9/WebM: libvpx+libopus are BSD and present in both the system
+  // FFmpeg and TongCut's LGPL build. H.264 here would need OpenH264 or
+  // hardware -- never GPL libx264 (see encoder_matrix.dart).
   final preset = ExportPreset(
     id: 'smoke720_30',
-    label: 'Smoke 720p 30fps MP4',
+    label: 'Smoke 720p 30fps WebM (VP9)',
     tier: ResolutionTier.p720,
     fps: 30,
+    videoCodec: VideoCodec.vp9,
+    container: ExportContainer.webm,
   );
   const clipDuration = Duration(seconds: 2);
   final chain = AudioChain(
@@ -51,17 +56,25 @@ Future<void> main() async {
   // so they stay null and the verdict is expected to be `warn`.
   final encodersRun =
       await Process.run('ffmpeg', ['-hide_banner', '-encoders']);
-  final encodersText = encodersRun.stdout as String;
+  final listed = parseFfmpegEncoders(encodersRun.stdout as String);
+  final matrix = EncoderMatrix.fromListing(listed);
+  if (matrix.forbiddenPresent.isNotEmpty) {
+    say('note: system ffmpeg contains GPL encoders '
+        '${matrix.forbiddenPresent}; matrix never selects them');
+  }
   final probe = EncoderProbeResult(
     encoders: {
-      if (encodersText.contains('libx264')) EncoderKind.h264,
-      if (encodersText.contains('libx265')) EncoderKind.h265,
-      if (RegExp(r'\baac\b').hasMatch(encodersText)) EncoderKind.aac,
-      if (encodersText.contains('libmp3lame')) EncoderKind.mp3,
-      if (encodersText.contains('pcm_s16le')) EncoderKind.pcmWav,
-      if (RegExp(r'\bgif\b').hasMatch(encodersText)) EncoderKind.gif,
+      if (listed.contains('libopenh264')) EncoderKind.h264,
+      if (listed.contains('libkvazaar')) EncoderKind.h265,
+      if (listed.contains('libvpx-vp9')) EncoderKind.vp9,
+      if (listed.contains('libsvtav1')) EncoderKind.av1,
+      if (listed.contains('aac')) EncoderKind.aac,
+      if (listed.contains('libopus')) EncoderKind.opus,
+      if (listed.contains('libmp3lame')) EncoderKind.mp3,
+      if (listed.contains('pcm_s16le')) EncoderKind.pcmWav,
+      if (listed.contains('gif')) EncoderKind.gif,
     },
-    source: 'system ffmpeg -encoders (smoke)',
+    source: 'system ffmpeg -encoders (smoke, listed only)',
   );
   const checker = CapabilityChecker();
   final report = checker.check(preset, probe);
@@ -72,7 +85,7 @@ Future<void> main() async {
     say('  $issue');
   }
 
-  final outputPath = '${logDir.path}/smoke_720p30.mp4';
+  final outputPath = '${logDir.path}/smoke_720p30.webm';
   const builder = FfmpegArgsBuilder();
   final args = <String>[
     '-y',
@@ -128,8 +141,8 @@ Future<void> main() async {
 
   final probeText = probeRun.stdout as String;
   final checks = <String, bool>{
-    'h264 video': probeText.contains('codec_name=h264'),
-    'aac audio': probeText.contains('codec_name=aac'),
+    'vp9 video': probeText.contains('codec_name=vp9'),
+    'opus audio': probeText.contains('codec_name=opus'),
     'width 1280': probeText.contains('width=1280'),
     'height 720': probeText.contains('height=720'),
     'fps 30': probeText.contains('r_frame_rate=30/1'),

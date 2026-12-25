@@ -1,15 +1,18 @@
-# TongCut FFmpeg pin — FAIL-CLOSED. Do not build until SHA256 is filled from official source.
+# TongCut FFmpeg pin -- fail-closed. Bump = one version at a time, full
+# encoder-probe + golden-frame + licence re-audit before merge; never
+# float on master. Source is fetched and verified by
+# scripts/fetch-verify.sh (PGP fingerprint + SHA-256, both pinned here).
 FFMPEG_VERSION=9.1
 FFMPEG_TARBALL=ffmpeg-9.1.tar.xz
 FFMPEG_URL=https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
 FFMPEG_SIG_URL=https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc
-# TODO(CI owner, first fetch): record SHA-256 computed AFTER PGP verification of the
-# official tarball, in a reviewed commit. Placeholder intentionally breaks fetch-verify.sh.
-FFMPEG_SHA256=REPLACE_WITH_OFFICIAL_SHA256_AFTER_PGP_VERIFY
-# FFmpeg release signing: import https://ffmpeg.org/ffmpeg-devel.asc, verify .asc,
-# and (per ffmpeg.org download page) signed git tags / PQ signatures where applicable.
-# Pin rationale: 9.1 "Gauss" (2026-11-20) is latest stable at prep time (2026-12-25)
-# and matches local system ffmpeg 9.1 used for smoke (libavcodec 63.24.100,
-# libavfilter 12.8.100) — smoke filter names therefore match the pinned release.
-# Bump policy: one version at a time, full encoder-probe + golden-frame + licence
-# re-audit (configure --help / LICENSE diff) before merge; never float on master.
+# SHA-256 recorded 2026-12-25 (I3) after PGP verification of the
+# official tarball: "Good signature from FFmpeg release signing key
+# <ffmpeg-devel@ffmpeg.org>", signature made 2026-11-20.
+FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+# Release signing key fingerprint (https://ffmpeg.org/ffmpeg-devel.asc).
+# fetch-verify.sh refuses any other key, even a validly-signing one.
+FFMPEG_SIGNING_KEY_FPR=FCF986EA15E6E293A5644F10B4322F04D67658D8
+# Pin rationale: 9.1 "Gauss" (2026-11-20) latest stable at pin time.
+# Licence posture: --disable-gpl --disable-nonfree --disable-version3
+# (LGPL-2.1-or-later). See BUILD_PLAN.md / ENCODER_MATRIX.md.

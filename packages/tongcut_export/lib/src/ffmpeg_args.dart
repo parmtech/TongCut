@@ -7,6 +7,7 @@
 library;
 
 import 'audio.dart';
+import 'encoder_matrix.dart';
 import 'presets.dart';
 
 class FfmpegArgsBuilder {
@@ -25,6 +26,7 @@ class FfmpegArgsBuilder {
     AudioChain? audioChain,
     Duration clipDuration = Duration.zero,
     bool overwrite = true,
+    String? videoEncoder,
   }) {
     return [
       if (overwrite) '-y',
@@ -35,6 +37,7 @@ class FfmpegArgsBuilder {
         outputPath: outputPath,
         audioChain: audioChain,
         clipDuration: clipDuration,
+        videoEncoder: videoEncoder,
       ),
     ];
   }
@@ -43,11 +46,18 @@ class FfmpegArgsBuilder {
   /// output path). Split out so callers with non-file inputs — lavfi
   /// test sources in smoke tests, filtergraph inputs from the render
   /// layer — can supply their own `-i` arguments.
+  /// [videoEncoder] is the encoder the matrix selected for this device
+  /// (e.g. `h264_videotoolbox`). Omit it to use the codec's LGPL-clean
+  /// software fallback. GPL/nonfree encoders (libx264/libx265/...) and
+  /// encoders that do not encode the preset's codec are refused with
+  /// [ArgumentError] — a wrong-licence or wrong-codec export must fail
+  /// here, not halfway through rendering.
   List<String> encodingArgs({
     required ExportPreset preset,
     required String outputPath,
     AudioChain? audioChain,
     Duration clipDuration = Duration.zero,
+    String? videoEncoder,
   }) {
     final args = <String>[];
     final chain = audioChain?.toFfmpegFilterChain(clipDuration) ?? '';
@@ -91,15 +101,38 @@ class FfmpegArgsBuilder {
       return args;
     }
 
+    final encoder = videoEncoder ?? preset.videoCodec.softwareEncoder;
+    if (isForbiddenEncoder(encoder)) {
+      throw ArgumentError('$encoder is GPL/nonfree and forbidden in TongCut\'s '
+          'LGPL-clean FFmpeg build; pick a hardware encoder or the '
+          '${preset.videoCodec.label} software fallback '
+          '(${preset.videoCodec.softwareEncoder}) via EncoderMatrix');
+    }
+    final known = kEncoderCatalogue
+        .any((c) => c.codec == preset.videoCodec && c.ffmpegName == encoder);
+    if (!known) {
+      throw ArgumentError(
+          '$encoder does not encode ${preset.videoCodec.label} in the '
+          'TongCut encoder matrix');
+    }
     args.addAll([
       '-c:v',
-      preset.videoCodec.ffmpegEncoder,
+      encoder,
       '-b:v',
       '${preset.videoBitrateKbps}k',
-      '-maxrate',
-      '${preset.videoBitrateKbps}k',
-      '-bufsize',
-      '${preset.videoBitrateKbps * 2}k',
+      // maxrate must EXCEED bitrate where used, and VBV-capped
+      // hardware encoders behave better with headroom.
+      // SVT-AV1 gets NEITHER maxrate nor bufsize: maxrate == bitrate
+      // is refused ("Max Bitrate must be greater than Target
+      // Bitrate") and maxrate/bufsize combinations fail to open on
+      // some libsvtav1 builds (I3 CI); target bitrate alone is the
+      // portable VBR control there.
+      if (encoder != 'libsvtav1') ...[
+        '-maxrate',
+        '${preset.videoBitrateKbps * 3 ~/ 2}k',
+        '-bufsize',
+        '${preset.videoBitrateKbps * 3}k',
+      ],
       '-pix_fmt',
       'yuv420p',
       '-r',
@@ -112,13 +145,17 @@ class FfmpegArgsBuilder {
 
     // --- Audio -------------------------------------------------------------
     if (chain.isNotEmpty) args.addAll(['-af', chain]);
+    final isWebm = preset.container == ExportContainer.webm;
     args.addAll([
-      '-c:a', 'aac',
+      // WebM audio is Opus (AAC is not a WebM codec); MP4/MOV use the
+      // native LGPL AAC encoder.
+      '-c:a', isWebm ? 'libopus' : 'aac',
       '-b:a', '${preset.audioBitrateKbps}k',
       '-ar', '${preset.audioSampleRate}',
       '-ac', '${preset.audioChannels}',
-      // faststart: moov atom first, so shares stream before full download.
-      '-movflags', '+faststart',
+      // faststart: moov atom first, so shares stream before full
+      // download. MP4/MOV only — the flag is meaningless for WebM.
+      if (!isWebm) ...['-movflags', '+faststart'],
       outputPath,
     ]);
     return args;
