@@ -258,7 +258,7 @@ HEADER
   link_frameworks=()
   for lib in "${LIBS[@]}"; do link_frameworks+=(-framework "$lib"); done
   xcrun -sdk "$sdk" clang -arch "$arch" -isysroot "$sysroot" "$minflag" \
-    -dynamiclib \
+    -dynamiclib -Wl,-headerpad_max_install_names \
     -install_name "@rpath/TongCutFFmpeg.framework/TongCutFFmpeg" \
     -Wl,-rpath,@loader_path/.. \
     -o "$fw/TongCutFFmpeg" \

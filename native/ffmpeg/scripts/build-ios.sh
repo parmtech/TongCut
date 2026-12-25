@@ -33,7 +33,7 @@ for slice in $SLICES; do
     --target-os=darwin --arch="$arch" --enable-cross-compile \
     --cc="xcrun -sdk $sdk clang -arch $arch" \
     --extra-cflags="$minflag -fPIC" \
-    --extra-ldflags="$minflag -lz" \
+    --extra-ldflags="$minflag -lz -Wl,-headerpad_max_install_names" \
     --install-name-dir=@rpath \
     --enable-videotoolbox --enable-audiotoolbox --enable-zlib \
     --enable-encoder=h264_videotoolbox,hevc_videotoolbox \
