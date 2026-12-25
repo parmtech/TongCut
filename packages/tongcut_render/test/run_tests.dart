@@ -1,0 +1,22 @@
+/// Offline test runner for tongcut_render (no package:test needed).
+///
+/// Usage: `dart test/run_tests.dart` — prints the exact tally and
+/// exits non-zero on any failure.
+library;
+
+import 'dart:io';
+
+import 'harness.dart';
+import 'suites/compiler_suite.dart';
+import 'suites/ir_suite.dart';
+import 'suites/preview_suite.dart';
+import 'suites/validation_suite.dart';
+
+void main() {
+  final harness = Harness();
+  registerIrSuite(harness);
+  registerValidationSuite(harness);
+  registerCompilerSuite(harness);
+  registerPreviewSuite(harness);
+  exit(harness.report());
+}

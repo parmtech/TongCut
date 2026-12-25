@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "source": {
+    "inputPath": "input.mp4",
+    "width": 640,
+    "height": 360,
+    "durationMs": 2000,
+    "sourceInMs": 0,
+    "hasAudio": true,
+    "fps": 30.0
+  },
+  "canvas": {
+    "width": 640,
+    "height": 360,
+    "backgroundColorArgb": 4279243800
+  },
+  "nodes": [
+    {
+      "type": "crop",
+      "left": 0.05,
+      "top": 0.05,
+      "width": 0.9,
+      "height": 0.9
+    },
+    {
+      "type": "filterPreset",
+      "preset": "vivid",
+      "intensity": 0.8
+    },
+    {
+      "type": "colourEq",
+      "brightness": 0.05,
+      "contrast": 1.1,
+      "saturation": 1.2
+    },
+    {
+      "type": "transform",
+      "scale": 0.9,
+      "rotationDegrees": 5.0,
+      "opacity": 0.95
+    },
+    {
+      "type": "textOverlay",
+      "text": "TongCut: S7's parity",
+      "x": 0.05,
+      "y": 0.85,
+      "fontSizeFraction": 0.05,
+      "colorArgb": 4294967295,
+      "fontFile": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    },
+    {
+      "type": "audio",
+      "volume": 0.8,
+      "fadeInMs": 300,
+      "fadeOutMs": 400
+    }
+  ]
+}
