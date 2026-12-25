@@ -1,0 +1,31 @@
+name: device-smoke-ci
+on:
+  pull_request:
+    paths: ['tools/device_smoke/**', 'docs/DEVICE_SMOKE.md',
+            'docs/SCREEN_READER_TRAVERSAL.md', 'docs/DEVICE_MATRIX.md',
+            '.github/workflows/device-smoke-ci.yml']
+  push:
+    branches: [main]
+    paths: ['tools/device_smoke/**', 'docs/DEVICE_SMOKE.md',
+            'docs/SCREEN_READER_TRAVERSAL.md', 'docs/DEVICE_MATRIX.md',
+            '.github/workflows/device-smoke-ci.yml']
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # Harness mechanics only. This job is NOT a device run and
+      # proves nothing about any phone/desktop; see DEVICE_MATRIX.
+      - run: python3 tools/device_smoke/test_smoke_checklist.py
+      - run: tools/device_smoke/make_synthetic_media.sh /tmp/smoke-media
+      - run: |
+          python3 tools/device_smoke/smoke_checklist.py init \
+            --platform linux --device "CI runner (not a device)" \
+            --os "Ubuntu" --build harness-selftest \
+            --commit "$GITHUB_SHA" --tester ci --out /tmp/record.json
+          # A fresh record must NOT validate: all lines NOT RUN.
+          if python3 tools/device_smoke/smoke_checklist.py validate /tmp/record.json; then
+            echo "ERROR: incomplete record validated" >&2; exit 1
+          fi
+          python3 tools/device_smoke/smoke_checklist.py summary /tmp/record.json

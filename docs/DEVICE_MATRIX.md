@@ -1,6 +1,6 @@
 # TongCut — Device Matrix (honest evidence record)
 
-Updated: 2026-12-25 (I4). Rule: a cell says **NOT RUN** unless a real run
+Updated: 2026-12-26 (J4 harness; still no device run). Rule: a cell says **NOT RUN** unless a real run
 happened and is recorded with date + build + result. CI runner builds are
 build evidence, not device evidence. Nothing below claims a real-device
 test that did not happen.
@@ -18,6 +18,7 @@ test that did not happen.
 | Beauty pipeline on synthetic face/image | Local Linux host, `packages/tongcut_beauty/test/run_pipeline_tests.dart` | Pass (128 checks, I4); synthetic fixture only |
 | Beauty GPU shader compile/run | — | **NOT RUN** (no GPU/device run; shader text is contract-tested only) |
 | Real face landmark detection | — | **NOT RUN** (no model chosen/bundled; synthetic provider only) |
+| Device smoke harness mechanics (synthetic media + checklist record/validate/summary) | Local Linux host + CI `device-smoke-ci` (ubuntu runner) | Pass (J4 self-tests + media generation); harness evidence only, **not** a device run |
 
 ## Real-device matrix — all NOT RUN until recorded
 
@@ -34,6 +35,12 @@ test that did not happen.
 | Linux desktop | Ubuntu/Debian x64 | NOT RUN (CI build only) | NOT RUN | NOT RUN | — |
 
 ## Smoke checklist per device (record every line)
+
+Executable runbook: `docs/DEVICE_SMOKE.md` (owner Mac / Android /
+iPhone steps) with `tools/device_smoke/` — synthetic media
+generator + checklist CLI that refuses unevidenced pass/fail and
+will not validate a record with NOT RUN lines. Screen-reader line:
+`docs/SCREEN_READER_TRAVERSAL.md`.
 
 1. Install signed build (record version+build, commit, signing identity name).
 2. Launch offline (aeroplane mode): home screen, create project.
@@ -56,5 +63,6 @@ test that did not happen.
 ## How to update this file
 
 Add a dated row under "Evidence that exists" and flip the matrix cell,
-linking the PR/issue with the raw record. Never delete a NOT RUN without
+linking the PR/issue with the raw validated smoke record
+(`smoke_checklist.py summary` row). Never delete a NOT RUN without
 replacing it with the run that superseded it.
