@@ -1,8 +1,9 @@
 name: ffmpeg-ci
-# I3: LGPL-clean FFmpeg build + encoder matrix + synthetic export proof.
-# Per-platform honesty: a job proves only what it runs. Windows is
-# dry-run only until the MSYS2/MSVC deps prefix lands; Android/iOS
-# builds compile but device hardware proof needs real devices.
+# I3/J3: LGPL-clean FFmpeg build + encoder matrix + synthetic export proof.
+# Per-platform honesty: a job proves only what it runs. Windows is a
+# real MSYS2 UCRT64 build since J3 (software encoders trial-proven;
+# MF/NVENC/QSV/AMF compiled in, hardware trial needs a GPU host).
+# Android/iOS builds compile but device hardware proof needs devices.
 on:
   pull_request:
     paths: ['native/ffmpeg/**', 'packages/tongcut_export/**',
@@ -29,6 +30,9 @@ jobs:
           TC_IOS_SLICES="device-arm64 sim-arm64 sim-x86_64" \
             native/ffmpeg/scripts/build-ios.sh --dry-run
           native/ffmpeg/scripts/build-windows.sh --dry-run
+          TC_WIN_NVENC=1 TC_WIN_QSV=1 TC_WIN_AMF=1 \
+            native/ffmpeg/scripts/build-windows.sh --dry-run
+          native/ffmpeg/scripts/check-deps-pin.sh
       - name: GPL dep must be refused before configure
         run: |
           if native/ffmpeg/scripts/build-linux.sh --dry-run --deps x264; then
@@ -70,9 +74,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y nasm pkg-config libopus-dev \
             libmp3lame-dev libvpx-dev libopenh264-dev libsvtav1enc-dev \
-            libdav1d-dev libass-dev libfreetype-dev libfribidi-dev libharfbuzz-dev \
+            libdav1d-dev libkvazaar-dev libass-dev libfreetype-dev libfribidi-dev libharfbuzz-dev \
             libwebp-dev libva-dev libdrm-dev
-          dpkg -l | grep -E 'lib(opus|mp3lame|vpx|openh264|svtav1|ass|webp|va)' \
+          dpkg -l | grep -E 'lib(opus|mp3lame|vpx|openh264|svtav1|kvazaar|ass|webp|va)' \
             > /tmp/dep-versions.txt; cat /tmp/dep-versions.txt
       - name: Fetch + PGP/SHA256 verify pinned FFmpeg
         run: native/ffmpeg/scripts/fetch-verify.sh
@@ -95,9 +99,9 @@ jobs:
           export LD_LIBRARY_PATH="$PWD/third_party/prefix/linux/lib"
           FFMPEG="$PWD/third_party/prefix/linux/bin/ffmpeg" \
             native/ffmpeg/scripts/probe-encoders.sh linux \
-            --require libopenh264,libvpx-vp9,libsvtav1
+            --require libopenh264,libkvazaar,libvpx-vp9,libsvtav1
       - uses: dart-lang/setup-dart@v1
-      - name: Synthetic export integration (H.264/VP9/AV1 proven, H.265 recorded)
+      - name: Synthetic export integration (H.264/H.265/VP9/AV1 proven)
         run: |
           export LD_LIBRARY_PATH="$PWD/third_party/prefix/linux/lib"
           cd packages/tongcut_export
@@ -105,7 +109,7 @@ jobs:
           dart run tool/integration_export.dart --platform linux \
             --ffmpeg "$GITHUB_WORKSPACE/third_party/prefix/linux/bin/ffmpeg" \
             --ffprobe "$GITHUB_WORKSPACE/third_party/prefix/linux/bin/ffprobe" \
-            --require h264,vp9,av1 2>&1 | tee /tmp/integration.log
+            --require h264,h265,vp9,av1 2>&1 | tee /tmp/integration.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'RESULT|tally|verify' /tmp/integration.log | tail -20 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
@@ -159,14 +163,98 @@ jobs:
           TC_IOS_SLICES=device-arm64 native/ffmpeg/scripts/build-ios.sh 2>&1 | tee /tmp/build-ios.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/build-ios.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -25 third_party/build/ios/device-arm64/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           ls -la third_party/prefix/ios/device-arm64/lib/
-  windows-dry-run:
+  windows-lgpl-build:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
-      - name: Validate Windows script (real MSVC build NOT RUN yet)
-        shell: bash
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make curl gnupg tar xz
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-yasm
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-lame
+            mingw-w64-ucrt-x86_64-libvpx
+            mingw-w64-ucrt-x86_64-openh264
+            mingw-w64-ucrt-x86_64-svt-av1
+            mingw-w64-ucrt-x86_64-dav1d
+            mingw-w64-ucrt-x86_64-libass
+            mingw-w64-ucrt-x86_64-libwebp
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-amf-headers
+      - name: Record exact MSYS2 dep versions
         run: |
-          bash -n native/ffmpeg/scripts/build-windows.sh
-          bash native/ffmpeg/scripts/build-windows.sh --dry-run
-          TC_WIN_NVENC=1 TC_WIN_QSV=1 TC_WIN_AMF=1 \
-            bash native/ffmpeg/scripts/build-windows.sh --dry-run
+          mkdir -p ci-logs
+          set -x
+          pacman -Q > ci-logs/all-packages.txt || true
+          grep -E 'ucrt-x86_64-(gcc|opus|lame|libvpx|openh264|svt-av1|dav1d|libass|libwebp|zlib|amf-headers|nasm)' \
+            ci-logs/all-packages.txt | tee ci-logs/dep-versions.txt || true
+          wc -l ci-logs/dep-versions.txt
+          bash native/ffmpeg/scripts/check-deps-pin.sh || \
+            { echo "::error::check-deps-pin failed on Windows"; exit 1; }
+      - name: Fetch + PGP/SHA256 verify pinned FFmpeg
+        run: native/ffmpeg/scripts/fetch-verify.sh
+      - name: Build pinned-source deps (kvazaar + NVENC/QSV headers/libs)
+        run: |
+          mkdir -p ci-logs; set +e
+          native/ffmpeg/scripts/build-deps-pinned.sh \
+            "$PWD/third_party/deps/windows" 2>&1 | tee ci-logs/deps-build.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps tail: $(tail -30 ci-logs/deps-build.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - name: Build LGPL-clean FFmpeg for Windows (MF + NVENC/QSV/AMF compiled in)
+        env:
+          TC_WIN_NVENC: '1'
+          TC_WIN_QSV: '1'
+          TC_WIN_AMF: '1'
+        run: |
+          mkdir -p ci-logs; set +e
+          export PKG_CONFIG_PATH="$PWD/third_party/deps/windows/lib/pkgconfig:/ucrt64/lib/pkgconfig"
+          for pc in ffnvcodec kvazaar vpl opus vpx SvtAv1Enc; do
+            echo "::notice::pkg-config $pc: $(pkg-config --modversion $pc 2>&1) cflags=$(pkg-config --cflags $pc 2>&1)"
+          done
+          echo "::notice::PKG_CONFIG_PATH=$PKG_CONFIG_PATH pc_path=$(pkg-config --variable=pc_path pkg-config 2>&1)"
+          ls -la "$PWD/third_party/deps/windows/lib/pkgconfig/" || true
+          cat "$PWD/third_party/deps/windows/lib/pkgconfig/ffnvcodec.pc" || true
+          native/ffmpeg/scripts/build-windows.sh --with-programs \
+            --deps-prefix "$PWD/third_party/deps/windows" \
+            --prefix "$PWD/third_party/prefix/windows-x64" \
+            --build-dir "$PWD/third_party/build/windows-x64" 2>&1 | tee ci-logs/build.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' ci-logs/build.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(grep -E -B2 -A8 'nvEncodeAPI|dynlink|ffnvcodec.*error|error:.*GUID|error:.*NV_' third_party/build/windows-x64/ffbuild/config.log 2>/dev/null | tail -40 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          ls -la third_party/prefix/windows-x64/bin/
+      - name: Licence gate on built binary
+        run: |
+          export PATH="$PWD/third_party/prefix/windows-x64/bin:$PWD/third_party/deps/windows/bin:/ucrt64/bin:$PATH"
+          third_party/prefix/windows-x64/bin/ffmpeg.exe -hide_banner -buildconf \
+            > ci-logs/buildconf.txt
+          cat ci-logs/buildconf.txt
+          native/ffmpeg/scripts/check-no-gpl.sh --buildconf ci-logs/buildconf.txt
+          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/windows-x64
+      - name: Encoder probe (software must trial-pass; HW recorded, GPU-less runner)
+        run: |
+          mkdir -p ci-logs; set +e
+          export PATH="$PWD/third_party/prefix/windows-x64/bin:$PWD/third_party/deps/windows/bin:/ucrt64/bin:$PATH"
+          FFMPEG="$PWD/third_party/prefix/windows-x64/bin/ffmpeg.exe" \
+            native/ffmpeg/scripts/probe-encoders.sh windows \
+            --require libopenh264,libkvazaar,libvpx-vp9,libsvtav1 \
+            2>&1 | tee ci-logs/probe.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(cat ci-logs/probe.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ffmpeg-windows-build-info
+          path: |
+            third_party/prefix/windows-x64/tongcut-ffmpeg-build-info.txt
+            ci-logs/dep-versions.txt
+            ci-logs/buildconf.txt
+            ci-logs/probe.log
+            ci-logs/deps-build.log
+            ci-logs/build.log

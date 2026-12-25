@@ -1,15 +1,17 @@
 # TongCut — FFmpeg LGPL build plan (S3 prep, local only)
 
-Status (I3, 2026-12-25): **scripts implemented; Linux LGPL build proven
-locally; Android/macOS/iOS builds in CI; Windows dry-run only; no device
-proof yet.** See ENCODER_MATRIX.md for proven vs NOT RUN per platform.
+Status (J3, 2026-12-26): **Linux LGPL build proven; Android/macOS/iOS
+builds in CI; Windows real MSYS2 UCRT64 build in CI (software encoders
+trial-proven, MF/NVENC/QSV/AMF compiled in, HW trial NOT PROVEN on
+GPU-less runner); all external deps pinned in DEPS_PIN.txt; kvazaar
+H.265 software fallback on by default; no device proof yet.** See ENCODER_MATRIX.md for proven vs NOT RUN per platform.
 Nothing here is shipped; release still needs device matrix + counsel.
 
 ## 1. Pin
 - FFmpeg **9.1 "Gauss"** (2026-11-20). `VERSION_PIN.txt` now records the
   SHA-256 and signing-key fingerprint from the I3 PGP-verified fetch;
   `scripts/fetch-verify.sh` verifies both, fail-closed. External deps:
-  `DEPS_PIN.txt` (TODO rows must be pinned before those deps ship).
+  `DEPS_PIN.txt` (all rows pinned with SHA-256 since J3).
 - Local system ffmpeg is also 9.1 (libavcodec 63.24.100, libavfilter 12.8.100)
   but is an Ubuntu **GPL** build — smoke results do not validate this LGPL config.
 
@@ -46,7 +48,7 @@ Nothing here is shipped; release still needs device matrix + counsel.
 | Android | NDK r27+ clang, API 26+ | arm64-v8a, armeabi-v7a, x86_64 | MediaCodec `h264/hevc_mediacodec` | `.so` in AAB, 16 KB page align |
 | iOS | Xcode clang, min iOS 16 | arm64 + sim | VideoToolbox `h264/hevc_videotoolbox` | dynamic XCFramework |
 | macOS | Xcode clang, min 13 | arm64+x86_64 universal | VideoToolbox | dylibs in .app, sign+notarize |
-| Windows | MSVC (MSYS2 bash configure, `--toolchain=msvc`), vcpkg-pinned deps | x64 (+arm64 later) | MediaFoundation `h264/hevc_mf`, NVENC, QSV, AMF | DLLs beside exe, Authenticode |
+| Windows | MSYS2 UCRT64 GCC (J3 proven path; MSVC/vcpkg kept as script option, NOT RUN), MSYS2 deps + pinned-source kvazaar/nv-codec-headers/libvpl | x64 (+arm64 later) | MediaFoundation `h264/hevc_mf`, NVENC, QSV, AMF | DLLs beside exe, Authenticode |
 | Linux | gcc/clang, pinned glibc baseline container | x86_64, aarch64 | VAAPI, NVENC, QSV | AppImage/Flatpak/deb shared libs |
 
 Deps are cross-built per platform/ABI into a prefix first (same pins), then
@@ -73,12 +75,14 @@ filtergraph/mux/probe only, **not** LGPL encoder availability or quality.
 Done in CI: script dry-runs all platforms, GPL-dep refusal, licence-gate
 fixtures, Dart analyze/tests, Linux LGPL build + probe + synthetic export
 integration (H.264/VP9/AV1 required), Android arm64 build, macOS arm64 +
-iOS device-arm64 builds with VideoToolbox trial probe, Windows dry-run.
+iOS device-arm64 builds with VideoToolbox trial probe, Windows real UCRT64 build + software-encoder probe (J3).
 Still remaining before release:
-1. Pin every external dep in `DEPS_PIN.txt` (version+URL+SHA-256) and
-   cross-build deps per platform/ABI (Android/iOS/macOS/Windows currently
-   native+hardware only).
-2. Windows real MSVC build (MSYS2 + vcpkg deps) replacing dry-run.
+1. Cross-build deps per platform/ABI at the `DEPS_PIN.txt` pins for
+   shipping (CI distro/MSYS2 packages are recorded bootstrap versions
+   and may differ from pins; Android/iOS/macOS still native+hardware
+   only). Pins themselves are complete since J3 (17 deps, SHA-256).
+2. Windows hardware trial-encode (MF/NVENC/QSV/AMF) on a real GPU
+   host; MSVC/vcpkg variant only if a shipping ABI decision needs it.
 3. Licence scan (e.g. ScanCode) + SBOM on every shipped artifact.
 4. Trial-encode + golden-frame parity on REAL devices per platform;
    emulator/runner results are not hardware evidence.

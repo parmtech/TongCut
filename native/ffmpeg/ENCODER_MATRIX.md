@@ -13,7 +13,7 @@ The pinned FFmpeg build is LGPL-clean: `--disable-gpl --disable-nonfree
 - `libx264` / `libx265` (GPL) are **forbidden**, never selected, and their
   presence in a probed build means it is not a TongCut build.
 - H.264 software fallback = **OpenH264** (BSD-2). H.265 software fallback =
-  **Kvazaar** (BSD-3, optional dep, off until quality/speed evaluated).
+  **Kvazaar** (BSD-3, on by default since J3 after evaluation below).
   Otherwise H.264/H.265 are hardware-encoded.
 - VP9 software = **libvpx** (BSD-3). AV1 software = **SVT-AV1** (BSD-3 +
   patent grant), libaom (BSD-2) as slow alternative.
@@ -25,7 +25,7 @@ The pinned FFmpeg build is LGPL-clean: `--disable-gpl --disable-nonfree
 | Codec | Android | iOS / macOS | Windows | Linux | Software fallback |
 |---|---|---|---|---|---|
 | H.264 | `h264_mediacodec` | `h264_videotoolbox` | `h264_mf`, `h264_nvenc`, `h264_qsv`, `h264_amf` | `h264_vaapi`, `h264_nvenc`, `h264_qsv`, `h264_v4l2m2m` | `libopenh264` |
-| H.265 | `hevc_mediacodec` | `hevc_videotoolbox` | `hevc_mf`, `hevc_nvenc`, `hevc_qsv`, `hevc_amf` | `hevc_vaapi`, `hevc_nvenc`, `hevc_qsv`, `hevc_v4l2m2m` | `libkvazaar` (optional) |
+| H.265 | `hevc_mediacodec` | `hevc_videotoolbox` | `hevc_mf`, `hevc_nvenc`, `hevc_qsv`, `hevc_amf` | `hevc_vaapi`, `hevc_nvenc`, `hevc_qsv`, `hevc_v4l2m2m` | `libkvazaar` |
 | VP9 | `vp9_mediacodec` | — (no VT VP9 encoder) | `vp9_qsv` | `vp9_vaapi`, `vp9_qsv` | `libvpx-vp9` |
 | AV1 | `av1_mediacodec` | — (no VT AV1 encoder in FFmpeg 9.1) | `av1_mf`, `av1_nvenc`, `av1_qsv`, `av1_amf` | `av1_vaapi`, `av1_nvenc`, `av1_qsv` | `libsvtav1`, `libaom-av1` |
 
@@ -68,7 +68,7 @@ silently substitute. See `ENCODER_PROBE.md` for the native probe design
 and `packages/tongcut_export/tool/integration_export.dart` for the CI
 analogue (synthetic media -> real encode -> ffprobe verify -> full decode).
 
-## Proven vs NOT RUN (2026-12-25, I3)
+## Proven vs NOT RUN (I3 2026-12-25, J3 2026-12-26)
 
 - **Linux x86_64: LGPL build proven locally** — pinned 9.1 source
   (PGP + SHA-256 verified), `build-linux.sh --with-programs`, deps
@@ -83,13 +83,38 @@ analogue (synthetic media -> real encode -> ffprobe verify -> full decode).
 - **macOS / iOS: scripts implemented, NOT RUN** (no Xcode on prep host);
   CI macos job builds macOS arm64 + iOS device-arm64 (native+VT) and
   trial-encodes VideoToolbox on the runner. Real-device proof NOT RUN.
-- **Windows: script implemented, NOT RUN** (no MSVC/MSYS2 in prep env);
-  CI windows job is dry-run + script validation until the MSYS2/MSVC
-  deps prefix lands. MediaFoundation proof NOT RUN.
+- **Windows (J3): real MSYS2 UCRT64 build in CI**
+  (`windows-lgpl-build` job): MSYS2 packages for
+  opus/lame/vpx/openh264/svtav1/dav1d/ass/webp/zlib/amf-headers
+  (exact versions recorded in the artifact), kvazaar +
+  nv-codec-headers + libvpl built from `DEPS_PIN.txt` pins
+  (SHA-256 verified), MediaFoundation/D3D11VA + NVENC/QSV/AMF
+  compiled in, licence gate on the built binary, software encoders
+  (libopenh264/libkvazaar/libvpx-vp9/libsvtav1) required to
+  trial-pass. MF/NVENC/QSV/AMF trial-encode on the GPU-less runner
+  is recorded, not required — hardware proof still needs a real
+  Windows GPU host: **NOT PROVEN** until then. MSVC/vcpkg build:
+  NOT RUN (script flag kept, UCRT64 is the proven path).
 
-External deps are pinned in `DEPS_PIN.txt` (TODO rows = not yet pinned;
-distro packages in CI are a bootstrap and their exact versions must be
-recorded in the build artifact). Android/iOS/macOS/Windows default to
-native+hardware only until per-platform deps cross-builds land — VP9/AV1
-software and OpenH264 fallback arrive with those deps, per platform,
-and the matrix records absence honestly until then.
+## Kvazaar evaluation (J3)
+
+Pinned kvazaar 2.3.1 built from source (SHA-256 verified) on the
+Linux prep host: standalone CLI encoded 640x360 testsrc2, 30 frames
+at 30 fps in 0.74 s wall (~41 fps, default settings, 1.28 Mbps,
+avg QP 24.2); ffprobe confirms HEVC Main yuv420p output. That is
+fast enough for a software H.265 fallback at preview/export sizes
+users will actually pick when no hardware HEVC exists, and it is
+BSD-3 so the LGPL-clean posture holds. Quality vs hardware HEVC /
+libx265 was NOT benchmarked (no PSNR/SSIM sweep) — default QP
+settings only; tune before claiming quality parity. CI additionally
+trial-encodes `libkvazaar` inside the pinned FFmpeg build on Linux
+and Windows and requires H.265 in the Linux synthetic-export
+integration, which is the export-path proof.
+
+External deps are pinned in `DEPS_PIN.txt` (17 deps, version + URL +
+SHA-256, no TODO rows; `check-deps-pin.sh` gates CI). Distro/MSYS2
+packages in CI are a bootstrap: exact versions recorded in the build
+artifact, and they may differ from the pins — shipping builds must
+source-build at the pins (or a matching vcpkg baseline), which is
+still a release gate. Android/iOS/macOS default to native+hardware
+only until per-platform deps cross-builds land.

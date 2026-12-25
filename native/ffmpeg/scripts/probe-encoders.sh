@@ -21,6 +21,7 @@ case "$PLATFORM" in
   *) echo "unknown platform: $PLATFORM" >&2; exit 2 ;;
 esac
 
+command -v timeout >/dev/null || TIMEOUT="env"
 ENC_LIST="$("$FFMPEG" -hide_banner -encoders 2>/dev/null)" || {
   echo "FAIL: cannot run $FFMPEG -encoders" >&2; exit 2; }
 # GPL/nonfree presence means this is not a TongCut LGPL build.
@@ -42,7 +43,7 @@ for enc in $CANDIDATES; do
     extra=(-init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va)
     vf=(-vf format=nv12,hwupload)
   fi
-  if timeout 30 "$FFMPEG" -hide_banner -loglevel error -y ${extra[@]+"${extra[@]}"} \
+  if ${TIMEOUT:-timeout 30} "$FFMPEG" -hide_banner -loglevel error -y ${extra[@]+"${extra[@]}"} \
       -f lavfi -i testsrc2=size=640x360:rate=30:duration=0.34 \
       -frames:v 10 ${vf[@]+"${vf[@]}"} -c:v "$enc" -f null - \
       2>"/tmp/tongcut-probe-$enc.log"; then

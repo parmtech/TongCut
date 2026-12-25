@@ -24,7 +24,7 @@ instructions to be included with each release).
 | Component | Licence | Used for |
 |---|---|---|
 | OpenH264 | BSD-2-Clause | H.264 software encode fallback |
-| Kvazaar (only if enabled) | BSD-3-Clause | H.265 software encode fallback |
+| Kvazaar | BSD-3-Clause | H.265 software encode fallback |
 | libvpx | BSD-3-Clause | VP9 encode/decode |
 | SVT-AV1 | BSD-3-Clause + patent grant | AV1 encode |
 | libaom (only if enabled) | BSD-2-Clause | AV1 encode alternative |
