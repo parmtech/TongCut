@@ -1,0 +1,20 @@
+name: tongcut_export
+description: >-
+  Pure-Dart export + audio layer for TongCut (S8+S10): export presets
+  (720p/1080p/2K/4K, 24-60 fps, H.264/H.265, MP4/MOV/GIF/MP3/WAV, platform
+  sizes 9:16/16:9/1:1), an honest capability check against an encoder-probe
+  result model, an export job-queue state machine (progress/cancel/pause/
+  resume/failure+retry, no partial file in the gallery), an FFmpeg args
+  builder, and the audio model (volume keyframes, fades, ducking, EQ,
+  loudness, voice effects, noise reduction) with FFmpeg filter mapping.
+version: 0.1.0
+homepage: https://github.com/parmtech/TongCut
+
+environment:
+  sdk: ^3.0.0
+
+# Zero dependencies by design: probing real device encoders, running FFmpeg
+# in the background (OS background export), and publishing to the gallery
+# are the platform layer's job. This package is the testable model/logic
+# around them and must stay offline-buildable. Tests use a plain runner
+# (test/run_tests.dart) until package:test is available in CI.
