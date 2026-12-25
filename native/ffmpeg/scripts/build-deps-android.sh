@@ -106,7 +106,9 @@ cpu = '$cpu_family'
 endian = 'little'
 
 [properties]
-sys_root = '$SYSROOT'
+# No sys_root: the NDK clang wrappers already carry --sysroot, and
+# meson would prepend it to pkg-config include paths from the deps
+# prefix (breaking freetype2/harfbuzz header lookup).
 pkg_config_path = ['$PREFIX/lib/pkgconfig']
 
 [built-in options]
