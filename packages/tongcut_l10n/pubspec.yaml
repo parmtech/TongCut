@@ -1,0 +1,18 @@
+name: tongcut_l10n
+description: >-
+  Pure-Dart UI string catalog for TongCut (S17): English, Punjabi
+  (Gurmukhi) and Hindi (Devanagari) editor strings, locale parsing and
+  fallback resolution, placeholder substitution and completeness checks.
+version: 0.1.0
+homepage: https://github.com/parmtech/TongCut
+
+environment:
+  sdk: ^3.0.0
+
+# Zero dependencies by design. This package is the testable catalog layer
+# only: it contains no Flutter widgets, no platform locale APIs, no font
+# loading and no network types. Wiring it into the app shell (reading the
+# OS locale, bundling Gurmukhi/Devanagari fonts, screen-reader labels)
+# belongs to the platform/UI layer and is NOT RUN here.
+# Tests use a plain runner (test/run_tests.dart) until package:test is
+# available offline.
