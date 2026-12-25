@@ -47,11 +47,13 @@ String _ratioLabel(core.CanvasSettings canvas) => switch (canvas.ratio) {
   _ => '9:16',
 };
 
-/// Editor (I1 end-to-end): real import (ffprobe + validation) →
-/// timeline edit (split/trim/reorder, undo/redo) → preview frame +
-/// render-graph descriptor → export (preset + capability check +
-/// FFmpeg encode with progress/cancel). Linux/desktop first via
-/// system FFmpeg; see MediaGateway for the honest mobile status.
+/// Editor (I1 end-to-end, J2 Android): real import (ffprobe +
+/// validation) → timeline edit (split/trim/reorder, undo/redo) →
+/// preview frame + render-graph descriptor → export (preset +
+/// capability check + FFmpeg encode with progress/cancel).
+/// Desktop uses system FFmpeg + path import; Android uses the
+/// bundled LGPL FFmpeg, the system gallery/file picker for import,
+/// and publishes finished exports to Movies/TongCut in the gallery.
 class EditorScreen extends StatefulWidget {
   const EditorScreen({super.key, this.controller});
 
@@ -91,15 +93,50 @@ class _EditorScreenState extends State<EditorScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Import media'),
-        content: TextField(
-          key: const Key('import-path-field'),
-          controller: pathController,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Media file path',
-            hintText: '/home/you/Videos/clip.mp4',
-          ),
-          onSubmitted: (v) => Navigator.of(context).pop(v),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FilledButton.icon(
+              key: const Key('import-gallery'),
+              // Android system gallery (photo picker). Disabled where
+              // the native bridge does not exist yet — honest, not a
+              // dead button that pretends.
+              onPressed: _controller.canPickMedia
+                  ? () => Navigator.of(context).pop(' gallery')
+                  : null,
+              icon: const Icon(Icons.photo_library_outlined),
+              label: const Text('Gallery'),
+            ),
+            const SizedBox(height: TcSpacing.sm),
+            OutlinedButton.icon(
+              key: const Key('import-files'),
+              onPressed: _controller.canPickMedia
+                  ? () => Navigator.of(context).pop(' files')
+                  : null,
+              icon: const Icon(Icons.folder_open_outlined),
+              label: const Text('Files'),
+            ),
+            if (!_controller.canPickMedia) ...[
+              const SizedBox(height: TcSpacing.sm),
+              const Text(
+                'Gallery/Files picker is Android-only in this build; '
+                'enter a path below.',
+                style: TcType.caption,
+              ),
+            ],
+            const SizedBox(height: TcSpacing.md),
+            TextField(
+              key: const Key('import-path-field'),
+              controller: pathController,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Media file path',
+                hintText: '/home/you/Videos/clip.mp4',
+              ),
+              onSubmitted: (v) => Navigator.of(context).pop(v),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -114,7 +151,11 @@ class _EditorScreenState extends State<EditorScreen> {
         ],
       ),
     );
-    if (path != null && path.trim().isNotEmpty) {
+    if (path == ' gallery') {
+      await _controller.importFromPicker(gallery: true);
+    } else if (path == ' files') {
+      await _controller.importFromPicker(gallery: false);
+    } else if (path != null && path.trim().isNotEmpty) {
       await _controller.importFile(path);
     }
   }
@@ -134,13 +175,21 @@ class _EditorScreenState extends State<EditorScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
-                key: const Key('export-path-field'),
-                controller: pathController,
-                decoration: const InputDecoration(
-                  labelText: 'Output file (.mp4)',
+              if (_controller.canPublishToGallery)
+                const Text(
+                  'Saved to Movies/TongCut in your gallery when the '
+                  'export completes.',
+                  key: Key('export-gallery-note'),
+                  style: TcType.body,
+                )
+              else
+                TextField(
+                  key: const Key('export-path-field'),
+                  controller: pathController,
+                  decoration: const InputDecoration(
+                    labelText: 'Output file (.mp4)',
+                  ),
                 ),
-              ),
               const SizedBox(height: TcSpacing.md),
               const Text('Resolution', style: TcType.label),
               Wrap(
@@ -178,10 +227,14 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     );
     if (confirmed == true) {
-      await _controller.exportTo(
-        finalOutputPath: pathController.text.trim(),
-        tier: tier,
-      );
+      if (_controller.canPublishToGallery) {
+        await _controller.exportToGallery(tier: tier);
+      } else {
+        await _controller.exportTo(
+          finalOutputPath: pathController.text.trim(),
+          tier: tier,
+        );
+      }
     }
   }
 
