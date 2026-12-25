@@ -32,7 +32,8 @@
 #       - ffmpeg.c: reset received_nb_signals/ffmpeg_exited at the
 #         start of each run, so cancelling one export (SIGINT)
 #         cannot poison the next in-process run.
-#       - ffprobe.c: rename program_name/program_birth_year so both
+#       - ffprobe.c: rename program_name/program_birth_year/
+#         show_help_default so both
 #         front-ends can live in one framework.
 #   * Per-slice frameworks are assembled into XCFrameworks with
 #     xcodebuild -create-xcframework. The Xcode "Embed Bundled
@@ -215,6 +216,7 @@ for slice in "${SLICES[@]}"; do
   sed -e 's/^int main(int argc, char \*\*argv)/int tongcut_ffprobe_main(int argc, char **argv)/' \
       -e 's/^const char program_name\[\]/const char tongcut_ffprobe_program_name[]/' \
       -e 's/^const int program_birth_year/const int tongcut_ffprobe_program_birth_year/' \
+      -e 's/show_help_default/tongcut_ffprobe_show_help_default/g' \
       "$SRC/fftools/ffprobe.c" > "$patched/ffprobe.c"
   grep -q "tongcut_ffprobe_main" "$patched/ffprobe.c" || {
     echo "ERROR: ffprobe.c main rename failed (upstream changed?)" >&2; exit 1; }

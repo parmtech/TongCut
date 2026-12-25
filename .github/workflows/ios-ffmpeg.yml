@@ -62,7 +62,7 @@ jobs:
         run: |
           native/ffmpeg/scripts/stage-ios.sh device-arm64 sim-arm64 \
             2>&1 | tee /tmp/stage-ios.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR|error:' /tmp/stage-ios.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR|error:|Undefined symbols|duplicate symbol|ld:' /tmp/stage-ios.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           for name in libavcodec libavformat libavfilter libavdevice \
                       libavutil libswscale libswresample TongCutFFmpeg; do
             test -d "apps/tongcut/ios/Frameworks/$name.xcframework" || {
