@@ -217,6 +217,10 @@ for dep in $DEPS; do
         "$SRC/CMakeLists.txt"
       grep -q 'Threads::Threads INTERFACE' "$SRC/CMakeLists.txt" || {
         echo "FAIL: kvazaar Threads patch did not apply" >&2; exit 1; }
+      # Kvazaar adds -Wa,-muse-unaligned-vector-move on every
+      # non-MSVC/Linux/Apple target; Android clang rejects it.
+      sed -i 's/NOT MSVC AND NOT LINUX AND NOT APPLE/NOT MSVC AND NOT LINUX AND NOT APPLE AND NOT ANDROID/' \
+        "$SRC/CMakeLists.txt"
       cmake_build kvazaar -DBUILD_TESTS=OFF
       ;;
     vpx)
