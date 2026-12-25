@@ -1,0 +1,22 @@
+{
+  "graphHash": "b37e13d977df1042",
+  "size": "320x240",
+  "fullGraph": {
+    "meanAbsDiff": 6.311245659722222,
+    "maxAbsDiff": 255.0,
+    "psnrDb": 19.588829352678875,
+    "budgetMeanAbsDiff": 12.0,
+    "withinBudget": true
+  },
+  "colourOnly": {
+    "meanAbsDiff": 1.056953125,
+    "maxAbsDiff": 16.0,
+    "psnrDb": 39.80855393566952
+  },
+  "controlWrongPresetMono": {
+    "meanAbsDiff": 61.16206597222222,
+    "maxAbsDiff": 253.0,
+    "psnrDb": 9.391887730558459
+  },
+  "notRun": "real GPU/device shader execution; this measures the shader math via the CPU reference against FFmpeg export"
+}

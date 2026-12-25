@@ -1,0 +1,858 @@
+/// GPU shader preview (integration slice I2): the same [RenderGraph]
+/// that compiles to the export FFmpeg filtergraph, rendered live by a
+/// Flutter fragment shader so preview = export graph for filters,
+/// colour and transforms (blueprint §2 principle 1, §3 preview row).
+///
+/// How parity is constructed, not hoped for:
+/// 1. One IR. [buildGpuPreviewProgram] consumes the identical
+///    [RenderGraph] as `compileGraph` (export) and
+///    `buildPreviewDescriptor` (FFmpeg proxy). [GpuPreviewProgram]
+///    carries the same `graphHash`.
+/// 2. One fixed shader ([gpuShaderSource], shipped in the app as
+///    `shaders/tongcut_preview.frag`). Every graph parameter — crop,
+///    transform geometry, background, and each colour/filter stage in
+///    graph order — is a uniform computed here in Dart. Changing a
+///    slider changes uniform floats only; the shader never recompiles
+///    and there is no second, hand-maintained effect implementation.
+/// 3. Colour math mirrors the FFmpeg filters the export compiler
+///    emits: `eq` (brightness/contrast/saturation) and `hue`
+///    (rotation/saturation) operate on YCbCr planes, so the shader
+///    converts RGB to BT.601 limited-range YCbCr, applies the same
+///    per-component formulas, and converts back. The formulas were
+///    measured against system FFmpeg 9.1 raw YUV frames (see
+///    `tool/shader_parity_check.dart` and its logs): contrast and
+///    saturation are `k*(v-128)+127` (identity component skipped,
+///    exactly as the compiler emits no filter for it), brightness is
+///    an additive luma offset, hue rotates the chroma vector around
+///    128. Residual differences (FFmpeg's LUT rounding, decoder
+///    YUV->RGB conversion on device) are measured by the parity tool,
+///    not claimed away.
+/// 4. [renderCpuReference] is a pure-Dart implementation of the
+///    identical math (same stage list, same geometry, same formulas)
+///    so golden/frame tests run headless in CI. It is also the
+///    honest fallback when the GPU path is unavailable: the fallback
+///    shows the same graph rendered on CPU, never the unfiltered
+///    clip. When neither path can honour the graph, the result is an
+///    explicit unsupported state with reasons — see
+///    [decideGpuFallback].
+///
+/// Sequential semantics match the export compiler: colour stages
+/// before the transform recolour the clip only; stages after it
+/// recolour the composited canvas including background. With no
+/// transform node every stage is pre-composite (the compiler pads
+/// with background at the end, after all colour).
+///
+/// Honest limits (unsupported -> fallback, never silently dropped):
+/// - Text overlay nodes: final text shaping/rasterization is the S9
+///   text engine; the shader does not draw text.
+/// - More than [maxGpuColourStages] colour/filter stages.
+/// - Crop after transform: the export compiler's geometry for that
+///   ordering crops the composited canvas with source fractions,
+///   which the shader sampling model does not reproduce.
+/// - Audio nodes do not affect the picture; they are reported in
+///   warnings so nobody thinks preview audio is proven here.
+///
+/// NOT RUN: real GPU/device execution. Shader compilation is proven
+/// by the app build (impellerc compiles the asset shader for every
+/// platform target in CI) and by headless tests; on-device frame
+/// parity against export still needs the device matrix.
+library;
+
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'ir.dart';
+import 'validation.dart';
+
+/// Maximum colour/filter stages the fixed shader carries as uniforms.
+const int maxGpuColourStages = 8;
+
+/// Asset path of the shader inside the Flutter app. The file content
+/// must equal [gpuShaderSource] (asserted by an app test).
+const String gpuShaderAssetPath = 'shaders/tongcut_preview.frag';
+
+/// The one fixed fragment shader. Uniform declaration order defines
+/// the float-slot order of [GpuPreviewProgram.uniformFloatsForSize];
+/// [validateShaderSource] checks the two stay in sync.
+///
+/// Flutter fragment-shader dialect: `#version 460 core` +
+/// `flutter/runtime_effect.glsl`, `FlutterFragCoord()` in device
+/// pixels with a top-left origin, sampler UVs in image space
+/// (0,0 = top-left of the source frame).
+const String gpuShaderSource = '''
+#version 460 core
+#include <flutter/runtime_effect.glsl>
+
+uniform vec2 uSize;
+uniform vec2 uTextureSize;
+uniform vec4 uBackground;
+uniform vec4 uCrop;
+uniform vec4 uGeometry;
+uniform vec4 uControl;
+uniform vec4 uStage0A;
+uniform vec4 uStage0B;
+uniform vec4 uStage1A;
+uniform vec4 uStage1B;
+uniform vec4 uStage2A;
+uniform vec4 uStage2B;
+uniform vec4 uStage3A;
+uniform vec4 uStage3B;
+uniform vec4 uStage4A;
+uniform vec4 uStage4B;
+uniform vec4 uStage5A;
+uniform vec4 uStage5B;
+uniform vec4 uStage6A;
+uniform vec4 uStage6B;
+uniform vec4 uStage7A;
+uniform vec4 uStage7B;
+uniform sampler2D uTexture;
+
+layout(location = 0) out vec4 fragColor;
+
+// One colour/filter stage. a = (brightness, contrast, saturation,
+// hueRadians); b = (hueSaturation, eqLumaOn, eqChromaOn, hueOn).
+// Mirrors FFmpeg eq + hue on BT.601 limited-range YCbCr planes:
+// eq luma/chroma are k*(v-128)+127 in 8-bit terms, hue rotates the
+// chroma vector around 128. Identity components are skipped by the
+// enable flags, exactly as the export compiler emits no filter.
+vec3 applyStage(vec3 rgb, vec4 a, vec4 b) {
+  if (b.y < 0.5 && b.z < 0.5 && b.w < 0.5) {
+    return rgb;
+  }
+  float y = 16.0 / 255.0 +
+      (219.0 / 255.0) * (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b);
+  float cb = 128.0 / 255.0 +
+      (224.0 / 255.0) *
+          (-0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b);
+  float cr = 128.0 / 255.0 +
+      (224.0 / 255.0) *
+          (0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b);
+  if (b.y > 0.5) {
+    y = (y - 128.0 / 255.0) * a.y + 127.0 / 255.0 + a.x;
+  }
+  if (b.z > 0.5) {
+    cb = (cb - 128.0 / 255.0) * a.z + 127.0 / 255.0;
+    cr = (cr - 128.0 / 255.0) * a.z + 127.0 / 255.0;
+  }
+  if (b.w > 0.5) {
+    float c = cos(a.w);
+    float s = sin(a.w);
+    float u = cb - 128.0 / 255.0;
+    float v = cr - 128.0 / 255.0;
+    cb = 128.0 / 255.0 + b.x * (c * u - s * v);
+    cr = 128.0 / 255.0 + b.x * (s * u + c * v);
+  }
+  float yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
+  float uu = (cb - 128.0 / 255.0) * (255.0 / 224.0);
+  float vv = (cr - 128.0 / 255.0) * (255.0 / 224.0);
+  return clamp(
+      vec3(yy + 1.402 * vv, yy - 0.344136 * uu - 0.714136 * vv,
+          yy + 1.772 * uu),
+      0.0, 1.0);
+}
+
+vec3 applyStages(vec3 rgb, float fromStage, float toStage) {
+  if (fromStage <= 0.0 && 0.0 < toStage) {
+    rgb = applyStage(rgb, uStage0A, uStage0B);
+  }
+  if (fromStage <= 1.0 && 1.0 < toStage) {
+    rgb = applyStage(rgb, uStage1A, uStage1B);
+  }
+  if (fromStage <= 2.0 && 2.0 < toStage) {
+    rgb = applyStage(rgb, uStage2A, uStage2B);
+  }
+  if (fromStage <= 3.0 && 3.0 < toStage) {
+    rgb = applyStage(rgb, uStage3A, uStage3B);
+  }
+  if (fromStage <= 4.0 && 4.0 < toStage) {
+    rgb = applyStage(rgb, uStage4A, uStage4B);
+  }
+  if (fromStage <= 5.0 && 5.0 < toStage) {
+    rgb = applyStage(rgb, uStage5A, uStage5B);
+  }
+  if (fromStage <= 6.0 && 6.0 < toStage) {
+    rgb = applyStage(rgb, uStage6A, uStage6B);
+  }
+  if (fromStage <= 7.0 && 7.0 < toStage) {
+    rgb = applyStage(rgb, uStage7A, uStage7B);
+  }
+  return rgb;
+}
+
+void main() {
+  vec2 uv = FlutterFragCoord().xy / uSize;
+  float opacity = uControl.x;
+  float preStages = uControl.y;
+  float totalStages = uControl.z;
+  vec3 background = uBackground.rgb;
+
+  // Inverse-map the canvas pixel (in pixel space, so rotation is
+  // not distorted by canvas aspect) into the displayed clip rect.
+  // Positive rotationDegrees is clockwise on screen, matching
+  // FFmpeg's rotate filter (measured).
+  vec2 p = (uv - 0.5) * uSize;
+  float cosR = uGeometry.z;
+  float sinR = uGeometry.w;
+  vec2 q = vec2(p.x * cosR + p.y * sinR, -p.x * sinR + p.y * cosR);
+  vec2 frameUv = q / uGeometry.xy + 0.5;
+
+  vec3 colour = background;
+  if (frameUv.x >= 0.0 && frameUv.x <= 1.0 && frameUv.y >= 0.0 &&
+      frameUv.y <= 1.0) {
+    vec2 sampleUv = uCrop.xy + frameUv * uCrop.zw;
+    // Clamp inside the crop rect (half-texel inset) so linear
+    // filtering cannot bleed pixels from outside the crop, which
+    // export would never show.
+    vec2 inset = 0.5 / uTextureSize;
+    sampleUv = clamp(sampleUv, uCrop.xy + inset,
+        uCrop.xy + uCrop.zw - inset);
+    vec4 texel = texture(uTexture, sampleUv);
+    vec3 fg = applyStages(texel.rgb, 0.0, preStages);
+    float alpha = clamp(texel.a * opacity, 0.0, 1.0);
+    colour = mix(background, fg, alpha);
+  }
+  colour = applyStages(colour, preStages, totalStages);
+  fragColor = vec4(colour, 1.0);
+}
+''';
+
+/// One resolved colour/filter stage, in graph order.
+class GpuColourStage {
+  const GpuColourStage({
+    required this.nodeIndex,
+    required this.nodeType,
+    required this.params,
+    required this.beforeTransform,
+  });
+
+  /// Index into [RenderGraph.nodes] this stage came from.
+  final int nodeIndex;
+
+  /// `colourEq` or `filterPreset`.
+  final String nodeType;
+
+  /// Resolved parameters (presets already scaled by intensity, the
+  /// same values the export compiler feeds to eq/hue).
+  final ColourParams params;
+
+  /// True when the stage sits before the transform node (or there is
+  /// no transform): it recolours the clip only, not the background.
+  final bool beforeTransform;
+
+  /// Whether FFmpeg would emit an eq luma adjustment.
+  bool get eqLumaEnabled => params.brightness != 0 || params.contrast != 1.0;
+
+  /// Whether FFmpeg would emit an eq saturation adjustment. At
+  /// saturation 1 the chroma planes pass through untouched (measured:
+  /// eq=brightness alone leaves U/V byte-identical).
+  bool get eqChromaEnabled => params.saturation != 1.0;
+
+  /// Whether FFmpeg would emit a hue filter.
+  bool get hueEnabled => !params.hueIsIdentity;
+
+  /// True when the stage changes nothing (compiler emits no filter).
+  bool get isIdentity => params.isIdentity;
+}
+
+/// A graph resolved for GPU preview: uniform values for the fixed
+/// shader plus the honest support verdict.
+class GpuPreviewProgram {
+  const GpuPreviewProgram({
+    required this.graphHash,
+    required this.unsupportedReasons,
+    required this.warnings,
+    required this.stages,
+    required this.cropLeft,
+    required this.cropTop,
+    required this.cropWidth,
+    required this.cropHeight,
+    required this.frameAspect,
+    required this.scale,
+    required this.rotationDegrees,
+    required this.opacity,
+    required this.backgroundRgb,
+    required this.sourceWidth,
+    required this.sourceHeight,
+  });
+
+  /// Identical to the export compile's hash for the same graph.
+  final String graphHash;
+
+  /// Why the GPU shader cannot honour this graph. Empty = supported.
+  /// Non-empty means: use the fallback, never show the raw clip.
+  final List<String> unsupportedReasons;
+
+  /// Non-fatal notes (audio node present, identity stages, ...).
+  final List<String> warnings;
+
+  /// Colour/filter stages in graph order (identity stages kept, with
+  /// all enable flags off, so stage indices match node order).
+  final List<GpuColourStage> stages;
+
+  /// Normalized crop rect of the source frame (full frame if none).
+  final double cropLeft;
+  final double cropTop;
+  final double cropWidth;
+  final double cropHeight;
+
+  /// Cropped frame width/height ratio, for fit-to-canvas geometry.
+  final double frameAspect;
+
+  /// Transform scale relative to fit-to-canvas (1 without transform).
+  final double scale;
+
+  /// Clockwise rotation in degrees (0 without transform).
+  final double rotationDegrees;
+
+  /// Clip opacity over the background (1 without transform).
+  final double opacity;
+
+  /// Canvas background as [r, g, b] in 0..1. Alpha is dropped, as
+  /// the export compiler's `color` source drops it.
+  final List<double> backgroundRgb;
+
+  final int sourceWidth;
+  final int sourceHeight;
+
+  bool get supported => unsupportedReasons.isEmpty;
+
+  /// Stages applied to the clip before compositing.
+  int get preStageCount =>
+      stages.where((stage) => stage.beforeTransform).length;
+
+  /// Displayed clip size in pixels for a [targetWidth]x[targetHeight]
+  /// canvas: fit-to-canvas (preserving [frameAspect]) times [scale],
+  /// the same geometry the export compiler's scale+overlay produces.
+  ({double width, double height}) displaySize(
+    double targetWidth,
+    double targetHeight,
+  ) {
+    final fitWidth = math.min(targetWidth, targetHeight * frameAspect);
+    final width = fitWidth * scale;
+    return (width: width, height: width / frameAspect);
+  }
+
+  /// Flat uniform floats in shader declaration order, ready for
+  /// `FragmentShader.setFloat` indices 0..N-1. The sampler is set
+  /// separately (`setImageSampler(0, image)`).
+  ///
+  /// Layout: uSize(2) uTextureSize(2) uBackground(4) uCrop(4)
+  /// uGeometry(4) uControl(4) then 8 stages x (A:4 + B:4) = 84 floats.
+  List<double> uniformFloatsForSize({
+    required double targetWidth,
+    required double targetHeight,
+    required double textureWidth,
+    required double textureHeight,
+  }) {
+    if (targetWidth <= 0 || targetHeight <= 0) {
+      throw ArgumentError(
+        'target size must be positive, got ${targetWidth}x$targetHeight',
+      );
+    }
+    if (textureWidth <= 0 || textureHeight <= 0) {
+      throw ArgumentError(
+        'texture size must be positive, got ${textureWidth}x$textureHeight',
+      );
+    }
+    final display = displaySize(targetWidth, targetHeight);
+    final radians = rotationDegrees * math.pi / 180.0;
+    final floats = <double>[
+      targetWidth,
+      targetHeight,
+      textureWidth,
+      textureHeight,
+      backgroundRgb[0],
+      backgroundRgb[1],
+      backgroundRgb[2],
+      1.0,
+      cropLeft,
+      cropTop,
+      cropWidth,
+      cropHeight,
+      display.width,
+      display.height,
+      math.cos(radians),
+      math.sin(radians),
+      opacity,
+      preStageCount.toDouble(),
+      stages.length.toDouble(),
+      0.0,
+    ];
+    for (var i = 0; i < maxGpuColourStages; i++) {
+      if (i < stages.length) {
+        final stage = stages[i];
+        final params = stage.params;
+        floats.addAll([
+          params.brightness,
+          params.contrast,
+          params.saturation,
+          params.hueDegrees * math.pi / 180.0,
+          params.hueSaturation,
+          stage.eqLumaEnabled ? 1.0 : 0.0,
+          stage.eqChromaEnabled ? 1.0 : 0.0,
+          stage.hueEnabled ? 1.0 : 0.0,
+        ]);
+      } else {
+        // Disabled identity stage: enable flags all off.
+        floats.addAll([0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+      }
+    }
+    return floats;
+  }
+}
+
+/// Total float uniforms the shader declares (see layout above).
+const int gpuUniformFloatCount = 20 + maxGpuColourStages * 8;
+
+/// Resolves [graph] for GPU preview.
+///
+/// Throws [RenderValidationException] for an invalid graph (same as
+/// export compilation — preview never silently fixes a bad graph).
+/// A valid graph the shader cannot honour returns a program with
+/// [GpuPreviewProgram.unsupportedReasons] instead of throwing, so the
+/// UI can route to the fallback with the reasons on screen.
+GpuPreviewProgram buildGpuPreviewProgram(RenderGraph graph) {
+  final report = requireValid(graph);
+  final unsupported = <String>[];
+  final warnings = <String>[
+    for (final warning in report.warnings) warning.toString(),
+  ];
+
+  final transformIndex =
+      graph.nodes.indexWhere((node) => node is TransformNode);
+  final stages = <GpuColourStage>[];
+  CropNode? crop;
+  TransformNode? transform;
+
+  for (var i = 0; i < graph.nodes.length; i++) {
+    final node = graph.nodes[i];
+    switch (node) {
+      case CropNode():
+        crop = node;
+        if (transformIndex >= 0 && i > transformIndex) {
+          unsupported.add(
+            'crop node after transform (nodes[$i]): export crops the '
+            'composited canvas, which the GPU sampling model does not '
+            'reproduce; move crop before transform or use the '
+            'FFmpeg proxy preview',
+          );
+        }
+      case TransformNode():
+        transform = node;
+      case ColourEqNode():
+        stages.add(
+          GpuColourStage(
+            nodeIndex: i,
+            nodeType: node.type,
+            params: node.params,
+            beforeTransform: transformIndex < 0 || i < transformIndex,
+          ),
+        );
+      case FilterPresetNode():
+        stages.add(
+          GpuColourStage(
+            nodeIndex: i,
+            nodeType: node.type,
+            params: node.resolvedParams,
+            beforeTransform: transformIndex < 0 || i < transformIndex,
+          ),
+        );
+      case TextOverlayNode():
+        unsupported.add(
+          'text overlay (nodes[$i]) is not drawn by the GPU shader; '
+          'text shaping/rasterization is the S9 text engine. Use the '
+          'FFmpeg proxy preview for graphs with text',
+        );
+      case AudioNode():
+        warnings.add(
+          'audio node (nodes[$i]) does not affect the preview '
+          'picture; preview audio is not proven by this path',
+        );
+    }
+  }
+
+  if (stages.length > maxGpuColourStages) {
+    unsupported.add(
+      '${stages.length} colour/filter stages exceed the shader '
+      'capacity of $maxGpuColourStages; use the FFmpeg proxy preview',
+    );
+  }
+
+  final cropWidthPx = (crop?.width ?? 1.0) * graph.source.width;
+  final cropHeightPx = (crop?.height ?? 1.0) * graph.source.height;
+  final argb = graph.canvas.backgroundColorArgb;
+
+  return GpuPreviewProgram(
+    graphHash: graph.graphHash,
+    unsupportedReasons: List.unmodifiable(unsupported),
+    warnings: List.unmodifiable(warnings),
+    stages: List.unmodifiable(stages),
+    cropLeft: crop?.left ?? 0.0,
+    cropTop: crop?.top ?? 0.0,
+    cropWidth: crop?.width ?? 1.0,
+    cropHeight: crop?.height ?? 1.0,
+    frameAspect: cropWidthPx / cropHeightPx,
+    scale: transform?.scale ?? 1.0,
+    rotationDegrees: transform?.rotationDegrees ?? 0.0,
+    opacity: transform?.opacity ?? 1.0,
+    backgroundRgb: [
+      ((argb >> 16) & 0xFF) / 255.0,
+      ((argb >> 8) & 0xFF) / 255.0,
+      (argb & 0xFF) / 255.0,
+    ],
+    sourceWidth: graph.source.width,
+    sourceHeight: graph.source.height,
+  );
+}
+
+/// Which preview path to use, decided honestly from what is actually
+/// available. There is deliberately no "show raw clip" outcome.
+enum GpuPreviewPath {
+  /// Fragment shader over the source frame texture.
+  gpuShader,
+
+  /// Same graph rendered by [renderCpuReference] (still preview =
+  /// export graph, just slower / lower resolution).
+  cpuReference,
+
+  /// Nothing can honour the graph right now; show the reasons.
+  unsupported,
+}
+
+/// The fallback decision plus the reason to surface in the UI/logs.
+class GpuFallbackDecision {
+  const GpuFallbackDecision(this.path, this.reason);
+
+  final GpuPreviewPath path;
+  final String reason;
+}
+
+/// Decides the preview path.
+///
+/// [shaderLoaded] is whether the platform actually compiled/loaded
+/// the fragment program; [hasSourceFrame] whether a decoded source
+/// frame (platform texture frame) exists to sample. A graph the
+/// shader cannot honour can still use the CPU reference only when
+/// [cpuCanHonour] is true — the CPU reference implements the same
+/// stage model, so text/crop-after-transform graphs are unsupported
+/// there too and must go to the FFmpeg proxy preview instead.
+GpuFallbackDecision decideGpuFallback({
+  required GpuPreviewProgram program,
+  required bool shaderLoaded,
+  required bool hasSourceFrame,
+  bool cpuFallbackAvailable = true,
+}) {
+  if (!hasSourceFrame) {
+    return const GpuFallbackDecision(
+      GpuPreviewPath.unsupported,
+      'no decoded source frame yet; preview cannot show the clip '
+      'until import/decode provides one',
+    );
+  }
+  if (!program.supported) {
+    return GpuFallbackDecision(
+      GpuPreviewPath.unsupported,
+      'GPU shader cannot honour this graph: '
+      '${program.unsupportedReasons.join('; ')}. '
+      'Use the FFmpeg proxy preview (buildPreviewDescriptor) for '
+      'this graph; the unfiltered clip is never shown as preview',
+    );
+  }
+  if (shaderLoaded) {
+    return const GpuFallbackDecision(
+      GpuPreviewPath.gpuShader,
+      'fragment shader loaded; rendering the export graph on GPU',
+    );
+  }
+  if (cpuFallbackAvailable) {
+    return const GpuFallbackDecision(
+      GpuPreviewPath.cpuReference,
+      'fragment shader unavailable on this platform/session; '
+      'rendering the same graph with the CPU reference',
+    );
+  }
+  return const GpuFallbackDecision(
+    GpuPreviewPath.unsupported,
+    'fragment shader unavailable and CPU fallback disabled; '
+    'preview is unavailable rather than unfiltered',
+  );
+}
+
+/// Applies one colour stage to an RGB triple (0..1), with the exact
+/// formulas the shader uses. Public so tests and the parity tool can
+/// pin the math without rendering a frame.
+List<double> applyColourStageRgb(
+  double r,
+  double g,
+  double b,
+  ColourParams params,
+) {
+  if (params.isIdentity) return [r, g, b];
+  var y = 16.0 / 255.0 + (219.0 / 255.0) * (0.299 * r + 0.587 * g + 0.114 * b);
+  var cb = 128.0 / 255.0 +
+      (224.0 / 255.0) * (-0.168736 * r - 0.331264 * g + 0.5 * b);
+  var cr =
+      128.0 / 255.0 + (224.0 / 255.0) * (0.5 * r - 0.418688 * g - 0.081312 * b);
+  if (params.brightness != 0 || params.contrast != 1.0) {
+    y = (y - 128.0 / 255.0) * params.contrast +
+        127.0 / 255.0 +
+        params.brightness;
+  }
+  if (params.saturation != 1.0) {
+    cb = (cb - 128.0 / 255.0) * params.saturation + 127.0 / 255.0;
+    cr = (cr - 128.0 / 255.0) * params.saturation + 127.0 / 255.0;
+  }
+  if (!params.hueIsIdentity) {
+    final radians = params.hueDegrees * math.pi / 180.0;
+    final c = math.cos(radians);
+    final s = math.sin(radians);
+    final u = cb - 128.0 / 255.0;
+    final v = cr - 128.0 / 255.0;
+    cb = 128.0 / 255.0 + params.hueSaturation * (c * u - s * v);
+    cr = 128.0 / 255.0 + params.hueSaturation * (s * u + c * v);
+  }
+  final yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
+  final uu = (cb - 128.0 / 255.0) * (255.0 / 224.0);
+  final vv = (cr - 128.0 / 255.0) * (255.0 / 224.0);
+  double clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
+  return [
+    clamp01(yy + 1.402 * vv),
+    clamp01(yy - 0.344136 * uu - 0.714136 * vv),
+    clamp01(yy + 1.772 * uu),
+  ];
+}
+
+/// An RGBA8888 frame (row-major, top-left origin).
+class RgbaImage {
+  RgbaImage(this.width, this.height, this.pixels) {
+    if (width <= 0 || height <= 0) {
+      throw ArgumentError('image size must be positive, got ${width}x$height');
+    }
+    if (pixels.length != width * height * 4) {
+      throw ArgumentError(
+        'pixels length ${pixels.length} != ${width}x$height RGBA '
+        '(${width * height * 4})',
+      );
+    }
+  }
+
+  factory RgbaImage.solid(int width, int height, int r, int g, int b,
+      [int a = 255]) {
+    final pixels = Uint8List(width * height * 4);
+    for (var i = 0; i < pixels.length; i += 4) {
+      pixels[i] = r;
+      pixels[i + 1] = g;
+      pixels[i + 2] = b;
+      pixels[i + 3] = a;
+    }
+    return RgbaImage(width, height, pixels);
+  }
+
+  final int width;
+  final int height;
+  final Uint8List pixels;
+
+  /// [r, g, b, a] at (x, y), each 0..255.
+  List<int> pixelAt(int x, int y) {
+    final i = (y * width + x) * 4;
+    return [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]];
+  }
+}
+
+/// Renders [program] over [source] at [targetWidth]x[targetHeight]
+/// on CPU, with the identical math the shader runs (bilinear
+/// sampling clamped inside the crop rect, same stage order, same
+/// geometry). This is the headless golden-test reference and the
+/// honest fallback path.
+///
+/// Throws [StateError] when the program is unsupported — the CPU
+/// reference does not pretend to draw text either.
+RgbaImage renderCpuReference(
+  GpuPreviewProgram program,
+  RgbaImage source, {
+  required int targetWidth,
+  required int targetHeight,
+}) {
+  if (!program.supported) {
+    throw StateError(
+      'CPU reference cannot honour this graph: '
+      '${program.unsupportedReasons.join('; ')}',
+    );
+  }
+  if (targetWidth <= 0 || targetHeight <= 0) {
+    throw ArgumentError(
+      'target size must be positive, got ${targetWidth}x$targetHeight',
+    );
+  }
+  final display = program.displaySize(
+    targetWidth.toDouble(),
+    targetHeight.toDouble(),
+  );
+  final radians = program.rotationDegrees * math.pi / 180.0;
+  final cosR = math.cos(radians);
+  final sinR = math.sin(radians);
+  final out = Uint8List(targetWidth * targetHeight * 4);
+
+  List<double> sampleBilinear(double u, double v) {
+    // Clamp inside the crop rect, half-texel inset, as in the shader.
+    final insetU = 0.5 / source.width;
+    final insetV = 0.5 / source.height;
+    final cu = u.clamp(
+      program.cropLeft + insetU,
+      program.cropLeft + program.cropWidth - insetU,
+    );
+    final cv = v.clamp(
+      program.cropTop + insetV,
+      program.cropTop + program.cropHeight - insetV,
+    );
+    final x = cu * source.width - 0.5;
+    final y = cv * source.height - 0.5;
+    final x0 = x.floor().clamp(0, source.width - 1);
+    final y0 = y.floor().clamp(0, source.height - 1);
+    final x1 = math.min(x0 + 1, source.width - 1);
+    final y1 = math.min(y0 + 1, source.height - 1);
+    final fx = (x - x0).clamp(0.0, 1.0);
+    final fy = (y - y0).clamp(0.0, 1.0);
+    List<double> texel(int px, int py) {
+      final i = (py * source.width + px) * 4;
+      return [
+        source.pixels[i] / 255.0,
+        source.pixels[i + 1] / 255.0,
+        source.pixels[i + 2] / 255.0,
+        source.pixels[i + 3] / 255.0,
+      ];
+    }
+
+    final topLeft = texel(x0, y0);
+    final topRight = texel(x1, y0);
+    final bottomLeft = texel(x0, y1);
+    final bottomRight = texel(x1, y1);
+    return [
+      for (var c = 0; c < 4; c++)
+        (topLeft[c] * (1 - fx) + topRight[c] * fx) * (1 - fy) +
+            (bottomLeft[c] * (1 - fx) + bottomRight[c] * fx) * fy,
+    ];
+  }
+
+  for (var py = 0; py < targetHeight; py++) {
+    for (var px = 0; px < targetWidth; px++) {
+      // Pixel centres, matching FlutterFragCoord at pixel centres.
+      final dx = px + 0.5 - targetWidth / 2;
+      final dy = py + 0.5 - targetHeight / 2;
+      final qx = dx * cosR + dy * sinR;
+      final qy = -dx * sinR + dy * cosR;
+      final frameU = qx / display.width + 0.5;
+      final frameV = qy / display.height + 0.5;
+      var colour = List<double>.of(program.backgroundRgb);
+      if (frameU >= 0 && frameU <= 1 && frameV >= 0 && frameV <= 1) {
+        final texel = sampleBilinear(
+          program.cropLeft + frameU * program.cropWidth,
+          program.cropTop + frameV * program.cropHeight,
+        );
+        var fg = [texel[0], texel[1], texel[2]];
+        for (final stage in program.stages) {
+          if (!stage.beforeTransform) break;
+          fg = applyColourStageRgb(fg[0], fg[1], fg[2], stage.params);
+        }
+        final alpha = (texel[3] * program.opacity).clamp(0.0, 1.0);
+        colour = [
+          for (var c = 0; c < 3; c++) colour[c] * (1 - alpha) + fg[c] * alpha,
+        ];
+      }
+      var seenPre = 0;
+      for (final stage in program.stages) {
+        if (stage.beforeTransform) {
+          seenPre++;
+          continue;
+        }
+        colour =
+            applyColourStageRgb(colour[0], colour[1], colour[2], stage.params);
+      }
+      assert(seenPre == program.preStageCount);
+      final i = (py * targetWidth + px) * 4;
+      out[i] = (colour[0].clamp(0.0, 1.0) * 255).round();
+      out[i + 1] = (colour[1].clamp(0.0, 1.0) * 255).round();
+      out[i + 2] = (colour[2].clamp(0.0, 1.0) * 255).round();
+      out[i + 3] = 255;
+    }
+  }
+  return RgbaImage(targetWidth, targetHeight, out);
+}
+
+/// Structural validation of the shader source, for headless compile
+/// tests: required uniforms declared exactly once and in float-slot
+/// order, sampler present, `main` present, braces balanced, no
+/// legacy `texture2D`. Real GLSL compilation is proven by the app
+/// build (impellerc) and the app shader-load test; this catches
+/// Dart/shader drift in the pure-Dart package CI.
+List<String> validateShaderSource(String source) {
+  final problems = <String>[];
+  const expectedUniforms = [
+    'uniform vec2 uSize;',
+    'uniform vec2 uTextureSize;',
+    'uniform vec4 uBackground;',
+    'uniform vec4 uCrop;',
+    'uniform vec4 uGeometry;',
+    'uniform vec4 uControl;',
+    'uniform vec4 uStage0A;',
+    'uniform vec4 uStage0B;',
+    'uniform vec4 uStage1A;',
+    'uniform vec4 uStage1B;',
+    'uniform vec4 uStage2A;',
+    'uniform vec4 uStage2B;',
+    'uniform vec4 uStage3A;',
+    'uniform vec4 uStage3B;',
+    'uniform vec4 uStage4A;',
+    'uniform vec4 uStage4B;',
+    'uniform vec4 uStage5A;',
+    'uniform vec4 uStage5B;',
+    'uniform vec4 uStage6A;',
+    'uniform vec4 uStage6B;',
+    'uniform vec4 uStage7A;',
+    'uniform vec4 uStage7B;',
+    'uniform sampler2D uTexture;',
+  ];
+  var lastIndex = -1;
+  for (final declaration in expectedUniforms) {
+    final first = source.indexOf(declaration);
+    if (first < 0) {
+      problems.add('missing declaration: $declaration');
+      continue;
+    }
+    if (source.indexOf(declaration, first + 1) >= 0) {
+      problems.add('duplicate declaration: $declaration');
+    }
+    if (first < lastIndex) {
+      problems.add('declaration out of float-slot order: $declaration');
+    }
+    lastIndex = first;
+  }
+  if (!source.contains('#version 460 core')) {
+    problems.add('missing #version 460 core (Flutter shader dialect)');
+  }
+  if (!source.contains('#include <flutter/runtime_effect.glsl>')) {
+    problems.add('missing flutter/runtime_effect.glsl include');
+  }
+  if (!source.contains('void main()')) {
+    problems.add('missing void main()');
+  }
+  if (!source.contains('FlutterFragCoord()')) {
+    problems.add('missing FlutterFragCoord()');
+  }
+  if (source.contains('texture2D')) {
+    problems.add('legacy texture2D must not be used');
+  }
+  var depth = 0;
+  for (final char in source.split('')) {
+    if (char == '{') depth++;
+    if (char == '}') depth--;
+    if (depth < 0) {
+      problems.add('unbalanced braces (extra closing brace)');
+      break;
+    }
+  }
+  if (depth != 0) {
+    problems.add('unbalanced braces (depth $depth at end)');
+  }
+  return problems;
+}

@@ -1,0 +1,2 @@
+ffmpeg -hide_banner -v error -f lavfi -i testsrc2=s=320x240:r=25:d=0.04 -frames:v 1 -f rawvideo -pix_fmt rgba -
+exit=0

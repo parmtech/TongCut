@@ -11,14 +11,15 @@
 /// export [CompiledRender.graphHash], and at proxyScale 1.0 the two
 /// filtergraph strings are byte-identical (asserted in tests).
 ///
-/// What this does NOT prove: the platform GPU shader preview. That is
-/// NOT RUN in this package — it is the platform layer's job, and it
-/// must consume [PreviewDescriptor.nodeSummaries] (the resolved node
-/// parameters) and pass its own parity test against this descriptor
-/// before anyone claims GPU preview = export. The descriptor says so
-/// in [PreviewDescriptor.gpuShaderPreviewStatus] so the gap cannot be
-/// papered over downstream. The measured FFmpeg proxy-vs-export pixel
-/// difference lives in `tool/parity_logs/` (see tool/parity_check.dart).
+/// The GPU shader preview (I2, `shader_preview.dart`) consumes the
+/// same graph directly; this descriptor remains the FFmpeg proxy
+/// preview and the fallback for graphs the shader cannot honour
+/// (text, too many colour stages). What is still NOT RUN is real
+/// GPU/device execution of the shader — see
+/// [PreviewDescriptor.gpuShaderPreviewStatus]. The measured FFmpeg
+/// proxy-vs-export pixel difference lives in `tool/parity_logs/`
+/// (see tool/parity_check.dart); CPU-reference-vs-export shader
+/// parity lives in `tool/shader_parity_logs/`.
 library;
 
 import 'dart:math' as math;
@@ -27,12 +28,16 @@ import 'compiler.dart';
 import 'ir.dart';
 import 'validation.dart';
 
-/// Honest status of the GPU shader preview for S7.
+/// Honest status of the GPU shader preview after I2: implemented
+/// (shader + uniforms + CPU reference + app widget), compile-proven
+/// by platform builds, but real GPU/device execution is NOT RUN.
 const String gpuShaderPreviewNotRun =
-    'NOT RUN: GPU shader preview is platform-layer work and is not '
-    'implemented or verified in tongcut_render. This descriptor is the '
-    'contract it must match; do not claim GPU preview = export until '
-    'the platform layer passes a parity test against it.';
+    'NOT RUN on device: GPU shader preview is implemented in '
+    'shader_preview.dart and the app widget, and the shader compiles '
+    'in platform builds, but no real GPU/device frame has been '
+    'compared against export yet. Do not claim on-device '
+    'preview = export until the device matrix passes; the platform '
+    'texture frame source is also still to be wired to import.';
 
 /// Everything the preview layer needs to render [graph] at proxy scale.
 class PreviewDescriptor {
