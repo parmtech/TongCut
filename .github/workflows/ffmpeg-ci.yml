@@ -228,7 +228,7 @@ jobs:
             --deps-prefix "$PWD/third_party/deps/windows" \
             --prefix "$PWD/third_party/prefix/windows-x64" \
             --build-dir "$PWD/third_party/build/windows-x64" 2>&1 | tee ci-logs/build.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' ci-logs/build.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -25 third_party/build/windows-x64/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' ci-logs/build.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(grep -i -B3 -A12 'ffnvcodec' third_party/build/windows-x64/ffbuild/config.log 2>/dev/null | tail -40 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           ls -la third_party/prefix/windows-x64/bin/
       - name: Licence gate on built binary
         run: |
