@@ -1,0 +1,21 @@
+name: tongcut_beauty
+description: >-
+  Pure-Dart beauty, templates and photo-mode model layer for TongCut
+  (S15+S16): beauty parameters and own presets, a 468-point face-landmark
+  abstraction (no model bundled), shader-uniform mapping design,
+  before/after state, on-device-only privacy policy, project templates
+  with placeholders and per-asset licence records, and photo-mode
+  crop/filter/beauty/text/sticker/collage layout math.
+version: 0.1.0
+homepage: https://github.com/parmtech/TongCut
+
+environment:
+  sdk: ^3.0.0
+
+# Zero dependencies by design. This package is the testable model layer
+# only: it contains no face-detection/landmark model, no GPU shader code,
+# no platform channels and no network types. Real detection, shaders and
+# device real-time proof belong to the platform layer (NOT RUN here) and
+# require a permissively licensed landmark model to be chosen first.
+# Tests use a plain runner (test/run_tests.dart) until package:test is
+# available offline.

@@ -1,0 +1,18 @@
+analyzer:
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+  errors:
+    missing_required_param: error
+    missing_return: error
+
+linter:
+  rules:
+    - avoid_print
+    - prefer_final_locals
+    - prefer_const_constructors
+    - unnecessary_this
+    - use_super_parameters
+    - directives_ordering
+    - prefer_single_quotes
