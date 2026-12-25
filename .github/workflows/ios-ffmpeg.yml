@@ -151,7 +151,7 @@ jobs:
             # Surface the actual assertion failures first (they carry
             # the FFmpeg stderr); the launch/test-case tail alone
             # does not diagnose anything.
-            echo "::error::assertions: $(grep -aE 'IosFFmpegTests.swift:[0-9]+|recorded an issue|Expectation failed|XCTAssert|Asynchronous wait' /tmp/xcodebuild-test.log | grep -v -E 'TREAT_MISSING|SwiftCompile|SwiftDriver' | head -12 | sed 's/%/%25/g' | tr '\n' '|' | cut -c1-3000)"
+            echo "::error::assertions: $(grep -aE 'IosFFmpegTests.swift:[0-9]+|recorded an issue|Expectation failed|unwaited expectation|XCTAssert|Asynchronous wait|error:' /tmp/xcodebuild-test.log | grep -v -E 'TREAT_MISSING|SwiftCompile|SwiftDriver' | head -12 | sed 's/%/%25/g' | tr '\n' '|' | cut -c1-3000)"
             echo "::error::xcresult: $(python3 -c 'import json,sys; d=json.load(open("/tmp/xcresult-tests.json")); out=[]; stack=[d]; seen=0
             while stack and seen<20000:
              x=stack.pop(); seen+=1
@@ -160,7 +160,7 @@ jobs:
               stack.extend(x.values())
              elif isinstance(x,list): stack.extend(x)
             print(" | ".join(out[:6]))' 2>/dev/null | sed 's/%/%25/g' | cut -c1-3000)"
-            echo "::error::cases: $(grep -aE 'Test case|dyld|Library not loaded|Symbol not found|EXC_|SIGSEGV|SIGABRT' /tmp/xcodebuild-test.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"
+            echo "::error::cases: $(grep -aE 'Test Case|Test Suite|Executed [0-9]+ tests|dyld|Library not loaded|Symbol not found|EXC_|SIGSEGV|SIGABRT' /tmp/xcodebuild-test.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"
             echo "::error::summary: $(cat /tmp/xcresult-summary.json 2>/dev/null | tr -d '\n' | sed 's/%/%25/g' | cut -c1-1500)"
             echo "::error::logtail: $(tail -45 /tmp/xcodebuild-test.log | sed 's/%/%25/g' | tr '\n' '|' | cut -c1-3500)"
             exit 1

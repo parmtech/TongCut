@@ -153,8 +153,10 @@ final class IosFFmpegTests: XCTestCase {
     let sample = try generateSample(in: dir)
     // Export transcode with progress, like a timeline export.
     let exported = dir.appendingPathComponent("export.mp4").path
-    let progressExpectation = expectation(description: "export progress")
-    progressExpectation.assertForOverFulfill = false
+    // No XCTest expectation for progress: an expectation that is
+    // fulfilled but never waited on fails the test ("unwaited
+    // expectation"). sawProgress + the export-done wait below
+    // prove progress arrived before completion.
     var sawProgress = false
     let exportDone = expectation(description: "export done")
     var exportOutcome: Result<TongCutFFmpegRunner.Result, Error>?
@@ -168,10 +170,7 @@ final class IosFFmpegTests: XCTestCase {
         "-c:a", "aac", "-movflags", "+faststart", exported,
       ],
       ffprobe: false,
-      onProgressUs: { _ in
-        sawProgress = true
-        progressExpectation.fulfill()
-      }
+      onProgressUs: { _ in sawProgress = true }
     ) { outcome in
       exportOutcome = outcome
       exportDone.fulfill()
