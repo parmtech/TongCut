@@ -8,6 +8,7 @@ import 'package:tongcut_render/tongcut_render.dart';
 import '../design/theme.dart';
 import '../design/tokens.dart';
 import '../editor/editor_controller.dart';
+import '../preview/gpu_preview.dart';
 import '../timeline/timeline_widget.dart';
 
 /// One editor tool entry. Tools whose feature UI is not wired yet say
@@ -379,7 +380,14 @@ class _PreviewStage extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (frame != null)
+              if (controller.previewGraph != null &&
+                  controller.previewImage != null)
+                TongCutGpuPreview(
+                  key: const Key('preview-frame'),
+                  graph: controller.previewGraph!,
+                  sourceImage: controller.previewImage,
+                )
+              else if (frame != null)
                 Image.memory(
                   frame,
                   key: const Key('preview-frame'),

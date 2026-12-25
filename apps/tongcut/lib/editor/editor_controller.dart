@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:tongcut_core/tongcut_core.dart' as core;
@@ -48,6 +49,8 @@ class EditorController extends ChangeNotifier {
   List<String> _warnings = const [];
 
   Uint8List? _previewFrame;
+  ui.Image? _previewImage;
+  RenderGraph? _previewGraph;
   PreviewDescriptor? _previewDescriptor;
   String? _previewClipId;
   int _previewGeneration = 0;
@@ -95,6 +98,12 @@ class EditorController extends ChangeNotifier {
   List<media.ProbedMediaAsset> get mediaBin => List.unmodifiable(_bin.values);
   Map<String, media.ProbedMediaAsset> get binById => Map.unmodifiable(_bin);
   Uint8List? get previewFrame => _previewFrame;
+
+  /// Decoded preview frame for the I2 GPU shader widget.
+  ui.Image? get previewImage => _previewImage;
+
+  /// The exact render graph export compiles for the preview clip.
+  RenderGraph? get previewGraph => _previewGraph;
   PreviewDescriptor? get previewDescriptor => _previewDescriptor;
   ExportJob? get activeJob => _activeJob;
   CapabilityReport? get capability => _capability;
@@ -417,6 +426,8 @@ class EditorController extends ChangeNotifier {
     if (clip == null || asset == null) {
       _previewDescriptor = null;
       _previewFrame = null;
+      _previewImage = null;
+      _previewGraph = null;
       _previewClipId = null;
       return;
     }
@@ -432,8 +443,10 @@ class EditorController extends ChangeNotifier {
         canvasHeight: preset.height!,
       );
       _previewDescriptor = buildPreviewDescriptor(graph, proxyScale: 0.5);
+      _previewGraph = graph;
     } catch (_) {
       _previewDescriptor = null;
+      _previewGraph = null;
     }
     _previewClipId = clip.id;
     final local = _playhead - clip.start;
@@ -443,6 +456,17 @@ class EditorController extends ChangeNotifier {
     final frame = await gateway.extractFrame(asset.uri, at: sourceTime);
     if (generation != _previewGeneration) return; // superseded
     _previewFrame = frame;
+    _previewImage = null;
+    if (frame != null) {
+      try {
+        final codec = await ui.instantiateImageCodec(frame);
+        final info = await codec.getNextFrame();
+        if (generation != _previewGeneration) return;
+        _previewImage = info.image;
+      } catch (_) {
+        _previewImage = null; // stage falls back to the raw frame
+      }
+    }
     notifyListeners();
   }
 
@@ -523,7 +547,10 @@ class EditorController extends ChangeNotifier {
       plan.args,
       totalDuration: plan.duration,
       onProgress: (progress) {
-        if (job.state == ExportJobState.running) {
+        // FFmpeg progress can regress (e.g. faststart second pass);
+        // the queue rightly forbids that, so clamp monotonic here.
+        if (job.state == ExportJobState.running &&
+            progress > job.progress) {
           exportQueue.updateProgress(job.id, progress);
           notifyListeners();
         }

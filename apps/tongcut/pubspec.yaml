@@ -39,10 +39,10 @@ dependencies:
     path: ../../packages/tongcut_core
   tongcut_media:
     path: ../../packages/tongcut_media
-  tongcut_render:
-    path: ../../packages/tongcut_render
   tongcut_export:
     path: ../../packages/tongcut_export
+  tongcut_render:
+    path: ../../packages/tongcut_render
 
 dev_dependencies:
   flutter_test:
@@ -65,6 +65,11 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # I2 GPU shader preview: one fixed fragment shader driven by
+  # uniforms resolved from the export render graph (tongcut_render).
+  shaders:
+    - shaders/tongcut_preview.frag
 
   # To add assets to your application, add an assets section, like this:
   # assets:
