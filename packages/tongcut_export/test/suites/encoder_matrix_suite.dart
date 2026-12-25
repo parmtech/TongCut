@@ -170,6 +170,9 @@ Encoders:
     h.expectArgPair(av1Args, '-c:v', 'libsvtav1');
     h.expectArgPair(av1Args, '-c:a', 'aac');
     h.expectArgPair(av1Args, '-movflags', '+faststart');
+    h.expectFalse(av1Args.contains('-maxrate'),
+        'SVT-AV1 gets target bitrate only (maxrate breaks some builds)');
+    h.expectFalse(av1Args.contains('-bufsize'));
   });
 
   h.test('container/codec honesty: webm and vp9 rules', () {

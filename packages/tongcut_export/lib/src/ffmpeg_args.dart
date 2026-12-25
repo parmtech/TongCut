@@ -120,15 +120,16 @@ class FfmpegArgsBuilder {
       encoder,
       '-b:v',
       '${preset.videoBitrateKbps}k',
-      // maxrate must EXCEED bitrate: SVT-AV1 refuses to open with
-      // maxrate == bitrate ("Max Bitrate must be greater than Target
-      // Bitrate", found by the I3 integration test), and VBV-capped
-      // hardware encoders behave better with headroom too.
-      '-maxrate',
-      '${preset.videoBitrateKbps * 3 ~/ 2}k',
-      // SVT-AV1: bufsize is rejected by older libsvtav1 wrappers
-      // (encoder fails to open); maxrate alone caps VBR there.
+      // maxrate must EXCEED bitrate where used, and VBV-capped
+      // hardware encoders behave better with headroom.
+      // SVT-AV1 gets NEITHER maxrate nor bufsize: maxrate == bitrate
+      // is refused ("Max Bitrate must be greater than Target
+      // Bitrate") and maxrate/bufsize combinations fail to open on
+      // some libsvtav1 builds (I3 CI); target bitrate alone is the
+      // portable VBR control there.
       if (encoder != 'libsvtav1') ...[
+        '-maxrate',
+        '${preset.videoBitrateKbps * 3 ~/ 2}k',
         '-bufsize',
         '${preset.videoBitrateKbps * 3}k',
       ],

@@ -152,7 +152,8 @@ jobs:
           export DYLD_LIBRARY_PATH="$PWD/third_party/prefix/macos/arm64/lib"
           FFMPEG="$PWD/third_party/prefix/macos/arm64/bin/ffmpeg" \
             native/ffmpeg/scripts/probe-encoders.sh macos \
-            --require h264_videotoolbox,hevc_videotoolbox
+            --require h264_videotoolbox,hevc_videotoolbox 2>&1 | tee /tmp/probe.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(cat /tmp/probe.log | sed 's/%/%25/g' | tr '\n' '|')"; for f in /tmp/tongcut-probe-h264_videotoolbox.log /tmp/tongcut-probe-hevc_videotoolbox.log; do echo "::error::$f: $(tail -3 $f 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; done; exit 1; }
       - name: Build iOS device-arm64 (compile proof; device run NOT in CI)
         run: |
           TC_IOS_SLICES=device-arm64 native/ffmpeg/scripts/build-ios.sh 2>&1 | tee /tmp/build-ios.log
