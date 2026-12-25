@@ -1,0 +1,13 @@
+{
+  "id": "matte-lemon",
+  "kind": "filter",
+  "name": "Matte Lemon",
+  "params": {
+    "redShift": 0.06,
+    "greenShift": 0.04,
+    "blueShift": -0.1,
+    "hueDegrees": -4,
+    "saturation": 1.08,
+    "gamma": 1.02
+  }
+}

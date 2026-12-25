@@ -1,0 +1,8 @@
+{
+  "id": "smooth-left",
+  "kind": "transition",
+  "name": "Smooth Left",
+  "xfade": "smoothleft",
+  "defaultDurationSeconds": 0.5,
+  "easing": "easeInOut"
+}

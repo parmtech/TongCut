@@ -1,0 +1,32 @@
+name: k4-assets-proxy
+on:
+  pull_request:
+    paths:
+      - 'packages/tongcut_assets/**'
+      - 'assets/starter/**'
+      - '.github/workflows/k4-assets-proxy.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/tongcut_assets/**'
+      - 'assets/starter/**'
+      - '.github/workflows/k4-assets-proxy.yml'
+jobs:
+  assets-proxy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - name: Starter pack regeneration + licence manifest check
+        run: python3 assets/starter/generate_assets.py --check
+      - working-directory: packages/tongcut_assets
+        run: dart pub get
+      - working-directory: packages/tongcut_assets
+        run: dart analyze
+      - working-directory: packages/tongcut_assets
+        run: dart test/run_tests.dart
+      - name: Install FFmpeg for synthetic 4K proxy proof
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Synthetic 4K proxy / preview / full-res export proof
+        working-directory: packages/tongcut_assets
+        run: dart tool/proxy_perf.dart --seconds=1 --fps=24

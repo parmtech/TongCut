@@ -1,0 +1,13 @@
+{
+  "id": "mono-ink",
+  "kind": "filter",
+  "name": "Mono Ink",
+  "params": {
+    "redShift": 0.0,
+    "greenShift": 0.0,
+    "blueShift": 0.0,
+    "hueDegrees": 0,
+    "saturation": 0.0,
+    "gamma": 1.06
+  }
+}
