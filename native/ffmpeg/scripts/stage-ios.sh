@@ -221,7 +221,7 @@ for slice in "${SLICES[@]}"; do
 
   cc=(xcrun -sdk "$sdk" clang -arch "$arch" -isysroot "$sysroot"
       "$minflag" -O2 -fPIC -std=gnu17 -DHAVE_AV_CONFIG_H
-      -I"$build" -I"$SRC" -I"$prefix/include")
+      -I"$build" -I"$SRC" -I"$SRC/fftools" -I"$prefix/include")
   "${cc[@]}" -c "$patched/ffmpeg.c" -o "$patched/ffmpeg.o"
   "${cc[@]}" -c "$patched/ffprobe.c" -o "$patched/ffprobe.o"
 
