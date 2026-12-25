@@ -12,14 +12,20 @@
 /// fixture face/image, CPU reference render, and GLSL sources whose
 /// uniform names are contract-tested against shader_uniforms.dart.
 ///
+/// L3 adds mediapipe_adapter.dart: licence record, fail-closed gate,
+/// documented MediaPipe 478-point topology and conversion to the
+/// 468-point set, proven on a synthetic 478-point fixture. No model
+/// is bundled (owner approval pending).
+///
 /// NOT in this package (platform layer, not run here): real face
-/// detection/landmark inference (no model chosen), GPU shader
-/// compile/run, device real-time proof.
+/// detection/landmark inference, GPU shader compile/run, device
+/// real-time proof.
 library;
 
 export 'src/beauty_params.dart';
 export 'src/before_after.dart';
 export 'src/landmarks.dart';
+export 'src/mediapipe_adapter.dart';
 export 'src/photo_mode.dart';
 export 'src/pipeline.dart';
 export 'src/presets.dart';

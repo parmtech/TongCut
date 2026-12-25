@@ -71,6 +71,35 @@ Until then: beauty UI ships with a labelled synthetic CPU-reference
 preview, settings save per clip, and export warns that beauty is
 not applied yet. No unclear-licence model is bundled.
 
+## L3 status (2026-12-26): fail-closed adapter landed, model still not bundled
+
+Exact blocker: items 1-4 above are owner decisions that have not
+been given, so downloading/bundling `face_landmarker.task` and adding
+the `mediapipe_vision` native runtime (which raises beauty platform
+floors) would pre-empt them. L3 therefore landed everything provable
+without the model, in `packages/tongcut_beauty/lib/src/mediapipe_adapter.dart`:
+
+- Licence record for the exact bundle above (file, float16 v1,
+  3,758,596 bytes, SHA-256 as published, Apache-2.0 code + weights,
+  `bundled: false`).
+- `evaluateLandmarkModelGate()`: refuses inference until owner
+  approval, bundling, SHA-256 verification, in-app notices and
+  platform-floor acceptance are all recorded; the provider throws
+  with the blocker list and never substitutes synthetic landmarks.
+- Documented 478-point topology mapped to TongCut regions/anchors
+  (image-left convention) and strict raw-output validation +
+  conversion to the existing 468-point pipeline set, iris centres
+  retained separately.
+- Synthetic 478-point fixture proving adapter -> topology -> CPU
+  retouch/reshape/makeup end to end (`run_landmark_adapter_tests.dart`).
+
+Remaining to bundle, once approved: download from Google's storage,
+recompute SHA-256, archive model cards + Apache-2.0 text, add
+`mediapipe_vision` + build-time model bundling in the app layer,
+implement the detector callback, verify feature-gating on
+Android <28 / Intel macOS, then real-face + device proof. Real
+inference, real face and device runs remain NOT RUN.
+
 ## Sources (read 2026-12-26)
 
 - MediaPipe Face Landmarker:

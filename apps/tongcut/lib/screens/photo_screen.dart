@@ -1,0 +1,678 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:tongcut_assets/tongcut_assets.dart' as assets;
+import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
+
+import '../design/tokens.dart';
+import '../home/draft_store.dart';
+import '../home/template_catalog.dart';
+
+/// Photo editor entry (L2), wired to the real photo-mode model
+/// ([beauty.PhotoEditSession] in tongcut_beauty).
+///
+/// What is real: loading an image file from a path (decoded for its
+/// true pixel size), crop-aspect math ([beauty.cropForAspect] via
+/// `withAspect`), quarter-turn rotation, horizontal flip, K4 own
+/// filter choices + strength, beauty strengths, text/sticker overlay
+/// records, collage layout math ([beauty.collageLayout]), and saving
+/// / reloading the session JSON via [DraftStore].
+///
+/// Honest limits (labelled in the UI): the preview colour matrix is
+/// an approximation of the filter preset, beauty strengths are
+/// recorded but not rendered (no landmark model chosen yet), sticker
+/// artwork is not drawn (ids recorded), and photo export/render is
+/// not wired in this slice. No AI features.
+class PhotoScreen extends StatefulWidget {
+  const PhotoScreen({super.key, this.store, this.filterLoader});
+
+  /// Injectable for tests; defaults to the default drafts directory.
+  final DraftStore? store;
+
+  /// Injectable for tests; defaults to the bundled K4 filters.
+  final Future<List<assets.FilterPreset>> Function()? filterLoader;
+
+  @override
+  State<PhotoScreen> createState() => _PhotoScreenState();
+}
+
+class _PhotoScreenState extends State<PhotoScreen> {
+  late final DraftStore _store =
+      widget.store ?? DraftStore(DraftStore.defaultRoot());
+  final TextEditingController _pathController = TextEditingController();
+
+  beauty.PhotoEditSession? _session;
+  List<assets.FilterPreset> _filters = const [];
+  String _status = 'Enter an image file path to start a photo edit.';
+  int _collageCount = 1;
+  List<String> _savedSessions = const [];
+
+  static const _beautyParams = [
+    beauty.BeautyParameter.skinSmooth,
+    beauty.BeautyParameter.teethWhitening,
+    beauty.BeautyParameter.eyeBrightening,
+    beauty.BeautyParameter.portraitLight,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _savedSessions = _store.listPhotoSessions();
+    (widget.filterLoader ?? loadStarterFilters)()
+        .then((filters) {
+          if (mounted) setState(() => _filters = filters);
+        })
+        .catchError((Object e) {
+          if (mounted) {
+            setState(() => _status = 'Starter filters failed to load: $e');
+          }
+        });
+  }
+
+  @override
+  void dispose() {
+    _pathController.dispose();
+    super.dispose();
+  }
+
+  beauty.PhotoEditSession _copy(
+    beauty.PhotoEditSession s, {
+    beauty.PhotoAspect? aspect,
+    beauty.NormRect? crop,
+    int? rotationQuarterTurns,
+    bool? flipHorizontal,
+    Object? filter = _unset,
+    beauty.BeautySettings? beautySettings,
+    List<beauty.PhotoTextOverlay>? texts,
+    List<beauty.PhotoSticker>? stickers,
+  }) {
+    return beauty.PhotoEditSession(
+      imageRef: s.imageRef,
+      imageWidth: s.imageWidth,
+      imageHeight: s.imageHeight,
+      aspect: aspect ?? s.aspect,
+      crop: crop ?? s.crop,
+      rotationQuarterTurns: rotationQuarterTurns ?? s.rotationQuarterTurns,
+      flipHorizontal: flipHorizontal ?? s.flipHorizontal,
+      filter: identical(filter, _unset)
+          ? s.filter
+          : filter as beauty.PhotoFilterChoice?,
+      beauty: beautySettings ?? s.beauty,
+      texts: texts ?? s.texts,
+      stickers: stickers ?? s.stickers,
+    );
+  }
+
+  static const Object _unset = Object();
+
+  Future<void> _loadImage() async {
+    final path = _pathController.text.trim();
+    if (path.isEmpty) {
+      setState(() => _status = 'Enter an image file path first.');
+      return;
+    }
+    try {
+      final bytes = await File(path).readAsBytes();
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      final image = frame.image;
+      setState(() {
+        _session = beauty.PhotoEditSession(
+          imageRef: path,
+          imageWidth: image.width,
+          imageHeight: image.height,
+        );
+        _status =
+            'Loaded ${image.width}×${image.height} — crop, filter and '
+            'overlays below edit the real photo session.';
+      });
+      image.dispose();
+    } on FileSystemException catch (e) {
+      setState(() => _status = 'Could not read image: ${e.message}');
+    } catch (e) {
+      setState(() => _status = 'Could not decode image: $e');
+    }
+  }
+
+  void _update(beauty.PhotoEditSession session, [String? status]) {
+    setState(() {
+      _session = session;
+      if (status != null) _status = status;
+    });
+  }
+
+  Future<void> _addText() async {
+    final session = _session;
+    if (session == null) return;
+    final controller = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Add text'),
+        content: TextField(
+          key: const Key('photo-text-field'),
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Text'),
+          onSubmitted: (v) => Navigator.of(context).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('photo-text-confirm'),
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    if (text == null || text.trim().isEmpty || !mounted) return;
+    _update(
+      _copy(
+        session,
+        texts: [
+          ...session.texts,
+          beauty.PhotoTextOverlay(
+            id: 'text-${session.texts.length + 1}',
+            text: text.trim(),
+            bounds: const beauty.NormRect(0.1, 0.8, 0.8, 0.12),
+          ),
+        ],
+      ),
+      'Text overlay added (recorded in the session).',
+    );
+  }
+
+  void _addSticker(String assetId) {
+    final session = _session;
+    if (session == null) return;
+    _update(
+      _copy(
+        session,
+        stickers: [
+          ...session.stickers,
+          beauty.PhotoSticker(
+            id: 'sticker-${session.stickers.length + 1}',
+            assetId: assetId,
+            bounds: const beauty.NormRect(0.75, 0.05, 0.2, 0.2),
+          ),
+        ],
+      ),
+      'Sticker "$assetId" recorded (artwork rendering not wired yet).',
+    );
+  }
+
+  void _saveSession() {
+    final session = _session;
+    if (session == null) return;
+    final base = session.imageRef.split('/').last.split('.').first;
+    final name = 'photo-$base';
+    try {
+      final file = _store.savePhotoSession(name, session);
+      setState(() {
+        _savedSessions = _store.listPhotoSessions();
+        _status = 'Photo session saved to ${file.path}.';
+      });
+    } on FileSystemException catch (e) {
+      setState(() => _status = 'Save failed: ${e.message}');
+    }
+  }
+
+  void _loadSaved(String name) {
+    try {
+      final session = _store.loadPhotoSession(name);
+      _pathController.text = session.imageRef;
+      _update(
+        session,
+        'Loaded saved photo session "$name" (${session.imageWidth}×'
+        '${session.imageHeight}).',
+      );
+    } catch (e) {
+      setState(() => _status = 'Could not load photo session: $e');
+    }
+  }
+
+  /// Approximate preview colour matrix for a K4 filter preset at the
+  /// chosen strength. Preview only — export rendering is not wired.
+  ColorFilter? _previewFilter(beauty.PhotoEditSession session) {
+    final choice = session.filter;
+    if (choice == null || choice.strength == 0) return null;
+    assets.FilterPreset? preset;
+    for (final f in _filters) {
+      if (f.id == choice.filterId) preset = f;
+    }
+    if (preset == null) return null;
+    final t = choice.normalisedStrength;
+    final sat = 1 + (preset.saturation - 1) * t;
+    // Standard saturation matrix (luma weights), then per-channel
+    // shifts from the preset. Gamma/hue are not approximated.
+    const lr = 0.2126, lg = 0.7152, lb = 0.0722;
+    final inv = 1 - sat;
+    return ColorFilter.matrix([
+      inv * lr + sat,
+      inv * lg,
+      inv * lb,
+      0,
+      preset.redShift * 64 * t,
+      inv * lr,
+      inv * lg + sat,
+      inv * lb,
+      0,
+      preset.greenShift * 64 * t,
+      inv * lr,
+      inv * lg,
+      inv * lb + sat,
+      0,
+      preset.blueShift * 64 * t,
+      0,
+      0,
+      0,
+      1,
+      0,
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = _session;
+    return Scaffold(
+      key: const Key('photo-screen'),
+      appBar: AppBar(title: const Text('Photo editor')),
+      body: ListView(
+        padding: const EdgeInsets.all(TcSpacing.md),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('photo-path-field'),
+                  controller: _pathController,
+                  decoration: const InputDecoration(
+                    labelText: 'Image file path',
+                    hintText: '/home/you/Pictures/photo.jpg',
+                  ),
+                  onSubmitted: (_) => _loadImage(),
+                ),
+              ),
+              const SizedBox(width: TcSpacing.sm),
+              FilledButton(
+                key: const Key('photo-load-button'),
+                onPressed: _loadImage,
+                child: const Text('Load'),
+              ),
+            ],
+          ),
+          const SizedBox(height: TcSpacing.xs),
+          Text(_status, key: const Key('photo-status'), style: TcType.caption),
+          const SizedBox(height: TcSpacing.md),
+          if (session == null)
+            const _PhotoEmptyState()
+          else ...[
+            _preview(session),
+            const SizedBox(height: TcSpacing.sm),
+            Text(
+              'Output ${session.outputPixelSize.width}×'
+              '${session.outputPixelSize.height}px · aspect '
+              '${session.aspect.name} · crop '
+              '${(session.crop.width * 100).round()}%×'
+              '${(session.crop.height * 100).round()}%',
+              key: const Key('photo-output-size'),
+              style: TcType.caption,
+            ),
+            const SizedBox(height: TcSpacing.md),
+            _sectionTitle('Crop'),
+            Wrap(
+              spacing: TcSpacing.sm,
+              children: [
+                for (final aspect in beauty.PhotoAspect.values)
+                  ChoiceChip(
+                    key: Key('photo-aspect-${aspect.name}'),
+                    label: Text(_aspectLabel(aspect)),
+                    selected: session.aspect == aspect,
+                    onSelected: (_) => _update(session.withAspect(aspect)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: TcSpacing.sm),
+            Wrap(
+              spacing: TcSpacing.sm,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('photo-rotate'),
+                  onPressed: () => _update(
+                    _copy(
+                      session,
+                      rotationQuarterTurns: session.rotationQuarterTurns + 1,
+                    ),
+                  ),
+                  icon: const Icon(Icons.rotate_right),
+                  label: const Text('Rotate'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('photo-flip'),
+                  onPressed: () => _update(
+                    _copy(session, flipHorizontal: !session.flipHorizontal),
+                  ),
+                  icon: const Icon(Icons.flip),
+                  label: const Text('Flip'),
+                ),
+              ],
+            ),
+            const SizedBox(height: TcSpacing.md),
+            _sectionTitle('Filter (own starter pack)'),
+            Wrap(
+              spacing: TcSpacing.sm,
+              runSpacing: TcSpacing.sm,
+              children: [
+                ChoiceChip(
+                  key: const Key('photo-filter-none'),
+                  label: const Text('None'),
+                  selected: session.filter == null,
+                  onSelected: (_) => _update(_copy(session, filter: null)),
+                ),
+                for (final preset in _filters)
+                  ChoiceChip(
+                    key: Key('photo-filter-${preset.id}'),
+                    label: Text(preset.name),
+                    selected: session.filter?.filterId == preset.id,
+                    onSelected: (_) => _update(
+                      _copy(
+                        session,
+                        filter: beauty.PhotoFilterChoice(
+                          filterId: preset.id,
+                          strength: session.filter?.strength ?? 100,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            if (session.filter != null) ...[
+              Row(
+                children: [
+                  const Text('Strength', style: TcType.caption),
+                  Expanded(
+                    child: Slider(
+                      key: const Key('photo-filter-strength'),
+                      value: session.filter!.strength.toDouble(),
+                      min: 0,
+                      max: 100,
+                      divisions: 100,
+                      label: '${session.filter!.strength}',
+                      onChanged: (v) => _update(
+                        _copy(
+                          session,
+                          filter: beauty.PhotoFilterChoice(
+                            filterId: session.filter!.filterId,
+                            strength: v.round(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Text('${session.filter!.strength}', style: TcType.caption),
+                ],
+              ),
+              const Text(
+                'Preview colour is an approximation; photo export '
+                'rendering is not wired yet.',
+                style: TcType.caption,
+              ),
+            ],
+            const SizedBox(height: TcSpacing.md),
+            _sectionTitle(
+              'Beauty (recorded; rendering needs a '
+              'landmark model — not chosen yet)',
+            ),
+            for (final param in _beautyParams)
+              Row(
+                children: [
+                  SizedBox(
+                    width: 130,
+                    child: Text(param.label, style: TcType.caption),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      key: Key('photo-beauty-${param.name}'),
+                      value: session.beauty.strengthOf(param).toDouble(),
+                      min: 0,
+                      max: 100,
+                      divisions: 100,
+                      onChanged: (v) => _update(
+                        _copy(
+                          session,
+                          beautySettings: session.beauty.withStrength(
+                            param,
+                            v.round(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${session.beauty.strengthOf(param)}',
+                    style: TcType.caption,
+                  ),
+                ],
+              ),
+            const SizedBox(height: TcSpacing.md),
+            _sectionTitle('Text & stickers'),
+            Wrap(
+              spacing: TcSpacing.sm,
+              runSpacing: TcSpacing.sm,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('photo-add-text'),
+                  onPressed: _addText,
+                  icon: const Icon(Icons.text_fields),
+                  label: Text('Add text (${session.texts.length})'),
+                ),
+                for (final id in kStarterStickerIds.take(8))
+                  ActionChip(
+                    key: Key('photo-sticker-$id'),
+                    label: Text(id),
+                    onPressed: () => _addSticker(id),
+                  ),
+              ],
+            ),
+            if (session.texts.isNotEmpty || session.stickers.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: TcSpacing.sm),
+                child: Text(
+                  [
+                    for (final t in session.texts) 'Text: "${t.text}"',
+                    for (final s in session.stickers) 'Sticker: ${s.assetId}',
+                  ].join(' · '),
+                  style: TcType.caption,
+                ),
+              ),
+            const SizedBox(height: TcSpacing.md),
+            _sectionTitle('Collage layout'),
+            Row(
+              children: [
+                const Text('Photos', style: TcType.caption),
+                Expanded(
+                  child: Slider(
+                    key: const Key('photo-collage-count'),
+                    value: _collageCount.toDouble(),
+                    min: 1,
+                    max: 9,
+                    divisions: 8,
+                    label: '$_collageCount',
+                    onChanged: (v) => setState(() => _collageCount = v.round()),
+                  ),
+                ),
+                Text('$_collageCount', style: TcType.caption),
+              ],
+            ),
+            _collagePreview(_collageCount),
+            const SizedBox(height: TcSpacing.lg),
+            FilledButton.icon(
+              key: const Key('photo-save-session'),
+              onPressed: _saveSession,
+              icon: const Icon(Icons.save_outlined),
+              label: const Text('Save photo session'),
+            ),
+          ],
+          if (_savedSessions.isNotEmpty) ...[
+            const SizedBox(height: TcSpacing.lg),
+            _sectionTitle('Saved photo sessions'),
+            for (final name in _savedSessions)
+              ListTile(
+                key: Key('photo-saved-$name'),
+                leading: const Icon(Icons.photo_outlined),
+                title: Text(name),
+                trailing: const Icon(Icons.open_in_new),
+                onTap: () => _loadSaved(name),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: TcSpacing.sm),
+    child: Text(text, style: TcType.title),
+  );
+
+  String _aspectLabel(beauty.PhotoAspect aspect) => switch (aspect) {
+    beauty.PhotoAspect.original => 'Original',
+    beauty.PhotoAspect.square => '1:1',
+    beauty.PhotoAspect.portrait45 => '4:5',
+    beauty.PhotoAspect.portrait34 => '3:4',
+    beauty.PhotoAspect.story916 => '9:16',
+    beauty.PhotoAspect.landscape169 => '16:9',
+    beauty.PhotoAspect.landscape43 => '4:3',
+  };
+
+  Widget _preview(beauty.PhotoEditSession session) {
+    final output = session.outputPixelSize;
+    final ratio = output.width / math.max(1, output.height);
+    Widget image = Image.file(
+      File(session.imageRef),
+      fit: BoxFit.cover,
+      errorBuilder: (context, error, stack) => const Center(
+        child: Text(
+          'Image file no longer readable at its saved path.',
+          style: TcType.caption,
+        ),
+      ),
+    );
+    final filter = _previewFilter(session);
+    if (filter != null) {
+      image = ColorFiltered(colorFilter: filter, child: image);
+    }
+    if (session.flipHorizontal) {
+      image = Transform.flip(flipX: true, child: image);
+    }
+    if (session.normalisedQuarterTurns != 0) {
+      image = RotatedBox(
+        quarterTurns: session.normalisedQuarterTurns,
+        child: image,
+      );
+    }
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 420, maxWidth: 640),
+        child: AspectRatio(
+          key: const Key('photo-preview'),
+          aspectRatio: ratio.clamp(0.2, 5),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(TcRadius.md),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Container(color: TcColors.carbon900),
+                image,
+                for (final t in session.texts)
+                  Positioned(
+                    left: t.bounds.left * 300,
+                    bottom: 12,
+                    child: Text(
+                      t.text,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        shadows: [Shadow(blurRadius: 4)],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _collagePreview(int count) {
+    final cells = beauty.collageLayout(count: count, gap: 0.02, padding: 0.02);
+    return SizedBox(
+      key: const Key('photo-collage-preview'),
+      height: 160,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final side = math.min(constraints.maxWidth, 320.0);
+          return Center(
+            child: SizedBox(
+              width: side,
+              height: 160,
+              child: Stack(
+                children: [
+                  for (var i = 0; i < cells.length; i++)
+                    Positioned(
+                      left: cells[i].left * side,
+                      top: cells[i].top * 160,
+                      width: cells[i].width * side,
+                      height: cells[i].height * 160,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: TcColors.carbon600,
+                          border: Border.all(color: TcColors.matteLemonDim),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text('${i + 1}', style: TcType.label),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PhotoEmptyState extends StatelessWidget {
+  const _PhotoEmptyState();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Card(
+      child: Padding(
+        padding: EdgeInsets.all(TcSpacing.lg),
+        child: Column(
+          children: [
+            Icon(Icons.photo_outlined, size: 40, color: TcColors.textMuted),
+            SizedBox(height: TcSpacing.sm),
+            Text(
+              'No photo loaded yet. Load an image to edit crop, '
+              'filters, beauty strengths, text, stickers and collage '
+              'layout — all recorded in a saveable photo session.',
+              style: TcType.bodySecondary,
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

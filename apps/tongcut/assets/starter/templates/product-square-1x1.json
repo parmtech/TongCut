@@ -1,0 +1,32 @@
+{
+  "id": "product-square-1x1",
+  "kind": "template",
+  "name": "Product Square",
+  "canvas": "1:1",
+  "filterId": "matte-lemon",
+  "textSlots": [
+    "product",
+    "price-note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.5,
+      "transitionIn": "circle-open",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.5,
+      "transitionIn": "wipe-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 8.0
+}

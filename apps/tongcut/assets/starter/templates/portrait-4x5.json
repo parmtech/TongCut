@@ -1,0 +1,25 @@
+{
+  "id": "portrait-4x5",
+  "kind": "template",
+  "name": "Portrait Post",
+  "canvas": "4:5",
+  "filterId": "soft-pastel",
+  "textSlots": [
+    "title"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.0,
+      "transitionIn": "radial-spin",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 6.0
+}

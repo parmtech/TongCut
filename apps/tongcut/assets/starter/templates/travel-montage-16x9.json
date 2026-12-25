@@ -1,0 +1,45 @@
+{
+  "id": "travel-montage-16x9",
+  "kind": "template",
+  "name": "Travel Montage",
+  "canvas": "16:9",
+  "filterId": "golden-hour",
+  "textSlots": [
+    "title",
+    "place",
+    "date"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.5,
+      "transitionIn": "diag-sweep",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.5,
+      "transitionIn": "slide-down",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.5,
+      "transitionIn": "wipe-left",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 2.5,
+      "transitionIn": "circle-close",
+      "media": "user-slot"
+    },
+    {
+      "index": 4,
+      "durationSeconds": 3.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 13.0
+}

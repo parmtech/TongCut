@@ -1,4 +1,4 @@
-# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J1–J4 + K3 + K4 merged; K2 Android deps/fonts; L1 editor tools UI in PR)
+# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J1–J4 + K3 + K4 merged; K2 Android deps/fonts; L2 home + L3 beauty adapter merged; L1 editor tools UI in PR, hand-merged with L2+L3)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4). Own code/assets, CapCut-inspired UX only. AI skipped,
@@ -40,6 +40,10 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 
 | K3 beauty UI wiring + landmark licence eval | #88 | Beauty tool opens panel: presets, 28 sliders by category, colour swatches, before/after hold+split, CPU-reference preview on synthetic fixture (labelled synthetic in UI); settings save per clip undoable in clip properties; export planner warns beauty saved-but-not-applied (no model bundled). Local: app flutter test 59/59 (47 baseline + 12 new beauty), analyze clean; beauty package 189/189 + 128/128. Licence eval docs/BEAUTY_MODEL_LICENCES.md: MediaPipe Face Landmarker recommended (Apache-2.0 code+weights, 478 pts), owner approval pending; dlib/InsightFace weights non-commercial, face-api.js/OpenCV LBF unclear — none bundled |
 
+
+| L2 home drafts/templates/photo | merged | Real draft persistence (.tongcut files, atomic save, rename/duplicate/delete, corrupt drafts surfaced with parse error), debounced autosave + crash-recovery banner, templates screen over the K4 own starter pack (8 templates/12 filters bundled byte-identical, drift-checked by test; instantiates a real saved draft), photo editor entry wired to PhotoEditSession (crop/rotate/flip/filter/beauty strengths/text+sticker records, session JSON save/reload). Mobile drafts root falls back to temp until a platform app-support channel lands; photo beauty recorded not rendered, photo export not wired. Local: flutter test 87/87 (22 new L2); analyze 1 pre-existing info in editor_controller (fixed by L1). Device persistence NOT RUN; detail docs/L2_HOME_DRAFTS.md |
+
+| L3 beauty landmark adapter (fail-closed) | merged | MediaPipe Face Landmarker licence record (Apache-2.0 code+weights, 478 pts, SHA-256 pinned, not bundled), gate refusing inference until owner approval/bundling/hash/notices/platform floors, documented topology (image-left), strict 478->468 conversion + iris centres, provider over injected detector; synthetic 478 fixture -> CPU retouch/reshape/makeup proof. Local: beauty analyze clean, adapter 67/67, existing 189/189 + pipeline 128/128. Real model/face/device NOT RUN; blocker in docs/BEAUTY_MODEL_LICENCES.md |
 
 | L1 editor tools UI (Audio/Text/Stickers/Effects/Captions) | (this PR) | All five remaining editor tools wired to real undoable timeline state: audio bin add + selected-clip volume/fades + track mute/solo (export mix; preview has no audio playback yet, labelled in-sheet), text clips (font/bold/box/size/position/colour/duration, script-detected bundled OFL fonts), own word/symbol sticker catalogue drawn with bundled fonts (glyphs verified in TTF cmaps, no external assets), per-clip blur/denoise sliders on the shared render graph + timed effect-range clips composited in export via timeline-enabled gblur/nlmeans/colour-preset filters (preview lists the layer; shader frame does not apply range effects yet, labelled), manual captions (auto captions AI, skipped). Preview stage draws text/caption/sticker clips at the playhead at export position/size/font. Planner: media-less sticker drawtext, effect-track compositing (unknown effects warn per clip), base-clip audio fades. Local: flutter analyze clean, flutter test 78/78 (65 baseline + 13 new editor_tools incl. real-FFmpeg synthetic export with sticker+caption+range-effect, ffprobe-verified). Device runs NOT RUN |
 
@@ -93,8 +97,9 @@ Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
    hardware encode on devices NOT PROVEN; external deps not all
    version-pinned (`native/ffmpeg/DEPS_PIN.txt` TODO rows).
 5. Beauty: real landmark model not bundled (K3 recommends
-   MediaPipe Face Landmarker, Apache-2.0 code+weights; owner
-   approval pending — docs/BEAUTY_MODEL_LICENCES.md), beauty not
+   MediaPipe Face Landmarker, Apache-2.0 code+weights; L3 landed
+   the fail-closed adapter + synthetic proof, owner approval to
+   bundle still pending — docs/BEAUTY_MODEL_LICENCES.md), beauty not
    applied to real clips or export yet (UI preview is a labelled
    synthetic CPU reference; export warns), GPU shader compile/run,
    real-time fps, preview=export beauty parity.
