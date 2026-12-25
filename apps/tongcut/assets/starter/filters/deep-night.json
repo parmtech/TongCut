@@ -1,0 +1,13 @@
+{
+  "id": "deep-night",
+  "kind": "filter",
+  "name": "Deep Night",
+  "params": {
+    "redShift": -0.04,
+    "greenShift": -0.02,
+    "blueShift": 0.1,
+    "hueDegrees": 0,
+    "saturation": 1.1,
+    "gamma": 0.9
+  }
+}

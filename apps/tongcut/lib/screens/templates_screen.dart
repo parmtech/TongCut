@@ -1,0 +1,194 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:tongcut_assets/tongcut_assets.dart' as assets;
+
+import '../design/tokens.dart';
+import '../home/template_catalog.dart';
+
+/// Templates screen (L2): the K4 own starter pack, for real.
+///
+/// Lists the 8 bundled starter templates parsed through the K4 model
+/// ([assets.TemplateDef]). "Use template" hands the definition to
+/// [onUseTemplate], which instantiates + saves a draft project and
+/// opens it in the editor. No sample media is bundled — slots are
+/// user-filled placeholders, and the screen says so.
+class TemplatesScreen extends StatefulWidget {
+  const TemplatesScreen({
+    super.key,
+    required this.onUseTemplate,
+    this.loader = loadStarterTemplates,
+  });
+
+  /// Called with the chosen template definition.
+  final void Function(assets.TemplateDef template) onUseTemplate;
+
+  /// Injectable for tests; defaults to the bundled starter pack.
+  final Future<List<assets.TemplateDef>> Function() loader;
+
+  @override
+  State<TemplatesScreen> createState() => _TemplatesScreenState();
+}
+
+class _TemplatesScreenState extends State<TemplatesScreen> {
+  late Future<List<assets.TemplateDef>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = widget.loader();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final layout = TcBreakpoints.of(context);
+    return Scaffold(
+      key: const Key('templates-screen'),
+      appBar: AppBar(title: const Text('Templates')),
+      body: FutureBuilder<List<assets.TemplateDef>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return _TemplatesError(
+              error: '${snapshot.error}',
+              onRetry: () => setState(() => _future = widget.loader()),
+            );
+          }
+          final templates = snapshot.data ?? const [];
+          if (templates.isEmpty) {
+            return const Center(
+              child: Text(
+                'No templates in the bundled starter pack.',
+                style: TcType.bodySecondary,
+              ),
+            );
+          }
+          return ListView(
+            padding: EdgeInsets.all(layout.pagePadding),
+            children: [
+              const Text(
+                'Own starter pack — generated in-house, no third-party '
+                'templates. Slots are placeholders for your own media.',
+                style: TcType.bodySecondary,
+              ),
+              const SizedBox(height: TcSpacing.md),
+              GridView.builder(
+                key: const Key('templates-grid'),
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: layout.gridColumns,
+                  crossAxisSpacing: TcSpacing.md,
+                  mainAxisSpacing: TcSpacing.md,
+                  childAspectRatio: 0.8,
+                ),
+                itemCount: templates.length,
+                itemBuilder: (context, i) => _TemplateCard(
+                  template: templates[i],
+                  onUse: () => widget.onUseTemplate(templates[i]),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TemplateCard extends StatelessWidget {
+  const _TemplateCard({required this.template, required this.onUse});
+
+  final assets.TemplateDef template;
+  final VoidCallback onUse;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      key: Key('template-${template.id}'),
+      child: Padding(
+        padding: const EdgeInsets.all(TcSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: template.aspectRatio.clamp(0.4, 2.5),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: TcColors.carbon600,
+                      borderRadius: BorderRadius.circular(TcRadius.md),
+                      border: Border.all(color: TcColors.matteLemonDim),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(template.canvas, style: TcType.label),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: TcSpacing.sm),
+            Text(
+              template.name,
+              style: TcType.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            Text(
+              '${template.slots.length} slots · '
+              '${template.totalDurationSeconds.toStringAsFixed(1)}s · '
+              'filter ${template.filterId}',
+              style: TcType.caption,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (template.textSlots.isNotEmpty)
+              Text(
+                'Text: ${template.textSlots.join(', ')}',
+                style: TcType.caption,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            const SizedBox(height: TcSpacing.sm),
+            FilledButton(
+              key: Key('use-template-${template.id}'),
+              onPressed: onUse,
+              child: const Text('Use template'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TemplatesError extends StatelessWidget {
+  const _TemplatesError({required this.error, required this.onRetry});
+
+  final String error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(TcSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, color: TcColors.matteLemon),
+            const SizedBox(height: TcSpacing.sm),
+            Text(
+              'Starter templates failed to load: $error',
+              style: TcType.bodySecondary,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: TcSpacing.md),
+            FilledButton(onPressed: onRetry, child: const Text('Retry')),
+          ],
+        ),
+      ),
+    );
+  }
+}

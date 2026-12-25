@@ -1,0 +1,13 @@
+{
+  "id": "golden-hour",
+  "kind": "filter",
+  "name": "Golden Hour",
+  "params": {
+    "redShift": 0.18,
+    "greenShift": 0.07,
+    "blueShift": -0.2,
+    "hueDegrees": -8,
+    "saturation": 1.18,
+    "gamma": 1.0
+  }
+}
