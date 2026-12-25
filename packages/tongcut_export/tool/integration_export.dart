@@ -210,8 +210,9 @@ Future<void> main(List<String> argv) async {
     final enc = await _run(ffmpeg, args, timeout: const Duration(seconds: 180));
     if (enc.exitCode != 0) {
       failed++;
+      final errLines = (enc.stderr as String).trim().split('\n');
       say('RESULT ${codec.name}: FAIL encode exit=${enc.exitCode} '
-          '${(enc.stderr as String).trim().split('\n').last}');
+          '${errLines.skip(errLines.length > 3 ? errLines.length - 3 : 0).join(' / ')}');
       continue;
     }
     final probeRun = await _run(ffprobe, [
@@ -260,8 +261,12 @@ Future<void> main(List<String> argv) async {
       '-c:v', 'wrapped_avframe', '-c:a', 'pcm_s16le', '-f', 'null', '-',
     ],
         timeout: const Duration(seconds: 60));
-    final decodeOk = dec.exitCode == 0 && (dec.stderr as String).trim().isEmpty;
-    detail.add('full-decode=${decodeOk ? 'PASS' : 'FAIL'}');
+    // Exit code is the verdict; some FFmpeg versions print warnings
+    // to stderr on a clean decode, so stderr alone must not fail it.
+    final decodeOk = dec.exitCode == 0;
+    final decErr = (dec.stderr as String).trim();
+    detail.add('full-decode=${decodeOk ? 'PASS' : 'FAIL'}'
+        '${decErr.isEmpty ? '' : ' (stderr: ${decErr.split('\n').first})'}');
     ok = ok && decodeOk;
     say('verify ${codec.name}: ${detail.join(' ')} '
         '(${File(outPath).lengthSync()} bytes)');

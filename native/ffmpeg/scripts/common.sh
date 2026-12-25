@@ -151,7 +151,7 @@ tc_assert_components() {
     esac
   done
   for cfg in ${TC_EXPECT_CONFIG:-}; do expect+=("$cfg"); done
-  for cfg in "${expect[@]}"; do
+  for cfg in ${expect[@]+"${expect[@]}"}; do
     if ! grep -qs "^$cfg=yes" "$build/ffbuild/config.mak"; then
       echo "FAIL: expected component $cfg not enabled after configure" >&2
       fail=1
@@ -172,7 +172,7 @@ tc_configure_and_build() {
   tc_dep_flags
   tc_common_flags
   local -a cmd=("$src/configure"
-    "${TC_COMMON_FLAGS[@]}" "${TC_DEP_FLAGS[@]}" "$@"
+    "${TC_COMMON_FLAGS[@]}" ${TC_DEP_FLAGS[@]+"${TC_DEP_FLAGS[@]}"} "$@"
     --prefix="$prefix")
   # Escape hatch for deps-prefix include/lib paths (e.g. distro -dev
   # packages extracted to a prefix, or vcpkg on Windows).
