@@ -48,6 +48,13 @@ for dep in $DEPS; do
       make -C "$SRC" install PREFIX="$PREFIX"
       ;;
     libvpl)
+      # MinGW fix (J3): upstream guard `#if _MSC_VER < 1400` is true
+      # when _MSC_VER is undefined, defining a wcscpy_s macro that
+      # clashes with mingw stralign.h. Narrow it to real MSVC.
+      if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]]; then
+        sed -i 's/^#if _MSC_VER < 1400/#if defined(_MSC_VER) \&\& _MSC_VER < 1400/' \
+          "$SRC/libvpl/src/windows/mfx_dispatcher_defs.h"
+      fi
       cmake -S "$SRC" -B "$SRC/build" -G "$GEN" \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
         -DBUILD_SHARED_LIBS=ON -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF \
