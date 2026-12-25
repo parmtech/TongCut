@@ -73,20 +73,20 @@ final class IosFFmpegTests: XCTestCase {
     XCTAssertFalse(text.contains("libx265"), "GPL encoder in LGPL build")
   }
 
-  func testGenerateProbeFrameExportAndPhotosSave() throws {
-    try requireFramework()
+  private func makeTempDir() throws -> URL {
     let dir = FileManager.default.temporaryDirectory
       .appendingPathComponent("tongcut-k1-\(UUID().uuidString)")
     try FileManager.default.createDirectory(
       at: dir, withIntermediateDirectories: true
     )
-    defer { try? FileManager.default.removeItem(at: dir) }
+    return dir
+  }
 
-    FileHandle.standardError.write(Data("TongCutK1 stage generate\n".utf8))
-    // Generate a synthetic clip with VideoToolbox H.264 + AAC,
-    // exactly like the Dart gateway's sample clip.
+  /// Generates a synthetic clip with VideoToolbox H.264 + AAC,
+  /// exactly like the Dart gateway's sample clip.
+  private func generateSample(in dir: URL) throws -> String {
     let sample = dir.appendingPathComponent("sample.mp4").path
-    var result = try runFfmpeg([
+    let result = try runFfmpeg([
       "-y", "-v", "error",
       "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=2",
       "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
@@ -95,10 +95,23 @@ final class IosFFmpegTests: XCTestCase {
     ])
     XCTAssertEqual(result.exitCode, 0, result.stderr)
     XCTAssertTrue(FileManager.default.fileExists(atPath: sample))
+    return sample
+  }
 
-    FileHandle.standardError.write(Data("TongCutK1 stage probe\n".utf8))
+  func testGenerateSampleWithVideoToolbox() throws {
+    try requireFramework()
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    _ = try generateSample(in: dir)
+  }
+
+  func testProbeAndFrameExtract() throws {
+    try requireFramework()
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let sample = try generateSample(in: dir)
     // Probe it back with the in-process ffprobe.
-    result = try runFfmpeg(
+    var result = try runFfmpeg(
       [
         "-v", "error", "-show_format", "-show_streams", "-of", "json",
         sample,
@@ -109,7 +122,6 @@ final class IosFFmpegTests: XCTestCase {
     XCTAssertTrue(json.contains("\"codec_name\": \"h264\""), json)
     XCTAssertTrue(json.contains("\"codec_name\": \"aac\""), json)
 
-    FileHandle.standardError.write(Data("TongCutK1 stage frame\n".utf8))
     // Extract one preview frame as PNG bytes on stdout.
     result = try runFfmpeg([
       "-v", "error", "-ss", "0.500", "-i", sample,
@@ -122,7 +134,13 @@ final class IosFFmpegTests: XCTestCase {
       "frame extract did not return PNG bytes"
     )
 
-    FileHandle.standardError.write(Data("TongCutK1 stage export\n".utf8))
+  }
+
+  func testExportProgressAndReuse() throws {
+    try requireFramework()
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let sample = try generateSample(in: dir)
     // Export transcode with progress, like a timeline export.
     let exported = dir.appendingPathComponent("export.mp4").path
     let progressExpectation = expectation(description: "export progress")
@@ -156,13 +174,17 @@ final class IosFFmpegTests: XCTestCase {
       .attributesOfItem(atPath: exported)[.size] as? Int ?? 0
     XCTAssertGreaterThan(size, 1024)
 
-    FileHandle.standardError.write(Data("TongCutK1 stage reuse\n".utf8))
     // A second run after the export proves in-process reuse (the
     // front-end global state resets between runs).
-    result = try runFfmpeg(["-hide_banner", "-encoders"])
-    XCTAssertEqual(result.exitCode, 0, result.stderr)
+    let reuse = try runFfmpeg(["-hide_banner", "-encoders"])
+    XCTAssertEqual(reuse.exitCode, 0, reuse.stderr)
+  }
 
-    FileHandle.standardError.write(Data("TongCutK1 stage photos\n".utf8))
+  func testPhotosSave() throws {
+    try requireFramework()
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let exported = try generateSample(in: dir)
     // Save the export to Photos through the bridge's own code
     // path. CI pre-grants photos-add on the simulator
     // (simctl privacy grant); without authorization this fails
