@@ -219,8 +219,11 @@ jobs:
           mkdir -p ci-logs; set +e
           export PKG_CONFIG_PATH="$PWD/third_party/deps/windows/lib/pkgconfig:/ucrt64/lib/pkgconfig"
           for pc in ffnvcodec kvazaar vpl opus vpx SvtAv1Enc; do
-            echo "pkg-config $pc: $(pkg-config --modversion $pc 2>&1)"
+            echo "::notice::pkg-config $pc: $(pkg-config --modversion $pc 2>&1) cflags=$(pkg-config --cflags $pc 2>&1)"
           done
+          echo "::notice::PKG_CONFIG_PATH=$PKG_CONFIG_PATH pc_path=$(pkg-config --variable=pc_path pkg-config 2>&1)"
+          ls -la "$PWD/third_party/deps/windows/lib/pkgconfig/" || true
+          cat "$PWD/third_party/deps/windows/lib/pkgconfig/ffnvcodec.pc" || true
           native/ffmpeg/scripts/build-windows.sh --with-programs \
             --deps-prefix "$PWD/third_party/deps/windows" \
             --prefix "$PWD/third_party/prefix/windows-x64" \
