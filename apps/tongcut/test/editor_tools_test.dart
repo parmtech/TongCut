@@ -543,12 +543,14 @@ void main() {
         find.byKey(const Key('text-field')),
         'Sheet Title',
       );
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('text-add')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('text-add')));
       await tester.pumpAndSettle();
       final clips = controller.clipsOfType(core.TrackType.text);
-      expect(clips, hasLength(1));
+      expect(clips, hasLength(1), reason: 'TEXTSHEET');
       expect(clips.single.text, 'Sheet Title');
       expect(
         find.byKey(Key('preview-overlay-${clips.single.id}')),
@@ -573,7 +575,7 @@ void main() {
       await tester.tap(find.byKey(const Key('caption-add')));
       await tester.pumpAndSettle();
       final clips = controller.clipsOfType(core.TrackType.caption);
-      expect(clips, hasLength(1));
+      expect(clips, hasLength(1), reason: 'CAPTIONSHEET');
       expect(clips.single.text, 'Hello captions');
       expect(
         find.byKey(Key('preview-overlay-${clips.single.id}')),
@@ -589,7 +591,7 @@ void main() {
       await tester.tap(find.byKey(const Key('sticker-wow')));
       await tester.pumpAndSettle();
       final clips = controller.clipsOfType(core.TrackType.sticker);
-      expect(clips, hasLength(1));
+      expect(clips, hasLength(1), reason: 'STICKERSHEET');
       expect(clips.single.text, 'WOW!');
       expect(clips.single.properties['fontId'], 'bebas-neue');
     });
