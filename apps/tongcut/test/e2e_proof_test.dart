@@ -108,7 +108,12 @@ class _Frame {
   }
 }
 
-Future<_Frame> _frameAt(String path, double atSeconds) async {
+Future<_Frame> _frameAt(
+  String path,
+  double atSeconds, {
+  int width = 1280,
+  int height = 720,
+}) async {
   // PNG via image2 + dart:ui decode: the pinned LGPL FFmpeg has
   // no rawvideo muxer (same constraint as compositing_test.dart).
   final result = await Process.run(_ffmpeg, [
@@ -131,12 +136,12 @@ Future<_Frame> _frameAt(String path, double atSeconds) async {
     Uint8List.fromList(result.stdout as List<int>),
   );
   final frame = await codec.getNextFrame();
-  // Export tier is p720 on a 16:9 canvas: 1280x720 (asserted via
-  // ffprobe before any frame is read).
-  expect(frame.image.width, 1280);
-  expect(frame.image.height, 720);
+  // Default export tier is p720 on a 16:9 canvas: 1280x720
+  // (asserted via ffprobe before any frame is read).
+  expect(frame.image.width, width);
+  expect(frame.image.height, height);
   final data = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
-  return _Frame(data!.buffer.asUint8List(), 1280, 720);
+  return _Frame(data!.buffer.asUint8List(), width, height);
 }
 
 /// Decoded mono PCM (s16le, 48 kHz) of the exported audio.
@@ -638,7 +643,7 @@ void main() {
       final project = core.Project(
         id: 'scalekf',
         name: 'Scale keyframe proof',
-        canvas: core.CanvasSettings(width: 1280, height: 720),
+        canvas: core.CanvasSettings(width: 768, height: 432),
         fps: 30,
         timeline: core.Timeline(
           tracks: [
@@ -662,12 +667,12 @@ void main() {
         project: project,
         bin: bin,
         preset: ExportPreset(
-          id: 'scalekf-720p',
-          label: '1280x720',
+          id: 'scalekf-432p',
+          label: '768x432',
           size: PlatformSize.landscape169,
           fps: 30,
-          widthOverride: 1280,
-          heightOverride: 720,
+          widthOverride: 768,
+          heightOverride: 432,
         ),
         tempOutputPath: outPath,
         videoEncoder: await gateway.pickH264Encoder(),
@@ -681,14 +686,14 @@ void main() {
       final run = await Process.run(_ffmpeg, plan.args);
       expect(run.exitCode, 0, reason: 'export: ${run.stderr}');
 
-      final early = await _frameAt(outPath, 0.2);
+      final early = await _frameAt(outPath, 0.2, width: 768, height: 432);
       final earlyCorner = early.meanRect(0.0, 0.0, 0.08, 0.08);
       expect(
         earlyCorner[0],
         greaterThan(100),
         reason: 'scale ~1: overlay red reaches corner, $earlyCorner',
       );
-      final late = await _frameAt(outPath, 2.8);
+      final late = await _frameAt(outPath, 2.8, width: 768, height: 432);
       final lateCorner = late.meanRect(0.0, 0.0, 0.08, 0.08);
       expect(
         lateCorner.reduce(math.max),
