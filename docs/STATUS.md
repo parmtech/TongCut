@@ -52,6 +52,8 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | M2 mobile drafts + photo export | #94 | Mobile drafts in app-support via the native_media channel (Android filesDir/drafts, iOS Library/Application Support/drafts), no temp fallback on mobile (resolution failure = honest error + retry; DraftStore.defaultRoot throws on mobile); photo export renders the session to PNG (crop/rotate/flip/shared filter colour matrix/text overlays, temp+rename, 4096px cap) and publishes to gallery (Android Pictures/TongCut, iOS Photos image asset; desktop <drafts>/exports), beauty/sticker/gamma-hue warnings surfaced. Local on the M2 branch: flutter analyze clean, flutter test 124/124 (18 new M2); Kotlin/XCTest additions CI-only. Hand-merged onto main `7148c22e` at head `46ac4a8d`: CI 12/12 success on that exact head, local flutter 135 pass / 0 fail / 15 skip (the 15 opt-in design-screenshot captures skipped without their env var); merged as main `55974f38`. Real device NOT RUN; detail docs/M2_MOBILE_DRAFTS_PHOTO_EXPORT.md |
 | M3 design screenshots from code + STATUS refresh | #93 | Opt-in capture harness `apps/tongcut/test/design_screenshots_test.dart` (skipped unless `TONGCUT_SCREENSHOT_DIR` is set, so CI never pixel-compares across hosts): 15 headless renders of the real screens — home/editor/templates/beauty at phone 390x844 and desktop 1440x900, Filters/Audio/Text/Stickers/Effects/Captions tool sheets at phone, Text sheet at desktop. Editor shot is the honest empty state; tool/beauty sheets sit over a synthetic selected clip; beauty preview is the panel's labelled synthetic CPU face; templates are the real bundled K4 pack; home shows an empty draft store. Harness loads the app's declared fonts and points theme text at bundled Noto Sans (platform font unavailable headless). Local: capture run 15/15, `flutter analyze` clean, full `flutter test` 106 pass / 0 fail / 15 skip (the 15 screenshot captures skipped without the env var). Headless renders are not device screenshots and prove no device behaviour. Observed in the renders, not fixed here: selected-chip labels are light-grey on Matte Lemon (low contrast), and template cards wrap the `9:16` canvas label at phone width |
 
+| Decoder-texture preview frame source | this PR | Dart frame-source abstraction + selection (`lib/preview/frame_source.dart`): Android decoder texture (MediaPlayer/MediaCodec → SurfaceProducer, `DecoderTextureBridge.kt`) used **only** for visually-identity graphs, because Flutter fragment shaders cannot sample an external texture — effected graphs fall back to the FFmpeg-still shader path with the reason labelled in the editor stage, never the raw clip; decoder failure falls back with reason; transition windows take the still path. iOS/macOS AVPlayerItemVideoOutput/Metal and desktop decoder texture NOT implemented (honest labelled fallback). Host tests prove selection/fallback/channel/controller wiring with a fake session; Android native side is compile/CI evidence only — real-device decoder-texture playback/seek/rotation NOT RUN; detail docs/DECODER_TEXTURE_PREVIEW.md |
+
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 Main now: `55974f38` (merge of PR #94 M2, 2026-12-26; M1 #92 and
 M3 #93 merged before it). The M2 hand-merge head `46ac4a8d` was
@@ -129,8 +131,13 @@ docs/RELEASE_CHECKLIST.md.
    device NOT RUN). iOS: K1 bundles FFmpeg in-process +
    PHPicker/Files import + Photos save, simulator-proven in CI;
    real iPhone/iPad NOT RUN, picker UI not automated.
-3. Real GPU/device preview frame vs export parity; decoder-texture
-   frame source. Headless compile ≠ device GPU proof.
+3. Real GPU/device preview frame vs export parity. Decoder-texture
+   frame source: Android identity-graph implementation landed
+   (compile/CI + host selection tests only; device playback/seek
+   NOT RUN), effected graphs still take the FFmpeg-still shader
+   path because Flutter shaders cannot sample external textures,
+   and iOS/macOS/desktop decoder texture is not implemented.
+   Headless compile ≠ device GPU proof — docs/DECODER_TEXTURE_PREVIEW.md.
 4. Native FFmpeg device proof: Android arm64 bundled in-app (J2,
    emulator x86_64 proof), iOS device-arm64 bundled in-app (K1,
    simulator execution proof, unsigned device packaging only),

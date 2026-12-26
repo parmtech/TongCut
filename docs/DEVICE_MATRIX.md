@@ -27,6 +27,7 @@ test that did not happen.
 | Preview-audio native players (Android MediaPlayer, iOS/macOS AVAudioPlayer) | GitHub CI compile + local host mix tests (M1, PR #92) | Compile/host evidence only; device playback **NOT RUN** |
 | Mobile drafts directory + photo export | Local flutter 135 pass / 0 fail / 15 skip + CI 12/12 on exact head `46ac4a8d` (M2, PR #94, main `55974f38`) | Host/CI evidence only; real-device drafts/photo publish **NOT RUN** |
 | Design screenshots from code | Local headless capture harness (M3, PR #93) | 15 headless renders of real screens; not device screenshots, no device behaviour proven |
+| Android decoder-texture preview (MediaPlayer → SurfaceProducer, identity graphs only) | Host selection/fallback tests + CI compile (decoder-texture slice) | Compile/host evidence only; real-device playback/seek/rotation **NOT RUN** — docs/DECODER_TEXTURE_PREVIEW.md |
 
 ## Real-device matrix — all NOT RUN until recorded
 
