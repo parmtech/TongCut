@@ -342,16 +342,33 @@ class _TemplateCard extends StatelessWidget {
           children: [
             Expanded(
               child: Center(
-                child: AspectRatio(
-                  aspectRatio: template.aspectRatio.clamp(0.4, 2.5),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: TcColors.carbon600,
-                      borderRadius: BorderRadius.circular(TcRadius.md),
-                      border: Border.all(color: TcColors.matteLemonDim),
+                // Fixed preview height so portrait (9:16) boxes are
+                // wide enough for their label at readable size.
+                child: SizedBox(
+                  height: 128,
+                  child: AspectRatio(
+                    aspectRatio: template.aspectRatio.clamp(0.4, 2.5),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: TcColors.carbon600,
+                        borderRadius: BorderRadius.circular(TcRadius.md),
+                        border: Border.all(color: TcColors.matteLemonDim),
+                      ),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.all(TcSpacing.xs),
+                      // Canvas label (e.g. 9:16) must never wrap inside
+                      // the narrow portrait box: single line, scaled
+                      // down to fit instead of breaking as 9:1/6.
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          template.canvas,
+                          style: TcType.label,
+                          maxLines: 1,
+                          softWrap: false,
+                        ),
+                      ),
                     ),
-                    alignment: Alignment.center,
-                    child: Text(template.canvas, style: TcType.label),
                   ),
                 ),
               ),
