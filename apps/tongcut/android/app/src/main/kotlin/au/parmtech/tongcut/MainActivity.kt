@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -39,6 +40,11 @@ import java.util.concurrent.Executors
  * (decoder-texture slice, DecoderTextureBridge.kt): MediaPlayer
  * hardware decode into a SurfaceProducer texture for identity-graph
  * preview; selection/fallback in lib/preview/frame_source.dart.
+ *
+ * Method channel `au.parmtech.tongcut/share` (share/loop slice,
+ * contract in lib/share/share_sheet.dart): shareFile {path,
+ * mimeType, subject, text} presents the ACTION_SEND chooser with
+ * a FileProvider content URI for a finished export/template file.
  *
  * Method channel `au.parmtech.tongcut/voice_recorder` (N4e,
  * contract in lib/editor/voice_recorder.dart): start/stop/cancel
@@ -249,9 +255,75 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        registerShareSheet(flutterEngine)
         registerPreviewAudio(flutterEngine)
         registerVoiceRecorder(flutterEngine)
         decoderTextureBridge.register(flutterEngine)
+    }
+
+    // Share sheet: ACTION_SEND chooser for one finished file.
+    // The file is exposed only as a FileProvider content URI with
+    // a temporary read grant to the app the user picks; the result
+    // is true once the chooser is presented (the user may cancel —
+    // that is not claimed as a completed share).
+    private fun registerShareSheet(flutterEngine: FlutterEngine) {
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            SHARE_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "shareFile" -> {
+                    val path = call.argument<String>("path")
+                    val mimeType = call.argument<String>("mimeType")
+                        ?: "application/octet-stream"
+                    val subject = call.argument<String>("subject")
+                    val text = call.argument<String>("text")
+                    if (path.isNullOrEmpty()) {
+                        result.error("share", "No file path given", null)
+                    } else {
+                        try {
+                            val file = File(path)
+                            if (!file.exists() || file.length() == 0L) {
+                                result.error(
+                                    "share",
+                                    "File does not exist or is empty: $path",
+                                    null,
+                                )
+                            } else {
+                                val uri = FileProvider.getUriForFile(
+                                    this,
+                                    "$packageName.fileprovider",
+                                    file,
+                                )
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = mimeType
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    if (!subject.isNullOrEmpty()) {
+                                        putExtra(Intent.EXTRA_SUBJECT, subject)
+                                    }
+                                    if (!text.isNullOrEmpty()) {
+                                        putExtra(Intent.EXTRA_TEXT, text)
+                                    }
+                                    addFlags(
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                                    )
+                                }
+                                startActivity(
+                                    Intent.createChooser(
+                                        send,
+                                        subject ?: "Share",
+                                    ),
+                                )
+                                result.success(true)
+                            }
+                        } catch (e: Exception) {
+                            result.error("share", e.message, null)
+                        }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     // N4e voiceover: start/stop/cancel microphone capture.
@@ -412,5 +484,6 @@ class MainActivity : FlutterActivity() {
         const val VOICE_RECORDER_CHANNEL =
             "au.parmtech.tongcut/voice_recorder"
         const val REQUEST_RECORD_AUDIO = 4103
+        const val SHARE_CHANNEL = "au.parmtech.tongcut/share"
     }
 }

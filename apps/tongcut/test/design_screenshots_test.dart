@@ -714,7 +714,62 @@ void main() {
     await waitFor(tester, find.text('River Calm'));
     expect(find.text('Own music library'), findsOneWidget);
     expect(find.text('Festival Pulse'), findsOneWidget);
+    // Share/loop slice: auto-loop + beat-trim options on the sheet.
+    expect(find.byKey(const Key('music-loop-toggle')), findsOneWidget);
+    expect(find.byKey(const Key('music-beat-trim-toggle')), findsOneWidget);
     await capture(tester, 'tongcut-audio-music-phone-from-code', 3.0);
+  }, skip: skip != null);
+
+  // Share/loop slice: selected music clip loop/beat-trim controls.
+  testWidgets('audio music loop controls phone', (tester) async {
+    final base = syntheticProject();
+    final project = base.copyWith(
+      timeline: base.timeline.addClip(
+        'track-audio',
+        core.Clip(
+          id: 'music1',
+          start: Duration.zero,
+          duration: const Duration(seconds: 4),
+          mediaId: 'music-media',
+          label: 'Festival Pulse',
+          properties: const {
+            'audioRole': 'music',
+            'musicBpm': 124,
+            'bundledMusicId': 'music-festival-pulse',
+          },
+        ),
+      ),
+    );
+    final controller = EditorController(project: project);
+    addTearDown(controller.dispose);
+    controller.selectClip('music1');
+    await pump(
+      tester,
+      phone,
+      Scaffold(
+        body: Builder(
+          builder: (context) => FilledButton(
+            onPressed: () => showAudioSheet(
+              context,
+              controller,
+              musicLoader: () async => musicTracks,
+            ),
+            child: const Text('open audio'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open audio'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('audio-loop-to-end')),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('audio-loop-to-end')), findsOneWidget);
+    expect(find.byKey(const Key('audio-beat-trim')), findsOneWidget);
+    await capture(tester, 'tongcut-audio-music-loop-phone-from-code', 3.0);
   }, skip: skip != null);
 
   for (final (name, size, ratio) in [
@@ -737,6 +792,7 @@ void main() {
           userTemplates: [template],
           onUseUserTemplate: (_) {},
           onExportUserTemplate: (_) async => '',
+          onShareUserTemplate: (_) async => '',
           onDeleteUserTemplate: (_) {},
           onImportUserTemplate: (_) async => ('', [template]),
         ),

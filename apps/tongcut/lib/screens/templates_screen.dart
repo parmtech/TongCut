@@ -22,6 +22,7 @@ class TemplatesScreen extends StatefulWidget {
     this.userTemplates = const [],
     this.onUseUserTemplate,
     this.onExportUserTemplate,
+    this.onShareUserTemplate,
     this.onDeleteUserTemplate,
     this.onImportUserTemplate,
   });
@@ -38,6 +39,11 @@ class TemplatesScreen extends StatefulWidget {
 
   /// Exports a shareable template file; returns a status message.
   final Future<String> Function(UserTemplate template)? onExportUserTemplate;
+
+  /// Exports the template file and shares it through the platform
+  /// share sheet (honest folder fallback on Windows/Linux);
+  /// returns a status message stating what happened.
+  final Future<String> Function(UserTemplate template)? onShareUserTemplate;
   final void Function(UserTemplate template)? onDeleteUserTemplate;
 
   /// Imports a shared template file by path; returns a status
@@ -199,6 +205,20 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                             onPressed: () async {
                               final message =
                                   await widget.onExportUserTemplate!(template);
+                              if (mounted) {
+                                setState(() => _userNotice = message);
+                              }
+                            },
+                          ),
+                        if (widget.onShareUserTemplate != null)
+                          FilledButton.icon(
+                            key: Key('share-user-template-${template.id}'),
+                            icon: const Icon(Icons.share_outlined, size: 18),
+                            label: const Text('Share'),
+                            onPressed: () async {
+                              final message = await widget.onShareUserTemplate!(
+                                template,
+                              );
                               if (mounted) {
                                 setState(() => _userNotice = message);
                               }

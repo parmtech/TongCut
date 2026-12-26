@@ -14,6 +14,7 @@ import '../home/template_catalog.dart';
 import '../home/user_template.dart';
 import '../l10n/app_locale.dart';
 import '../settings/app_settings.dart';
+import '../share/share_sheet.dart';
 import 'editor_screen.dart';
 import 'photo_screen.dart';
 import 'settings_screen.dart';
@@ -36,7 +37,13 @@ import 'templates_screen.dart';
 /// temp fallback on mobile; if resolution fails, no draft is
 /// written anywhere until it succeeds.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.store, this.storeLoader, this.clock});
+  const HomeScreen({
+    super.key,
+    this.store,
+    this.storeLoader,
+    this.clock,
+    this.shareService,
+  });
 
   /// Injectable for tests; defaults to [openDefaultDraftStore]
   /// (app-support drafts on mobile, desktop rules otherwise).
@@ -48,6 +55,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Injectable clock for tests.
   final DateTime Function()? clock;
+
+  /// Share-sheet service for template files; injected in tests.
+  final ShareService? shareService;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -250,6 +260,18 @@ class _HomeScreenState extends State<HomeScreen> {
     await _openProject(project);
   }
 
+  /// Writes [template] as a shareable `.tongcut-template.json`
+  /// file in the home directory (sanitised snapshot: no media, no
+  /// device paths — see user_template.dart).
+  File _exportTemplateFile(UserTemplate template) {
+    final home = Platform.environment['HOME'] ?? _store.root.parent.path;
+    final safeName = template.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '-');
+    return _store.exportUserTemplateFile(
+      template,
+      '$home/$safeName${UserTemplate.fileExtension}',
+    );
+  }
+
   void _openTemplates() {
     if (_storeOrNull == null) return;
     Navigator.of(context).push(
@@ -260,20 +282,27 @@ class _HomeScreenState extends State<HomeScreen> {
           onUseUserTemplate: _useUserTemplate,
           onExportUserTemplate: (template) async {
             try {
-              final home =
-                  Platform.environment['HOME'] ?? _store.root.parent.path;
-              final safeName = template.name.replaceAll(
-                RegExp(r'[^A-Za-z0-9._-]+'),
-                '-',
-              );
-              final file = _store.exportUserTemplateFile(
-                template,
-                '$home/$safeName${UserTemplate.fileExtension}',
-              );
+              final file = _exportTemplateFile(template);
               return 'Template file exported to ${file.path} — share '
                   'that file; it contains no media or device paths.';
             } catch (e) {
               return 'Template export failed: $e';
+            }
+          },
+          onShareUserTemplate: (template) async {
+            try {
+              final file = _exportTemplateFile(template);
+              final service = widget.shareService ?? PlatformShareService();
+              final result = await service.shareFile(
+                file.path,
+                subject: 'TongCut template: ${template.name}',
+                text:
+                    'A TongCut template (no media inside — import '
+                    'it in TongCut Templates).',
+              );
+              return result.message;
+            } catch (e) {
+              return 'Template share failed: $e';
             }
           },
           onDeleteUserTemplate: (template) {

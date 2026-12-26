@@ -338,6 +338,9 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
   String? _previewingMusicId;
   String? _musicError;
   bool _musicBusy = false;
+  bool _loopMusicToEnd = true;
+  bool _beatTrimMusic = false;
+  double? _bpmDraft;
 
   Future<InstalledMusic> _installMusic(BundledMusicTrack track) async {
     final installer = widget.musicInstaller;
@@ -385,7 +388,12 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
       await _musicPlayer.stop();
       if (!mounted) return;
       setState(() => _previewingMusicId = null);
-      controller.addBundledMusic(track, installed.path);
+      controller.addBundledMusic(
+        track,
+        installed.path,
+        loopToTimelineEnd: _loopMusicToEnd,
+        beatTrim: _beatTrimMusic,
+      );
     } catch (e) {
       if (mounted) setState(() => _musicError = 'Could not add music: $e');
     } finally {
@@ -464,6 +472,28 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
           'TongCut\'s own generated loops (MIT, licence record in '
           'the asset pack) — no third-party music. Preview a loop, '
           'then add it at the playhead as a music clip.',
+        ),
+        SwitchListTile(
+          key: const Key('music-loop-toggle'),
+          dense: true,
+          title: const Text('Loop to end of timeline'),
+          subtitle: const Text(
+            'Repeat the loop back to back until the timeline '
+            'ends (last repeat trimmed to fit).',
+          ),
+          value: _loopMusicToEnd,
+          onChanged: (v) => setState(() => _loopMusicToEnd = v),
+        ),
+        SwitchListTile(
+          key: const Key('music-beat-trim-toggle'),
+          dense: true,
+          title: const Text('Trim to beat grid'),
+          subtitle: const Text(
+            'Snap the music end to whole beats at the track BPM '
+            '(grid from the clip start; no beat detection).',
+          ),
+          value: _beatTrimMusic,
+          onChanged: (v) => setState(() => _beatTrimMusic = v),
         ),
         FutureBuilder<List<BundledMusicTrack>>(
           future: _musicFuture,
@@ -776,6 +806,56 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
               label: const Text('Reset EQ / noise / voice / ducking'),
             ),
           ),
+          if (track?.type == core.TrackType.audio) ...[
+            const SizedBox(height: TcSpacing.sm),
+            const Text('Music loop & beat trim', style: TcType.title),
+            _Note(
+              controller.musicBpmOf(clip) == null
+                  ? 'No BPM recorded on this clip. Set one to '
+                        'beat-trim (TongCut does not detect beats); '
+                        'looping works without it.'
+                  : 'BPM ${controller.musicBpmOf(clip)!.round()} '
+                        'recorded. Beat grid is anchored at the '
+                        'clip start.',
+            ),
+            _slider(
+              keyName: 'audio-music-bpm',
+              label:
+                  'BPM ${(_bpmDraft ?? controller.musicBpmOf(clip) ?? 120).round()}',
+              value: _bpmDraft ?? controller.musicBpmOf(clip) ?? 120,
+              min: 30,
+              max: 300,
+              divisions: 270,
+              onDraft: (v) => _bpmDraft = v,
+              onCommit: (v) {
+                _bpmDraft = null;
+                controller.setSelectedMusicBpm(v.roundToDouble());
+              },
+            ),
+            Wrap(
+              spacing: TcSpacing.xs,
+              runSpacing: TcSpacing.xs,
+              children: [
+                FilledButton.icon(
+                  key: const Key('audio-loop-to-end'),
+                  onPressed: () => controller.loopSelectedMusicToTimelineEnd(
+                    beatTrim: _beatTrimMusic,
+                  ),
+                  icon: const Icon(Icons.repeat, size: 18),
+                  label: const Text('Loop to end of timeline'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('audio-beat-trim'),
+                  onPressed: controller.musicBpmOf(clip) == null
+                      ? null
+                      : controller.beatTrimSelectedMusic,
+                  icon: const Icon(Icons.music_note_outlined, size: 18),
+                  label: const Text('Trim to beat grid'),
+                ),
+              ],
+            ),
+            const SizedBox(height: TcSpacing.sm),
+          ],
           if (track != null) ...[
             SwitchListTile(
               key: const Key('audio-track-mute'),
