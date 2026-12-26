@@ -585,10 +585,15 @@ class DeshakeSettings {
   /// null = whole frame.
   final ({int x, int y, int w, int h})? searchRect;
 
-  /// Light handheld shake, faster.
+  /// Light handheld shake, faster. Search radii must be
+  /// multiples of 16 — FFmpeg's deshake rejects other values at
+  /// filter init ("rx must be a multiple of 16", measured on
+  /// FFmpeg 9.1), so light differs by search strategy/block size,
+  /// not radius.
   static const DeshakeSettings light = DeshakeSettings(
-    searchRadiusX: 8,
-    searchRadiusY: 8,
+    searchRadiusX: 16,
+    searchRadiusY: 16,
+    blockSize: 16,
     exhaustiveSearch: false,
   );
 
@@ -605,6 +610,13 @@ class DeshakeSettings {
     }
     if (searchRadiusY < 0 || searchRadiusY > 64) {
       throw ArgumentError.value(searchRadiusY, 'searchRadiusY', '0..64');
+    }
+    if (searchRadiusX % 16 != 0 || searchRadiusY % 16 != 0) {
+      throw ArgumentError(
+        'deshake search radii must be multiples of 16 '
+        '(FFmpeg filter init rejects others), got '
+        'rx=$searchRadiusX ry=$searchRadiusY',
+      );
     }
     if (blockSize < 4 || blockSize > 128) {
       throw ArgumentError.value(blockSize, 'blockSize', '4..128');
@@ -644,6 +656,81 @@ class DeshakeSettings {
     }
     return 'deshake=${parts.join(':')}';
   }
+
+  /// JSON-safe form for the `.tongcut` project format (N4d app
+  /// wiring stores this in clip properties). [searchRect] is not
+  /// persisted: the app UI exposes whole-frame search only, and a
+  /// stored rect would silently change meaning across export sizes.
+  Map<String, Object?> toJson() => {
+        'searchRadiusX': searchRadiusX,
+        'searchRadiusY': searchRadiusY,
+        'edgeFill': edgeFill.name,
+        'blockSize': blockSize,
+        'contrastThreshold': contrastThreshold,
+        'exhaustiveSearch': exhaustiveSearch,
+      };
+
+  /// Parses [toJson] output. Throws [FormatException] on bad input
+  /// (unknown edge fill, wrong types, out-of-range values) so a
+  /// corrupt project fails closed instead of stabilizing wrongly.
+  factory DeshakeSettings.fromJson(Map<String, Object?> json) {
+    int intField(String key, int fallback) {
+      final value = json[key];
+      if (value == null) return fallback;
+      if (value is! int) {
+        throw FormatException('deshake.$key must be an int, got $value');
+      }
+      return value;
+    }
+
+    final edgeName = json['edgeFill'];
+    final edge = EdgeFill.values.where((e) => e.name == edgeName).firstOrNull;
+    if (edgeName != null && edge == null) {
+      throw FormatException('unknown deshake edgeFill "$edgeName"');
+    }
+    final exhaustive = json['exhaustiveSearch'];
+    if (exhaustive != null && exhaustive is! bool) {
+      throw FormatException(
+        'deshake.exhaustiveSearch must be a bool, got $exhaustive',
+      );
+    }
+    final settings = DeshakeSettings(
+      searchRadiusX: intField('searchRadiusX', 16),
+      searchRadiusY: intField('searchRadiusY', 16),
+      edgeFill: edge ?? EdgeFill.mirror,
+      blockSize: intField('blockSize', 8),
+      contrastThreshold: intField('contrastThreshold', 125),
+      exhaustiveSearch: exhaustive as bool? ?? true,
+    );
+    try {
+      settings.validate();
+    } on ArgumentError catch (e) {
+      throw FormatException('invalid deshake settings: ${e.message}');
+    }
+    return settings;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is DeshakeSettings &&
+      other.searchRadiusX == searchRadiusX &&
+      other.searchRadiusY == searchRadiusY &&
+      other.edgeFill == edgeFill &&
+      other.blockSize == blockSize &&
+      other.contrastThreshold == contrastThreshold &&
+      other.exhaustiveSearch == exhaustiveSearch &&
+      other.searchRect == searchRect;
+
+  @override
+  int get hashCode => Object.hash(
+        searchRadiusX,
+        searchRadiusY,
+        edgeFill,
+        blockSize,
+        contrastThreshold,
+        exhaustiveSearch,
+        searchRect,
+      );
 
   /// Honest caveats to surface in UI for the deshake route.
   static const List<String> warnings = [

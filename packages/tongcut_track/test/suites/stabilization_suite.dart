@@ -184,10 +184,43 @@ void stabilizationSuite(Harness h) {
     h.expectThrows<ArgumentError>(
       () => const DeshakeSettings(searchRadiusX: 65).ffmpegFilter(),
     );
+    // Real FFmpeg deshake init rejects radii that are not
+    // multiples of 16 (measured FFmpeg 9.1, N4d wiring).
+    h.expectThrows<ArgumentError>(
+      () => const DeshakeSettings(searchRadiusX: 8).ffmpegFilter(),
+    );
+    h.expectTrue(DeshakeSettings.light.searchRadiusX % 16 == 0);
     h.expectFalse(
       const DeshakeSettings().ffmpegFilter().contains('vidstab'),
     );
     h.expectTrue(DeshakeSettings.warnings.length >= 3);
+  });
+
+  h.test('deshake: JSON round-trip for .tongcut storage (N4d)', () {
+    for (final preset in [
+      DeshakeSettings.light,
+      const DeshakeSettings(),
+      DeshakeSettings.strong,
+    ]) {
+      h.expectEq(DeshakeSettings.fromJson(preset.toJson()), preset);
+      h.expectEq(
+        DeshakeSettings.fromJson(preset.toJson()).ffmpegFilter(),
+        preset.ffmpegFilter(),
+      );
+    }
+    h.expectThrows<FormatException>(
+      () => DeshakeSettings.fromJson({'edgeFill': 'sparkle'}),
+      'edgeFill',
+    );
+    h.expectThrows<FormatException>(
+      () => DeshakeSettings.fromJson({'searchRadiusX': 999}),
+    );
+    h.expectThrows<FormatException>(
+      () => DeshakeSettings.fromJson({'edgeFill': 'cropZoom'}),
+    );
+    h.expectThrows<FormatException>(
+      () => DeshakeSettings.fromJson({'blockSize': 'big'}),
+    );
   });
 
   h.test('ffmpeg expr: piecewise linear + decimation', () {

@@ -2,16 +2,19 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
+import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
 import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_render/tongcut_render.dart';
+import 'package:tongcut_track/tongcut_track.dart' as track;
 
 import 'audio_fx.dart';
 import 'colour_grade.dart';
 import 'font_pack.dart';
 import 'motion_edit.dart';
+import 'track_effects.dart';
 
 /// Turns a [core.Project] timeline into one FFmpeg export command
 /// (I1 integration, J1 multi-track compositing).
@@ -69,7 +72,13 @@ import 'motion_edit.dart';
 /// keyframeTracks/baseValues into a MotionTransformNode in the
 /// shared graph; timeline transitions with motion params join
 /// base clips with xfade/acrossfade and shrink total duration,
-/// with layer timings shifted to export time.
+/// with layer timings shifted to export time, `mask`/`chromaKey`/
+/// `blend`/`pip`/`stabilize`/`opticalFlow` (N4d, see
+/// track_effects.dart: geq alpha masks, chromakey+despill, blend
+/// modes over a padded canvas frame, PiP placement, deshake
+/// stabilization, minterpolate slow motion — all core libavfilter,
+/// LGPL; unreadable effect data or an HSL blend mode refuses the
+/// export honestly, blend/PiP stored on a base clip warns).
 ///
 /// All emitted filters are LGPL-clean (J1): colour compiles to
 /// colorbalance/curves/hue, blur to gblur, denoise to nlmeans —
@@ -113,6 +122,7 @@ class CompositeLayer {
     required this.clipId,
     required this.label,
     required this.kind,
+    this.detail = '',
   });
 
   final core.TrackType trackType;
@@ -122,8 +132,27 @@ class CompositeLayer {
   /// `base`, `overlay`, `text`, `sticker`, `effect` or `audio`.
   final String kind;
 
+  /// N4d track-effect labels active on this layer (mask/chroma/
+  /// blend/pip/stabilize/optical-flow), `+`-joined, empty when
+  /// none. The preview stage shows these so the layers it lists
+  /// carry the same effects export applies (the shader frame does
+  /// not apply them yet — labelled in the Effects sheet).
+  final String detail;
+
   @override
-  String toString() => '$kind:${label.isEmpty ? clipId : label}';
+  String toString() =>
+      '$kind${detail.isEmpty ? '' : '($detail)'}:'
+      '${label.isEmpty ? clipId : label}';
+}
+
+/// N4d effect detail for a preview layer, fail-soft (unreadable
+/// effect data shows as `effects-unreadable`, export refuses).
+String _effectDetail(core.Clip clip) {
+  try {
+    return trackEffectsForClip(clip).describe().join('+');
+  } on Object {
+    return 'effects-unreadable';
+  }
 }
 
 bool _anySolo(core.Project project) =>
@@ -151,6 +180,7 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
         clipId: baseClip.id,
         label: baseClip.label,
         kind: 'base',
+        detail: _effectDetail(baseClip),
       ),
     );
   }
@@ -167,6 +197,7 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
             clipId: clip.id,
             label: clip.label,
             kind: 'overlay',
+            detail: _effectDetail(clip),
           ),
         );
       case core.TrackType.text:
@@ -187,6 +218,7 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
               clipId: clip.id,
               label: clip.label,
               kind: 'overlay',
+              detail: _effectDetail(clip),
             ),
           );
         } else if ((clip.text ?? '').trim().isNotEmpty) {
@@ -306,6 +338,42 @@ String _seconds(Duration d) => formatFilterNumber(d.inMicroseconds / 1e6);
 double _propNum(core.Clip clip, String key, double fallback) {
   final value = clip.properties[key];
   return value is num ? value.toDouble() : fallback;
+}
+
+/// N4d effects on [clip], refusing the export on unreadable data
+/// (same fail-closed rule as colour grades: never encode without
+/// an effect the project asked for).
+ClipTrackEffects _effectsFor(core.Clip clip) {
+  try {
+    return trackEffectsForClip(clip);
+  } on Object catch (e) {
+    throw StateError(
+      'Track effects on clip "${clip.label}" are unreadable ($e). '
+      'Reset them in Effects before exporting.',
+    );
+  }
+}
+
+/// Bare `minterpolate` core for optical-flow slow motion (N4d).
+/// The tongcut_track tail-padding wrapper resets timestamps, which
+/// would break overlay/base segment timing here; the planner's
+/// following `fps=` filter duplicates the last synthesized frame
+/// to fill the tail instead. Synthesized frames are not captured
+/// frames — the Effects sheet carries the package warnings.
+String _opticalFlowFilter(int fps) => track.OpticalFlowSettings.balanced
+    .frameRateConversionFilter(fps.toDouble());
+
+/// Chromakey+despill filters, refusing when despill was requested
+/// but no spill type resolves (package throws StateError).
+List<String> _chromaFilters(core.Clip clip, ClipTrackEffects fx) {
+  try {
+    return fx.chromaKey!.toFfmpegFilters();
+  } on StateError catch (e) {
+    throw StateError(
+      'Chroma key on clip "${clip.label}": ${e.message} '
+      'Pick a green/blue key colour or turn spill down in Effects.',
+    );
+  }
 }
 
 /// Plans an export of [project] at [preset] to [tempOutputPath].
@@ -514,6 +582,41 @@ ExportPlan planExport({
           'Reset it in Filters > Adjust before exporting.',
         );
       }
+      // N4d: unreadable mask/chroma/blend/PiP/stabilize data
+      // refuses the export; effects stored where they cannot
+      // apply (blend/PiP off overlay clips, any effect on
+      // text/caption/audio/effect clips) warn, never drop.
+      final fx = _effectsFor(clip);
+      if (!fx.isIdentity) {
+        final isOverlay =
+            track.type == core.TrackType.overlay ||
+            (track.type == core.TrackType.video &&
+                track.id != videoTrack?.id) ||
+            (track.type == core.TrackType.sticker && clip.mediaId != null);
+        final isBase =
+            track.type == core.TrackType.video && track.id == videoTrack?.id;
+        if (!isOverlay && !isBase) {
+          warnings.add(
+            'Track effects (${fx.describe().join('+')}) on '
+            '"${clip.label}" are not applied: masks/chroma/blend/'
+            'PiP/stabilize apply to video and overlay clips only.',
+          );
+        } else if (isBase && (fx.hasBlend || fx.pip != null)) {
+          warnings.add(
+            'Blend/PiP on base clip "${clip.label}" are not '
+            'applied: they composite an overlay over the base. '
+            'Mask/chroma/stabilize/optical-flow on the base clip '
+            'do apply.',
+          );
+        }
+        if (fx.opticalFlow && clip.speed >= 1 && !clip.freezeFrame) {
+          warnings.add(
+            'Optical-flow slow motion on "${clip.label}" has no '
+            'effect at speed ${clip.speed}x: it synthesizes frames '
+            'only when the clip is slowed below 1x.',
+          );
+        }
+      }
       if (grade.hasLut && !File(grade.lutPath!).existsSync()) {
         throw StateError(
           'LUT "${grade.lutName ?? grade.lutPath}" on clip '
@@ -653,7 +756,17 @@ ExportPlan planExport({
         'asetpts=PTS-STARTPTS,volume=0',
       );
     }
-    filter = filter.replaceAll('[vout]', ',fps=${project.fps}[v$segment]');
+    // N4d base-clip effects. Optical-flow slow motion inserts
+    // minterpolate before the fps duplication; stabilize/mask/
+    // chroma run as a post chain on the canvas-size segment
+    // (mask/chroma reveal the canvas background colour).
+    final fx = _effectsFor(clip);
+    final optical = fx.opticalFlow && clip.speed < 1 && !clip.freezeFrame;
+    filter = filter.replaceAll(
+      '[vout]',
+      '${optical ? ',${_opticalFlowFilter(project.fps)}' : ''}'
+          ',fps=${project.fps}[v$segment]',
+    );
     if (compiled.audioLabel != null) {
       final speedAudio = (clip.speed != 1.0 && !clip.freezeFrame)
           ? ',${_atempoChain(clip.speed)}'
@@ -676,7 +789,30 @@ ExportPlan planExport({
         '$audioFormat[a$segment]',
       );
     }
-    chains.add(filter);
+    final postFilters = <String>[
+      if (fx.stabilize != null) fx.stabilize!.ffmpegFilter(),
+      if (fx.chromaKey != null) ..._chromaFilters(clip, fx),
+      if (fx.mask != null) fx.mask!.toFfmpegGeqFilter(),
+    ];
+    if (postFilters.isEmpty) {
+      chains.add(filter);
+    } else if (fx.mask == null && fx.chromaKey == null) {
+      chains.add(filter.replaceAll('[v$segment]', '[vraw$segment]'));
+      chains.add('[vraw$segment]${postFilters.join(',')}[v$segment]');
+    } else {
+      chains.add(filter.replaceAll('[v$segment]', '[vraw$segment]'));
+      chains.add('[vraw$segment]${postFilters.join(',')}[vfg$segment]');
+      final bg = project.canvas.backgroundColorArgb & 0xFFFFFF;
+      chains.add(
+        'color=c=0x${bg.toRadixString(16).padLeft(6, '0')}'
+        ':s=${width}x$height:r=${project.fps}'
+        ':d=${_seconds(clip.duration)},format=rgba[vbg$segment]',
+      );
+      chains.add(
+        '[vbg$segment][vfg$segment]overlay=0:0:eof_action=pass'
+        ',format=yuv420p,fps=${project.fps}[v$segment]',
+      );
+    }
     segmentDurations.add(clip.duration);
     segmentTransitionAfter.add(transitionAfterClip[clip.id]);
     segment++;
@@ -803,6 +939,40 @@ ExportPlan planExport({
     final rotationAnimated = animated(tracks?.rotationDegrees);
     final opacityAnimated = animated(tracks?.opacity);
     final storedCurve = speedCurveForClip(clip);
+    // N4d track effects on this overlay clip.
+    final fx = _effectsFor(clip);
+    final pip = fx.pip;
+    final blendActive = fx.blendMode != colour.BlendMode.normal;
+    final positionAnimatedEarly =
+        animated(tracks?.offsetX) || animated(tracks?.offsetY);
+    if (pip != null &&
+        (scaleAnimated || positionAnimatedEarly || rotationAnimated)) {
+      throw StateError(
+        'PiP on clip "${clip.label}" cannot combine with keyframed '
+        'scale/position/rotation yet. Clear the PiP placement or '
+        'the keyframes before exporting.',
+      );
+    }
+    if (blendActive && fx.chromaKey != null) {
+      throw StateError(
+        'Blend mode + chroma key on clip "${clip.label}" cannot '
+        'combine: FFmpeg blend ignores alpha, so the key would be '
+        'lost. Use one or the other before exporting.',
+      );
+    }
+    if (blendActive &&
+        (scaleAnimated ||
+            positionAnimatedEarly ||
+            rotationAnimated ||
+            opacityAnimated ||
+            (clip.baseValues[core.KeyframeProperty.rotation] ?? 0) != 0 ||
+            (pip?.rotationDegrees ?? 0) != 0)) {
+      throw StateError(
+        'Blend mode on clip "${clip.label}" needs a static, '
+        'unrotated overlay box. Clear rotation/keyframes or the '
+        'blend mode before exporting.',
+      );
+    }
     final filters = <String>[
       'trim=start=${_seconds(clip.sourceIn)}'
           ':end=${_seconds(clip.sourceIn + (clip.freezeFrame ? clip.duration : (storedCurve?.sourceSpan ?? clip.sourceDuration)))}',
@@ -816,7 +986,10 @@ ExportPlan planExport({
       else
         'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}'
             '+${_seconds(startExport)}/TB',
+      if (fx.opticalFlow && clip.speed < 1 && !clip.freezeFrame)
+        _opticalFlowFilter(project.fps),
       'fps=${project.fps}',
+      if (fx.stabilize != null) fx.stabilize!.ffmpegFilter(),
     ];
     final filterName = clip.properties['filter'];
     if (filterName is String && filterName.isNotEmpty) {
@@ -834,10 +1007,24 @@ ExportPlan planExport({
     if (denoise > 0) {
       filters.add('nlmeans=s=${formatFilterNumber(denoise.clamp(1, 30))}');
     }
+    // N4d chroma key at source resolution, before scaling, so the
+    // alpha edge scales with the frame. Despill runs here too.
+    if (fx.chromaKey != null) filters.addAll(_chromaFilters(clip, fx));
     final fitBase = math.min(width / sourceW, height / sourceH);
     final baseW = sourceW * fitBase;
     final baseH = sourceH * fitBase;
-    if (scaleAnimated) {
+    // N4d PiP box (also the blend box). Null pip = fit-and-centre.
+    int? pipW;
+    int? pipH;
+    if (pip != null) {
+      pipW = even(width * pip.widthFraction);
+      pipH = pip.heightFraction != null
+          ? even(height * pip.heightFraction!)
+          : even(pipW * sourceH / sourceW);
+      filters.add('scale=$pipW:$pipH:flags=lanczos');
+      if (pip.flipHorizontal) filters.add('hflip');
+      if (pip.flipVertical) filters.add('vflip');
+    } else if (scaleAnimated) {
       final scaleExpr = motionTrackExpression(
         tracks!.scale,
         node!.base.scale,
@@ -857,7 +1044,24 @@ ExportPlan planExport({
       );
     }
     filters.add('format=rgba');
-    final rotation = clip.baseValues[core.KeyframeProperty.rotation] ?? 0.0;
+    if (!blendActive && fx.mask != null) {
+      filters.add(fx.mask!.toFfmpegGeqFilter(includeFormat: false));
+    }
+    if (!blendActive && pip != null && pip.cornerRadiusFraction > 0) {
+      filters.add(
+        colour.RectMask(
+          centreX: 0.5,
+          centreY: 0.5,
+          width: 1,
+          height: 1,
+          cornerRadius: math.min(pip.cornerRadiusFraction, 0.5),
+          feather: 0.002,
+        ).toFfmpegGeqFilter(includeFormat: false),
+      );
+    }
+    final rotation =
+        (clip.baseValues[core.KeyframeProperty.rotation] ?? 0.0) +
+        (pip?.rotationDegrees ?? 0);
     final hasRotation = rotationAnimated || rotation != 0;
     final needsCanvas = scaleAnimated && (hasRotation || opacityAnimated);
     final post = <String>[];
@@ -872,7 +1076,9 @@ ExportPlan planExport({
         ":a='alpha(X,Y)*clip($opacityExpr,0,1)'",
       );
     } else {
-      final opacity = clip.baseValues[core.KeyframeProperty.opacity] ?? 1.0;
+      var opacity = clip.baseValues[core.KeyframeProperty.opacity] ?? 1.0;
+      if (pip != null) opacity *= pip.opacity;
+      if (!blendActive) opacity *= fx.blendOpacity;
       if (opacity != 1.0) {
         filters.add('colorchannelmixer=aa=${formatFilterNumber(opacity)}');
       }
@@ -949,12 +1155,114 @@ ExportPlan planExport({
     final outLabel = 'vc${layer++}';
     final positionAnimated =
         animated(tracks?.offsetX) || animated(tracks?.offsetY);
-    chains.add(
-      '[$videoLabel][$ovLabel]'
-      '${positionAnimated ? "overlay=x='(main_w-overlay_w)/2+($posXExpr)*$width':y='(main_h-overlay_h)/2+($posYExpr)*$height'" : 'overlay=x=(main_w-overlay_w)/2+${formatFilterNumber((node?.base.offsetX ?? 0) * width)}:y=(main_h-overlay_h)/2+${formatFilterNumber((node?.base.offsetY ?? 0) * height)}'}'
-      ":enable='between(t,${_seconds(startExport)},${_seconds(exportTime(clip.end))})'"
-      ':eof_action=pass[$outLabel]',
-    );
+    final endExport = exportTime(clip.end);
+    if (blendActive) {
+      // N4d blend modes: pad the overlay box to a full-canvas top
+      // frame, blend with the frame below, then composite only
+      // the box region of the blended result back over the
+      // original (blend ignores alpha and would otherwise apply
+      // to the padded area too). Alpha mask / PiP corner radius
+      // apply to the blended crop, where alpha-over honours them.
+      final scale = clip.baseValues[core.KeyframeProperty.scale] ?? 1.0;
+      final boxW = pipW ?? even(baseW * scale);
+      final boxH = pipH ?? even(baseH * scale);
+      final boxX = pip != null
+          ? (pip.x * width).round()
+          : ((width - boxW) / 2 + (node?.base.offsetX ?? 0) * width).round();
+      final boxY = pip != null
+          ? (pip.y * height).round()
+          : ((height - boxH) / 2 + (node?.base.offsetY ?? 0) * height).round();
+      final cropX = math.max(0, -boxX);
+      final cropY = math.max(0, -boxY);
+      final visW = math.min(boxW - cropX, width - math.max(0, boxX));
+      final visH = math.min(boxH - cropY, height - math.max(0, boxY));
+      if (visW <= 0 || visH <= 0) {
+        warnings.add(
+          'Blend overlay "${clip.label}" is fully off-canvas; '
+          'nothing composited for it.',
+        );
+        chains.add('[$videoLabel]null[$outLabel]');
+      } else {
+        final padX = math.max(0, boxX);
+        final padY = math.max(0, boxY);
+        final topFilters = <String>[
+          if (cropX > 0 || cropY > 0 || visW < boxW || visH < boxH)
+            'crop=$visW:$visH:$cropX:$cropY',
+          'pad=$width:$height:$padX:$padY:color=black@0',
+          'format=rgba',
+          if (startExport > Duration.zero)
+            'tpad=start_mode=add'
+                ':start_duration=${_seconds(startExport)}'
+                ':color=black@0',
+          if (totalExport > endExport)
+            'tpad=stop_mode=add'
+                ':stop_duration=${_seconds(totalExport - endExport)}'
+                ':color=black@0',
+          'fps=${project.fps}',
+        ];
+        chains.add('[$ovLabel]${topFilters.join(',')}[ovtop$layer]');
+        chains.add(
+          '[$videoLabel]format=rgba,split=2'
+          '[ovbotA$layer][ovbotB$layer]',
+        );
+        final String blendFilter;
+        try {
+          var opacity = fx.blendOpacity;
+          opacity *= clip.baseValues[core.KeyframeProperty.opacity] ?? 1.0;
+          if (pip != null) opacity *= pip.opacity;
+          blendFilter = colour.blendModeFfmpegFilter(
+            fx.blendMode,
+            opacity: opacity.clamp(0, 1).toDouble(),
+          );
+        } on UnsupportedError catch (e) {
+          throw StateError(
+            'Blend mode on clip "${clip.label}": ${e.message} '
+            'Pick another blend mode in Effects before exporting.',
+          );
+        }
+        chains.add(
+          '[ovtop$layer][ovbotA$layer]$blendFilter:shortest=1'
+          '[ovbl$layer]',
+        );
+        final cropFilters = <String>[
+          'crop=$visW:$visH:$padX:$padY',
+          'format=rgba',
+          if (fx.mask != null) fx.mask!.toFfmpegGeqFilter(includeFormat: false),
+          if (pip != null && pip.cornerRadiusFraction > 0)
+            colour.RectMask(
+              centreX: 0.5,
+              centreY: 0.5,
+              width: 1,
+              height: 1,
+              cornerRadius: math.min(pip.cornerRadiusFraction, 0.5),
+              feather: 0.002,
+            ).toFfmpegGeqFilter(includeFormat: false),
+        ];
+        chains.add('[ovbl$layer]${cropFilters.join(',')}[ovbc$layer]');
+        chains.add(
+          '[ovbotB$layer][ovbc$layer]overlay=x=$padX:y=$padY'
+          ":enable='between(t,${_seconds(startExport)},"
+          "${_seconds(endExport)})'"
+          ':eof_action=pass[$outLabel]',
+        );
+      }
+    } else if (pip != null) {
+      chains.add(
+        '[$videoLabel][$ovLabel]'
+        'overlay=x=${(pip.x * width).round()}'
+        ':y=${(pip.y * height).round()}'
+        ":enable='between(t,${_seconds(startExport)},"
+        "${_seconds(endExport)})'"
+        ':eof_action=pass[$outLabel]',
+      );
+    } else {
+      chains.add(
+        '[$videoLabel][$ovLabel]'
+        '${positionAnimated ? "overlay=x='(main_w-overlay_w)/2+($posXExpr)*$width':y='(main_h-overlay_h)/2+($posYExpr)*$height'" : 'overlay=x=(main_w-overlay_w)/2+${formatFilterNumber((node?.base.offsetX ?? 0) * width)}:y=(main_h-overlay_h)/2+${formatFilterNumber((node?.base.offsetY ?? 0) * height)}'}'
+        ":enable='between(t,${_seconds(startExport)},${_seconds(endExport)})'"
+        ':eof_action=pass[$outLabel]',
+      );
+    }
     videoLabel = outLabel;
     compositedClipIds.add(clip.id);
     // Overlay clip audio joins the mix unless muted/solo-excluded.

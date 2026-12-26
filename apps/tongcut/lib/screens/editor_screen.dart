@@ -14,6 +14,7 @@ import '../editor/editor_controller.dart';
 import '../editor/export_dialog.dart';
 import '../editor/font_pack.dart';
 import '../editor/motion_sheet.dart';
+import '../editor/track_effects.dart';
 import '../editor/tool_sheets.dart';
 import '../l10n/app_locale.dart';
 import '../preview/gpu_preview.dart';
@@ -513,6 +514,13 @@ class _PreviewStage extends StatelessWidget {
                 // so the preview shows the same layers export burns in.
                 for (final overlay in _overlayClipsAt(controller))
                   _overlayPositioned(overlay, constraints),
+                // N4d: mask/chroma/blend/PiP/stabilize outline for
+                // active video/overlay layers at export geometry.
+                // The shader frame does not apply these effects
+                // yet; the outline + label say what export will do
+                // instead of showing the plain frame as the result.
+                for (final fxClip in _trackEffectClipsAt(controller))
+                  _trackEffectsOutline(fxClip, constraints),
                 Positioned(
                   left: TcSpacing.sm,
                   right: TcSpacing.sm,
@@ -541,7 +549,7 @@ class _PreviewStage extends StatelessWidget {
                                   : '${clip.label} · '
                                         '${formatTimelineTime(controller.playhead)}'
                                         '${descriptor == null ? '' : ' · preview ${descriptor.target} · graph ${descriptor.graphHash}'}'
-                                        '${controller.previewLayers.length <= 1 ? '' : ' · layers: ${controller.previewLayers.map((l) => l.kind).join('+')}'}',
+                                        '${controller.previewLayers.length <= 1 ? '' : ' · layers: ${controller.previewLayers.map((l) => l.detail.isEmpty ? l.kind : '${l.kind}(${l.detail})').join('+')}'}',
                               key: const Key('preview-info'),
                               style: TcType.caption,
                               overflow: TextOverflow.ellipsis,
@@ -567,6 +575,70 @@ class _PreviewStage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Video/overlay clips at the playhead carrying N4d track
+/// effects, in paint order (base first), hidden tracks excluded.
+List<core.Clip> _trackEffectClipsAt(EditorController controller) => [
+  for (final track in controller.timeline.tracks)
+    if (!track.hidden &&
+        (track.type == core.TrackType.video ||
+            track.type == core.TrackType.overlay ||
+            (track.type == core.TrackType.sticker)))
+      if (track.clipAt(controller.playhead) case final clip?)
+        if (clip.mediaId != null &&
+            !trackEffectsForClipOrIdentity(clip).isIdentity)
+          clip,
+];
+
+/// Outline + label for one clip's track effects at the geometry
+/// export uses: the PiP box when placed, else the full frame
+/// (mask shape hinted by corner radius). Export-applied, labelled.
+Widget _trackEffectsOutline(core.Clip clip, BoxConstraints constraints) {
+  final fx = trackEffectsForClipOrIdentity(clip);
+  final pip = fx.pip;
+  final left = pip == null ? 6.0 : pip.x * constraints.maxWidth;
+  final top = pip == null ? 6.0 : pip.y * constraints.maxHeight;
+  final width = pip == null
+      ? constraints.maxWidth - 12
+      : pip.widthFraction * constraints.maxWidth;
+  final height = pip == null
+      ? constraints.maxHeight - 12
+      : (pip.heightFraction ?? pip.widthFraction * 9 / 16) *
+            constraints.maxHeight;
+  final maskType = fx.mask?.toJson()['type'];
+  return Positioned(
+    left: left,
+    top: top,
+    width: width.clamp(24, constraints.maxWidth).toDouble(),
+    height: height.clamp(24, constraints.maxHeight).toDouble(),
+    child: IgnorePointer(
+      child: Container(
+        key: Key('preview-fx-${clip.id}'),
+        decoration: BoxDecoration(
+          border: Border.all(color: TcColors.matteLemon, width: 2),
+          borderRadius: BorderRadius.circular(
+            maskType == 'circle'
+                ? 999
+                : maskType == 'rect'
+                ? 16
+                : 4,
+          ),
+        ),
+        alignment: Alignment.topLeft,
+        child: Container(
+          color: TcColors.carbon900,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Text(
+            '${fx.describe().join(' + ')} · export',
+            style: TcType.caption.copyWith(color: TcColors.matteLemon),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Text/caption/sticker clips active at the playhead, in track

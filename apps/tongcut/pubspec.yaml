@@ -51,6 +51,10 @@ dependencies:
     path: ../../packages/tongcut_colour
   tongcut_motion:
     path: ../../packages/tongcut_motion
+  # N4d: stabilization (deshake) / optical-flow slow-mo model,
+  # wired into Effects + export (was model-only, zero app imports).
+  tongcut_track:
+    path: ../../packages/tongcut_track
   # N4c: caption SRT/styles model + EN/PA/HI string catalog, wired
   # into the app (were model-only with zero app imports).
   tongcut_text:
