@@ -56,7 +56,7 @@ docs/DEVICE_MATRIX.md.
 | Drafts | Wired | Real `.tongcut` drafts: atomic save, rename/duplicate/delete, corrupt drafts surfaced with parse error, debounced autosave + crash-recovery banner. Mobile drafts root is app-support storage since M2 (Android filesDir/drafts, iOS Library/Application Support/drafts; no temp fallback, resolution failure is an honest error). Device persistence NOT RUN |
 | Templates | Wired (starter depth) | Templates screen over the own K4 starter pack (8 templates + 12 filters bundled byte-identical, drift-tested); instantiating a template creates a real saved draft. Placeholder slots only; save-own-template/share NOT RUN |
 | Photo editor | Wired | Crop/rotate/flip/filter+strength/beauty strengths/text+sticker records/collage math, session save/reload, preview. Photo export renders PNG (4096px cap, temp+rename) and publishes to gallery/Photos/desktop exports, with beauty/sticker/gamma-hue warnings. Photo beauty is recorded, not rendered; sticker artwork not drawn; background blur absent. Real device NOT RUN |
-| Settings | Wired (language only) | Settings sheet with EN/PA/HI language switcher since N4c (persisted, script-aware first launch). No general settings UI beyond language |
+| Settings | Wired | Real Settings screen: EN/PA/HI language, export defaults (format+tier preselected in export dialog), proxy-editing + autosave toggles (wired), storage sizes + cache clear, large-text respect, privacy, about/version/licences; persisted merged with language in one settings file. Device persistence/large-text/screen-reader NOT RUN — docs/SETTINGS.md |
 | Localisation EN/PA/HI | Wired (partial coverage) | `tongcut_l10n` is an app dependency; home nav/entries/settings, editor tool labels, import/export dialogs, transport/canvas and captions headings localised; labels without a catalog key stay English. Native-speaker review NOT RUN; screen-reader traversal in PA/HI NOT RUN |
 
 ## Editor tools (all 9 wired; depth gaps listed)
@@ -82,7 +82,7 @@ docs/DEVICE_MATRIX.md.
 | Preview/export parity | Measured on host only | CPU-reference vs FFmpeg: colour-only mean abs diff ~1.0/255, full graph ~6.3–6.6/255; N6 asserts preview graph hash = export graph hash and pixel/audio content of the export. No device GPU frame vs export parity anywhere |
 | Export dialog | Wired (broad) | MP4·H.264/H.265, MOV·H.264/H.265, WebM·VP9, MP4·AV1, GIF, MP3/WAV audio-only; 720p/1080p/2K/4K, fps 24–60, MP3 bitrate, size estimate, live encoder-probe capability verdict with refused presets disabled + reason; progress/cancel, temp→final, gallery/Photos publish on mobile (N5a). No batch, background, or cover export; audio-only still composites then sinks the video graph |
 | E2E proof | Wired in CI | N6 host proof (pixel/audio asserts, fails instead of skipping in CI) + Android-emulator app-binary edit→export + Linux headless launch smoke. iOS simulator/macOS/Windows app-binary e2e NOT RUN; emulator/Xvfb are not device evidence |
-| Proxy editing | Model-only | Policy/args/guard + synthetic 4K host proof done; proxy UI toggle, on-device generation and low-end smoothness NOT RUN |
+| Proxy editing | Partially wired | Settings toggle now controls preview proxy scale (half vs full canvas; export always original). Policy/args/guard + synthetic 4K host proof done; generated proxy files in-app, on-device generation and low-end smoothness NOT RUN |
 
 ## Beauty
 

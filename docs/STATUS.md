@@ -65,6 +65,8 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | Decoder-texture preview frame source | #106 | Dart frame-source abstraction + selection (`lib/preview/frame_source.dart`): Android decoder texture (MediaPlayer/MediaCodec → SurfaceProducer, `DecoderTextureBridge.kt`) used **only** for visually-identity graphs, because Flutter fragment shaders cannot sample an external texture — effected graphs fall back to the FFmpeg-still shader path with the reason labelled in the editor stage, never the raw clip; decoder failure falls back with reason; transition windows take the still path. iOS/macOS AVPlayerItemVideoOutput/Metal and desktop decoder texture NOT implemented (honest labelled fallback). Local: analyze clean, frame_source+gpu_preview 23/0/0; full local flutter 223 pass / 27 skip / 1 fail was OOM-killed (the 1 e2e failure reran 1/1 alone), not claimed as a clean full pass. Merged main `730044cb`; CI 13/13 success on exact head `76ca0ece` (analyze-test via `flutter test --concurrency=1`; iOS job succeeded on rerun attempt 4 after queue cancellations). Android native side is compile/CI evidence only — real-device decoder-texture playback/seek/rotation NOT RUN; detail docs/DECODER_TEXTURE_PREVIEW.md |
 | iOS release FFmpeg staging + macOS pinned deps | packaging slice | `release-builds.yml` iOS job now stages the bundled FFmpeg XCFrameworks exactly like the `ios-ffmpeg.yml` CI proof job (fetch-verify, device-arm64 + sim-arm64 LGPL build, `stage-ios.sh`, licence gate), builds the IPA with `TONGCUT_REQUIRE_BUNDLED_FFMPEG=1` (embed phase fails closed without frameworks) and verifies all 8 frameworks + privacy manifests + licence notices inside the IPA before upload — previously the release IPA would have shipped UI-only. macOS: new `native/ffmpeg/scripts/build-deps-macos.sh` builds the pinned external deps from `DEPS_PIN.txt` (SHA-256 verified: freetype/fribidi/harfbuzz/libass, lame, opus, openh264, kvazaar, libvpx, SVT-AV1, dav1d, webp; system zlib) for the host arch, `build-macos.sh` defaults to the full dep set + VideoToolbox when `TC_DEPS_PREFIX` is set (native+VideoToolbox-only remains the ffmpeg-ci proof build and must not ship), and both `flutter-ci.yml` and the release macOS job build/stage/verify with it (`libopenh264` + `h264_videotoolbox` in-bundle encodes). Release-config validator extended with static gates for both (660 passed / 0 failed locally on the full scan tree). `release-builds.yml` is still dispatch-only and has NOT RUN as a release build; signing/submission remain owner-gated; universal arm64+x86_64 macOS bundle, clean-machine run and real-device runs NOT RUN |
 
+| Real Settings screen | this PR | Full Settings screen replaces language-only sheet: EN/PA/HI language, export defaults (format+tier preselected in export dialog, initial path extension follows), proxy-editing toggle (preview proxy scale half/full, export always original), autosave toggle (gates debounced snapshots, explicit save on exit always), storage sizes + confirmed cache clear (cache artefacts only, never drafts/imports/exports/settings), large-text respect toggle (default follows OS scale), privacy (offline/no upload), about/version (test-asserted vs pubspec) + licence notices (MIT/LGPL/OFL/BSD). Persisted merged with languageTag in one tongcut-settings.json (neither writer erases the other; corrupt values fall back per field). Local: flutter analyze clean; settings 12/12; settings+captions+export-presets+widget+home/templates 61 pass / 0 fail / 1 skip; phone+desktop screenshots from actual code. Generated proxy files in-app still not done (screen says so); device persistence/large-text/screen-reader NOT RUN — docs/SETTINGS.md |
+
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 Main now: `730044cbf4d9c099b25e2421ea878c34016767a5` (merge of
 PR #106 decoder-texture preview, 2026-12-26; CI 13/13 success on
@@ -217,9 +219,8 @@ release gates: docs/RELEASE_CHECKLIST.md.
    licence manifest) and the bundled OFL font pack (Noto Sans /
    Gurmukhi / Devanagari + Bebas Neue, K2): transitions/music/
    sticker artwork still have no app browser/apply UI (LUTs are
-   wired since N4a); native-speaker l10n review NOT RUN;
-   Settings is a language sheet only (EN/PA/HI since N4c), no
-   general settings UI.
+   wired since N4a); native-speaker l10n review NOT RUN.
+   (Settings is a real screen since this PR — docs/SETTINGS.md.)
 9. Performance gates: preview fps, 1080p/4K export time, peak
    memory, low-end proxy smoothness — unmeasured everywhere.
 
@@ -230,7 +231,7 @@ release gates: docs/RELEASE_CHECKLIST.md.
     wheels/adjustment
     layers, text animation/lyrics, effect libraries, loudness/
     waveform/beat/extract, canvas background/frame depth,
-    proxy UI toggle, batch/background/cover export, WebVTT
+    generated proxy files in-app, batch/background/cover export, WebVTT
     import — absent or model-only as listed in
     docs/FEATURE_MATRIX.md. Real microphone capture, language
     persistence and picker flows on hardware: NOT RUN.

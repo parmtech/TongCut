@@ -222,6 +222,20 @@ class EditorController extends ChangeNotifier {
   colour.CubeLut? get previewLut => _previewLut;
   PreviewDescriptor? get previewDescriptor => _previewDescriptor;
 
+  bool _proxyEditingEnabled = true;
+
+  /// Settings proxy-editing toggle: preview descriptor compiles
+  /// at half scale when on, full canvas when off. Export never
+  /// uses the proxy scale either way.
+  bool get proxyEditingEnabled => _proxyEditingEnabled;
+  set proxyEditingEnabled(bool value) {
+    if (value == _proxyEditingEnabled) return;
+    _proxyEditingEnabled = value;
+    _refreshPreview();
+  }
+
+  double get previewProxyScale => _proxyEditingEnabled ? 0.5 : 1.0;
+
   /// Live decoder-texture id when selection chose the platform
   /// decoder texture (Android, identity graph), else null.
   int? get previewTextureId => _previewTextureId;
@@ -2260,7 +2274,10 @@ class EditorController extends ChangeNotifier {
         canvasWidth: preset.width!,
         canvasHeight: preset.height!,
       );
-      _previewDescriptor = buildPreviewDescriptor(graph, proxyScale: 0.5);
+      _previewDescriptor = buildPreviewDescriptor(
+        graph,
+        proxyScale: previewProxyScale,
+      );
       _previewGraph = graph;
     } catch (_) {
       _previewDescriptor = null;

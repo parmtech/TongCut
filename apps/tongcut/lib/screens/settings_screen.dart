@@ -1,0 +1,416 @@
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:tongcut_export/tongcut_export.dart';
+import 'package:tongcut_l10n/tongcut_l10n.dart';
+
+import '../design/tokens.dart';
+import '../editor/export_dialog.dart';
+import '../l10n/app_locale.dart';
+import '../settings/app_settings.dart';
+
+/// Real Settings screen: language (EN/PA/HI), export defaults,
+/// proxy editing, autosave, storage/cache, accessibility,
+/// privacy and about/licences. Every control writes through
+/// [AppSettingsController] / [AppLocaleController] and persists;
+/// labels without a catalog key stay English (stated in the
+/// language section, as before).
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({
+    super.key,
+    required this.localeController,
+    required this.settingsController,
+    this.draftsRoot,
+    this.systemTemp,
+  });
+
+  final AppLocaleController localeController;
+  final AppSettingsController settingsController;
+
+  /// Drafts directory for the storage readout; null hides sizes
+  /// that need it (cache clear then unavailable, said honestly).
+  final Directory? draftsRoot;
+
+  /// Injectable temp dir for cache tests.
+  final Directory? systemTemp;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  int? _draftsBytes;
+  int? _cacheBytes;
+  String? _storageNote;
+
+  @override
+  void initState() {
+    super.initState();
+    _measureStorage();
+  }
+
+  void _measureStorage() {
+    final root = widget.draftsRoot;
+    if (root == null) return;
+    _draftsBytes = directorySizeBytes(root);
+    _cacheBytes = cacheSizeBytes(
+      draftsRoot: root,
+      systemTemp: widget.systemTemp,
+    );
+  }
+
+  Future<void> _confirmClearCache() async {
+    final root = widget.draftsRoot;
+    if (root == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Clear cache?'),
+        content: Text(
+          'This deletes TongCut cache files only '
+          '(${formatBytes(_cacheBytes ?? 0)}): preview-audio renders, '
+          'sample clips, installed caption fonts and the proxy '
+          'cache. Drafts, imported media, exports and settings '
+          'are not touched.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(context.tr(L10nKey.cancel)),
+          ),
+          FilledButton(
+            key: const Key('settings-clear-cache-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Clear cache'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final freed = clearCache(draftsRoot: root, systemTemp: widget.systemTemp);
+    setState(() {
+      _measureStorage();
+      _storageNote = 'Cache cleared — freed ${formatBytes(freed)}.';
+    });
+  }
+
+  Widget _section(String title, List<Widget> children) => Card(
+    margin: const EdgeInsets.only(bottom: TcSpacing.md),
+    child: Padding(
+      padding: const EdgeInsets.all(TcSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: TcType.title),
+          const SizedBox(height: TcSpacing.sm),
+          ...children,
+        ],
+      ),
+    ),
+  );
+
+  Widget _chips<T>({
+    required List<T> values,
+    required T selected,
+    required String Function(T) text,
+    required String Function(T) keyId,
+    required ValueChanged<T> onPick,
+  }) => Wrap(
+    spacing: TcSpacing.xs,
+    runSpacing: TcSpacing.xs,
+    children: [
+      for (final value in values)
+        ChoiceChip(
+          key: Key(keyId(value)),
+          label: Text(text(value)),
+          labelStyle: TextStyle(
+            color: value == selected
+                ? TcColors.onMatteLemon
+                : TcColors.textSecondary,
+            fontWeight: FontWeight.w600,
+          ),
+          selected: value == selected,
+          onSelected: (_) => onPick(value),
+        ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        widget.localeController,
+        widget.settingsController,
+      ]),
+      builder: (context, _) {
+        final strings = widget.localeController.strings;
+        final settings = widget.settingsController.settings;
+        final update = widget.settingsController.update;
+        final textScale = MediaQuery.textScalerOf(context).scale(10) / 10;
+        return Scaffold(
+          key: const Key('settings-screen'),
+          appBar: AppBar(title: Text(strings[L10nKey.settings])),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 860),
+              child: ListView(
+                padding: const EdgeInsets.all(TcSpacing.md),
+                children: [
+                  _section(strings[L10nKey.language], [
+                    for (final locale in TongLocale.values)
+                      ListTile(
+                        key: Key('language-option-${locale.code}'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          locale == widget.localeController.locale
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          color: TcColors.matteLemon,
+                        ),
+                        title: Text(
+                          locale.nativeName,
+                          style: TextStyle(
+                            fontFamily: fontFamilyForLocale(locale),
+                            fontFamilyFallback: fontFallbackForLocale(locale),
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            color: TcColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${locale.englishName} · ${locale.scriptName} · '
+                          '${locale.languageTag}',
+                          style: TcType.caption,
+                        ),
+                        selected: locale == widget.localeController.locale,
+                        onTap: () => widget.localeController.setLocale(locale),
+                      ),
+                    const Text(
+                      'Punjabi (Gurmukhi) and Hindi (Devanagari) strings '
+                      'come from TongCut\'s own catalog and render with '
+                      'the bundled Noto fonts. They still need a '
+                      'native-speaker review before release; labels '
+                      'without a catalog entry yet stay in English.',
+                      key: Key('language-honest-note'),
+                      style: TcType.caption,
+                    ),
+                    if (widget.localeController.persistenceError != null)
+                      Text(
+                        widget.localeController.persistenceError!,
+                        key: const Key('language-persistence-error'),
+                        style: TcType.caption,
+                      ),
+                  ]),
+                  _section('Export defaults', [
+                    const Text('Format', style: TcType.label),
+                    const SizedBox(height: TcSpacing.xs),
+                    _chips<ExportFormatOption>(
+                      values: exportFormatOptions,
+                      selected: exportFormatOptions.firstWhere(
+                        (f) => f.id == settings.exportFormatId,
+                        orElse: () => exportFormatOptions.first,
+                      ),
+                      text: (f) => f.label,
+                      keyId: (f) => 'settings-export-format-${f.id}',
+                      onPick: (f) => update(
+                        widget.settingsController.settings.copyWith(
+                          exportFormatId: f.id,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: TcSpacing.md),
+                    Text(strings[L10nKey.resolution], style: TcType.label),
+                    const SizedBox(height: TcSpacing.xs),
+                    _chips<ResolutionTier>(
+                      values: ResolutionTier.values,
+                      selected: settings.exportTier,
+                      text: (t) => t.label,
+                      keyId: (t) => 'settings-export-tier-${t.label}',
+                      onPick: (t) => update(
+                        widget.settingsController.settings.copyWith(
+                          exportTier: t,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: TcSpacing.sm),
+                    const Text(
+                      'Preselected when you open Export. You can still '
+                      'change format and resolution for each export; '
+                      'the encoder check still runs on this device.',
+                      style: TcType.caption,
+                    ),
+                  ]),
+                  _section('Editing', [
+                    SwitchListTile(
+                      key: const Key('settings-proxy-toggle'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Proxy editing'),
+                      subtitle: const Text(
+                        'Preview at half resolution for smoother '
+                        'playback. Export always uses the original '
+                        'media at full quality. Generated proxy files '
+                        'for heavy sources are not created by the app '
+                        'yet.',
+                        style: TcType.caption,
+                      ),
+                      value: settings.proxyEditing,
+                      onChanged: (v) => update(
+                        widget.settingsController.settings.copyWith(
+                          proxyEditing: v,
+                        ),
+                      ),
+                    ),
+                    SwitchListTile(
+                      key: const Key('settings-autosave-toggle'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Autosave'),
+                      subtitle: const Text(
+                        'Save a recovery snapshot while you edit. '
+                        'Turning this off still saves your draft when '
+                        'you leave the editor.',
+                        style: TcType.caption,
+                      ),
+                      value: settings.autosave,
+                      onChanged: (v) => update(
+                        widget.settingsController.settings.copyWith(
+                          autosave: v,
+                        ),
+                      ),
+                    ),
+                  ]),
+                  _section('Storage', [
+                    if (widget.draftsRoot == null)
+                      const Text(
+                        'Storage sizes are unavailable until your '
+                        'drafts folder is open.',
+                        key: Key('settings-storage-unavailable'),
+                        style: TcType.caption,
+                      )
+                    else ...[
+                      ListTile(
+                        key: const Key('settings-drafts-size'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.folder_outlined),
+                        title: const Text('Drafts & photo sessions'),
+                        trailing: Text(formatBytes(_draftsBytes ?? 0)),
+                      ),
+                      ListTile(
+                        key: const Key('settings-cache-size'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.cached_outlined),
+                        title: const Text('Cache'),
+                        subtitle: const Text(
+                          'Preview renders, sample clips, caption '
+                          'fonts, proxy cache. Safe to clear.',
+                          style: TcType.caption,
+                        ),
+                        trailing: Text(formatBytes(_cacheBytes ?? 0)),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          key: const Key('settings-clear-cache'),
+                          onPressed: (_cacheBytes ?? 0) == 0
+                              ? null
+                              : _confirmClearCache,
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('Clear cache'),
+                        ),
+                      ),
+                    ],
+                    if (_storageNote != null) ...[
+                      const SizedBox(height: TcSpacing.sm),
+                      Text(
+                        _storageNote!,
+                        key: const Key('settings-storage-note'),
+                        style: TcType.caption,
+                      ),
+                    ],
+                  ]),
+                  _section('Accessibility', [
+                    SwitchListTile(
+                      key: const Key('settings-large-text-toggle'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Respect system large text'),
+                      subtitle: Text(
+                        'Follow your device text-size setting '
+                        '(currently ${(textScale * 100).round()}%). '
+                        'Turn off to keep TongCut text at standard '
+                        'size. Screen-reader traversal on real '
+                        'devices is not verified yet.',
+                        style: TcType.caption,
+                      ),
+                      value: settings.respectLargeText,
+                      onChanged: (v) => update(
+                        widget.settingsController.settings.copyWith(
+                          respectLargeText: v,
+                        ),
+                      ),
+                    ),
+                  ]),
+                  _section('Privacy', [
+                    const ListTile(
+                      key: Key('settings-privacy-offline'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.cloud_off_outlined),
+                      title: Text('Offline, no account, no upload'),
+                      subtitle: Text(
+                        'Editing, beauty and export happen on this '
+                        'device. TongCut does not upload your photos '
+                        'or videos, needs no account, and adds no '
+                        'watermark. AI features are not included.',
+                        style: TcType.caption,
+                      ),
+                    ),
+                  ]),
+                  _section('About', [
+                    ListTile(
+                      key: const Key('settings-about-version'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(
+                        Icons.movie_creation,
+                        color: TcColors.matteLemon,
+                      ),
+                      title: const Text('TongCut'),
+                      subtitle: const Text(
+                        'Version $kTongCutVersion · offline premium '
+                        'video editor, own code and assets.',
+                        style: TcType.caption,
+                      ),
+                    ),
+                    const SizedBox(height: TcSpacing.sm),
+                    const Text('Open-source licences', style: TcType.label),
+                    for (final notice in kLicenceNotices)
+                      ExpansionTile(
+                        key: Key('settings-licence-${notice.name}'),
+                        tilePadding: EdgeInsets.zero,
+                        title: Text(notice.name),
+                        subtitle: Text(notice.licence, style: TcType.caption),
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: TcSpacing.sm,
+                              ),
+                              child: Text(notice.detail, style: TcType.caption),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ]),
+                  if (widget.settingsController.persistenceError != null)
+                    Text(
+                      widget.settingsController.persistenceError!,
+                      key: const Key('settings-persistence-error'),
+                      style: TcType.caption,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

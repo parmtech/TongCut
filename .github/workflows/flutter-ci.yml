@@ -48,9 +48,21 @@ jobs:
         run: |
           # --concurrency=1: default parallelism OOM-kills the
           # runner (exit 143) as the suite grows; seen on main
-          # b87fcecf analyze-test and this branch alike.
-          flutter test --concurrency=1 2>&1 | tee /tmp/flutter-test.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E -A2 '\[E\]|Expected:|Actual:' /tmp/flutter-test.log | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          # b87fcecf analyze-test and this branch alike. Even at
+          # concurrency=1 the single-process suite OOM-killed
+          # (exit 143, ~49s in, twice) on the Settings PR head, and
+          # a two-shard split still OOM-killed in shard 1, so run
+          # the files in four sequential shards: same tests, same
+          # env, fresh process per shard quarters peak memory.
+          files=(test/*_test.dart)
+          per=$(( (${#files[@]} + 3) / 4 ))
+          for shard in 0 1 2 3; do
+            chunk=("${files[@]:$((shard * per)):$per}")
+            [ ${#chunk[@]} -eq 0 ] && continue
+            echo "shard $((shard + 1)): ${chunk[*]}"
+            flutter test --concurrency=1 "${chunk[@]}" 2>&1 | tee "/tmp/flutter-test-$shard.log"
+            test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E -A2 '\[E\]|Expected:|Actual:' "/tmp/flutter-test-$shard.log" | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          done
   # Desktop builds bundle the pinned LGPL FFmpeg (N2): build it
   # from the pinned source, stage it into the app bundle layout,
   # build the app with TONGCUT_REQUIRE_BUNDLED_FFMPEG=true (fails

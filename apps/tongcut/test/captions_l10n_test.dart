@@ -425,7 +425,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('home-settings')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('language-settings-sheet')), findsOneWidget);
+      expect(find.byKey(const Key('settings-screen')), findsOneWidget);
       expect(find.text('ਪੰਜਾਬੀ'), findsOneWidget);
       expect(find.text('हिन्दी'), findsOneWidget);
       expect(find.byKey(const Key('language-honest-note')), findsOneWidget);
@@ -452,7 +452,7 @@ void main() {
       await tester.tap(find.byKey(const Key('language-option-en')));
       await tester.pumpAndSettle();
       expect(find.text('Settings'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.close));
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.text('New project'), findsWidgets);
     });

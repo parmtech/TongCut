@@ -6,6 +6,7 @@ import 'package:tongcut_l10n/tongcut_l10n.dart';
 
 import 'design/theme.dart';
 import 'l10n/app_locale.dart';
+import 'settings/app_settings.dart';
 import 'screens/home_screen.dart';
 
 /// App entry: resolves the saved UI language (else the OS locale,
@@ -16,8 +17,13 @@ import 'screens/home_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   AppLocaleController controller;
+  AppSettingsController? settingsController;
   try {
     final settingsFile = await resolveLocaleSettingsFile();
+    settingsController = AppSettingsController(
+      initial: AppSettingsController.readSaved(settingsFile),
+      settingsFile: settingsFile,
+    );
     controller = AppLocaleController(
       initial: AppLocaleController.resolveInitial(
         saved: AppLocaleController.readSavedLocale(settingsFile),
@@ -36,7 +42,12 @@ Future<void> main() async {
       ),
     );
   }
-  runApp(TongCutApp(localeController: controller));
+  runApp(
+    TongCutApp(
+      localeController: controller,
+      settingsController: settingsController,
+    ),
+  );
   // N6 headless launch smoke (CI desktop bundle proof,
   // docs/E2E_PROOF.md): with TONGCUT_HEADLESS_SMOKE=1 the app
   // prints a marker once the first frame has drawn, then exits 0.
@@ -62,11 +73,19 @@ Future<void> main() async {
 /// renders with the active script's bundled Noto family (the other
 /// two families stay in the fallback chain for mixed-script text).
 class TongCutApp extends StatefulWidget {
-  const TongCutApp({super.key, this.localeController, this.home});
+  const TongCutApp({
+    super.key,
+    this.localeController,
+    this.settingsController,
+    this.home,
+  });
 
   /// Injectable for tests; defaults to an English session
   /// controller so isolated pumps never touch the filesystem.
   final AppLocaleController? localeController;
+
+  /// Injectable for tests; defaults to session-only defaults.
+  final AppSettingsController? settingsController;
 
   /// Injectable home for tests/screenshots; defaults to [HomeScreen].
   final Widget? home;
@@ -77,52 +96,74 @@ class TongCutApp extends StatefulWidget {
 
 class _TongCutAppState extends State<TongCutApp> {
   late final AppLocaleController _localeController;
+  late final AppSettingsController _settingsController;
   late final bool _ownsController;
+  late final bool _ownsSettings;
 
   @override
   void initState() {
     super.initState();
     _ownsController = widget.localeController == null;
     _localeController = widget.localeController ?? AppLocaleController();
+    _ownsSettings = widget.settingsController == null;
+    _settingsController = widget.settingsController ?? AppSettingsController();
   }
 
   @override
   void dispose() {
     if (_ownsController) _localeController.dispose();
+    if (_ownsSettings) _settingsController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: _localeController,
+      animation: Listenable.merge([_localeController, _settingsController]),
       builder: (context, _) {
         final locale = _localeController.locale;
         return TongCutLocaleScope(
           controller: _localeController,
-          child: MaterialApp(
-            title: 'TongCut',
-            debugShowCheckedModeBanner: false,
-            theme: tongCutTheme(
-              fontFamily: fontFamilyForLocale(locale),
-              fontFamilyFallback: fontFallbackForLocale(locale),
-            ),
-            locale: _localeController.flutterLocale,
-            supportedLocales: [
-              for (final candidate in TongLocale.values) Locale(candidate.code),
-            ],
-            // material_ui's delegates cover Material + Cupertino +
-            // Widgets and support pa/hi (the framework Cupertino
-            // delegate does not support Punjabi).
-            localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            builder: (context, child) => DefaultTextStyle.merge(
-              style: TextStyle(
+          child: TongCutSettingsScope(
+            controller: _settingsController,
+            child: MaterialApp(
+              title: 'TongCut',
+              debugShowCheckedModeBanner: false,
+              theme: tongCutTheme(
                 fontFamily: fontFamilyForLocale(locale),
                 fontFamilyFallback: fontFallbackForLocale(locale),
               ),
-              child: child ?? const SizedBox.shrink(),
+              locale: _localeController.flutterLocale,
+              supportedLocales: [
+                for (final candidate in TongLocale.values)
+                  Locale(candidate.code),
+              ],
+              // material_ui's delegates cover Material + Cupertino +
+              // Widgets and support pa/hi (the framework Cupertino
+              // delegate does not support Punjabi).
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              builder: (context, child) {
+                final styled = DefaultTextStyle.merge(
+                  style: TextStyle(
+                    fontFamily: fontFamilyForLocale(locale),
+                    fontFamilyFallback: fontFallbackForLocale(locale),
+                  ),
+                  child: child ?? const SizedBox.shrink(),
+                );
+                // Accessibility setting: respect the OS large-text
+                // scale (default), or pin to 1.0 at the user's
+                // explicit choice in Settings.
+                if (_settingsController.settings.respectLargeText) {
+                  return styled;
+                }
+                return MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.noScaling),
+                  child: styled,
+                );
+              },
+              home: widget.home ?? const HomeScreen(),
             ),
-            home: widget.home ?? const HomeScreen(),
           ),
         );
       },

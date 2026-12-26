@@ -109,6 +109,8 @@ class ExportDialog extends StatefulWidget {
     this.initialPath = '',
     this.showPathField = true,
     this.initialFps = 30,
+    this.initialFormatId,
+    this.initialTier,
   });
 
   /// Builds the canvas-shaped preset for a selection.
@@ -124,13 +126,18 @@ class ExportDialog extends StatefulWidget {
   final bool showPathField;
   final int initialFps;
 
+  /// Settings defaults (export format/tier preselected). Unknown
+  /// format ids fall back to the first option.
+  final String? initialFormatId;
+  final ResolutionTier? initialTier;
+
   @override
   State<ExportDialog> createState() => _ExportDialogState();
 }
 
 class _ExportDialogState extends State<ExportDialog> {
-  ExportFormatOption _format = exportFormatOptions.first;
-  ResolutionTier _tier = ResolutionTier.p720;
+  late ExportFormatOption _format;
+  late ResolutionTier _tier;
   late int _fps;
   int _audioBitrateKbps = 192;
   late final TextEditingController _pathController;
@@ -150,6 +157,11 @@ class _ExportDialogState extends State<ExportDialog> {
   @override
   void initState() {
     super.initState();
+    _format = exportFormatOptions.firstWhere(
+      (f) => f.id == widget.initialFormatId,
+      orElse: () => exportFormatOptions.first,
+    );
+    _tier = widget.initialTier ?? ResolutionTier.p720;
     _fps = kOfferedFps.contains(widget.initialFps) ? widget.initialFps : 30;
     _pathController = TextEditingController(text: widget.initialPath);
     _recheck();
