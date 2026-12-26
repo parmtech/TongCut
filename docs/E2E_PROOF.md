@@ -84,23 +84,17 @@ flutter test integration_test/e2e_proof_test.dart -d <device-id>
   and prove bundled FFmpeg only).
 - The Linux headless smoke proves launch + first frame only. It
   does not drive the UI, import, or export from the bundle binary.
-- Known gap found while building this harness (2026-12-26, base
-  main `6ebe625b`): **scale-only keyframes do not shrink the
-  exported picture.** The render compiler emits
-  `scale=...:eval=frame` into an `overlay` over the canvas
-  (`packages/tongcut_render/lib/src/compiler.dart`,
-  `MotionTransformNode`); FFmpeg's overlay resamples the
-  varying-size foreground to its initial size, so the exported
-  frame stays full-bleed (verified with a minimal FFmpeg graph
-  and with this harness: corner pixel still blue at scale 0.5).
-  The fixed-canvas composite path is only taken when rotation or
-  opacity is also animated (`needsCanvas`). The same pattern
-  exists for overlay clips in `export_planner.dart`. This harness
-  therefore pixel-proves **position** keyframes and exercises
-  scale keyframes only in the emulator export-success path; the
-  scale pixel proof must be added when the compiler composites
-  animated scale onto a fixed canvas. Not fixed here: N6 owns the
-  harness/CI, the motion compiler is N4b's.
+- Scale-only keyframes (formerly a known gap, found 2026-12-26
+  at main `6ebe625b`): FFmpeg's `overlay` resamples a
+  varying-size foreground back to its initial size, so
+  `scale=...:eval=frame` into an overlay exported full-bleed.
+  Fixed by padding the animated-scale frame onto a fixed
+  transparent canvas (`pad=...:eval=frame`, which does not
+  resample) before the final overlay, in both the render
+  compiler and the export planner's overlay-clip path. The
+  harness now pixel-proves it: base + overlay clips shrink
+  1.0 -> 0.5 and the corner pixel is black canvas at the end
+  while the centre stays overlay-red.
 - Synthetic solid-colour/tone media only: no camera footage, no
   real-face beauty, no performance/fps/memory numbers are claimed
   from this harness.
