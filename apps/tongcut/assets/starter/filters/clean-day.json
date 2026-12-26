@@ -1,0 +1,13 @@
+{
+  "id": "clean-day",
+  "kind": "filter",
+  "name": "Clean Day",
+  "params": {
+    "redShift": 0.0,
+    "greenShift": 0.0,
+    "blueShift": 0.0,
+    "hueDegrees": 0,
+    "saturation": 1.05,
+    "gamma": 1.0
+  }
+}

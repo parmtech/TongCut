@@ -97,6 +97,7 @@ class EditorController extends ChangeNotifier {
   String? _previewClipId;
   int _previewGeneration = 0;
 
+  bool _disposed = false;
   ExportJob? _activeJob;
   ExportRun? _activeRun;
   CapabilityReport? _capability;
@@ -551,6 +552,397 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // --- L1 editor tools: audio / text / stickers / effects / captions --
+  //
+  // Every tool writes real timeline state through one undoable
+  // TransformProjectCommand, using the clip property conventions the
+  // export planner already reads (textX/textY/fontSizeFraction/
+  // textColorArgb/fontId/fontBold/textBox, fadeInMs/fadeOutMs,
+  // blurSigma/denoise, effect/effectStrength, volume base value), so
+  // preview layers and export agree. Nothing here is a placeholder.
+
+  /// First track of [type], or null when the project has none yet.
+  core.Track? trackOfType(core.TrackType type) {
+    for (final track in timeline.tracks) {
+      if (track.type == type) return track;
+    }
+    return null;
+  }
+
+  /// Track holding clip [clipId], or null.
+  core.Track? trackOfClip(String clipId) => timeline.locateClip(clipId)?.$1;
+
+  /// All clips on tracks of [type], in track then timeline order.
+  List<core.Clip> clipsOfType(core.TrackType type) => [
+    for (final track in timeline.tracks)
+      if (track.type == type) ...track.clips,
+  ];
+
+  String _toolClipId(String prefix) =>
+      '$prefix-${++_clipCounter}-${_clock().microsecondsSinceEpoch}';
+
+  /// First start >= [desired] where a [duration] clip fits on
+  /// [track] without overlapping (tracks reject overlaps, so a tool
+  /// tap at an occupied playhead lands right after that clip).
+  static Duration _placementStart(
+    core.Track? track,
+    Duration desired,
+    Duration duration,
+  ) {
+    var start = desired.isNegative ? Duration.zero : desired;
+    if (track == null) return start;
+    var moved = true;
+    while (moved) {
+      moved = false;
+      for (final clip in track.clips) {
+        if (start < clip.end && clip.start < start + duration) {
+          start = clip.end;
+          moved = true;
+        }
+      }
+    }
+    return start;
+  }
+
+  /// Adds a generated (media-less) clip of [type] at the playhead,
+  /// creating the track on first use. Selects the new clip.
+  core.Clip _addGeneratedClip({
+    required core.TrackType type,
+    required String trackName,
+    required String idPrefix,
+    required String label,
+    String? text,
+    Duration duration = const Duration(seconds: 3),
+    Map<String, Object?> properties = const {},
+    required String status,
+  }) {
+    final clipId = _toolClipId(idPrefix);
+    late core.Clip created;
+    _session.execute(
+      core.TransformProjectCommand('Add $label', (p) {
+        var tl = p.timeline;
+        var track = tl.tracks.where((t) => t.type == type).firstOrNull;
+        if (track == null) {
+          var trackId = 'track-${type.name}';
+          var suffix = 2;
+          while (tl.tracks.any((t) => t.id == trackId)) {
+            trackId = 'track-${type.name}-${suffix++}';
+          }
+          track = core.Track(id: trackId, type: type, name: trackName);
+          tl = tl.addTrack(track);
+        }
+        created = core.Clip(
+          id: clipId,
+          start: _placementStart(track, _playhead, duration),
+          duration: duration,
+          label: label,
+          text: text,
+          properties: properties,
+        );
+        tl = tl.addClip(track.id, created);
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _selectedClipId = clipId;
+    _setStatus(status);
+    notifyListeners();
+    _refreshPreview();
+    return created;
+  }
+
+  /// Adds a text clip at the playhead (drawn in preview overlay and
+  /// burned in by export drawtext with the bundled OFL font pack).
+  /// Returns null and explains in [status] for empty text.
+  core.Clip? addTextClip(
+    String text, {
+    Duration duration = const Duration(seconds: 3),
+    double fontSizeFraction = 0.06,
+    double textX = 0.05,
+    double textY = 0.08,
+    int colorArgb = 0xFFFFFFFF,
+    String? fontId,
+    bool bold = false,
+    bool box = false,
+  }) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      _setStatus('Type some text first, then add it at the playhead.');
+      notifyListeners();
+      return null;
+    }
+    return _addGeneratedClip(
+      type: core.TrackType.text,
+      trackName: 'Text',
+      idPrefix: 'text',
+      label: trimmed.split('\n').first,
+      text: trimmed,
+      duration: duration,
+      properties: {
+        'fontSizeFraction': fontSizeFraction,
+        'textX': textX,
+        'textY': textY,
+        'textColorArgb': colorArgb,
+        'fontId': ?fontId,
+        'fontBold': bold,
+        'textBox': box,
+      },
+      status:
+          'Text added at the playhead (undoable; '
+          'burned into export with the bundled font pack).',
+    );
+  }
+
+  /// Adds a manual caption clip at the playhead. Auto captions are
+  /// AI and skipped in this build — captions are typed by hand.
+  core.Clip? addCaptionClip(
+    String text, {
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      _setStatus('Type a caption first, then add it at the playhead.');
+      notifyListeners();
+      return null;
+    }
+    return _addGeneratedClip(
+      type: core.TrackType.caption,
+      trackName: 'Captions',
+      idPrefix: 'caption',
+      label: trimmed.split('\n').first,
+      text: trimmed,
+      duration: duration,
+      properties: const {
+        'fontSizeFraction': 0.045,
+        'textX': 0.05,
+        'textY': 0.85,
+        'textColorArgb': 0xFFFFFFFF,
+        'fontBold': true,
+        'textBox': true,
+      },
+      status:
+          'Caption added at the playhead (manual caption; '
+          'auto captions are AI and skipped in this build).',
+    );
+  }
+
+  /// Adds an own sticker (word/symbol from the built-in catalogue,
+  /// drawn with a bundled OFL font — no external sticker assets) at
+  /// the playhead on the sticker track.
+  core.Clip addStickerClip({
+    required String stickerId,
+    required String content,
+    required String fontId,
+    int colorArgb = 0xFFE8E277,
+    double fontSizeFraction = 0.09,
+    double textX = 0.35,
+    double textY = 0.35,
+    bool box = true,
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    return _addGeneratedClip(
+      type: core.TrackType.sticker,
+      trackName: 'Stickers',
+      idPrefix: 'sticker',
+      label: content,
+      text: content,
+      duration: duration,
+      properties: {
+        'stickerId': stickerId,
+        'fontId': fontId,
+        'fontSizeFraction': fontSizeFraction,
+        'textX': textX,
+        'textY': textY,
+        'textColorArgb': colorArgb,
+        'textBox': box,
+      },
+      status:
+          'Sticker "$content" added at the playhead '
+          '(own catalogue, bundled font; burned into export).',
+    );
+  }
+
+  /// Adds a timed effect-range clip at the playhead. [effect] is
+  /// `blur` / `denoise` (with [strength]) or a render filter preset
+  /// name (vivid/warm/cool/mono/faded/dramatic). Export applies it
+  /// to the whole frame for the clip's range via timeline-enabled
+  /// LGPL filters; the preview stage lists the layer.
+  core.Clip addEffectClip({
+    required String effect,
+    double strength = 6,
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    return _addGeneratedClip(
+      type: core.TrackType.effect,
+      trackName: 'Effects',
+      idPrefix: 'effect',
+      label: effect,
+      duration: duration,
+      properties: {'effect': effect, 'effectStrength': strength},
+      status:
+          'Effect "$effect" added at the playhead for '
+          '${duration.inSeconds}s (applied in export; preview lists '
+          'the layer, shader frame does not apply range effects yet).',
+    );
+  }
+
+  /// Undoable edit of one clip: [text] replaces its text (when
+  /// non-null), [properties] entries merge (a null value removes the
+  /// key), [baseValues] merge into keyframe base values.
+  void updateClip(
+    String clipId, {
+    String? text,
+    String? label,
+    Map<String, Object?> properties = const {},
+    Map<core.KeyframeProperty, double> baseValues = const {},
+    required String commandLabel,
+    required String status,
+  }) {
+    _session.execute(
+      core.TransformProjectCommand(commandLabel, (p) {
+        final located = p.timeline.locateClip(clipId);
+        if (located == null) return p;
+        final (track, current) = located;
+        final nextProperties = {...current.properties};
+        for (final entry in properties.entries) {
+          if (entry.value == null) {
+            nextProperties.remove(entry.key);
+          } else {
+            nextProperties[entry.key] = entry.value;
+          }
+        }
+        final updated = current.copyWith(
+          text: text ?? current.text,
+          label: label ?? current.label,
+          properties: nextProperties,
+          baseValues: {...current.baseValues, ...baseValues},
+        );
+        final tl = core.Timeline(
+          tracks: [
+            for (final t in p.timeline.tracks)
+              if (t.id == track.id)
+                t.copyWith(
+                  clips: [
+                    for (final c in t.clips) c.id == clipId ? updated : c,
+                  ],
+                )
+              else
+                t,
+          ],
+          transitions: p.timeline.transitions,
+          markers: p.timeline.markers,
+        );
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _setStatus(status);
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Volume (linear gain 0..4, UI uses 0..2) on the selected clip.
+  /// Reaches export through the render graph AudioNode (base clips)
+  /// and the audio mix chain (audio/overlay clips).
+  void setSelectedVolume(double volume) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    updateClip(
+      clip.id,
+      baseValues: {
+        core.KeyframeProperty.volume: volume.clamp(0.0, 4.0).toDouble(),
+      },
+      commandLabel: 'Set volume',
+      status:
+          'Volume ${volume.toStringAsFixed(2)}x on "${clip.label}" '
+          '(applied in the export mix).',
+    );
+  }
+
+  /// Audio fade in/out (ms) on the selected clip; 0 clears a fade.
+  void setSelectedAudioFades({int? fadeInMs, int? fadeOutMs}) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    updateClip(
+      clip.id,
+      properties: {
+        if (fadeInMs != null) 'fadeInMs': fadeInMs <= 0 ? null : fadeInMs,
+        if (fadeOutMs != null) 'fadeOutMs': fadeOutMs <= 0 ? null : fadeOutMs,
+      },
+      commandLabel: 'Set audio fades',
+      status:
+          'Audio fades updated on "${clip.label}" '
+          '(applied in the export mix).',
+    );
+  }
+
+  /// Per-clip blur/denoise on the selected clip (0 clears). Both
+  /// ride the shared preview/export render graph (gblur/nlmeans).
+  void setSelectedEffectParams({double? blurSigma, double? denoise}) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    updateClip(
+      clip.id,
+      properties: {
+        if (blurSigma != null) 'blurSigma': blurSigma <= 0 ? null : blurSigma,
+        if (denoise != null) 'denoise': denoise <= 0 ? null : denoise,
+      },
+      commandLabel: 'Apply effect',
+      status:
+          'Effect updated on "${clip.label}" '
+          '(preview and export share the render graph).',
+    );
+  }
+
+  /// Deletes one clip (undoable).
+  void deleteClip(String clipId) {
+    final clip = timeline.clipById(clipId);
+    if (clip == null) return;
+    _session.execute(
+      core.TransformProjectCommand(
+        'Delete ${clip.label}',
+        (p) => p
+            .copyWith(timeline: p.timeline.removeClip(clipId))
+            .touched(_clock()),
+      ),
+    );
+    _pruneSelection();
+    _setStatus('Deleted "${clip.label}" (undoable).');
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Mute/solo/hidden flags on one track (undoable). Export and
+  /// preview layers apply the same mute/solo/hidden rules.
+  void setTrackFlags(String trackId, {bool? muted, bool? solo, bool? hidden}) {
+    final track = timeline.tracks.where((t) => t.id == trackId).firstOrNull;
+    if (track == null) return;
+    _session.execute(
+      core.TransformProjectCommand('Track settings', (p) {
+        final current = p.timeline.tracks
+            .where((t) => t.id == trackId)
+            .firstOrNull;
+        if (current == null) return p;
+        return p
+            .copyWith(
+              timeline: p.timeline.updateTrack(
+                current.copyWith(
+                  muted: muted ?? current.muted,
+                  solo: solo ?? current.solo,
+                  hidden: hidden ?? current.hidden,
+                ),
+              ),
+            )
+            .touched(_clock());
+      }),
+    );
+    final name = track.name.isEmpty ? track.type.name : track.name;
+    _setStatus(
+      '$name track updated (mute/solo/hidden apply to '
+      'preview layers and the export mix).',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
   // --- preview / playback ----------------------------------------------
 
   void togglePlay() => _playing ? pause() : play();
@@ -623,20 +1015,20 @@ class EditorController extends ChangeNotifier {
         clip.sourceIn +
         Duration(microseconds: (local.inMicroseconds * clip.speed).round());
     final frame = await gateway.extractFrame(asset.uri, at: sourceTime);
-    if (generation != _previewGeneration) return; // superseded
+    if (generation != _previewGeneration || _disposed) return;
     _previewFrame = frame;
     _previewImage = null;
     if (frame != null) {
       try {
         final codec = await ui.instantiateImageCodec(frame);
         final info = await codec.getNextFrame();
-        if (generation != _previewGeneration) return;
+        if (generation != _previewGeneration || _disposed) return;
         _previewImage = info.image;
       } catch (_) {
         _previewImage = null; // stage falls back to the raw frame
       }
     }
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   String? get previewClipId => _previewClipId;
@@ -701,8 +1093,9 @@ class EditorController extends ChangeNotifier {
       final needsFonts = project.timeline.tracks.any(
         (t) =>
             (t.type == core.TrackType.text ||
-                t.type == core.TrackType.caption) &&
-            t.clips.isNotEmpty,
+                t.type == core.TrackType.caption ||
+                t.type == core.TrackType.sticker) &&
+            t.clips.any((c) => (c.text ?? '').trim().isNotEmpty),
       );
       if (needsFonts) {
         try {
@@ -733,7 +1126,7 @@ class EditorController extends ChangeNotifier {
       notifyListeners();
       return false;
     }
-    _warnings = [if (fontWarning != null) fontWarning, ...plan.warnings];
+    _warnings = [?fontWarning, ...plan.warnings];
     exportQueue.enqueue(job);
     exportQueue.startNext();
     _activeJob = job;
@@ -861,6 +1254,7 @@ class EditorController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _playTimer?.cancel();
     super.dispose();
   }

@@ -25,13 +25,16 @@ import 'font_pack.dart';
 /// `overlay` (scale/position/rotation/opacity from clip base
 /// values, timed with `enable=between(t,...)`), text/caption
 /// tracks are drawn with `drawtext`, sticker clips with media
-/// composite like overlays, and audio-track clips (plus overlay
-/// clip audio) are delayed to their timeline position and mixed
-/// over the base audio with `amix` (normalize=0, levels preserved).
-/// Muted/hidden tracks are skipped with a warning; when any audio
-/// track is solo, non-solo audio is excluded with a warning.
-/// Effect tracks and media-less stickers are still reported in
-/// [ExportPlan.warnings], never silently dropped.
+/// composite like overlays, media-less own stickers (word/symbol
+/// content in clip text) are drawn with `drawtext`, effect-range
+/// clips apply timeline-enabled blur/denoise/colour-preset filters
+/// to the whole frame for their range, and audio-track clips (plus
+/// overlay clip audio) are delayed to their timeline position and
+/// mixed over the base audio with `amix` (normalize=0, levels
+/// preserved). Muted/hidden tracks are skipped with a warning;
+/// when any audio track is solo, non-solo audio is excluded with a
+/// warning. Unknown effects and content-less stickers are reported
+/// in [ExportPlan.warnings], never silently dropped.
 ///
 /// Clip property conventions read here (JSON-safe, round-trip the
 /// project format): `filter` (preset name), `blurSigma` (gblur
@@ -39,8 +42,12 @@ import 'font_pack.dart';
 /// (audio fades), `textX`/`textY` (fractions of canvas),
 /// `fontSizeFraction`, `textColorArgb`, `fontFile`, `fontId`
 /// (bundled OFL pack id, see font_pack.dart), `fontBold`, `textBox`,
-/// `beauty` (BeautySettings JSON; saved per clip, NOT applied in
-/// export until a landmark model is bundled — warned, not dropped).
+/// `stickerId` (own catalogue id; the sticker content is clip text,
+/// drawn with drawtext like text clips), `effect`/`effectStrength`
+/// (timed effect-range clips: blur/denoise/filter-preset name,
+/// applied with timeline-enabled LGPL filters), `beauty`
+/// (BeautySettings JSON; saved per clip, NOT applied in export
+/// until a landmark model is bundled — warned, not dropped).
 ///
 /// All emitted filters are LGPL-clean (J1): colour compiles to
 /// colorbalance/curves/hue, blur to gblur, denoise to nlmeans —
@@ -90,7 +97,7 @@ class CompositeLayer {
   final String clipId;
   final String label;
 
-  /// `base`, `overlay`, `text` or `audio`.
+  /// `base`, `overlay`, `text`, `sticker`, `effect` or `audio`.
   final String kind;
 
   @override
@@ -147,7 +154,7 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
             trackType: track.type,
             clipId: clip.id,
             label: clip.text ?? clip.label,
-            kind: 'text',
+            kind: track.type == core.TrackType.caption ? 'caption' : 'text',
           ),
         );
       case core.TrackType.sticker:
@@ -158,6 +165,15 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
               clipId: clip.id,
               label: clip.label,
               kind: 'overlay',
+            ),
+          );
+        } else if ((clip.text ?? '').trim().isNotEmpty) {
+          layers.add(
+            CompositeLayer(
+              trackType: track.type,
+              clipId: clip.id,
+              label: clip.text!.trim(),
+              kind: 'sticker',
             ),
           );
         }
@@ -173,7 +189,14 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
           );
         }
       case core.TrackType.effect:
-        break;
+        layers.add(
+          CompositeLayer(
+            trackType: track.type,
+            clipId: clip.id,
+            label: clip.label,
+            kind: 'effect',
+          ),
+        );
     }
   }
   return layers;
@@ -320,7 +343,9 @@ ExportPlan planExport({
         case core.TrackType.caption:
           extendTotal(clip.end);
         case core.TrackType.sticker:
-          if (clip.mediaId != null) extendTotal(clip.end);
+          if (clip.mediaId != null || (clip.text ?? '').trim().isNotEmpty) {
+            extendTotal(clip.end);
+          }
         case core.TrackType.audio:
           if (audioAudible(track)) extendTotal(clip.end);
         case core.TrackType.effect:
@@ -452,9 +477,26 @@ ExportPlan planExport({
       final speedAudio = (clip.speed != 1.0 && !clip.freezeFrame)
           ? ',${_atempoChain(clip.speed)}'
           : '';
+      // L1 audio tool: per-clip fades on base-clip audio too (the
+      // mix chain already fades audio/overlay clips the same way).
+      final fadeInMs = _propNum(clip, 'fadeInMs', 0);
+      final fadeOutMs = _propNum(clip, 'fadeOutMs', 0);
+      final fades = StringBuffer();
+      if (fadeInMs > 0) {
+        fades.write(
+          ',afade=t=in:st=0:d=${formatFilterNumber(fadeInMs / 1000)}',
+        );
+      }
+      if (fadeOutMs > 0) {
+        final start = clip.duration.inMicroseconds / 1e6 - fadeOutMs / 1000;
+        fades.write(
+          ',afade=t=out:st=${formatFilterNumber(math.max(0, start))}'
+          ':d=${formatFilterNumber(fadeOutMs / 1000)}',
+        );
+      }
       filter = filter.replaceAll(
         '[aout]',
-        '$speedAudio,aresample=48000[a$segment]',
+        '$speedAudio$fades,aresample=48000[a$segment]',
       );
     } else {
       chains.add(
@@ -599,10 +641,9 @@ ExportPlan planExport({
         '0x${(argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}'
         '@${formatFilterNumber(((argb >> 24) & 0xFF) / 255)}';
     final fontFileProp = clip.properties['fontFile'];
-    String? fontFile =
-        (fontFileProp is String && fontFileProp.isNotEmpty)
-            ? fontFileProp
-            : null;
+    String? fontFile = (fontFileProp is String && fontFileProp.isNotEmpty)
+        ? fontFileProp
+        : null;
     if (fontFile == null && bundledFontPaths.isNotEmpty) {
       final fontIdProp = clip.properties['fontId'];
       final font = fontForText(
@@ -647,6 +688,41 @@ ExportPlan planExport({
     compositedClipIds.add(clip.id);
   }
 
+  void compositeEffect(core.Track track, core.Clip clip) {
+    final effect = clip.properties['effect'];
+    final strength = _propNum(clip, 'effectStrength', 6);
+    final List<String> filters;
+    if (effect == 'blur') {
+      filters = ['gblur=sigma=${formatFilterNumber(strength.clamp(0.1, 50))}'];
+    } else if (effect == 'denoise') {
+      filters = ['nlmeans=s=${formatFilterNumber(strength.clamp(1, 30))}'];
+    } else if (effect is String &&
+        FilterPreset.values.any((preset) => preset.name == effect)) {
+      filters = colourFiltersForParams(FilterPreset.byName(effect).params);
+    } else {
+      warnings.add(
+        'Effect clip "${clip.label}" has unknown effect '
+        '"$effect"; not composited into export.',
+      );
+      return;
+    }
+    if (filters.isEmpty) {
+      warnings.add(
+        'Effect clip "${clip.label}" resolves to no filters; '
+        'not composited into export.',
+      );
+      return;
+    }
+    final enable =
+        ":enable='between(t,${_seconds(clip.start)},${_seconds(clip.end)})'";
+    final outLabel = 'vc${layer++}';
+    chains.add(
+      '[$videoLabel]${filters.map((f) => '$f$enable').join(',')}[$outLabel]',
+    );
+    videoLabel = outLabel;
+    compositedClipIds.add(clip.id);
+  }
+
   for (final track in project.timeline.tracks) {
     if (track.id == videoTrack?.id || track.clips.isEmpty) continue;
     final name = track.name.isEmpty ? track.type.name : track.name;
@@ -670,13 +746,17 @@ ExportPlan planExport({
         }
       case core.TrackType.sticker:
         for (final clip in track.clips) {
-          if (clip.mediaId == null) {
-            warnings.add(
-              'Sticker clip "${clip.label}" has no media; '
-              'not composited into export yet.',
-            );
-          } else {
+          if (clip.mediaId != null) {
             compositeOverlay(track, clip);
+          } else if ((clip.text ?? '').trim().isNotEmpty) {
+            // Own word/symbol sticker: drawn with drawtext and the
+            // bundled OFL font named by fontId, like a text clip.
+            compositeText(track, clip);
+          } else {
+            warnings.add(
+              'Sticker clip "${clip.label}" has no media or '
+              'content; not composited into export.',
+            );
           }
         }
       case core.TrackType.audio:
@@ -701,10 +781,9 @@ ExportPlan planExport({
           compositedClipIds.add(clip.id);
         }
       case core.TrackType.effect:
-        warnings.add(
-          '$name track (${track.clips.length} clip(s)) is not '
-          'composited into export in this build yet.',
-        );
+        for (final clip in track.clips) {
+          compositeEffect(track, clip);
+        }
     }
   }
 
