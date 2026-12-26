@@ -11,6 +11,7 @@ import '../l10n/app_locale.dart';
 import '../timeline/timeline_widget.dart' show formatTimelineTime;
 import 'audio_fx.dart';
 import 'editor_controller.dart';
+import 'track_effects_sheet.dart';
 
 /// L1 editor tool sheets: Audio, Text, Stickers, Effects, Captions.
 ///
@@ -1024,6 +1025,10 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
             child: const Text('Clear clip effects'),
           ),
         ],
+        // N4d: PiP overlay add + mask/chroma/blend/PiP/stabilize/
+        // optical-flow for the selected clip (track_effects.dart).
+        PipAddSection(controller: controller),
+        TrackEffectsSection(controller: controller),
         const Divider(),
         const Text('Effect range at playhead', style: TcType.title),
         Wrap(
