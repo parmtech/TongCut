@@ -463,11 +463,11 @@ void main() {
       await tester.ensureVisible(
         find.byKey(const Key('text-style-punjabi-title')),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.byKey(const Key('text-style-punjabi-title')));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.ensureVisible(find.byKey(const Key('text-add')));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.byKey(const Key('text-add')));
       await tester.pumpAndSettle();
       final clips = controller.clipsOfType(core.TrackType.text);
