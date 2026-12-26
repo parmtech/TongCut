@@ -10,6 +10,7 @@ import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/editor/editor_controller.dart';
 import 'package:tongcut/home/draft_store.dart';
 import 'package:tongcut/home/template_catalog.dart';
+import 'package:tongcut/l10n/app_locale.dart';
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut/screens/editor_screen.dart';
 import 'package:tongcut/screens/home_screen.dart';
@@ -17,7 +18,9 @@ import 'package:tongcut/screens/templates_screen.dart';
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_motion/tongcut_motion.dart' as motion;
+import 'package:tongcut_l10n/tongcut_l10n.dart';
 import 'package:tongcut_render/tongcut_render.dart';
+import 'package:tongcut_text/tongcut_text.dart' as text;
 
 /// Design screenshots rendered from the actual app code (M3).
 ///
@@ -123,32 +126,46 @@ void main() {
 
   /// App theme with text styles pointed at bundled Noto Sans (see
   /// header); every other token/colour/shape is tongCutTheme()'s.
-  ThemeData screenshotTheme() {
-    final base = tongCutTheme();
-    const family = 'Noto Sans';
+  ThemeData screenshotTheme([AppLocaleController? localeController]) {
+    final family = localeController == null
+        ? 'Noto Sans'
+        : fontFamilyForLocale(localeController.locale);
+    final base = tongCutTheme(
+      fontFamily: family,
+      fontFamilyFallback: localeController == null
+          ? null
+          : fontFallbackForLocale(localeController.locale),
+    );
     return base.copyWith(
-      textTheme: base.textTheme.apply(fontFamily: family),
+      textTheme: base.textTheme.apply(
+        fontFamily: family,
+        fontFamilyFallback: localeController == null
+            ? null
+            : fontFallbackForLocale(localeController.locale),
+      ),
       primaryTextTheme: base.primaryTextTheme.apply(fontFamily: family),
       chipTheme: base.chipTheme.copyWith(
-        labelStyle: base.chipTheme.labelStyle?.copyWith(fontFamily: family),
+        labelStyle: base.chipTheme.labelStyle?.copyWith(
+          fontFamily: family,
+          fontFamilyFallback: localeController == null
+              ? null
+              : fontFallbackForLocale(localeController.locale),
+        ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: base.filledButtonTheme.style?.copyWith(
-          textStyle: const WidgetStatePropertyAll(
+          textStyle: WidgetStatePropertyAll(
             TextStyle(fontFamily: family, fontWeight: FontWeight.w700),
           ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          textStyle: const TextStyle(
-            fontFamily: family,
-            fontWeight: FontWeight.w600,
-          ),
+          textStyle: TextStyle(fontFamily: family, fontWeight: FontWeight.w600),
         ),
       ),
       navigationBarTheme: base.navigationBarTheme.copyWith(
-        labelTextStyle: const WidgetStatePropertyAll(
+        labelTextStyle: WidgetStatePropertyAll(
           TextStyle(fontFamily: family, fontSize: 12),
         ),
       ),
@@ -165,18 +182,38 @@ void main() {
     Size size,
     Widget home, {
     bool settle = true,
+    AppLocaleController? localeController,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
+    final app = MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: screenshotTheme(localeController),
+      locale: localeController?.flutterLocale,
+      supportedLocales: [
+        for (final candidate in TongLocale.values) Locale(candidate.code),
+      ],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: localeController == null
+          ? null
+          : (context, child) => DefaultTextStyle.merge(
+              style: TextStyle(
+                fontFamily: fontFamilyForLocale(localeController.locale),
+                fontFamilyFallback: fontFallbackForLocale(
+                  localeController.locale,
+                ),
+              ),
+              child: child ?? const SizedBox.shrink(),
+            ),
+      home: home,
+    );
     await tester.pumpWidget(
       RepaintBoundary(
         key: const Key('screenshot-boundary'),
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: screenshotTheme(),
-          home: home,
-        ),
+        child: localeController == null
+            ? app
+            : TongCutLocaleScope(controller: localeController, child: app),
       ),
     );
     // Templates load via rootBundle (real async) behind an infinite
@@ -467,5 +504,54 @@ void main() {
     await pumpEditorWithClip(tester, desktop);
     await tapTool(tester, 'Text');
     await capture(tester, 'tongcut-tools-text-desktop-from-code', 1.5);
+  }, skip: skip != null);
+
+  // N4c captions: SRT-imported Gurmukhi cues + Matte Lemon Pop
+  // style, sheet scrolled to the style sample / SRT sections.
+  testWidgets('captions SRT + style phone', (tester) async {
+    final controller = await pumpEditorWithClip(tester, phone);
+    expect(
+      controller.importSrt(
+        '1\n00:00:00,500 --> 00:00:02,000\nਸਤਿ ਸ੍ਰੀ ਅਕਾਲ\n\n'
+        '2\n00:00:02,500 --> 00:00:05,000\nਪੰਜਾਬੀ ਕੈਪਸ਼ਨ\n',
+      ),
+      2,
+    );
+    controller.applyCaptionStylePreset(
+      text.captionPresetById('matte-lemon-pop')!,
+    );
+    await tapTool(tester, 'Captions');
+    expect(find.byKey(const Key('captions-sheet')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('caption-style-sample')));
+    await tester.pumpAndSettle();
+    await capture(tester, 'tongcut-captions-srt-style-phone-from-code', 3.0);
+  }, skip: skip != null);
+
+  // N4c language: home + settings sheet in Punjabi (Gurmukhi),
+  // rendered with the bundled Noto Sans Gurmukhi family.
+  testWidgets('home + language sheet pa phone', (tester) async {
+    final dir = Directory('${Directory.systemTemp.path}/tongcut-design-drafts');
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+    dir.createSync(recursive: true);
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final localeController = AppLocaleController(initial: TongLocale.pa);
+    addTearDown(localeController.dispose);
+    await pump(
+      tester,
+      phone,
+      HomeScreen(
+        store: DraftStore(dir, clock: () => t0),
+        clock: () => t0,
+      ),
+      localeController: localeController,
+    );
+    expect(find.text('ਨਵਾਂ ਪ੍ਰੋਜੈਕਟ'), findsWidgets);
+    await capture(tester, 'tongcut-home-pa-phone-from-code', 3.0);
+    await tester.tap(find.byKey(const Key('home-settings')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('language-settings-sheet')), findsOneWidget);
+    await capture(tester, 'tongcut-language-pa-phone-from-code', 3.0);
   }, skip: skip != null);
 }

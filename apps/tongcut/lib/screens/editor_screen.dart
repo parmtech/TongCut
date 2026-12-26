@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
+import 'package:tongcut_l10n/tongcut_l10n.dart';
 
 import '../beauty/beauty_panel.dart';
 import '../design/theme.dart';
@@ -13,30 +14,66 @@ import '../editor/editor_controller.dart';
 import '../editor/font_pack.dart';
 import '../editor/motion_sheet.dart';
 import '../editor/tool_sheets.dart';
+import '../l10n/app_locale.dart';
 import '../preview/gpu_preview.dart';
 import '../timeline/timeline_widget.dart';
 
 /// One editor tool entry. Tools whose feature UI is not wired yet say
 /// so honestly instead of pretending.
 class _Tool {
-  const _Tool(this.icon, this.label, this.slice);
+  const _Tool(this.icon, this.id, this.labelKey, this.label, this.slice);
   final IconData icon;
+
+  /// Stable id for dispatch — never the localized label, so tool
+  /// taps work identically in EN/PA/HI.
+  final String id;
+
+  /// Catalog key for the label (N4c), or null when the catalog has
+  /// no entry yet and [label] (English) is shown honestly.
+  final L10nKey? labelKey;
   final String label;
   final String? slice; // null = wired in I1
+
+  String localizedLabel(BuildContext context) =>
+      labelKey == null ? label : context.tr(labelKey!);
 }
 
 const _tools = <_Tool>[
-  _Tool(Icons.content_cut, 'Edit', null),
-  _Tool(Icons.filter_outlined, 'Filters', null),
+  _Tool(Icons.content_cut, 'edit', null, 'Edit', null),
+  _Tool(Icons.filter_outlined, 'filters', L10nKey.filters, 'Filters', null),
   // L1: Audio/Text/Stickers/Effects/Captions sheets wired to real
   // timeline state (see editor/tool_sheets.dart).
-  _Tool(Icons.audiotrack_outlined, 'Audio', null),
-  _Tool(Icons.text_fields, 'Text', null),
-  _Tool(Icons.emoji_emotions_outlined, 'Stickers', null),
-  _Tool(Icons.auto_awesome_outlined, 'Effects', null),
-  _Tool(Icons.closed_caption_outlined, 'Captions', null),
-  _Tool(Icons.face_retouching_natural_outlined, 'Beauty', null),
-  _Tool(Icons.aspect_ratio, 'Canvas', null),
+  _Tool(Icons.audiotrack_outlined, 'audio', L10nKey.audio, 'Audio', null),
+  _Tool(Icons.text_fields, 'text', L10nKey.text, 'Text', null),
+  _Tool(
+    Icons.emoji_emotions_outlined,
+    'stickers',
+    L10nKey.stickers,
+    'Stickers',
+    null,
+  ),
+  _Tool(
+    Icons.auto_awesome_outlined,
+    'effects',
+    L10nKey.effects,
+    'Effects',
+    null,
+  ),
+  _Tool(
+    Icons.closed_caption_outlined,
+    'captions',
+    L10nKey.captions,
+    'Captions',
+    null,
+  ),
+  _Tool(
+    Icons.face_retouching_natural_outlined,
+    'beauty',
+    L10nKey.beauty,
+    'Beauty',
+    null,
+  ),
+  _Tool(Icons.aspect_ratio, 'canvas', L10nKey.canvas, 'Canvas', null),
 ];
 
 const _ratios = <String, core.CanvasSettings Function()>{
@@ -99,7 +136,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final path = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Import media'),
+        title: Text(context.tr(L10nKey.importMedia)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -148,7 +185,7 @@ class _EditorScreenState extends State<EditorScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: Text(context.tr(L10nKey.cancel)),
           ),
           FilledButton(
             key: const Key('import-confirm'),
@@ -177,7 +214,7 @@ class _EditorScreenState extends State<EditorScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
-          title: const Text('Export'),
+          title: Text(context.tr(L10nKey.export)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -198,7 +235,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   ),
                 ),
               const SizedBox(height: TcSpacing.md),
-              const Text('Resolution', style: TcType.label),
+              Text(context.tr(L10nKey.resolution), style: TcType.label),
               Wrap(
                 spacing: TcSpacing.xs,
                 children: [
@@ -222,12 +259,12 @@ class _EditorScreenState extends State<EditorScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
+              child: Text(context.tr(L10nKey.cancel)),
             ),
             FilledButton(
               key: const Key('export-confirm'),
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Export'),
+              child: Text(context.tr(L10nKey.export)),
             ),
           ],
         ),
@@ -246,8 +283,8 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _toolTap(_Tool tool) {
-    switch (tool.label) {
-      case 'Edit':
+    switch (tool.id) {
+      case 'edit':
         if (_controller.selectedClip == null) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -260,26 +297,30 @@ class _EditorScreenState extends State<EditorScreen> {
         } else {
           showMotionSheet(context, _controller);
         }
-      case 'Filters':
+      case 'filters':
         _filterSheet();
-      case 'Audio':
+      case 'audio':
         showAudioSheet(context, _controller);
-      case 'Text':
+      case 'text':
         showTextSheet(context, _controller);
-      case 'Stickers':
+      case 'stickers':
         showStickersSheet(context, _controller);
-      case 'Effects':
+      case 'effects':
         showEffectsSheet(context, _controller);
-      case 'Captions':
+      case 'captions':
         showCaptionsSheet(context, _controller);
-      case 'Beauty':
+      case 'beauty':
         _beautySheet();
-      case 'Canvas':
+      case 'canvas':
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Canvas ratios are above the timeline')),
         );
       default:
-        showComingIn(context, tool.label, tool.slice ?? 'later');
+        showComingIn(
+          context,
+          tool.localizedLabel(context),
+          tool.slice ?? 'later',
+        );
     }
   }
 
@@ -335,7 +376,7 @@ class _EditorScreenState extends State<EditorScreen> {
           IconButton(
             key: const Key('import-button'),
             icon: const Icon(Icons.file_open_outlined),
-            tooltip: 'Import media',
+            tooltip: context.tr(L10nKey.importMedia),
             onPressed: controller.busy ? null : _importDialog,
           ),
           IconButton(
@@ -349,13 +390,13 @@ class _EditorScreenState extends State<EditorScreen> {
           IconButton(
             key: const Key('undo-button'),
             icon: const Icon(Icons.undo),
-            tooltip: 'Undo',
+            tooltip: context.tr(L10nKey.undo),
             onPressed: controller.canUndo ? controller.undo : null,
           ),
           IconButton(
             key: const Key('redo-button'),
             icon: const Icon(Icons.redo),
-            tooltip: 'Redo',
+            tooltip: context.tr(L10nKey.redo),
             onPressed: controller.canRedo ? controller.redo : null,
           ),
           Padding(
@@ -364,7 +405,7 @@ class _EditorScreenState extends State<EditorScreen> {
               key: const Key('export-button'),
               onPressed: exporting ? null : _exportDialog,
               icon: const Icon(Icons.ios_share, size: 18),
-              label: const Text('Export'),
+              label: Text(context.tr(L10nKey.export)),
             ),
           ),
         ],
@@ -511,53 +552,7 @@ class _PreviewStage extends StatelessWidget {
                 // over the frame at their export position/size/font,
                 // so the preview shows the same layers export burns in.
                 for (final overlay in _overlayClipsAt(controller))
-                  Positioned(
-                    left:
-                        _overlayNum(overlay, 'textX', 0.05) *
-                        constraints.maxWidth,
-                    top:
-                        _overlayNum(overlay, 'textY', 0.85) *
-                        constraints.maxHeight,
-                    right: TcSpacing.sm,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Container(
-                        key: Key('preview-overlay-${overlay.id}'),
-                        padding: overlay.properties['textBox'] == true
-                            ? const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              )
-                            : EdgeInsets.zero,
-                        color: overlay.properties['textBox'] == true
-                            ? const Color(0x80000000)
-                            : null,
-                        child: Text(
-                          overlay.text ?? overlay.label,
-                          style: TextStyle(
-                            fontSize:
-                                _overlayNum(overlay, 'fontSizeFraction', 0.05) *
-                                constraints.maxHeight,
-                            color: Color(
-                              _overlayNum(
-                                overlay,
-                                'textColorArgb',
-                                0xFFFFFFFF,
-                              ).toInt(),
-                            ),
-                            fontWeight: overlay.properties['fontBold'] == true
-                                ? FontWeight.w700
-                                : FontWeight.w400,
-                            fontFamily: fontForText(
-                              overlay.text ?? overlay.label,
-                              fontId: overlay.properties['fontId'] as String?,
-                              bold: overlay.properties['fontBold'] == true,
-                            ).family,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  _overlayPositioned(overlay, constraints),
                 Positioned(
                   left: TcSpacing.sm,
                   right: TcSpacing.sm,
@@ -569,7 +564,9 @@ class _PreviewStage extends StatelessWidget {
                         icon: Icon(
                           controller.playing ? Icons.pause : Icons.play_arrow,
                         ),
-                        tooltip: controller.playing ? 'Pause' : 'Play',
+                        tooltip: controller.playing
+                            ? context.tr(L10nKey.pause)
+                            : context.tr(L10nKey.play),
                         onPressed: controller.togglePlay,
                       ),
                       const SizedBox(width: TcSpacing.sm),
@@ -630,6 +627,142 @@ double _overlayNum(core.Clip clip, String key, double fallback) {
   return value is num ? value.toDouble() : fallback;
 }
 
+/// One preview overlay (text/caption/sticker) at the same anchor,
+/// size, colour, box and bundled font export burns in. N4c caption
+/// styles add alignment (left/centre/right), vertical position
+/// (top/centre/bottom), box colour and stroke/shadow; clips without
+/// those properties keep the legacy top-left anchor.
+Widget _overlayPositioned(core.Clip overlay, BoxConstraints constraints) {
+  final align = overlay.properties['captionAlign'];
+  final position = overlay.properties['captionPosition'];
+  final marginX =
+      _overlayNum(overlay, 'captionMarginXFraction', 0.03) *
+      constraints.maxWidth;
+  final marginY =
+      _overlayNum(overlay, 'captionMarginYFraction', 0.05) *
+      constraints.maxHeight;
+  final fontSize =
+      _overlayNum(overlay, 'fontSizeFraction', 0.05) * constraints.maxHeight;
+  final strokeWidth =
+      _overlayNum(overlay, 'captionStrokeWidthFraction', 0) *
+      constraints.maxHeight;
+  final shadowX =
+      _overlayNum(overlay, 'captionShadowXFraction', 0) * constraints.maxHeight;
+  final shadowY =
+      _overlayNum(overlay, 'captionShadowYFraction', 0) * constraints.maxHeight;
+  final textAlign = switch (align) {
+    'center' || 'justify' => TextAlign.center,
+    'right' => TextAlign.right,
+    _ => TextAlign.left,
+  };
+  final alignment = switch ((align, position)) {
+    ('center' || 'justify', 'top') => Alignment.topCenter,
+    ('center' || 'justify', 'center') => Alignment.center,
+    ('center' || 'justify', _) => Alignment.bottomCenter,
+    ('right', 'top') => Alignment.topRight,
+    ('right', 'center') => Alignment.centerRight,
+    ('right', _) => Alignment.bottomRight,
+    (_, 'top') => Alignment.topLeft,
+    (_, 'center') => Alignment.centerLeft,
+    _ => Alignment.bottomLeft,
+  };
+  final styled = align != null || position != null;
+  return Positioned(
+    left: styled
+        ? marginX
+        : _overlayNum(overlay, 'textX', 0.05) * constraints.maxWidth,
+    right: styled ? marginX : TcSpacing.sm,
+    top: styled
+        ? switch (position) {
+            'bottom' => null,
+            'center' => 0.0,
+            _ => marginY,
+          }
+        : _overlayNum(overlay, 'textY', 0.85) * constraints.maxHeight,
+    bottom: styled
+        ? switch (position) {
+            'bottom' => marginY,
+            'center' => 0.0,
+            _ => null,
+          }
+        : null,
+    child: Align(
+      alignment: styled ? alignment : Alignment.centerLeft,
+      child: Container(
+        key: Key('preview-overlay-${overlay.id}'),
+        padding: overlay.properties['textBox'] == true
+            ? const EdgeInsets.symmetric(horizontal: 8, vertical: 4)
+            : EdgeInsets.zero,
+        color: overlay.properties['textBox'] == true
+            ? Color(
+                _overlayNum(overlay, 'textBoxColorArgb', 0x80000000).toInt(),
+              )
+            : null,
+        child: Text(
+          overlay.text ?? overlay.label,
+          textAlign: textAlign,
+          style: TextStyle(
+            fontSize: fontSize,
+            height:
+                1.2 +
+                _overlayNum(overlay, 'captionLineSpacingFraction', 0) *
+                    constraints.maxHeight /
+                    (fontSize == 0 ? 1 : fontSize),
+            color: Color(
+              _overlayNum(overlay, 'textColorArgb', 0xFFFFFFFF).toInt(),
+            ),
+            fontWeight: overlay.properties['fontBold'] == true
+                ? FontWeight.w700
+                : FontWeight.w400,
+            fontFamily: fontForText(
+              overlay.text ?? overlay.label,
+              fontId: overlay.properties['fontId'] as String?,
+              bold: overlay.properties['fontBold'] == true,
+            ).family,
+            fontFamilyFallback: const [
+              'Noto Sans Gurmukhi',
+              'Noto Sans Devanagari',
+              'Noto Sans',
+            ],
+            shadows: [
+              if (strokeWidth > 0)
+                // Preview approximation of the export drawtext
+                // border: offset shadows in the stroke colour.
+                for (final offset in [
+                  Offset(strokeWidth, 0),
+                  Offset(-strokeWidth, 0),
+                  Offset(0, strokeWidth),
+                  Offset(0, -strokeWidth),
+                ])
+                  Shadow(
+                    offset: offset,
+                    color: Color(
+                      _overlayNum(
+                        overlay,
+                        'captionStrokeColorArgb',
+                        0xFF000000,
+                      ).toInt(),
+                    ),
+                  ),
+              if (shadowX != 0 || shadowY != 0)
+                Shadow(
+                  offset: Offset(shadowX, shadowY),
+                  color: Color(
+                    _overlayNum(
+                      overlay,
+                      'captionShadowColorArgb',
+                      0x99000000,
+                    ).toInt(),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class _RatioBar extends StatelessWidget {
   const _RatioBar({required this.selected, required this.onSelected});
   final String selected;
@@ -647,7 +780,7 @@ class _RatioBar extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Text('Canvas', style: TcType.label),
+            Text(context.tr(L10nKey.canvas), style: TcType.label),
             const SizedBox(width: TcSpacing.sm),
             for (final r in _ratios.keys) ...[
               ChoiceChip(
@@ -765,7 +898,7 @@ class _BottomToolbar extends StatelessWidget {
                     children: [
                       Icon(tool.icon, color: TcColors.textPrimary),
                       const SizedBox(height: TcSpacing.xs),
-                      Text(tool.label, style: TcType.label),
+                      Text(tool.localizedLabel(context), style: TcType.label),
                     ],
                   ),
                 ),
@@ -804,7 +937,7 @@ class _Inspector extends StatelessWidget {
             ListTile(
               dense: true,
               leading: Icon(tool.icon, color: TcColors.matteLemon),
-              title: Text(tool.label),
+              title: Text(tool.localizedLabel(context)),
               trailing: tool.slice == null
                   ? null
                   : Text(tool.slice!, style: TcType.caption),

@@ -965,11 +965,19 @@ ExportPlan planExport({
         : null;
     if (fontFile == null && bundledFontPaths.isNotEmpty) {
       final fontIdProp = clip.properties['fontId'];
-      final font = fontForText(
+      var font = fontForText(
         text,
         fontId: fontIdProp is String ? fontIdProp : null,
         bold: clip.properties['fontBold'] == true,
       );
+      // drawtext gets one fontfile with no fallback chain: Indic
+      // text under a Latin preset font would burn in as tofu, so
+      // the detected script wins over the stored fontId (N4c).
+      final script = detectTextScript(text);
+      if ((script == 'gurmukhi' || script == 'devanagari') &&
+          font.script != script) {
+        font = fontForText(text, bold: clip.properties['fontBold'] == true);
+      }
       fontFile = bundledFontPaths[font.id];
     }
     if (fontFile == null || fontFile.isEmpty) {
@@ -978,11 +986,46 @@ ExportPlan planExport({
         'export uses the system default font, which varies by host.',
       );
     }
-    for (final line in text.split('\n')) {
+    // N4c caption style (tongcut_text presets, stored on the clip
+    // by caption_io): alignment/position anchor expressions, box
+    // colour, stroke (drawtext border) and shadow. Clips without
+    // these properties (plain text/stickers, legacy captions) keep
+    // the exact legacy x/y/box rendering above.
+    String argbColor(String key, int fallback) {
+      final value = _propNum(clip, key, fallback.toDouble()).toInt();
+      return '0x${(value & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}'
+          '@${formatFilterNumber(((value >> 24) & 0xFF) / 255)}';
+    }
+
+    final align = clip.properties['captionAlign'];
+    final position = clip.properties['captionPosition'];
+    final marginX = (_propNum(clip, 'captionMarginXFraction', 0.03) * width)
+        .round();
+    final marginY = (_propNum(clip, 'captionMarginYFraction', 0.05) * height)
+        .round();
+    final lineSpacing =
+        (_propNum(clip, 'captionLineSpacingFraction', 0) * height).round();
+    final lineHeight = (fontSize * 1.2).round() + lineSpacing;
+    final lines = text.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
       if (line.isEmpty) {
         y += fontSize;
         continue;
       }
+      final xExpr = switch (align) {
+        'center' || 'justify' => '(w-text_w)/2',
+        'right' => 'w-text_w-$marginX',
+        'left' => '$marginX',
+        _ => '$x',
+      };
+      final yExpr = switch (position) {
+        'top' => '${marginY + i * lineHeight}',
+        'center' =>
+          '(h-text_h)/2+${((i - (lines.length - 1) / 2) * lineHeight).round()}',
+        'bottom' => 'h-text_h-$marginY-${(lines.length - 1 - i) * lineHeight}',
+        _ => '$y',
+      };
       final buffer = StringBuffer('drawtext=');
       if (fontFile != null && fontFile.isNotEmpty) {
         buffer.write("fontfile='${escapeFilterQuoted(fontFile)}':");
@@ -992,9 +1035,30 @@ ExportPlan planExport({
         ..write(':expansion=none')
         ..write(':fontsize=$fontSize')
         ..write(':fontcolor=$color')
-        ..write(':x=$x:y=$y');
+        ..write(':x=$xExpr:y=$yExpr');
       if (clip.properties['textBox'] == true) {
-        buffer.write(':box=1:boxcolor=black@0.5:boxborderw=8');
+        final boxColor = clip.properties.containsKey('textBoxColorArgb')
+            ? argbColor('textBoxColorArgb', 0x80000000)
+            : 'black@0.5';
+        buffer.write(':box=1:boxcolor=$boxColor:boxborderw=8');
+      }
+      final strokeWidth =
+          (_propNum(clip, 'captionStrokeWidthFraction', 0) * height).round();
+      if (strokeWidth > 0) {
+        buffer.write(
+          ':borderw=$strokeWidth'
+          ':bordercolor=${argbColor('captionStrokeColorArgb', 0xFF000000)}',
+        );
+      }
+      final shadowX = (_propNum(clip, 'captionShadowXFraction', 0) * height)
+          .round();
+      final shadowY = (_propNum(clip, 'captionShadowYFraction', 0) * height)
+          .round();
+      if (shadowX != 0 || shadowY != 0) {
+        buffer.write(
+          ':shadowx=$shadowX:shadowy=$shadowY'
+          ':shadowcolor=${argbColor('captionShadowColorArgb', 0x99000000)}',
+        );
       }
       buffer.write(
         ":enable='between(t,${_seconds(exportTime(clip.start))},${_seconds(exportTime(clip.end))})'",
@@ -1002,7 +1066,7 @@ ExportPlan planExport({
       final outLabel = 'vc${layer++}';
       chains.add('[$videoLabel]$buffer[$outLabel]');
       videoLabel = outLabel;
-      y += (fontSize * 1.2).round();
+      y += lineHeight;
     }
     compositedClipIds.add(clip.id);
   }

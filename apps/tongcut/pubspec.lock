@@ -264,6 +264,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  tongcut_l10n:
+    dependency: "direct main"
+    description:
+      path: "../../packages/tongcut_l10n"
+      relative: true
+    source: path
+    version: "0.1.0"
   tongcut_media:
     dependency: "direct main"
     description:
@@ -282,6 +289,13 @@ packages:
     dependency: "direct main"
     description:
       path: "../../packages/tongcut_render"
+      relative: true
+    source: path
+    version: "0.1.0"
+  tongcut_text:
+    dependency: "direct main"
+    description:
+      path: "../../packages/tongcut_text"
       relative: true
     source: path
     version: "0.1.0"
