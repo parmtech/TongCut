@@ -37,7 +37,14 @@ jobs:
         run: flutter pub get
       - working-directory: apps/tongcut
         run: flutter analyze --no-fatal-infos
+      # N6: TONGCUT_E2E_REQUIRE=1 makes the end-to-end proof
+      # (test/e2e_proof_test.dart: import -> split/trim/keyframe/
+      # colour/text/caption/audio -> preview -> export MP4 with
+      # ffprobe + pixel/audio asserts, against the pinned LGPL
+      # FFmpeg above) fail instead of skip if FFmpeg is missing.
       - working-directory: apps/tongcut
+        env:
+          TONGCUT_E2E_REQUIRE: '1'
         run: |
           flutter test 2>&1 | tee /tmp/flutter-test.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E '\[E\]|Expected:|Actual:' /tmp/flutter-test.log | tail -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
@@ -55,7 +62,7 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config \
-            libgtk-3-dev liblzma-dev nasm patchelf libopus-dev \
+            libgtk-3-dev liblzma-dev nasm patchelf xvfb libopus-dev \
             libmp3lame-dev libvpx-dev libopenh264-dev libsvtav1enc-dev \
             libkvazaar-dev libdav1d-dev libass-dev libfreetype-dev \
             libfribidi-dev libharfbuzz-dev libwebp-dev libva-dev libdrm-dev
@@ -86,6 +93,27 @@ jobs:
           echo "Hardware probe (recorded only; VAAPI/NVENC/QSV NOT PROVEN on a GPU-less runner):"
           FFMPEG="$PWD/$BUNDLE/ffmpeg/ffmpeg" \
             native/ffmpeg/scripts/probe-encoders.sh linux || true
+      # N6 desktop headless launch smoke: the built Linux bundle
+      # must start under a virtual display, draw its first frame
+      # and exit 0 via the TONGCUT_HEADLESS_SMOKE hook in
+      # lib/main.dart. Launch/first-frame proof only — not a
+      # device run and not an edit/export proof (that is the
+      # analyze job's e2e_proof_test + the bundle FFmpeg proof
+      # above; docs/E2E_PROOF.md).
+      - name: Headless launch smoke (Linux bundle under Xvfb)
+        run: |
+          BUNDLE=apps/tongcut/build/linux/x64/release/bundle
+          mkdir -p /tmp/tongcut-smoke-home
+          set +e
+          HOME=/tmp/tongcut-smoke-home TONGCUT_HEADLESS_SMOKE=1 \
+            timeout 60 xvfb-run -a "$PWD/$BUNDLE/tongcut" \
+            > /tmp/tongcut-smoke.log 2>&1
+          code=$?
+          set -e
+          cat /tmp/tongcut-smoke.log
+          test "$code" -eq 0 || { echo "::error::headless smoke exit $code"; exit 1; }
+          grep -q TONGCUT_SMOKE_READY /tmp/tongcut-smoke.log || {
+            echo "::error::headless smoke marker missing"; exit 1; }
   # UI-only Android build: bundled FFmpeg is not staged here (the
   # android-ffmpeg workflow builds/stages it and proves packaging +
   # emulator execution). Gradle warns about the missing jniLibs in

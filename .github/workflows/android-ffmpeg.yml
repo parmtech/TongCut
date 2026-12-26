@@ -18,6 +18,7 @@ on:
       - 'apps/tongcut/lib/screens/editor_screen.dart'
       - 'apps/tongcut/test/android_media_test.dart'
       - 'apps/tongcut/test/font_pack_test.dart'
+      - 'apps/tongcut/integration_test/**'
       - 'apps/tongcut/assets/fonts/**'
       - 'apps/tongcut/lib/editor/font_pack.dart'
       - 'apps/tongcut/pubspec.yaml'
@@ -31,6 +32,7 @@ on:
       - 'apps/tongcut/lib/screens/editor_screen.dart'
       - 'apps/tongcut/test/android_media_test.dart'
       - 'apps/tongcut/test/font_pack_test.dart'
+      - 'apps/tongcut/integration_test/**'
       - 'apps/tongcut/assets/fonts/**'
       - 'apps/tongcut/lib/editor/font_pack.dart'
       - 'apps/tongcut/pubspec.yaml'
@@ -222,7 +224,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Emulator smoke + instrumented bridge tests
+      - name: Emulator smoke + instrumented bridge tests + N6 e2e proof
         uses: reactivecircus/android-emulator-runner@v2
         env:
           TONGCUT_ABIS: x86_64
@@ -238,3 +240,9 @@ jobs:
             set -o pipefail
             native/ffmpeg/scripts/emulator-smoke.sh apps/tongcut/build/app/outputs/flutter-apk/app-debug.apk x86_64 2>&1 | tee /tmp/emu-smoke.log || { echo "::error::smoke: $(grep -E 'FAIL|error|Error|failed' /tmp/emu-smoke.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
             cd apps/tongcut/android && ./gradlew --no-daemon :app:connectedDebugAndroidTest 2>&1 | tee /tmp/connected.log || { echo "::error::connected: $(grep -E 'FAILED|FAILURE|error:|AssertionError|expected' /tmp/connected.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            # N6 e2e proof in the app binary on the emulator:
+            # sample import -> split/trim/colour/keyframe/text/
+            # caption/audio -> preview -> export MP4 via bundled
+            # FFmpeg, ffprobe-asserted in Dart. Emulator proof is
+            # NOT real-device proof (docs/E2E_PROOF.md).
+            cd "$GITHUB_WORKSPACE/apps/tongcut" && flutter test integration_test/e2e_proof_test.dart -d emulator-5554 2>&1 | tee /tmp/e2e-emu.log || { echo "::error::e2e-emu: $(grep -E 'FAILED|FAILURE|error:|Exception|Expected|Actual' /tmp/e2e-emu.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::e2e-emu tail: $(tail -20 /tmp/e2e-emu.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
