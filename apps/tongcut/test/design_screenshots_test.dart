@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/editor/editor_controller.dart';
+import 'package:tongcut/editor/track_effects.dart';
 import 'package:tongcut/home/draft_store.dart';
 import 'package:tongcut/home/template_catalog.dart';
 import 'package:tongcut/l10n/app_locale.dart';
@@ -21,6 +22,7 @@ import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_l10n/tongcut_l10n.dart';
 import 'package:tongcut_render/tongcut_render.dart';
 import 'package:tongcut_text/tongcut_text.dart' as text;
+import 'package:tongcut_track/tongcut_track.dart' as track;
 
 /// Design screenshots rendered from the actual app code (M3).
 ///
@@ -553,6 +555,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('language-settings-sheet')), findsOneWidget);
     await capture(tester, 'tongcut-language-pa-phone-from-code', 3.0);
+  }, skip: skip != null);
+
+  // N4d track effects inside the Effects sheet, phone size: the
+  // synthetic clip carries a real mask/chroma/stabilize set so
+  // chips/sliders show applied state, not defaults.
+  testWidgets('effects track phone', (tester) async {
+    final controller = await pumpEditorWithClip(tester, phone);
+    controller.setSelectedTrackEffects(
+      ClipTrackEffects(
+        mask: colour.CircleMask(radiusX: 0.35, radiusY: 0.35, feather: 0.08),
+        chromaKey: defaultChromaKey(),
+        stabilize: track.DeshakeSettings.strong,
+        opticalFlow: true,
+      ),
+    );
+    await tapTool(tester, 'Effects');
+    expect(find.byKey(const Key('effects-sheet')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('fx-mask-circle')));
+    await tester.pumpAndSettle();
+    await capture(tester, 'tongcut-effects-track-phone-from-code', 3.0);
   }, skip: skip != null);
 
   // N4e audio depth inside the Audio sheet, phone size. The

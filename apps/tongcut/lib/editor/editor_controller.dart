@@ -23,6 +23,7 @@ import 'export_planner.dart';
 import 'font_pack.dart';
 import 'media_gateway.dart';
 import 'motion_edit.dart';
+import 'track_effects.dart';
 import '../preview/preview_audio.dart';
 
 /// Editor state + operations for the I1 end-to-end flow:
@@ -1572,6 +1573,130 @@ class EditorController extends ChangeNotifier {
           'Effect updated on "${clip.label}" '
           '(preview and export share the render graph).',
     );
+  }
+
+  // --- N4d track effects: mask/chroma/blend/PiP/stabilize ---------
+  //
+  // Settings live in clip properties (see track_effects.dart) and
+  // are written as one undoable command. Export compiles them into
+  // the filtergraph; the preview stage lists/outlines them (the
+  // shader frame does not apply them yet — labelled in Effects).
+
+  /// Track effects saved on [clip], identity when none or
+  /// unreadable (fail closed in the editor; export refuses
+  /// unreadable effect data instead of dropping it).
+  ClipTrackEffects trackEffectsFor(core.Clip? clip) =>
+      trackEffectsForClipOrIdentity(clip);
+
+  ClipTrackEffects get selectedTrackEffects => trackEffectsFor(selectedClip);
+
+  /// Saves [effects] on the selected clip as one undoable command
+  /// (identity clears every owned property).
+  void setSelectedTrackEffects(ClipTrackEffects effects) {
+    final clip = selectedClip;
+    if (clip == null) {
+      _setStatus('Select a video or overlay clip before applying effects.');
+      notifyListeners();
+      return;
+    }
+    updateClip(
+      clip.id,
+      properties: effects.toProperties(),
+      commandLabel: 'Track effects',
+      status: effects.isIdentity
+          ? 'Mask/chroma/blend/PiP/stabilize cleared on "${clip.label}".'
+          : 'Effects (${effects.describe().join(', ')}) on '
+                '"${clip.label}" (applied in export; preview lists '
+                'and outlines the layer).',
+    );
+  }
+
+  /// PiP height as a canvas-height fraction for [widthFraction]
+  /// of canvas width, preserving the asset aspect.
+  double _pipHeightFraction(
+    media.ProbedMediaAsset asset,
+    double widthFraction,
+  ) {
+    final sourceW = asset.probe.displayWidth ?? project.canvas.width;
+    final sourceH = asset.probe.displayHeight ?? project.canvas.height;
+    if (sourceW <= 0 || project.canvas.height <= 0) {
+      return widthFraction * 9 / 16;
+    }
+    return widthFraction *
+        project.canvas.width *
+        sourceH /
+        sourceW /
+        project.canvas.height;
+  }
+
+  /// Adds an already-imported bin asset as an overlay (PiP) clip
+  /// at the playhead, creating the overlay track on first use.
+  /// One undoable command; selects the new clip so the Effects
+  /// sheet can immediately mask/key/blend/place it. Audio assets
+  /// are refused honestly (overlay is a video layer).
+  core.Clip? addOverlayClipFromBin(String mediaId) {
+    final asset = _bin[mediaId];
+    if (asset == null) return null;
+    if (asset.kind == media.MediaKind.audio) {
+      _setStatus(
+        '"${asset.displayName}" is audio; PiP overlays need a '
+        'video or image clip.',
+      );
+      notifyListeners();
+      return null;
+    }
+    final duration = asset.duration ?? const Duration(seconds: 3);
+    final clipId = _toolClipId('overlay');
+    late core.Clip created;
+    _session.execute(
+      core.TransformProjectCommand('Add PiP overlay', (p) {
+        var tl = p.timeline;
+        var track = tl.tracks
+            .where((t) => t.type == core.TrackType.overlay)
+            .firstOrNull;
+        if (track == null) {
+          var trackId = 'track-overlay';
+          var suffix = 2;
+          while (tl.tracks.any((t) => t.id == trackId)) {
+            trackId = 'track-overlay-${suffix++}';
+          }
+          track = core.Track(
+            id: trackId,
+            type: core.TrackType.overlay,
+            name: 'Overlay',
+          );
+          tl = tl.addTrack(track);
+        }
+        created = core.Clip(
+          id: clipId,
+          start: _placementStart(track, _playhead, duration),
+          duration: duration,
+          mediaId: asset.id,
+          label: asset.displayName,
+          properties: ClipTrackEffects(
+            pip: colour.PipTransform.inCorner(
+              colour.PipCorner.bottomRight,
+              widthFraction: 0.35,
+              // Exact height from source aspect so the corner
+              // placement lands inside the canvas (inCorner's
+              // default assumes 16:9).
+              heightFraction: _pipHeightFraction(asset, 0.35),
+              cornerRadiusFraction: 0.06,
+            ),
+          ).toProperties(),
+        );
+        tl = tl.addClip(track.id, created);
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _selectedClipId = clipId;
+    _setStatus(
+      'PiP overlay "${asset.displayName}" added at the playhead '
+      '(bottom-right; mask/chroma/blend/place it in Effects).',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return created;
   }
 
   // --- N4b motion: keyframes / speed curves / transitions ----------
