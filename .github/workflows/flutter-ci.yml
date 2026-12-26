@@ -51,12 +51,15 @@ jobs:
           # b87fcecf analyze-test and this branch alike. Even at
           # concurrency=1 the single-process suite OOM-killed
           # (exit 143, ~49s in, twice) on the Settings PR head, and
-          # a two-shard split still OOM-killed in shard 1, so run
-          # the files in four sequential shards: same tests, same
-          # env, fresh process per shard quarters peak memory.
+          # a two-shard split still OOM-killed in shard 1, and a
+          # four-shard split OOM-killed again on the proxy PR head
+          # (exit 143, ~65s into shard 1), so run the files in
+          # eight sequential shards: same tests, same env, fresh
+          # process per shard keeps peak memory down as the suite
+          # grows.
           files=(test/*_test.dart)
-          per=$(( (${#files[@]} + 3) / 4 ))
-          for shard in 0 1 2 3; do
+          per=$(( (${#files[@]} + 7) / 8 ))
+          for shard in 0 1 2 3 4 5 6 7; do
             chunk=("${files[@]:$((shard * per)):$per}")
             [ ${#chunk[@]} -eq 0 ] && continue
             echo "shard $((shard + 1)): ${chunk[*]}"
