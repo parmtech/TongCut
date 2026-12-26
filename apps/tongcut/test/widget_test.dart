@@ -24,6 +24,15 @@ void main() {
       expect(TcColors.matteLemon, const Color(0xFFE8E277));
     });
 
+    test('selected chip label is dark on Matte Lemon (contrast)', () {
+      final chip = tongCutTheme().chipTheme;
+      expect(chip.selectedColor, TcColors.matteLemon);
+      expect(chip.secondaryLabelStyle?.color, TcColors.onMatteLemon);
+      expect(chip.checkmarkColor, TcColors.onMatteLemon);
+      // Unselected label stays light on carbon.
+      expect(chip.labelStyle?.color, TcColors.textSecondary);
+    });
+
     test('breakpoints: phone <600, tablet 600-1100, desktop >1100', () {
       expect(TcBreakpoints.ofWidth(320), TcLayout.phone);
       expect(TcBreakpoints.ofWidth(599), TcLayout.phone);

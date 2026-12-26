@@ -61,6 +61,16 @@ ThemeData tongCutTheme({String? fontFamily, List<String>? fontFamilyFallback}) {
       backgroundColor: TcColors.carbon600,
       selectedColor: TcColors.matteLemon,
       labelStyle: TcType.label,
+      // Selected chips sit on Matte Lemon: label must be the dark
+      // onMatteLemon, not the light unselected label colour
+      // (contrast fix from effects-track screenshot).
+      secondaryLabelStyle: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.4,
+        color: TcColors.onMatteLemon,
+      ),
+      checkmarkColor: TcColors.onMatteLemon,
       side: const BorderSide(color: TcColors.carbon500),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(TcRadius.pill),
