@@ -76,8 +76,18 @@ Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
   Captions sheets write undoable timeline clips/properties that
   preview layers and the export planner consume (78/78 app tests
   incl. real-FFmpeg synthetic sticker+caption+range-effect
-  export). Preview audio playback and shader range effects are
-  not implemented and are labelled as such in the UI.
+  export). Shader range effects are not implemented and are
+  labelled as such in the UI.
+- Preview audio playback (M1, this branch): play renders the
+  audible mix from the playhead with the export FFmpeg rules
+  (mute/solo/hidden, clip volume + volume keyframes, fades,
+  trim/speed/reverse, delay + amix normalize=0) and plays it
+  synced to the playhead; pause/seek/edit stop and re-render.
+  Local: flutter analyze clean, flutter test 117/117 (11 new
+  preview_audio incl. real-FFmpeg mix RMS: half-volume ratio
+  0.5, muted silent). Native players (Android MediaPlayer,
+  iOS/macOS AVAudioPlayer) compile-checked by CI only;
+  device playback NOT RUN — docs/PREVIEW_AUDIO.md.
 - Device smoke harness mechanics (J4): synthetic media generation
   and checklist record/validate/summarize, self-tested in CI.
 

@@ -12,7 +12,8 @@ import 'editor_controller.dart';
 /// [EditorController] (one undoable command per commit) using the
 /// clip property conventions the export planner reads, so preview
 /// layers and export agree. Honest limits are labelled in the
-/// sheets themselves: no audio playback in preview yet, range
+/// sheets themselves: preview audio is a rendered mix (M1, see
+/// docs/PREVIEW_AUDIO.md), range
 /// effects are applied in export (preview lists the layer), and
 /// captions are manual only (auto captions are AI, skipped).
 /// Stickers are TongCut's own word/symbol catalogue drawn with the
@@ -295,9 +296,9 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
       title: 'Audio',
       children: [
         const _Note(
-          'Volume, fades, mute and solo apply in the export mix. '
-          'Preview has no audio playback yet — the playhead moves '
-          'silently.',
+          'Volume, fades, mute and solo apply in the export mix '
+          'and in preview audio playback (rendered mix synced to '
+          'the playhead; see the status line under the preview).',
         ),
         const Text('Add audio from media bin', style: TcType.title),
         if (audioAssets.isEmpty)

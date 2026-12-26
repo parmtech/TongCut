@@ -2,6 +2,8 @@ package au.parmtech.tongcut
 
 import android.app.Activity
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -28,6 +30,17 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
 
     private val bridge by lazy { AndroidMediaBridge(applicationContext) }
+
+    // M1 preview audio: plays the rendered preview mix WAV.
+    private var previewPlayer: MediaPlayer? = null
+
+    private fun stopPreviewAudio() {
+        previewPlayer?.let {
+            try { if (it.isPlaying) it.stop() } catch (_: Exception) {}
+            it.release()
+        }
+        previewPlayer = null
+    }
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private var pendingPick: MethodChannel.Result? = null
 
@@ -71,6 +84,11 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+    }
+
+    override fun onDestroy() {
+        stopPreviewAudio()
+        super.onDestroy()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -131,6 +149,53 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        registerPreviewAudio(flutterEngine)
+    }
+
+    // Registered from configureFlutterEngine via registerPreviewAudio.
+    private fun registerPreviewAudio(flutterEngine: FlutterEngine) {
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            PREVIEW_AUDIO_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "play" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrEmpty()) {
+                        result.error("preview_audio", "No path given", null)
+                    } else {
+                        try {
+                            stopPreviewAudio()
+                            val player = MediaPlayer()
+                            player.setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(
+                                        AudioAttributes.CONTENT_TYPE_MUSIC,
+                                    )
+                                    .build(),
+                            )
+                            player.setDataSource(path)
+                            player.setOnCompletionListener {
+                                stopPreviewAudio()
+                            }
+                            player.prepare()
+                            player.start()
+                            previewPlayer = player
+                            result.success(null)
+                        } catch (e: Exception) {
+                            stopPreviewAudio()
+                            result.error("preview_audio", e.message, null)
+                        }
+                    }
+                }
+                "stop" -> {
+                    stopPreviewAudio()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     private fun pickIntent(gallery: Boolean): Intent {
@@ -172,6 +237,8 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         const val CHANNEL = "au.parmtech.tongcut/native_media"
+        const val PREVIEW_AUDIO_CHANNEL =
+            "au.parmtech.tongcut/preview_audio"
         const val MAX_PICK = 20
         const val REQUEST_PICK = 4102
     }

@@ -617,7 +617,7 @@ void main() {
       await tester.pumpAndSettle();
       await openTool(tester, 'Audio');
       expect(find.byKey(const Key('audio-sheet')), findsOneWidget);
-      expect(find.textContaining('no audio playback yet'), findsOneWidget);
+      expect(find.textContaining('preview audio playback'), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('audio-volume')));
       await tester.drag(
         find.byKey(const Key('audio-volume')),

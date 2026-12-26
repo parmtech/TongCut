@@ -15,6 +15,7 @@ import 'native_media_bridge.dart';
 import 'export_planner.dart';
 import 'font_pack.dart';
 import 'media_gateway.dart';
+import '../preview/preview_audio.dart';
 
 /// Editor state + operations for the I1 end-to-end flow:
 /// import → timeline edit → preview → export.
@@ -39,7 +40,9 @@ class EditorController extends ChangeNotifier {
     NativeMediaBridge? androidBridge,
     core.Project? project,
     DateTime Function()? clock,
-  }) : gateway =
+    PreviewAudioPlayer? previewAudioPlayer,
+  }) : previewAudioPlayer = previewAudioPlayer ?? defaultPreviewAudioPlayer(),
+       gateway =
            gateway ??
            (Platform.isAndroid
                ? AndroidMediaGateway()
@@ -60,6 +63,9 @@ class EditorController extends ChangeNotifier {
   }
 
   final MediaGateway gateway;
+
+  /// Plays the rendered preview-audio mix (M1); injected in tests.
+  final PreviewAudioPlayer previewAudioPlayer;
 
   /// Picker/gallery bridge (Android MediaStore, iOS Photos), null
   /// on desktop.
@@ -86,6 +92,16 @@ class EditorController extends ChangeNotifier {
   String? _selectedClipId;
   bool _playing = false;
   Timer? _playTimer;
+
+  // M1 preview audio: rendered mix synced to the playhead.
+  PreviewAudioState _previewAudioState = PreviewAudioState.idle;
+  String _previewAudioStatus = 'Preview audio idle.';
+  int _previewAudioGeneration = 0;
+  ExportRun? _previewAudioRender;
+  Object? _previewAudioTimeline;
+  Timer? _previewAudioRestartTimer;
+  int _previewAudioEditTicks = 0;
+  String? _previewAudioFile;
   bool _busy = false;
   String _status = 'Import media or add a sample clip to start editing.';
   List<String> _warnings = const [];
@@ -133,6 +149,10 @@ class EditorController extends ChangeNotifier {
   Duration get playhead => _playhead;
   String? get selectedClipId => _selectedClipId;
   bool get playing => _playing;
+
+  /// Preview-audio state + honest status line for the editor UI.
+  PreviewAudioState get previewAudioState => _previewAudioState;
+  String get previewAudioStatus => _previewAudioStatus;
   bool get busy => _busy;
   String get status => _status;
   List<String> get warnings => _warnings;
@@ -389,6 +409,7 @@ class EditorController extends ChangeNotifier {
     _playhead = clamped;
     notifyListeners();
     _refreshPreview();
+    if (_playing) _schedulePreviewAudioRestart('seek');
   }
 
   void _pruneSelection() {
@@ -947,6 +968,12 @@ class EditorController extends ChangeNotifier {
 
   void togglePlay() => _playing ? pause() : play();
 
+  /// Starts playback: renders the preview-audio mix from the
+  /// playhead (volume/fades/mute/solo honoured, see
+  /// preview_audio.dart) and only then starts the playhead timer,
+  /// so audio and playhead start together. A silent mix (nothing
+  /// audible) or an unavailable player still plays the playhead,
+  /// with [previewAudioStatus] saying so honestly.
   void play() {
     if (timeline.duration == Duration.zero) {
       _setStatus('Nothing to play yet — import a clip first.');
@@ -955,8 +982,48 @@ class EditorController extends ChangeNotifier {
     }
     if (_playhead >= timeline.duration) _playhead = Duration.zero;
     _playing = true;
+    _startPreviewAudio();
+    notifyListeners();
+  }
+
+  void pause() {
+    _playing = false;
+    _playTimer?.cancel();
+    _playTimer = null;
+    _previewAudioGeneration++;
+    _previewAudioRestartTimer?.cancel();
+    _previewAudioRender?.cancel();
+    _previewAudioRender = null;
+    unawaited(previewAudioPlayer.stop());
+    if (_previewAudioState != PreviewAudioState.idle) {
+      _previewAudioState = PreviewAudioState.idle;
+      _previewAudioStatus =
+          'Preview audio paused at ${_formatDuration(_playhead)}.';
+    }
+    notifyListeners();
+  }
+
+  void _startPlayTimer() {
     _playTimer?.cancel();
     _playTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (!_playing) return;
+      // Edit while playing: the rendered mix no longer matches the
+      // timeline. Hold the playhead, debounce the edit burst, then
+      // re-render from the current playhead.
+      if (!identical(timeline, _previewAudioTimeline)) {
+        if (_previewAudioEditTicks == 0) {
+          unawaited(previewAudioPlayer.stop());
+          _previewAudioState = PreviewAudioState.rendering;
+          _previewAudioStatus = 'Preview audio updating after edit…';
+          notifyListeners();
+        }
+        if (++_previewAudioEditTicks >= 2) {
+          _previewAudioEditTicks = 0;
+          _startPreviewAudio();
+        }
+        return;
+      }
+      _previewAudioEditTicks = 0;
       final next = _playhead + const Duration(milliseconds: 250);
       if (next >= timeline.duration) {
         _playhead = timeline.duration;
@@ -967,13 +1034,93 @@ class EditorController extends ChangeNotifier {
       notifyListeners();
       _refreshPreview();
     });
+  }
+
+  /// Seek/edit while playing: stop the stale mix now, re-render
+  /// from the new playhead after a short debounce (scrub bursts).
+  void _schedulePreviewAudioRestart(String reason) {
+    _previewAudioGeneration++;
+    _previewAudioRender?.cancel();
+    _previewAudioRender = null;
+    _playTimer?.cancel();
+    _playTimer = null;
+    unawaited(previewAudioPlayer.stop());
+    _previewAudioState = PreviewAudioState.rendering;
+    _previewAudioStatus = 'Preview audio restarting after $reason…';
+    _previewAudioRestartTimer?.cancel();
+    _previewAudioRestartTimer = Timer(const Duration(milliseconds: 300), () {
+      if (_playing && !_disposed) _startPreviewAudio();
+    });
     notifyListeners();
   }
 
-  void pause() {
-    _playing = false;
-    _playTimer?.cancel();
-    _playTimer = null;
+  Future<void> _startPreviewAudio() async {
+    final generation = ++_previewAudioGeneration;
+    _previewAudioTimeline = timeline;
+    _previewAudioEditTicks = 0;
+    final outputPath =
+        '${Directory.systemTemp.path}/tongcut-preview-audio-'
+        '${_clock().microsecondsSinceEpoch}-$generation.wav';
+    final plan = planPreviewAudio(
+      project: project,
+      bin: _bin,
+      from: _playhead,
+      outputPath: outputPath,
+    );
+    if (plan.warnings.isNotEmpty) _warnings = plan.warnings;
+    if (plan.isSilent) {
+      _previewAudioState = PreviewAudioState.silent;
+      _previewAudioStatus =
+          'Preview silent: no audible clip from '
+          '${_formatDuration(_playhead)} '
+          '(muted/solo/hidden/no-audio rules applied).';
+      if (_playing && !_disposed) _startPlayTimer();
+      notifyListeners();
+      return;
+    }
+    _previewAudioState = PreviewAudioState.rendering;
+    _previewAudioStatus =
+        'Rendering preview audio '
+        '(${plan.segments.length} clip(s))…';
+    notifyListeners();
+    try {
+      final run = gateway.runExport(plan.args, totalDuration: plan.duration);
+      _previewAudioRender = run;
+      final code = await run.done;
+      if (generation != _previewAudioGeneration || !_playing || _disposed) {
+        return;
+      }
+      if (code != 0) {
+        throw PreviewAudioException('preview mix render failed (exit $code)');
+      }
+      await previewAudioPlayer.play(outputPath);
+      if (generation != _previewAudioGeneration || !_playing || _disposed) {
+        unawaited(previewAudioPlayer.stop());
+        return;
+      }
+      final previous = _previewAudioFile;
+      _previewAudioFile = outputPath;
+      if (previous != null && previous != outputPath) {
+        unawaited(File(previous).delete().catchError((_) => File(previous)));
+      }
+      _previewAudioState = PreviewAudioState.playing;
+      _previewAudioStatus =
+          'Preview audio playing via ${previewAudioPlayer.label} '
+          '(${plan.segments.length} clip(s); volume/fades/mute/solo '
+          'applied).';
+    } on Exception catch (e) {
+      if (generation != _previewAudioGeneration || !_playing || _disposed) {
+        return;
+      }
+      _previewAudioState = PreviewAudioState.unavailable;
+      _previewAudioStatus =
+          'Preview audio unavailable: $e Playhead plays silently.';
+    } finally {
+      if (generation == _previewAudioGeneration) {
+        _previewAudioRender = null;
+      }
+    }
+    if (_playing && !_disposed) _startPlayTimer();
     notifyListeners();
   }
 
@@ -1056,6 +1203,7 @@ class EditorController extends ChangeNotifier {
     required String finalOutputPath,
     ResolutionTier tier = ResolutionTier.p720,
   }) async {
+    if (_playing) pause();
     if (_activeJob != null && _activeJob!.state == ExportJobState.running) {
       _setStatus('An export is already running.');
       notifyListeners();
@@ -1255,10 +1403,22 @@ class EditorController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _playing = false;
+    _previewAudioGeneration++;
     _playTimer?.cancel();
+    _previewAudioRestartTimer?.cancel();
+    _previewAudioRender?.cancel();
+    unawaited(previewAudioPlayer.stop());
+    final file = _previewAudioFile;
+    if (file != null) {
+      unawaited(File(file).delete().catchError((_) => File(file)));
+    }
     super.dispose();
   }
 }
+
+/// M1 preview-audio lifecycle, surfaced honestly in the editor.
+enum PreviewAudioState { idle, rendering, playing, silent, unavailable }
 
 extension<T> on Iterable<T> {
   T? get firstOrNull => isEmpty ? null : first;
