@@ -37,6 +37,17 @@ jobs:
         run: flutter pub get
       - working-directory: apps/tongcut
         run: flutter analyze --no-fatal-infos
+      # The test step OOM-kills (exit 143, ~65-85s in) on some
+      # runners even one file per process; an 8 GiB swap file
+      # gives the compiler/test processes headroom. Best-effort:
+      # a runner that refuses swap still runs the tests.
+      - name: Add swap for test step
+        run: |
+          sudo fallocate -l 8G /swapfile-tongcut || sudo dd if=/dev/zero of=/swapfile-tongcut bs=1M count=8192
+          sudo chmod 600 /swapfile-tongcut
+          sudo mkswap /swapfile-tongcut
+          sudo swapon /swapfile-tongcut || true
+          free -h
       # N6: TONGCUT_E2E_REQUIRE=1 makes the end-to-end proof
       # (test/e2e_proof_test.dart: import -> split/trim/keyframe/
       # colour/text/caption/audio -> preview -> export MP4 with
