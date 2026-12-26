@@ -1,0 +1,483 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:tongcut_assets/tongcut_assets.dart' as assets;
+import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
+
+import '../editor/native_media_bridge.dart';
+import '../home/draft_store.dart';
+
+/// Photo export rendering (M2): renders a [beauty.PhotoEditSession]
+/// to a real PNG file with `dart:ui` — crop, quarter-turn rotation,
+/// horizontal flip, the chosen own filter preset (same colour
+/// matrix as the preview, so preview = export for colour), and
+/// text overlays at their recorded bounds.
+///
+/// Honest limits, reported in [PhotoExportResult.warnings] rather
+/// than silently dropped: beauty strengths are recorded but not
+/// rendered (no landmark model chosen yet), sticker artwork is not
+/// drawn (own-pack ids recorded, artwork rendering not wired),
+/// filter gamma/hue are not modelled in preview or export, and an
+/// animated source exports its first frame. A chosen filter whose
+/// preset cannot be found fails closed instead of exporting
+/// unfiltered. Output is PNG (lossless; `dart:ui` has no JPEG
+/// encoder), written to a temp file in the output directory and
+/// renamed into place only when complete, so a partial photo never
+/// reaches the gallery. Very large outputs are scaled to
+/// [PhotoExporter.maxLongEdge] with a warning (mobile canvas
+/// memory), never silently.
+
+/// Colour matrix for a K4 filter [preset] at [normalisedStrength]
+/// (0..1): saturation matrix (luma weights) + per-channel shifts.
+/// Shared by the photo preview and this exporter so the two cannot
+/// drift. Gamma/hue are not modelled (see file doc).
+List<double> photoFilterColorMatrix(
+  assets.FilterPreset preset,
+  double normalisedStrength,
+) {
+  final t = normalisedStrength.clamp(0.0, 1.0);
+  final sat = 1 + (preset.saturation - 1) * t;
+  const lr = 0.2126, lg = 0.7152, lb = 0.0722;
+  final inv = 1 - sat;
+  return [
+    inv * lr + sat,
+    inv * lg,
+    inv * lb,
+    0,
+    preset.redShift * 64 * t,
+    inv * lr,
+    inv * lg + sat,
+    inv * lb,
+    0,
+    preset.greenShift * 64 * t,
+    inv * lr,
+    inv * lg,
+    inv * lb + sat,
+    0,
+    preset.blueShift * 64 * t,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ];
+}
+
+/// Photo export could not be rendered/written. [message] is shown
+/// to the user as-is.
+class PhotoExportException implements Exception {
+  PhotoExportException(this.message, [this.cause]);
+
+  final String message;
+  final Object? cause;
+
+  @override
+  String toString() => cause == null ? message : '$message ($cause)';
+}
+
+/// One completed photo render.
+class PhotoExportResult {
+  const PhotoExportResult({
+    required this.file,
+    required this.width,
+    required this.height,
+    required this.warnings,
+  });
+
+  /// The finished PNG (already renamed into place).
+  final File file;
+  final int width;
+  final int height;
+
+  /// Everything recorded in the session that this render did not
+  /// apply, in plain language. Empty means fully rendered.
+  final List<String> warnings;
+}
+
+/// Renders photo sessions to PNG files. Stateless; injectable in
+/// the photo screen for tests.
+class PhotoExporter {
+  const PhotoExporter({this.maxLongEdge = 4096});
+
+  /// Longest output edge in pixels; larger sessions are scaled
+  /// down proportionally with a warning.
+  final int maxLongEdge;
+
+  Future<PhotoExportResult> export({
+    required beauty.PhotoEditSession session,
+    required Directory outputDir,
+    assets.FilterPreset? preset,
+    String? displayName,
+  }) async {
+    final warnings = <String>[];
+
+    final choice = session.filter;
+    if (choice != null && choice.strength > 0) {
+      if (preset == null || preset.id != choice.filterId) {
+        throw PhotoExportException(
+          'Filter "${choice.filterId}" is not available, so the '
+          'photo was not exported unfiltered.',
+        );
+      }
+      if (preset.gamma != 1 || preset.hueDegrees != 0) {
+        warnings.add(
+          'Filter "${preset.name}" gamma/hue are not modelled in '
+          'preview or export yet.',
+        );
+      }
+    }
+    final activeBeauty = session.beauty.activeParameters;
+    if (activeBeauty.isNotEmpty) {
+      warnings.add(
+        'Beauty (${activeBeauty.map((p) => p.label).join(', ')}) '
+        'is recorded but not rendered yet (no landmark model).',
+      );
+    }
+    if (session.stickers.isNotEmpty) {
+      warnings.add(
+        'Sticker artwork (${session.stickers.map((s) => s.assetId).join(', ')}) '
+        'is recorded but not drawn yet.',
+      );
+    }
+
+    final source = File(session.imageRef);
+    final Uint8List bytes;
+    try {
+      bytes = await source.readAsBytes();
+    } on FileSystemException catch (e) {
+      throw PhotoExportException(
+        'Source image is not readable at ${session.imageRef}.',
+        e.message,
+      );
+    }
+    if (bytes.isEmpty) {
+      throw PhotoExportException(
+        'Source image at ${session.imageRef} is empty.',
+      );
+    }
+
+    final ui.Codec codec;
+    try {
+      codec = await ui.instantiateImageCodec(bytes);
+    } catch (e) {
+      throw PhotoExportException(
+        'Source image at ${session.imageRef} could not be decoded.',
+        e,
+      );
+    }
+    if (codec.frameCount > 1) {
+      warnings.add(
+        'Source is animated (${codec.frameCount} frames); only '
+        'the first frame was exported.',
+      );
+    }
+    final frame = await codec.getNextFrame();
+    final image = frame.image;
+    try {
+      if (image.width != session.imageWidth ||
+          image.height != session.imageHeight) {
+        throw PhotoExportException(
+          'Source image is ${image.width}×${image.height} but the '
+          'session was edited against '
+          '${session.imageWidth}×${session.imageHeight}; refusing '
+          'to export with mismatched crop coordinates.',
+        );
+      }
+      return await _render(
+        session: session,
+        image: image,
+        preset: preset,
+        outputDir: outputDir,
+        displayName: displayName,
+        warnings: warnings,
+      );
+    } finally {
+      image.dispose();
+      codec.dispose();
+    }
+  }
+
+  Future<PhotoExportResult> _render({
+    required beauty.PhotoEditSession session,
+    required ui.Image image,
+    required assets.FilterPreset? preset,
+    required Directory outputDir,
+    required String? displayName,
+    required List<String> warnings,
+  }) async {
+    final cropped = session.croppedPixelSize;
+    final cropWidthPx = math.max(1, cropped.width);
+    final cropHeightPx = math.max(1, cropped.height);
+    var outWidth = math.max(1, session.outputPixelSize.width);
+    var outHeight = math.max(1, session.outputPixelSize.height);
+    final longEdge = math.max(outWidth, outHeight);
+    if (longEdge > maxLongEdge) {
+      final scale = maxLongEdge / longEdge;
+      outWidth = math.max(1, (outWidth * scale).round());
+      outHeight = math.max(1, (outHeight * scale).round());
+      warnings.add(
+        'Output scaled to $outWidth×$outHeight (max long edge '
+        '${maxLongEdge}px) to bound canvas memory.',
+      );
+    }
+    // Uniform scale from cropped pixels to output pixels (the
+    // quarter-turn swap is handled by the canvas rotation).
+    final scale = session.normalisedQuarterTurns.isOdd
+        ? outWidth / cropHeightPx
+        : outWidth / cropWidthPx;
+
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(
+      recorder,
+      ui.Rect.fromLTWH(0, 0, outWidth.toDouble(), outHeight.toDouble()),
+    );
+    final paint = ui.Paint()
+      ..filterQuality = ui.FilterQuality.high
+      ..isAntiAlias = true;
+    final choice = session.filter;
+    if (choice != null && choice.strength > 0 && preset != null) {
+      paint.colorFilter = ui.ColorFilter.matrix(
+        photoFilterColorMatrix(preset, choice.normalisedStrength),
+      );
+    }
+    final cropRect = ui.Rect.fromLTWH(
+      session.crop.left * image.width,
+      session.crop.top * image.height,
+      session.crop.width * image.width,
+      session.crop.height * image.height,
+    );
+    canvas.save();
+    canvas.translate(outWidth / 2, outHeight / 2);
+    // Flip first, then rotate — same composition as the preview
+    // (RotatedBox outside Transform.flip).
+    canvas.rotate(session.normalisedQuarterTurns * math.pi / 2);
+    if (session.flipHorizontal) canvas.scale(-1, 1);
+    canvas.drawImageRect(
+      image,
+      cropRect,
+      ui.Rect.fromCenter(
+        center: ui.Offset.zero,
+        width: cropWidthPx * scale,
+        height: cropHeightPx * scale,
+      ),
+      paint,
+    );
+    canvas.restore();
+
+    for (final text in session.texts) {
+      _drawText(canvas, text, outWidth, outHeight);
+    }
+
+    final picture = recorder.endRecording();
+    final rendered = await picture.toImage(outWidth, outHeight);
+    picture.dispose();
+    try {
+      final data = await rendered.toByteData(format: ui.ImageByteFormat.png);
+      if (data == null) {
+        throw PhotoExportException('PNG encoding returned no data.');
+      }
+      final file = await _writeAtomically(
+        outputDir,
+        _safeDisplayName(displayName),
+        data.buffer.asUint8List(),
+      );
+      return PhotoExportResult(
+        file: file,
+        width: outWidth,
+        height: outHeight,
+        warnings: List.unmodifiable(warnings),
+      );
+    } finally {
+      rendered.dispose();
+    }
+  }
+
+  void _drawText(
+    ui.Canvas canvas,
+    beauty.PhotoTextOverlay text,
+    int outWidth,
+    int outHeight,
+  ) {
+    final bounds = ui.Rect.fromLTWH(
+      text.bounds.left * outWidth,
+      text.bounds.top * outHeight,
+      text.bounds.width * outWidth,
+      text.bounds.height * outHeight,
+    );
+    final fontSize = math.max(1.0, text.fontSizeFraction * outHeight);
+    final builder =
+        ui.ParagraphBuilder(
+            ui.ParagraphStyle(
+              textAlign: ui.TextAlign.left,
+              fontSize: fontSize,
+              fontWeight: ui.FontWeight.w700,
+              fontFamily: 'Noto Sans',
+            ),
+          )
+          ..pushStyle(
+            ui.TextStyle(
+              color: ui.Color.fromARGB(
+                text.colour.a,
+                text.colour.r,
+                text.colour.g,
+                text.colour.b,
+              ),
+              fontSize: fontSize,
+              fontWeight: ui.FontWeight.w700,
+              fontFamily: 'Noto Sans',
+              fontFamilyFallback: const [
+                'Noto Sans Gurmukhi',
+                'Noto Sans Devanagari',
+              ],
+              shadows: const [
+                ui.Shadow(color: ui.Color(0xCC000000), blurRadius: 4),
+              ],
+            ),
+          )
+          ..addText(text.text);
+    final paragraph = builder.build()
+      ..layout(ui.ParagraphConstraints(width: math.max(1, bounds.width)));
+    canvas.save();
+    if (text.rotationDegrees != 0) {
+      canvas.translate(bounds.center.dx, bounds.center.dy);
+      canvas.rotate(text.rotationDegrees * math.pi / 180);
+      canvas.translate(-bounds.center.dx, -bounds.center.dy);
+    }
+    canvas.drawParagraph(paragraph, bounds.topLeft);
+    canvas.restore();
+    paragraph.dispose();
+  }
+
+  String _safeDisplayName(String? displayName) {
+    var name = (displayName ?? 'tongcut-photo.png')
+        .split('/')
+        .last
+        .split('\\')
+        .last
+        .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')
+        .trim();
+    if (name.isEmpty || name == '.' || name == '..') {
+      name = 'tongcut-photo.png';
+    }
+    if (!name.toLowerCase().endsWith('.png')) {
+      final dot = name.lastIndexOf('.');
+      name = dot > 0 ? '${name.substring(0, dot)}.png' : '$name.png';
+    }
+    return name;
+  }
+
+  /// Temp file in the same directory + rename; never overwrites an
+  /// existing export (de-duplicates with `-2`, `-3`, ...).
+  Future<File> _writeAtomically(
+    Directory outputDir,
+    String displayName,
+    List<int> pngBytes,
+  ) async {
+    try {
+      if (!outputDir.existsSync()) {
+        outputDir.createSync(recursive: true);
+      }
+    } on FileSystemException catch (e) {
+      throw PhotoExportException(
+        'Export directory ${outputDir.path} could not be created.',
+        e.message,
+      );
+    }
+    var target = File('${outputDir.path}/$displayName');
+    if (target.existsSync()) {
+      final stem = displayName.substring(0, displayName.length - 4);
+      var n = 2;
+      while (target.existsSync()) {
+        target = File('${outputDir.path}/$stem-$n.png');
+        n++;
+      }
+    }
+    final tmp = File(
+      '${target.path}.tmp-${DateTime.now().microsecondsSinceEpoch}',
+    );
+    try {
+      await tmp.writeAsBytes(pngBytes, flush: true);
+      await tmp.rename(target.path);
+    } on FileSystemException catch (e) {
+      if (tmp.existsSync()) tmp.deleteSync();
+      throw PhotoExportException(
+        'Photo export could not be written to ${target.path}.',
+        e.message,
+      );
+    }
+    return target;
+  }
+}
+
+/// Result of [exportPhotoSession]: the rendered file plus, on
+/// mobile, where it was published in the gallery.
+class PhotoExportOutcome {
+  const PhotoExportOutcome({
+    required this.result,
+    this.galleryId,
+    this.publishError,
+  });
+
+  final PhotoExportResult result;
+
+  /// Gallery URI (Android) / Photos identifier (iOS), when the
+  /// finished PNG was published. Null on desktop.
+  final String? galleryId;
+
+  /// Why gallery publishing failed, when it did. The rendered file
+  /// is kept either way; publishing failure never undoes an export.
+  final Object? publishError;
+}
+
+/// Full photo export flow (M2): render the session to a PNG in the
+/// app exports directory (mobile, via [bridge]) or
+/// `<drafts>/exports` (desktop, via [store]), then on mobile
+/// publish the finished file to the gallery/Photos. Publishing
+/// happens only after the render file is complete.
+Future<PhotoExportOutcome> exportPhotoSession({
+  required beauty.PhotoEditSession session,
+  required DraftStore store,
+  NativeMediaBridge? bridge,
+  assets.FilterPreset? preset,
+  PhotoExporter exporter = const PhotoExporter(),
+  DateTime Function()? clock,
+}) async {
+  final stamp = (clock ?? DateTime.now)().toUtc().toIso8601String().replaceAll(
+    RegExp(r'[:.]'),
+    '-',
+  );
+  final base = session.imageRef
+      .split('/')
+      .last
+      .split('\\')
+      .last
+      .split('.')
+      .first;
+  final displayName = 'tongcut-photo-$base-$stamp.png';
+
+  final Directory outputDir;
+  if (bridge != null) {
+    outputDir = Directory(await bridge.exportsDir());
+  } else {
+    outputDir = Directory('${store.root.path}/exports');
+  }
+  final result = await exporter.export(
+    session: session,
+    preset: preset,
+    outputDir: outputDir,
+    displayName: displayName,
+  );
+
+  if (bridge == null) return PhotoExportOutcome(result: result);
+  try {
+    final galleryId = await bridge.publishPhoto(
+      result.file.path,
+      result.file.uri.pathSegments.last,
+    );
+    return PhotoExportOutcome(result: result, galleryId: galleryId);
+  } catch (e) {
+    return PhotoExportOutcome(result: result, publishError: e);
+  }
+}

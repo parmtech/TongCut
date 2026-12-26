@@ -24,7 +24,11 @@ import 'native_media_bridge.dart';
 /// Channel contract (`au.parmtech.tongcut/native_media`, same name
 /// as Android; the native side is per-platform):
 ///  * `nativePaths` -> {documentsDir, cacheDir, importsDir,
-///    exportsDir, bundledFfmpeg: bool}
+///    exportsDir, appSupportDir, draftsDir, bundledFfmpeg: bool}
+///    (M2: appSupportDir is `Library/Application Support`,
+///    draftsDir is `appSupportDir/drafts`, created by the native
+///    side; both are required — missing keys fail closed, drafts
+///    never fall back to Documents/cache/temp)
 ///  * `runFfmpeg` / `runFfprobe` {id, args} ->
 ///    {exitCode, stdout: Uint8List, stderr: String}. Progress is
 ///    reported back as channel calls `ffmpegProgress`
@@ -36,6 +40,8 @@ import 'native_media_bridge.dart';
 ///    requested for import.
 ///  * `publishExport` {path, displayName} -> Photos local
 ///    identifier of the saved video (add-only Photos permission).
+///  * `publishPhoto` {path, displayName} (M2) -> Photos local
+///    identifier of the saved image (same add-only permission).
 class IosNativeBridge implements NativeMediaBridge {
   IosNativeBridge([MethodChannel? channel])
     : _channel = channel ?? const MethodChannel(channelName) {
@@ -93,6 +99,21 @@ class IosNativeBridge implements NativeMediaBridge {
   }
 
   @override
+  Future<String> publishPhoto(String path, String displayName) async {
+    final id = await _channel.invokeMethod<String>('publishPhoto', {
+      'path': path,
+      'displayName': displayName,
+    });
+    if (id == null || id.isEmpty) {
+      throw MediaGatewayException(
+        'Photo export finished but saving to Photos returned no '
+        'identifier.',
+      );
+    }
+    return id;
+  }
+
+  @override
   Future<String> importsDir() async => (await nativePaths()).importsDir;
 
   @override
@@ -100,6 +121,12 @@ class IosNativeBridge implements NativeMediaBridge {
 
   @override
   Future<String> appFilesDir() async => (await nativePaths()).documentsDir;
+
+  @override
+  Future<String> appSupportDir() async => (await nativePaths()).appSupportDir;
+
+  @override
+  Future<String> draftsDir() async => (await nativePaths()).draftsDir;
 
   /// Runs the bundled in-process FFmpeg ([ffprobe] selects the
   /// ffprobe front-end) with [args] excluding the program name.
@@ -152,6 +179,8 @@ class IosNativePaths {
     required this.cacheDir,
     required this.importsDir,
     required this.exportsDir,
+    required this.appSupportDir,
+    required this.draftsDir,
     required this.bundledFfmpeg,
   });
 
@@ -172,6 +201,11 @@ class IosNativePaths {
       cacheDir: need('cacheDir'),
       importsDir: need('importsDir'),
       exportsDir: need('exportsDir'),
+      // Required, not derived: Documents is user-visible storage,
+      // not app-support, and deriving drafts from it (or from
+      // cache/temp) would silently put drafts in the wrong place.
+      appSupportDir: need('appSupportDir'),
+      draftsDir: need('draftsDir'),
       bundledFfmpeg: map['bundledFfmpeg'] == true,
     );
   }
@@ -180,6 +214,13 @@ class IosNativePaths {
   final String cacheDir;
   final String importsDir;
   final String exportsDir;
+
+  /// `Library/Application Support` (M2): persistent, backed up,
+  /// not user-visible, never purged like Caches/tmp.
+  final String appSupportDir;
+
+  /// `appSupportDir/drafts` (M2), created by the native side.
+  final String draftsDir;
 
   /// True when TongCutFFmpeg.framework is embedded in the app
   /// bundle. A UI-only build made without staging the XCFrameworks

@@ -11,13 +11,19 @@ import 'native_media_bridge.dart';
 ///
 /// The Kotlin side is `AndroidMediaBridge.kt` + `MainActivity.kt`.
 /// Channel contract (`au.parmtech.tongcut/native_media`):
-///  * `nativePaths` -> {nativeLibraryDir, filesDir, cacheDir, sdkInt}
+///  * `nativePaths` -> {nativeLibraryDir, filesDir, cacheDir, sdkInt,
+///    appSupportDir, draftsDir} (M2: appSupportDir is `filesDir`,
+///    Android's persistent internal app storage; draftsDir is
+///    `filesDir/drafts`, created by the native side)
 ///  * `pickMedia` {gallery: bool} returns app-private file paths
 ///    paths the picked content was copied to (empty = user cancelled).
 ///    Copying in means FFmpeg always gets a real filesystem path and
 ///    no scoped-storage permission is ever requested.
 ///  * `publishExport` {path, displayName} returns String content URI (or
 ///    file path on API < 29) of the copy placed in Movies/TongCut.
+///  * `publishPhoto` {path, displayName} (M2) is the image twin:
+///    MediaStore Images under Pictures/TongCut (app-specific
+///    Pictures folder on API < 29).
 class AndroidNativeBridge implements NativeMediaBridge {
   AndroidNativeBridge([MethodChannel? channel])
     : _channel = channel ?? const MethodChannel(channelName);
@@ -57,6 +63,12 @@ class AndroidNativeBridge implements NativeMediaBridge {
   @override
   Future<String> appFilesDir() async => (await nativePaths()).filesDir;
 
+  @override
+  Future<String> appSupportDir() async => (await nativePaths()).appSupportDir;
+
+  @override
+  Future<String> draftsDir() async => (await nativePaths()).draftsDir;
+
   /// Copies a finished export at [path] into the public gallery
   /// (Movies/TongCut via MediaStore on API 29+, app-specific Movies
   /// folder before that). Returns the gallery URI/path.
@@ -73,6 +85,25 @@ class AndroidNativeBridge implements NativeMediaBridge {
     }
     return uri;
   }
+
+  /// Copies a finished photo export at [path] into the public
+  /// gallery (Pictures/TongCut via MediaStore Images on API 29+,
+  /// app-specific Pictures folder before that). Returns the
+  /// gallery URI/path.
+  @override
+  Future<String> publishPhoto(String path, String displayName) async {
+    final uri = await _channel.invokeMethod<String>('publishPhoto', {
+      'path': path,
+      'displayName': displayName,
+    });
+    if (uri == null || uri.isEmpty) {
+      throw MediaGatewayException(
+        'Photo export finished but publishing to the gallery '
+        'returned no URI.',
+      );
+    }
+    return uri;
+  }
 }
 
 /// Paths the Android side reports for this install.
@@ -82,6 +113,8 @@ class AndroidNativePaths {
     required this.filesDir,
     required this.cacheDir,
     required this.sdkInt,
+    this._appSupportDir,
+    this._draftsDir,
   });
 
   factory AndroidNativePaths.fromMap(Map<String, Object?> map) {
@@ -96,11 +129,18 @@ class AndroidNativePaths {
       return value;
     }
 
+    String? optional(String key) {
+      final value = map[key];
+      return value is String && value.isNotEmpty ? value : null;
+    }
+
     return AndroidNativePaths(
       nativeLibraryDir: need('nativeLibraryDir'),
       filesDir: need('filesDir'),
       cacheDir: need('cacheDir'),
       sdkInt: (map['sdkInt'] as num?)?.toInt() ?? 0,
+      appSupportDir: optional('appSupportDir'),
+      draftsDir: optional('draftsDir'),
     );
   }
 
@@ -115,6 +155,19 @@ class AndroidNativePaths {
 
   final String cacheDir;
   final int sdkInt;
+
+  final String? _appSupportDir;
+  final String? _draftsDir;
+
+  /// Persistent app-support directory (M2). Android's `filesDir`
+  /// *is* the app-support equivalent (internal storage, not
+  /// cache/temp), so deriving it here when an older native side
+  /// did not report it is exact, not a fallback to somewhere
+  /// purgeable.
+  String get appSupportDir => _appSupportDir ?? filesDir;
+
+  /// Drafts directory inside app-support (M2).
+  String get draftsDir => _draftsDir ?? '$appSupportDir/drafts';
 
   String get ffmpegPath => '$nativeLibraryDir/libffmpeg.so';
   String get ffprobePath => '$nativeLibraryDir/libffprobe.so';

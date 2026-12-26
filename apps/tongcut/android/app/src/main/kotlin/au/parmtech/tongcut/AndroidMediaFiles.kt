@@ -7,8 +7,11 @@ package au.parmtech.tongcut
  */
 object AndroidMediaFiles {
 
-    /** Public gallery folder finished exports are published to. */
+    /** Public gallery folder finished video exports publish to. */
     const val GALLERY_RELATIVE_PATH = "Movies/TongCut"
+
+    /** Public gallery folder finished photo exports publish to (M2). */
+    const val PICTURES_RELATIVE_PATH = "Pictures/TongCut"
 
     private val MIME_TO_EXTENSION = mapOf(
         "video/mp4" to "mp4",
@@ -65,6 +68,28 @@ object AndroidMediaFiles {
     fun mimeForFileName(fileName: String): String =
         mimeForExtension(fileName.substringAfterLast('.', ""))
             ?: "video/mp4"
+
+    /** True when [mimeType] is an image type this app publishes. */
+    fun isImageMime(mimeType: String?): Boolean =
+        mimeType?.lowercase()?.substringBefore(';')?.trim()
+            ?.startsWith("image/") == true
+
+    /**
+     * True when [fileName]'s extension is a known image extension
+     * (M2 photo export). Unknown extensions are not images: photo
+     * publishing must fail honestly rather than guess, unlike the
+     * video default in [mimeForFileName].
+     */
+    fun isImageFileName(fileName: String): Boolean =
+        isImageMime(mimeForExtension(fileName.substringAfterLast('.', "")))
+
+    /** Gallery folder for a finished export, by kind (M2). */
+    fun galleryRelativePathFor(fileName: String): String =
+        if (isImageFileName(fileName)) {
+            PICTURES_RELATIVE_PATH
+        } else {
+            GALLERY_RELATIVE_PATH
+        }
 
     /**
      * Turns a provider-supplied display name into a safe file name

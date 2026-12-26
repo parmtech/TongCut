@@ -6,6 +6,7 @@ import '../design/theme.dart';
 import '../design/tokens.dart';
 import '../editor/editor_controller.dart';
 import '../home/draft_store.dart';
+import '../home/drafts_directory.dart';
 import '../home/template_catalog.dart';
 import 'editor_screen.dart';
 import 'photo_screen.dart';
@@ -19,11 +20,23 @@ import 'templates_screen.dart';
 /// starter pack; using one instantiates and saves a draft, then opens
 /// it. Photo entry opens the photo-mode screen wired to the
 /// tongcut_beauty model. Settings remains an honest placeholder.
+///
+/// Drafts root (M2): on Android/iOS this is the app-support drafts
+/// directory resolved through the platform channel
+/// ([openDefaultDraftStore]) — resolved asynchronously at startup,
+/// with a loading state and an honest error state. There is no
+/// temp fallback on mobile; if resolution fails, no draft is
+/// written anywhere until it succeeds.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.store, this.clock});
+  const HomeScreen({super.key, this.store, this.storeLoader, this.clock});
 
-  /// Injectable for tests; defaults to [DraftStore.defaultRoot].
+  /// Injectable for tests; defaults to [openDefaultDraftStore]
+  /// (app-support drafts on mobile, desktop rules otherwise).
   final DraftStore? store;
+
+  /// Injectable async store resolution for tests; defaults to
+  /// [openDefaultDraftStore].
+  final Future<DraftStore> Function()? storeLoader;
 
   /// Injectable clock for tests.
   final DateTime Function()? clock;
@@ -33,10 +46,14 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  late final DraftStore _store =
-      widget.store ?? DraftStore(DraftStore.defaultRoot());
-  late DraftListing _listing;
+  DraftStore? _storeOrNull;
+  DraftListing? _listing;
   String? _notice;
+  String? _storeError;
+
+  /// The resolved store. Only reachable from actions the loading /
+  /// error states disable, so this never fires in practice.
+  DraftStore get _store => _storeOrNull!;
 
   DateTime _now() => (widget.clock ?? DateTime.now)();
   String _newId(String prefix) =>
@@ -45,11 +62,39 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _listing = _store.list();
+    final injected = widget.store;
+    if (injected != null) {
+      _storeOrNull = injected;
+      _listing = injected.list();
+    } else {
+      _resolveStore();
+    }
+  }
+
+  Future<void> _resolveStore() async {
+    try {
+      final store =
+          await (widget.storeLoader ??
+              () => openDefaultDraftStore(clock: widget.clock))();
+      if (!mounted) return;
+      setState(() {
+        _storeOrNull = store;
+        _listing = store.list();
+        _storeError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _storeError = '$e');
+    }
+  }
+
+  void _retryStore() {
+    setState(() => _storeError = null);
+    _resolveStore();
   }
 
   void _reload([String? notice]) {
-    if (!mounted) return;
+    if (!mounted || _storeOrNull == null) return;
     setState(() {
       _listing = _store.list();
       _notice = notice;
@@ -92,6 +137,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _newProject() async {
+    if (_storeOrNull == null) return;
     final project = newEmptyProject(id: _newId('project'), now: _now());
     try {
       // Save before opening: the draft exists even if the app dies
@@ -130,6 +176,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openTemplates() {
+    if (_storeOrNull == null) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => TemplatesScreen(onUseTemplate: _useTemplate),
@@ -138,6 +185,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openPhoto() {
+    if (_storeOrNull == null) return;
     Navigator.of(context)
         .push(
           MaterialPageRoute<void>(builder: (_) => PhotoScreen(store: _store)),
@@ -190,44 +238,92 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Shown while the drafts directory resolves (mobile
+  /// app-support via the platform channel), or when it failed:
+  /// honest error + retry, never a silent temp fallback.
+  Widget _draftsGate() {
+    final error = _storeError;
+    return Center(
+      key: Key(error == null ? 'home-drafts-loading' : 'home-drafts-error'),
+      child: Padding(
+        padding: const EdgeInsets.all(TcSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (error == null) ...[
+              const CircularProgressIndicator(),
+              const SizedBox(height: TcSpacing.md),
+              const Text(
+                'Opening your drafts…',
+                style: TcType.bodySecondary,
+                textAlign: TextAlign.center,
+              ),
+            ] else ...[
+              const Icon(
+                Icons.folder_off_outlined,
+                size: 40,
+                color: TcColors.matteLemon,
+              ),
+              const SizedBox(height: TcSpacing.sm),
+              Text(
+                'Drafts could not be opened. $error',
+                style: TcType.bodySecondary,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: TcSpacing.md),
+              FilledButton(
+                key: const Key('home-drafts-retry'),
+                onPressed: _retryStore,
+                child: const Text('Retry'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final layout = TcBreakpoints.of(context);
-    final content = _HomeContent(
-      layout: layout,
-      listing: _listing,
-      notice: _notice,
-      draftsRoot: _store.root.path,
-      onNewProject: _newProject,
-      onTemplates: _openTemplates,
-      onPhoto: _openPhoto,
-      onOpenDraft: _openDraft,
-      onRenameDraft: _renameDraft,
-      onDuplicateDraft: (draft) {
-        try {
-          final copy = _store.duplicateProject(
-            draft.project.id,
-            newId: _newId('project'),
+    final listing = _listing;
+    final Widget content = listing == null
+        ? _draftsGate()
+        : _HomeContent(
+            layout: layout,
+            listing: listing,
+            notice: _notice,
+            draftsRoot: _store.root.path,
+            onNewProject: _newProject,
+            onTemplates: _openTemplates,
+            onPhoto: _openPhoto,
+            onOpenDraft: _openDraft,
+            onRenameDraft: _renameDraft,
+            onDuplicateDraft: (draft) {
+              try {
+                final copy = _store.duplicateProject(
+                  draft.project.id,
+                  newId: _newId('project'),
+                );
+                _reload('Duplicated as "${copy.name}".');
+              } catch (e) {
+                _reload('Duplicate failed: $e');
+              }
+            },
+            onDeleteDraft: (draft) {
+              _store.deleteProject(draft.project.id);
+              _reload('Deleted "${draft.project.name}".');
+            },
+            onRestoreRecovery: _restoreRecovery,
+            onDiscardRecovery: (candidate) {
+              _store.discardAutosave(candidate.project.id);
+              _reload('Discarded autosave for "${candidate.project.name}".');
+            },
+            onDeleteCorrupt: (corrupt) {
+              if (corrupt.file.existsSync()) corrupt.file.deleteSync();
+              _reload('Deleted unreadable file ${corrupt.fileName}.');
+            },
           );
-          _reload('Duplicated as "${copy.name}".');
-        } catch (e) {
-          _reload('Duplicate failed: $e');
-        }
-      },
-      onDeleteDraft: (draft) {
-        _store.deleteProject(draft.project.id);
-        _reload('Deleted "${draft.project.name}".');
-      },
-      onRestoreRecovery: _restoreRecovery,
-      onDiscardRecovery: (candidate) {
-        _store.discardAutosave(candidate.project.id);
-        _reload('Discarded autosave for "${candidate.project.name}".');
-      },
-      onDeleteCorrupt: (corrupt) {
-        if (corrupt.file.existsSync()) corrupt.file.deleteSync();
-        _reload('Deleted unreadable file ${corrupt.fileName}.');
-      },
-    );
 
     return Scaffold(
       key: Key('home-${layout.name}'),

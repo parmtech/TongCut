@@ -7,8 +7,11 @@ import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
 
 import '../design/tokens.dart';
+import '../editor/native_media_bridge.dart';
 import '../home/draft_store.dart';
+import '../home/drafts_directory.dart';
 import '../home/template_catalog.dart';
+import '../photo/photo_exporter.dart';
 
 /// Photo editor entry (L2), wired to the real photo-mode model
 /// ([beauty.PhotoEditSession] in tongcut_beauty).
@@ -17,31 +20,60 @@ import '../home/template_catalog.dart';
 /// true pixel size), crop-aspect math ([beauty.cropForAspect] via
 /// `withAspect`), quarter-turn rotation, horizontal flip, K4 own
 /// filter choices + strength, beauty strengths, text/sticker overlay
-/// records, collage layout math ([beauty.collageLayout]), and saving
-/// / reloading the session JSON via [DraftStore].
+/// records, collage layout math ([beauty.collageLayout]), saving /
+/// reloading the session JSON via [DraftStore], and photo export
+/// (M2): the session renders to a PNG file (crop/rotate/flip/filter
+/// colour matrix/text overlays) in the app exports directory and,
+/// on Android/iOS, publishes to the gallery/Photos. Drafts/session
+/// storage on mobile is the app-support directory resolved through
+/// the platform channel — no temp fallback.
 ///
-/// Honest limits (labelled in the UI): the preview colour matrix is
-/// an approximation of the filter preset, beauty strengths are
-/// recorded but not rendered (no landmark model chosen yet), sticker
-/// artwork is not drawn (ids recorded), and photo export/render is
-/// not wired in this slice. No AI features.
+/// Honest limits (labelled in the UI and in export warnings): the
+/// filter colour matrix does not model gamma/hue (preview and
+/// export share the same matrix), beauty strengths are recorded
+/// but not rendered (no landmark model chosen yet), and sticker
+/// artwork is not drawn (ids recorded). No AI features.
 class PhotoScreen extends StatefulWidget {
-  const PhotoScreen({super.key, this.store, this.filterLoader});
+  const PhotoScreen({
+    super.key,
+    this.store,
+    this.storeLoader,
+    this.filterLoader,
+    this.nativeBridge,
+    this.photoExporter = const PhotoExporter(),
+  });
 
-  /// Injectable for tests; defaults to the default drafts directory.
+  /// Injectable for tests; defaults to [openDefaultDraftStore]
+  /// (app-support drafts on mobile, desktop rules otherwise).
   final DraftStore? store;
+
+  /// Injectable async store resolution for tests.
+  final Future<DraftStore> Function()? storeLoader;
 
   /// Injectable for tests; defaults to the bundled K4 filters.
   final Future<List<assets.FilterPreset>> Function()? filterLoader;
+
+  /// Gallery/exports bridge for photo export; defaults to the
+  /// platform bridge on Android/iOS, null on desktop (export then
+  /// writes to `<drafts>/exports` and says so).
+  final NativeMediaBridge? nativeBridge;
+
+  /// Injectable photo renderer for tests.
+  final PhotoExporter photoExporter;
 
   @override
   State<PhotoScreen> createState() => _PhotoScreenState();
 }
 
 class _PhotoScreenState extends State<PhotoScreen> {
-  late final DraftStore _store =
-      widget.store ?? DraftStore(DraftStore.defaultRoot());
+  DraftStore? _storeOrNull;
+  String? _storeError;
+  bool _exporting = false;
+  late final NativeMediaBridge? _bridge =
+      widget.nativeBridge ?? defaultNativeBridge();
   final TextEditingController _pathController = TextEditingController();
+
+  DraftStore get _store => _storeOrNull!;
 
   beauty.PhotoEditSession? _session;
   List<assets.FilterPreset> _filters = const [];
@@ -59,7 +91,13 @@ class _PhotoScreenState extends State<PhotoScreen> {
   @override
   void initState() {
     super.initState();
-    _savedSessions = _store.listPhotoSessions();
+    final injected = widget.store;
+    if (injected != null) {
+      _storeOrNull = injected;
+      _savedSessions = injected.listPhotoSessions();
+    } else {
+      _resolveStore();
+    }
     (widget.filterLoader ?? loadStarterFilters)()
         .then((filters) {
           if (mounted) setState(() => _filters = filters);
@@ -75,6 +113,79 @@ class _PhotoScreenState extends State<PhotoScreen> {
   void dispose() {
     _pathController.dispose();
     super.dispose();
+  }
+
+  Future<void> _resolveStore() async {
+    try {
+      final store = await (widget.storeLoader ?? openDefaultDraftStore)();
+      if (!mounted) return;
+      setState(() {
+        _storeOrNull = store;
+        _savedSessions = store.listPhotoSessions();
+        _storeError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _storeError = '$e';
+        _status = 'Drafts could not be opened. $e';
+      });
+    }
+  }
+
+  /// Renders the session to a PNG and, on mobile, publishes it to
+  /// the gallery/Photos (M2). Warnings (beauty/stickers/gamma-hue
+  /// not rendered) are shown, never silently dropped.
+  Future<void> _exportPhoto() async {
+    final session = _session;
+    if (session == null || _exporting) return;
+    if (_storeOrNull == null) {
+      setState(
+        () => _status =
+            'Drafts directory is not ready yet; export is disabled '
+            'until it resolves.',
+      );
+      return;
+    }
+    assets.FilterPreset? preset;
+    final choice = session.filter;
+    if (choice != null) {
+      for (final f in _filters) {
+        if (f.id == choice.filterId) preset = f;
+      }
+    }
+    setState(() {
+      _exporting = true;
+      _status = 'Exporting photo…';
+    });
+    try {
+      final outcome = await exportPhotoSession(
+        session: session,
+        store: _store,
+        bridge: _bridge,
+        preset: preset,
+        exporter: widget.photoExporter,
+      );
+      if (!mounted) return;
+      final result = outcome.result;
+      final where = outcome.galleryId != null
+          ? 'saved to gallery (${outcome.galleryId})'
+          : outcome.publishError != null
+          ? 'written to ${result.file.path} '
+                '(gallery publish failed: ${outcome.publishError})'
+          : 'written to ${result.file.path}';
+      setState(() {
+        _status =
+            'Photo exported ${result.width}×${result.height}px — '
+            '$where.'
+            '${result.warnings.isEmpty ? '' : ' Not rendered: ${result.warnings.join(' ')}'}';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _status = 'Photo export failed: $e');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
   }
 
   beauty.PhotoEditSession _copy(
@@ -210,6 +321,14 @@ class _PhotoScreenState extends State<PhotoScreen> {
   void _saveSession() {
     final session = _session;
     if (session == null) return;
+    if (_storeOrNull == null) {
+      setState(
+        () => _status =
+            'Drafts directory is not ready yet; save is disabled '
+            'until it resolves.',
+      );
+      return;
+    }
     final base = session.imageRef.split('/').last.split('.').first;
     final name = 'photo-$base';
     try {
@@ -224,6 +343,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
   }
 
   void _loadSaved(String name) {
+    if (_storeOrNull == null) return;
     try {
       final session = _store.loadPhotoSession(name);
       _pathController.text = session.imageRef;
@@ -237,8 +357,10 @@ class _PhotoScreenState extends State<PhotoScreen> {
     }
   }
 
-  /// Approximate preview colour matrix for a K4 filter preset at the
-  /// chosen strength. Preview only — export rendering is not wired.
+  /// Preview colour matrix for a K4 filter preset at the chosen
+  /// strength — the exact matrix photo export renders with
+  /// ([photoFilterColorMatrix]), so preview = export for colour.
+  /// Gamma/hue are not modelled in either.
   ColorFilter? _previewFilter(beauty.PhotoEditSession session) {
     final choice = session.filter;
     if (choice == null || choice.strength == 0) return null;
@@ -247,34 +369,9 @@ class _PhotoScreenState extends State<PhotoScreen> {
       if (f.id == choice.filterId) preset = f;
     }
     if (preset == null) return null;
-    final t = choice.normalisedStrength;
-    final sat = 1 + (preset.saturation - 1) * t;
-    // Standard saturation matrix (luma weights), then per-channel
-    // shifts from the preset. Gamma/hue are not approximated.
-    const lr = 0.2126, lg = 0.7152, lb = 0.0722;
-    final inv = 1 - sat;
-    return ColorFilter.matrix([
-      inv * lr + sat,
-      inv * lg,
-      inv * lb,
-      0,
-      preset.redShift * 64 * t,
-      inv * lr,
-      inv * lg + sat,
-      inv * lb,
-      0,
-      preset.greenShift * 64 * t,
-      inv * lr,
-      inv * lg,
-      inv * lb + sat,
-      0,
-      preset.blueShift * 64 * t,
-      0,
-      0,
-      0,
-      1,
-      0,
-    ]);
+    return ColorFilter.matrix(
+      photoFilterColorMatrix(preset, choice.normalisedStrength),
+    );
   }
 
   @override
@@ -309,6 +406,12 @@ class _PhotoScreenState extends State<PhotoScreen> {
           ),
           const SizedBox(height: TcSpacing.xs),
           Text(_status, key: const Key('photo-status'), style: TcType.caption),
+          if (_storeError != null)
+            Text(
+              'Drafts unavailable: $_storeError',
+              key: const Key('photo-store-error'),
+              style: TcType.caption,
+            ),
           const SizedBox(height: TcSpacing.md),
           if (session == null)
             const _PhotoEmptyState()
@@ -419,8 +522,8 @@ class _PhotoScreenState extends State<PhotoScreen> {
                 ],
               ),
               const Text(
-                'Preview colour is an approximation; photo export '
-                'rendering is not wired yet.',
+                'Preview and photo export use the same colour '
+                'matrix; filter gamma/hue are not modelled yet.',
                 style: TcType.caption,
               ),
             ],
@@ -513,6 +616,19 @@ class _PhotoScreenState extends State<PhotoScreen> {
             _collagePreview(_collageCount),
             const SizedBox(height: TcSpacing.lg),
             FilledButton.icon(
+              key: const Key('photo-export'),
+              onPressed: _exporting ? null : _exportPhoto,
+              icon: const Icon(Icons.ios_share_outlined),
+              label: Text(
+                _exporting
+                    ? 'Exporting photo…'
+                    : _bridge != null
+                    ? 'Export photo to gallery'
+                    : 'Export photo (PNG file)',
+              ),
+            ),
+            const SizedBox(height: TcSpacing.sm),
+            OutlinedButton.icon(
               key: const Key('photo-save-session'),
               onPressed: _saveSession,
               icon: const Icon(Icons.save_outlined),
@@ -585,25 +701,36 @@ class _PhotoScreenState extends State<PhotoScreen> {
           aspectRatio: ratio.clamp(0.2, 5),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(TcRadius.md),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Container(color: TcColors.carbon900),
-                image,
-                for (final t in session.texts)
-                  Positioned(
-                    left: t.bounds.left * 300,
-                    bottom: 12,
-                    child: Text(
-                      t.text,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        shadows: [Shadow(blurRadius: 4)],
+            child: LayoutBuilder(
+              builder: (context, constraints) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  Container(color: TcColors.carbon900),
+                  image,
+                  // Text at its recorded bounds — the same geometry
+                  // photo export renders.
+                  for (final t in session.texts)
+                    Positioned(
+                      left: t.bounds.left * constraints.maxWidth,
+                      top: t.bounds.top * constraints.maxHeight,
+                      width: t.bounds.width * constraints.maxWidth,
+                      child: Text(
+                        t.text,
+                        style: TextStyle(
+                          color: Color.fromARGB(
+                            t.colour.a,
+                            t.colour.r,
+                            t.colour.g,
+                            t.colour.b,
+                          ),
+                          fontWeight: FontWeight.w700,
+                          fontSize: t.fontSizeFraction * constraints.maxHeight,
+                          shadows: const [Shadow(blurRadius: 4)],
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

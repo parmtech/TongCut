@@ -30,6 +30,12 @@ import java.io.IOException
  *    (API 29+, no permission), or the app-specific Movies folder
  *    before that. Only called after a successful encode, so a
  *    partial file never reaches the gallery.
+ *  - [publishPhoto] (M2): the image twin — MediaStore Images
+ *    under Pictures/TongCut (app-specific Pictures before API 29).
+ *  - [draftsDir] (M2): `filesDir/drafts`. `filesDir` is Android's
+ *    persistent internal app storage (the app-support equivalent):
+ *    never cache/temp, never purged while the app is installed.
+ *    Drafts must never fall back to a temp directory.
  */
 class AndroidMediaBridge(private val context: Context) {
 
@@ -38,6 +44,9 @@ class AndroidMediaBridge(private val context: Context) {
         "filesDir" to context.filesDir.absolutePath,
         "cacheDir" to context.cacheDir.absolutePath,
         "sdkInt" to Build.VERSION.SDK_INT,
+        // M2 app-support: filesDir is persistent internal storage.
+        "appSupportDir" to context.filesDir.absolutePath,
+        "draftsDir" to draftsDir.absolutePath,
     )
 
     val importsDir: File
@@ -45,6 +54,10 @@ class AndroidMediaBridge(private val context: Context) {
 
     val exportsDir: File
         get() = File(context.filesDir, "exports").apply { mkdirs() }
+
+    /** Drafts inside app-support (M2); created on access. */
+    val draftsDir: File
+        get() = File(context.filesDir, "drafts").apply { mkdirs() }
 
     /** Copies picked [uri] content into app-private imports. */
     fun copyUriToImports(uri: Uri): File {
@@ -90,10 +103,36 @@ class AndroidMediaBridge(private val context: Context) {
     }
 
     /**
-     * Publishes a finished export file to the gallery. Returns the
-     * MediaStore content URI (API 29+) or the file path (API < 29).
+     * Publishes a finished video export file to the gallery.
+     * Returns the MediaStore content URI (API 29+) or the file
+     * path (API < 29).
      */
-    fun publishExport(sourcePath: String, displayName: String): String {
+    fun publishExport(sourcePath: String, displayName: String): String =
+        publish(sourcePath, displayName, image = false)
+
+    /**
+     * Publishes a finished photo export (PNG/JPEG) to the gallery
+     * (M2): MediaStore Images under Pictures/TongCut, or the
+     * app-specific Pictures folder before API 29. Refuses
+     * non-image names instead of guessing a type.
+     */
+    fun publishPhoto(sourcePath: String, displayName: String): String {
+        val safeName = AndroidMediaFiles.sanitizeDisplayName(
+            displayName, AndroidMediaFiles.mimeForFileName(displayName),
+        )
+        if (!AndroidMediaFiles.isImageFileName(safeName)) {
+            throw IOException(
+                "Photo export must be an image file, got: $displayName",
+            )
+        }
+        return publish(sourcePath, displayName, image = true)
+    }
+
+    private fun publish(
+        sourcePath: String,
+        displayName: String,
+        image: Boolean,
+    ): String {
         val source = File(sourcePath)
         if (!source.isFile || source.length() == 0L) {
             throw IOException("Export file missing or empty: $sourcePath")
@@ -102,31 +141,42 @@ class AndroidMediaBridge(private val context: Context) {
             displayName, AndroidMediaFiles.mimeForFileName(displayName),
         )
         return if (AndroidMediaFiles.useMediaStore(Build.VERSION.SDK_INT)) {
-            publishViaMediaStore(source, safeName)
+            publishViaMediaStore(source, safeName, image)
         } else {
-            publishToAppMovies(source, safeName)
+            publishToAppGallery(source, safeName, image)
         }
     }
 
     @RequiresApi(29)
-    private fun publishViaMediaStore(source: File, safeName: String): String {
+    private fun publishViaMediaStore(
+        source: File,
+        safeName: String,
+        image: Boolean,
+    ): String {
         val resolver = context.contentResolver
+        // Images go to the Images collection under Pictures/TongCut;
+        // videos to the Video collection under Movies/TongCut. The
+        // column names are the shared MediaColumns ones.
+        val collection = if (image) {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        }
         val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, safeName)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
             put(
-                MediaStore.Video.Media.MIME_TYPE,
+                MediaStore.MediaColumns.MIME_TYPE,
                 AndroidMediaFiles.mimeForFileName(safeName),
             )
             put(
-                MediaStore.Video.Media.RELATIVE_PATH,
-                AndroidMediaFiles.GALLERY_RELATIVE_PATH,
+                MediaStore.MediaColumns.RELATIVE_PATH,
+                AndroidMediaFiles.galleryRelativePathFor(safeName),
             )
             // Invisible to other apps until the copy completes.
-            put(MediaStore.Video.Media.IS_PENDING, 1)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val uri = resolver.insert(
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values,
-        ) ?: throw IOException("MediaStore refused the export insert")
+        val uri = resolver.insert(collection, values)
+            ?: throw IOException("MediaStore refused the export insert")
         try {
             val out = resolver.openOutputStream(uri)
                 ?: throw IOException("MediaStore gave no output stream")
@@ -134,7 +184,7 @@ class AndroidMediaBridge(private val context: Context) {
                 source.inputStream().use { it.copyTo(stream) }
             }
             values.clear()
-            values.put(MediaStore.Video.Media.IS_PENDING, 0)
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
         } catch (e: Exception) {
             // No partial file in the gallery, ever.
@@ -144,10 +194,19 @@ class AndroidMediaBridge(private val context: Context) {
         return uri.toString()
     }
 
-    private fun publishToAppMovies(source: File, safeName: String): String {
-        val movies = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
-            ?: throw IOException("No external Movies directory available")
-        val dir = File(movies, "TongCut").apply { mkdirs() }
+    private fun publishToAppGallery(
+        source: File,
+        safeName: String,
+        image: Boolean,
+    ): String {
+        val kind = if (image) {
+            Environment.DIRECTORY_PICTURES
+        } else {
+            Environment.DIRECTORY_MOVIES
+        }
+        val base = context.getExternalFilesDir(kind)
+            ?: throw IOException("No external $kind directory available")
+        val dir = File(base, "TongCut").apply { mkdirs() }
         val target = File(
             dir,
             AndroidMediaFiles.uniqueFileName(safeName) {

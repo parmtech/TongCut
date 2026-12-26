@@ -126,4 +126,36 @@ class AndroidMediaFilesTest {
         assertTrue(AndroidMediaFiles.useMediaStore(35))
         assertEquals("Movies/TongCut", AndroidMediaFiles.GALLERY_RELATIVE_PATH)
     }
+
+    @Test
+    fun photoExportsPublishToPictures() {
+        // M2: images go to Pictures/TongCut, videos stay Movies.
+        assertEquals(
+            "Pictures/TongCut", AndroidMediaFiles.PICTURES_RELATIVE_PATH,
+        )
+        assertEquals(
+            "Pictures/TongCut",
+            AndroidMediaFiles.galleryRelativePathFor("photo.png"),
+        )
+        assertEquals(
+            "Pictures/TongCut",
+            AndroidMediaFiles.galleryRelativePathFor("IMG_1.JPG"),
+        )
+        assertEquals(
+            "Movies/TongCut",
+            AndroidMediaFiles.galleryRelativePathFor("clip.mp4"),
+        )
+        assertTrue(AndroidMediaFiles.isImageFileName("photo.png"))
+        assertTrue(AndroidMediaFiles.isImageFileName("photo.jpeg"))
+        assertTrue(AndroidMediaFiles.isImageFileName("photo.webp"))
+        assertFalse(AndroidMediaFiles.isImageFileName("clip.mp4"))
+        // Unknown extension: not an image, never guessed.
+        assertFalse(AndroidMediaFiles.isImageFileName("photo.bin"))
+        assertFalse(AndroidMediaFiles.isImageFileName("photo"))
+        assertTrue(AndroidMediaFiles.isImageMime("image/png"))
+        assertTrue(AndroidMediaFiles.isImageMime("image/jpeg; x=1"))
+        assertFalse(AndroidMediaFiles.isImageMime("video/mp4"))
+        assertFalse(AndroidMediaFiles.isImageMime(null))
+        assertEquals("image/png", AndroidMediaFiles.mimeForFileName("p.png"))
+    }
 }

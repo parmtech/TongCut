@@ -141,6 +141,11 @@ void main() {
     expect(paths.ffprobePath, '${tempDir.path}/lib/libffprobe.so');
     expect(paths.exportsDir, '${tempDir.path}/files/exports');
     expect(paths.importsDir, '${tempDir.path}/files/imports');
+    // M2: app-support is filesDir (persistent internal storage),
+    // drafts live inside it — never cache/temp.
+    expect(paths.appSupportDir, '${tempDir.path}/files');
+    expect(paths.draftsDir, '${tempDir.path}/files/drafts');
+    expect(paths.draftsDir, isNot(contains('cache')));
     expect(
       () => AndroidNativePaths.fromMap({'filesDir': '/x'}),
       throwsA(isA<MediaGatewayException>()),
@@ -159,9 +164,12 @@ void main() {
               'filesDir': '/data/data/au.parmtech.tongcut/files',
               'cacheDir': '/data/data/au.parmtech.tongcut/cache',
               'sdkInt': 35,
+              'appSupportDir': '/data/data/au.parmtech.tongcut/files',
+              'draftsDir': '/data/data/au.parmtech.tongcut/files/drafts',
             },
             'pickMedia' => ['/imports/a.mp4', '/imports/b.jpg'],
             'publishExport' => 'content://media/external/video/media/7',
+            'publishPhoto' => 'content://media/external/images/media/9',
             _ => null,
           };
         });
@@ -185,6 +193,24 @@ void main() {
     expect(calls.last.arguments, {
       'path': '/exports/x.mp4',
       'displayName': 'x.mp4',
+    });
+    // M2: app-support drafts + photo publish over the same channel.
+    expect(
+      await bridge.appSupportDir(),
+      '/data/data/au.parmtech.tongcut/files',
+    );
+    expect(
+      await bridge.draftsDir(),
+      '/data/data/au.parmtech.tongcut/files/drafts',
+    );
+    expect(
+      await bridge.publishPhoto('/exports/photo.png', 'photo.png'),
+      'content://media/external/images/media/9',
+    );
+    expect(calls.last.method, 'publishPhoto');
+    expect(calls.last.arguments, {
+      'path': '/exports/photo.png',
+      'displayName': 'photo.png',
     });
   });
 
