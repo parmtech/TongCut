@@ -123,6 +123,11 @@ PreviewDescriptor buildPreviewDescriptor(
 Map<String, Object?> _summarizeNode(EffectNode node) => switch (node) {
       CropNode() => node.toJson(),
       TransformNode() => node.toJson(),
+      MotionTransformNode() => {
+          ...node.toJson(),
+          'animated': node.isAnimated,
+          'atStart': node.evaluateAt(0).toJson(),
+        },
       ColourEqNode() => {'type': node.type, 'params': node.params.toJson()},
       FilterPresetNode() => {
           'type': node.type,

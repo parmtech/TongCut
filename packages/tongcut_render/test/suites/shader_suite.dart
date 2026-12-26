@@ -108,7 +108,7 @@ void registerShaderSuite(Harness h) {
       textureHeight: 64,
     );
     h.expectEq(floats.length, gpuUniformFloatCount);
-    h.expectEq(gpuUniformFloatCount, 84);
+    h.expectEq(gpuUniformFloatCount, 86);
     // uSize, uTextureSize
     h.expectListEq(floats.sublist(0, 4), [100.0, 100.0, 64.0, 64.0]);
     // uBackground rgb from 0x102030
@@ -125,14 +125,16 @@ void registerShaderSuite(Harness h) {
     h.expectClose(floats[15], 1);
     // uControl: opacity, preStages, totalStages
     h.expectListEq(floats.sublist(16, 19), [0.5, 1.0, 1.0]);
+    // uOffset: centred without a motion transform.
+    h.expectListEq(floats.sublist(20, 22), [0.0, 0.0]);
     // Stage 0: saturation 0 only -> luma off, chroma on, hue off.
     h.expectListEq(
-      floats.sublist(20, 28),
+      floats.sublist(22, 30),
       [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0],
     );
     // Stage 1 (unused): identity, all enables off.
     h.expectListEq(
-      floats.sublist(28, 36),
+      floats.sublist(30, 38),
       [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0],
     );
   });

@@ -18,6 +18,8 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:tongcut_motion/tongcut_motion.dart' as motion;
+
 import 'ir.dart';
 import 'validation.dart';
 
@@ -138,6 +140,79 @@ String escapeFilterQuoted(String value) => value
     .replaceAll(':', r'\:')
     .replaceAll("'", r"'\''");
 
+/// FFmpeg expression for one motion keyframe track at time variable
+/// [timeVar] (`t` in scale/rotate/overlay, `T` in geq), or the
+/// constant [baseValue] when there is no track. Polynomial easings
+/// compile exactly (same formulas as tongcut_motion/core); a
+/// cubic-bezier segment compiles to 8 piecewise-linear samples of
+/// the true curve (approximation, documented on MotionTransformNode).
+String motionTrackExpression(
+  motion.KeyframeTrack? track,
+  double baseValue, {
+  String timeVar = 't',
+}) {
+  String n(double v) => formatFilterNumber(v);
+  if (track == null || track.keyframes.isEmpty) return n(baseValue);
+  final keys = track.keyframes;
+  if (keys.length == 1) return n(keys.first.value);
+  String segment(int i) {
+    final a = keys[i];
+    final b = keys[i + 1];
+    final span = b.timeSeconds - a.timeSeconds;
+    final progress = '(($timeVar-${n(a.timeSeconds)})/${n(span)})';
+    final eased = switch (a.interpolation) {
+      motion.KeyframeInterpolation.hold => '0',
+      motion.KeyframeInterpolation.linear => progress,
+      motion.KeyframeInterpolation.easeIn => '($progress*$progress)',
+      motion.KeyframeInterpolation.easeOut => '(1-(1-$progress)*(1-$progress))',
+      motion.KeyframeInterpolation.easeInOut =>
+        'if(lt($progress,0.5),2*$progress*$progress,'
+            '1-((-2*$progress+2)*(-2*$progress+2))/2)',
+      motion.KeyframeInterpolation.bezier => _bezierSampleExpression(
+          track,
+          a.timeSeconds,
+          b.timeSeconds,
+          timeVar,
+        ),
+    };
+    return '(${n(a.value)}+(${n(b.value - a.value)})*$eased)';
+  }
+
+  var expr = n(keys.last.value);
+  for (var i = keys.length - 2; i >= 0; i--) {
+    expr = 'if(lt($timeVar,${n(keys[i + 1].timeSeconds)}),'
+        '${segment(i)},$expr)';
+  }
+  return 'if(lt($timeVar,${n(keys.first.timeSeconds)}),'
+      '${n(keys.first.value)},$expr)';
+}
+
+String _bezierSampleExpression(
+  motion.KeyframeTrack track,
+  double from,
+  double to,
+  String timeVar,
+) {
+  String n(double v) => formatFilterNumber(v);
+  const steps = 8;
+  var expr = n(track.evaluate(to));
+  for (var i = steps - 1; i >= 0; i--) {
+    final t0 = from + (to - from) * i / steps;
+    final t1 = from + (to - from) * (i + 1) / steps;
+    final v0 = track.evaluate(t0);
+    final v1 = track.evaluate(t1);
+    final linear =
+        '(${n(v0)}+(${n(v1 - v0)})*(($timeVar-${n(t0)})/${n(t1 - t0)}))';
+    expr = i == steps - 1 ? linear : 'if(lt($timeVar,${n(t1)}),$linear,$expr)';
+  }
+  // Returned as the eased progress would be: caller multiplies by
+  // (b.value - a.value) and adds a.value, so normalise back.
+  final a = track.evaluate(from);
+  final b = track.evaluate(to);
+  if (b == a) return '0';
+  return '(($expr)-(${n(a)}))/(${n(b - a)})';
+}
+
 /// Compiles [graph] for [target].
 ///
 /// Throws [RenderValidationException] listing every problem if the
@@ -188,6 +263,7 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
   // the emitted strings are exactly the pre-N4a ones.
   var chainHead = '[0:v]';
   var gradeCount = 0;
+  var compositeHead = '[bg][fg]';
 
   void applyColour(ColourParams params) {
     video.addAll(colourFiltersForParams(params));
@@ -224,7 +300,7 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
         if (lutFragment != null) {
           // After a transform the pending chain is the overlay
           // chain fed by [bg][fg]; before it, chainHead feeds it.
-          final head = composited ? '[bg][fg]' : chainHead;
+          final head = composited ? compositeHead : chainHead;
           chains.add(
             '$head${video.isEmpty ? 'null' : video.join(',')}'
             '[grade${gradeCount}in]',
@@ -264,7 +340,8 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
         if (node.opacity != 1.0) {
           video.add('colorchannelmixer=aa=${formatFilterNumber(node.opacity)}');
         }
-        final durationSec = source.duration.inMicroseconds / 1e6;
+        final durationSec =
+            source.effectiveTimelineDuration.inMicroseconds / 1e6;
         chains.add('$chainHead${video.join(',')}[fg]');
         video.clear();
         chains.add(
@@ -276,6 +353,126 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
         video.add('overlay=(W-w)/2:(H-h)/2:shortest=1');
         // The overlay chain consumes [bg][fg]; mark with a sentinel
         // handled when the chain is emitted below.
+        composited = true;
+        frameWidth = target.width;
+        frameHeight = target.height;
+      case MotionTransformNode():
+        // N4b animated transform: identical tracks preview resolves
+        // at the playhead, compiled to per-frame expressions.
+        // Times are clip-local timeline seconds: the planner's
+        // setpts retime runs first in the chain, so `t` here is
+        // timeline time even under clip speed / speed curves.
+        final fit = math.min(
+          target.width / frameWidth,
+          target.height / frameHeight,
+        );
+        final baseW = frameWidth * fit;
+        final baseH = frameHeight * fit;
+        final scaleTrack = node.tracks.scale;
+        final scaleAnimated =
+            scaleTrack != null && scaleTrack.keyframes.length > 1;
+        final rotationTrack = node.tracks.rotationDegrees;
+        final rotationAnimated =
+            rotationTrack != null && rotationTrack.keyframes.length > 1;
+        final opacityTrack = node.tracks.opacity;
+        final opacityAnimated =
+            opacityTrack != null && opacityTrack.keyframes.length > 1;
+        final rotationStatic = node.evaluateAt(0).rotationDegrees;
+        final hasRotation = rotationAnimated || rotationStatic != 0;
+        if (scaleAnimated) {
+          final scaleExpr = motionTrackExpression(scaleTrack, node.base.scale);
+          video.add(
+            "scale=w='max(2,trunc(${formatFilterNumber(baseW)}"
+            "*($scaleExpr)/2)*2)'"
+            ":h='max(2,trunc(${formatFilterNumber(baseH)}"
+            "*($scaleExpr)/2)*2)':eval=frame:flags=lanczos",
+          );
+        } else {
+          final scale = node.evaluateAt(0).scale;
+          video.add(
+            'scale=${_even(baseW * scale)}:${_even(baseH * scale)}'
+            ':flags=lanczos',
+          );
+        }
+        video.add('format=rgba');
+        final opacityExpr = motionTrackExpression(
+          opacityTrack,
+          node.base.opacity,
+          timeVar: 'T',
+        );
+        String? geqFilter;
+        if (opacityAnimated) {
+          geqFilter = "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)'"
+              ":a='alpha(X,Y)*clip($opacityExpr,0,1)'";
+        } else if (node.evaluateAt(0).opacity != 1.0) {
+          video.add(
+            'colorchannelmixer=aa='
+            '${formatFilterNumber(node.evaluateAt(0).opacity)}',
+          );
+        }
+        final maxScale = [
+          node.base.scale,
+          if (scaleTrack != null)
+            for (final key in scaleTrack.keyframes) key.value,
+        ].reduce(math.max);
+        final diag = math.sqrt(
+          math.pow(baseW * maxScale, 2) + math.pow(baseH * maxScale, 2),
+        );
+        final canvas = _even(diag);
+        String? rotateFilter;
+        if (hasRotation) {
+          final angleExpr =
+              '(${motionTrackExpression(rotationTrack, node.base.rotationDegrees)})'
+              '*${formatFilterNumber(math.pi / 180)}';
+          rotateFilter = "rotate='$angleExpr':ow=$canvas:oh=$canvas:c=none";
+        }
+        final needsCanvas = scaleAnimated && (hasRotation || opacityAnimated);
+        final durationSec =
+            source.effectiveTimelineDuration.inMicroseconds / 1e6;
+        if (!needsCanvas) {
+          if (geqFilter != null) video.add(geqFilter);
+          if (rotateFilter != null) video.add(rotateFilter);
+          chains.add('$chainHead${video.join(',')}[fg]');
+          compositeHead = '[bg][fg]';
+        } else {
+          // Varying frame size cannot enter pad/rotate/geq (they fix
+          // size at graph init); composite onto a fixed transparent
+          // canvas first, then apply alpha/rotation at fixed size.
+          chains.add('$chainHead${video.join(',')}[mfg]');
+          chains.add(
+            'color=c=black@0:s=${canvas}x$canvas'
+            ':r=${formatFilterNumber(source.fps)}'
+            ':d=${formatFilterNumber(durationSec)},format=rgba[mtc]',
+          );
+          final post = <String>[
+            if (geqFilter != null) geqFilter,
+            if (rotateFilter != null) rotateFilter,
+          ];
+          chains.add(
+            '[mtc][mfg]overlay=(W-w)/2:(H-h)/2:shortest=1'
+            '${post.isEmpty ? '' : ',${post.join(',')}'}[fg]',
+          );
+          compositeHead = '[bg][fg]';
+        }
+        video.clear();
+        chains.add(
+          'color=c=${_argbToFfmpegColor(graph.canvas.backgroundColorArgb)}'
+          ':s=${target.width}x${target.height}'
+          ':r=${formatFilterNumber(source.fps)}'
+          ':d=${formatFilterNumber(durationSec)}[bg]',
+        );
+        final offsetXExpr = motionTrackExpression(
+          node.tracks.offsetX,
+          node.base.offsetX,
+        );
+        final offsetYExpr = motionTrackExpression(
+          node.tracks.offsetY,
+          node.base.offsetY,
+        );
+        video.add(
+          "overlay=x='(W-w)/2+($offsetXExpr)*${target.width}'"
+          ":y='(H-h)/2+($offsetYExpr)*${target.height}':shortest=1",
+        );
         composited = true;
         frameWidth = target.width;
         frameHeight = target.height;
@@ -341,7 +538,7 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
   video.add('format=yuv420p');
 
   if (composited) {
-    chains.add('[bg][fg]${video.join(',')}[vout]');
+    chains.add('$compositeHead${video.join(',')}[vout]');
   } else {
     chains.add('$chainHead${video.join(',')}[vout]');
   }

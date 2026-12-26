@@ -49,6 +49,8 @@ dependencies:
     path: ../../packages/tongcut_assets
   tongcut_colour:
     path: ../../packages/tongcut_colour
+  tongcut_motion:
+    path: ../../packages/tongcut_motion
 
 dev_dependencies:
   flutter_test:

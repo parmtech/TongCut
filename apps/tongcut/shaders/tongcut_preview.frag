@@ -7,6 +7,7 @@ uniform vec4 uBackground;
 uniform vec4 uCrop;
 uniform vec4 uGeometry;
 uniform vec4 uControl;
+uniform vec2 uOffset;
 uniform vec4 uStage0A;
 uniform vec4 uStage0B;
 uniform vec4 uStage1A;
@@ -108,7 +109,7 @@ void main() {
   // not distorted by canvas aspect) into the displayed clip rect.
   // Positive rotationDegrees is clockwise on screen, matching
   // FFmpeg's rotate filter (measured).
-  vec2 p = (uv - 0.5) * uSize;
+  vec2 p = (uv - 0.5 - uOffset) * uSize;
   float cosR = uGeometry.z;
   float sinR = uGeometry.w;
   vec2 q = vec2(p.x * cosR + p.y * sinR, -p.x * sinR + p.y * cosR);

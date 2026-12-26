@@ -8,6 +8,7 @@ import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
+import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_render/tongcut_render.dart';
 
 import 'android_media.dart';
@@ -17,6 +18,7 @@ import 'native_media_bridge.dart';
 import 'export_planner.dart';
 import 'font_pack.dart';
 import 'media_gateway.dart';
+import 'motion_edit.dart';
 import '../preview/preview_audio.dart';
 
 /// Editor state + operations for the I1 end-to-end flow:
@@ -116,6 +118,7 @@ class EditorController extends ChangeNotifier {
   RenderGraph? _previewGraph;
   PreviewDescriptor? _previewDescriptor;
   String? _previewClipId;
+  Uint8List? _previewTransitionFrame;
   int _previewGeneration = 0;
 
   bool _disposed = false;
@@ -1057,6 +1060,298 @@ class EditorController extends ChangeNotifier {
     );
   }
 
+  // --- N4b motion: keyframes / speed curves / transitions ----------
+
+  core.Project _withClip(
+    core.Project p,
+    String clipId,
+    core.Clip Function(core.Clip) edit,
+  ) {
+    final located = p.timeline.locateClip(clipId);
+    if (located == null) return p;
+    final (track, current) = located;
+    final updated = edit(current);
+    final tl = core.Timeline(
+      tracks: [
+        for (final t in p.timeline.tracks)
+          if (t.id == track.id)
+            t.copyWith(
+              clips: [for (final c in t.clips) c.id == clipId ? updated : c],
+            )
+          else
+            t,
+      ],
+      transitions: p.timeline.transitions,
+      markers: p.timeline.markers,
+    );
+    return p.copyWith(timeline: tl).touched(_clock());
+  }
+
+  /// Playhead position inside the selected clip, clamped to it.
+  Duration get selectedLocalPlayhead {
+    final clip = selectedClip;
+    if (clip == null) return Duration.zero;
+    final local = _playhead - clip.start;
+    if (local.isNegative) return Duration.zero;
+    return local > clip.duration ? clip.duration : local;
+  }
+
+  /// Adds/replaces a keyframe on the selected clip at the playhead
+  /// (one undoable command). Preview and export compile the same
+  /// tongcut_motion track from the render graph.
+  void upsertSelectedKeyframe(
+    core.KeyframeProperty property,
+    double value, {
+    core.Easing easing = core.Easing.easeInOut,
+  }) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    final at = selectedLocalPlayhead;
+    _session.execute(
+      core.TransformProjectCommand(
+        'Add keyframe',
+        (p) => _withClip(
+          p,
+          clip.id,
+          (c) => c.upsertKeyframe(
+            property,
+            core.Keyframe(time: at, value: value, easingToNext: easing),
+          ),
+        ),
+      ),
+    );
+    _setStatus(
+      'Keyframe ${property.name}=$value at '
+      '${(at.inMicroseconds / 1e6).toStringAsFixed(2)}s on '
+      '"${clip.label}" (preview and export share the motion graph).',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Removes the keyframe at [time] on [property] (undoable).
+  void removeSelectedKeyframe(core.KeyframeProperty property, Duration time) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    _session.execute(
+      core.TransformProjectCommand(
+        'Remove keyframe',
+        (p) => _withClip(p, clip.id, (c) => c.removeKeyframe(property, time)),
+      ),
+    );
+    _setStatus('Keyframe removed on "${clip.label}".');
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Clears every keyframe track on the selected clip (undoable).
+  void clearSelectedKeyframes() {
+    final clip = selectedClip;
+    if (clip == null) return;
+    _session.execute(
+      core.TransformProjectCommand(
+        'Clear keyframes',
+        (p) =>
+            _withClip(p, clip.id, (c) => c.copyWith(keyframeTracks: const [])),
+      ),
+    );
+    _setStatus('Keyframes cleared on "${clip.label}".');
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Static base value (position/scale/rotation/opacity) on the
+  /// selected clip; keyframe tracks override it where present.
+  void setSelectedBaseValue(core.KeyframeProperty property, double value) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    updateClip(
+      clip.id,
+      baseValues: {property: value},
+      commandLabel: 'Set ${property.name}',
+      status:
+          '${property.name} set on "${clip.label}" '
+          '(preview and export share the motion graph).',
+    );
+  }
+
+  /// Stored speed curve on the selected clip, null when none or
+  /// unreadable (export refuses unreadable curves honestly).
+  StoredSpeedCurve? get selectedSpeedCurve {
+    final clip = selectedClip;
+    if (clip == null) return null;
+    try {
+      return speedCurveForClip(clip);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Applies a speed curve (or constant speed) to the selected
+  /// clip as one undoable command: timeline duration follows the
+  /// curve integral and following clips on the track ripple by the
+  /// same delta so adjacency (and transitions) survive. A
+  /// transition that no longer fits the shorter clip is removed
+  /// and named in the status, never silently kept invalid.
+  void setSelectedSpeedCurve(motion.SpeedCurve curve, {String? presetId}) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    if (clip.freezeFrame) {
+      _setStatus('Speed curves do not apply to a freeze frame.');
+      notifyListeners();
+      return;
+    }
+    final span = sourceSpanForClip(clip);
+    final updated = applySpeedCurveToClip(
+      clip,
+      curve,
+      span,
+      presetId: presetId,
+    );
+    final delta = updated.duration - clip.duration;
+    var removedTransition = false;
+    _session.execute(
+      core.TransformProjectCommand('Set speed', (p) {
+        final located = p.timeline.locateClip(clip.id);
+        if (located == null) return p;
+        final (track, _) = located;
+        final clips = [
+          for (final c in track.clips)
+            if (c.id == clip.id)
+              updated
+            else if (c.start >= clip.end)
+              c.copyWith(start: c.start + delta)
+            else
+              c,
+        ];
+        final byId = {for (final c in clips) c.id: c};
+        final transitions = <core.Transition>[];
+        for (final t in p.timeline.transitions) {
+          final from = byId[t.fromClipId];
+          final to = byId[t.toClipId];
+          if (from != null && to != null) {
+            final shorter = from.duration < to.duration
+                ? from.duration
+                : to.duration;
+            if (from.end != to.start || t.duration > shorter) {
+              removedTransition = true;
+              continue;
+            }
+          }
+          transitions.add(t);
+        }
+        final tl = core.Timeline(
+          tracks: [
+            for (final t in p.timeline.tracks)
+              if (t.id == track.id) t.copyWith(clips: clips) else t,
+          ],
+          transitions: transitions,
+          markers: p.timeline.markers,
+        );
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _setStatus(
+      'Speed ${curve.isConstant ? '${curve.points.first.speed}x' : 'curve (avg ${updated.speed.toStringAsFixed(2)}x)'} '
+      'on "${clip.label}": ${(updated.duration.inMicroseconds / 1e6).toStringAsFixed(2)}s '
+      'on the timeline${removedTransition ? '; a transition that no longer fit was removed' : ''}. '
+      'Video retimes through the curve; audio uses the average speed.',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Next clip after the selected one on its track, if adjacent.
+  core.Clip? get nextClipAfterSelected {
+    final clip = selectedClip;
+    if (clip == null) return null;
+    final located = timeline.locateClip(clip.id);
+    if (located == null) return null;
+    final clips = located.$1.clips;
+    final index = clips.indexWhere((c) => c.id == clip.id);
+    if (index < 0 || index + 1 >= clips.length) return null;
+    final next = clips[index + 1];
+    return next.start == clip.end ? next : null;
+  }
+
+  /// Motion transition after the selected clip, if any.
+  motion.TransitionInstance? get selectedTransition {
+    final clip = selectedClip;
+    if (clip == null) return null;
+    final transition = timeline.transitionAfter(clip.id);
+    if (transition == null) return null;
+    try {
+      return transitionInstanceFor(transition);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Sets (or clears, with null) the transition between the
+  /// selected clip and the next adjacent clip, one undoable
+  /// command. Export joins them with xfade/acrossfade; total
+  /// duration shrinks by the transition length, as in the preview
+  /// window (last part of the outgoing clip).
+  void setSelectedTransition(motion.TransitionInstance? instance) {
+    final clip = selectedClip;
+    final next = nextClipAfterSelected;
+    if (clip == null) return;
+    if (next == null) {
+      _setStatus(
+        'Transitions need a next clip directly after "${clip.label}".',
+      );
+      notifyListeners();
+      return;
+    }
+    if (instance != null) {
+      final shorter = clip.duration < next.duration
+          ? clip.duration
+          : next.duration;
+      if (instance.durationSeconds > shorter.inMicroseconds / 1e6 + 1e-9) {
+        _setStatus(
+          'Transition ${instance.durationSeconds}s is longer than the '
+          'shorter clip (${(shorter.inMicroseconds / 1e6).toStringAsFixed(2)}s).',
+        );
+        notifyListeners();
+        return;
+      }
+    }
+    _session.execute(
+      core.TransformProjectCommand(
+        instance == null ? 'Remove transition' : 'Set transition',
+        (p) {
+          var tl = p.timeline;
+          final existing = tl.transitionAfter(clip.id);
+          if (existing != null) tl = tl.removeTransition(existing.id);
+          if (instance != null) {
+            tl = tl.addTransition(
+              core.Transition(
+                id: 'transition-${clip.id}-${next.id}',
+                fromClipId: clip.id,
+                toClipId: next.id,
+                kind: coreKindForMotion(instance),
+                duration: Duration(
+                  microseconds: (instance.durationSeconds * 1e6).round(),
+                ),
+                params: {transitionParam: instance.toJson()},
+              ),
+            );
+          }
+          return p.copyWith(timeline: tl).touched(_clock());
+        },
+      ),
+    );
+    _setStatus(
+      instance == null
+          ? 'Transition removed after "${clip.label}".'
+          : 'Transition ${instance.presetId ?? instance.kind.name} '
+                '${instance.durationSeconds}s after "${clip.label}" '
+                '(xfade in export; preview blends the same window).',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
   /// Deletes one clip (undoable).
   void deleteClip(String clipId) {
     final clip = timeline.clipById(clipId);
@@ -1283,6 +1578,7 @@ class EditorController extends ChangeNotifier {
       _previewLut = null;
       _previewGraph = null;
       _previewClipId = null;
+      _previewTransitionFrame = null;
       return;
     }
     try {
@@ -1304,12 +1600,55 @@ class EditorController extends ChangeNotifier {
     }
     _previewClipId = clip.id;
     final local = _playhead - clip.start;
-    final sourceTime =
-        clip.sourceIn +
-        Duration(microseconds: (local.inMicroseconds * clip.speed).round());
+    // N4b: inside a speed curve the source frame is the curve's
+    // inverse mapping, not local * average speed.
+    Duration sourceOffset;
+    try {
+      final stored = speedCurveForClip(clip);
+      sourceOffset = stored == null
+          ? Duration(microseconds: (local.inMicroseconds * clip.speed).round())
+          : Duration(
+              microseconds:
+                  (stored.curve.timelineToSource(
+                            local.inMicroseconds / 1e6,
+                            stored.sourceSpan.inMicroseconds / 1e6,
+                          ) *
+                          1e6)
+                      .round(),
+            );
+    } on Object {
+      sourceOffset = Duration(
+        microseconds: (local.inMicroseconds * clip.speed).round(),
+      );
+    }
+    final sourceTime = clip.sourceIn + sourceOffset;
     final frame = await gateway.extractFrame(asset.uri, at: sourceTime);
     if (generation != _previewGeneration || _disposed) return;
     _previewFrame = frame;
+    // N4b transition blend: incoming clip's frame at the same
+    // elapsed point the export xfade would show.
+    _previewTransitionFrame = null;
+    final activeTransition = transitionAtPlayhead;
+    if (activeTransition != null) {
+      final toAsset = activeTransition.to.mediaId == null
+          ? null
+          : _bin[activeTransition.to.mediaId];
+      if (toAsset != null) {
+        final elapsed =
+            _playhead -
+            (activeTransition.to.start -
+                Duration(
+                  microseconds:
+                      (activeTransition.instance.durationSeconds * 1e6).round(),
+                ));
+        final toFrame = await gateway.extractFrame(
+          toAsset.uri,
+          at: activeTransition.to.sourceIn + elapsed,
+        );
+        if (generation != _previewGeneration || _disposed) return;
+        _previewTransitionFrame = toFrame;
+      }
+    }
     _previewImage = null;
     _previewCpuFrame = null;
     _previewLut = null;
@@ -1322,7 +1661,9 @@ class EditorController extends ChangeNotifier {
         // N4a: pixels + parsed LUT for the CPU full-grade still
         // preview when the grade is advanced.
         final grade = colourGradeFor(clip);
-        if (grade.hasAdvanced) {
+        // N4b: motion graphs also get CPU pixels so the fallback
+        // preview resolves keyframes instead of going unsupported.
+        if (grade.hasAdvanced || motionNodeForClip(clip) != null) {
           final data = await info.image.toByteData(
             format: ui.ImageByteFormat.rawRgba,
           );
@@ -1347,6 +1688,56 @@ class EditorController extends ChangeNotifier {
   }
 
   String? get previewClipId => _previewClipId;
+
+  /// Incoming clip's frame while the playhead is inside a
+  /// transition window (N4b), for the preview-stage blend.
+  Uint8List? get previewTransitionFrame => _previewTransitionFrame;
+
+  /// Clip-local playhead seconds for the preview clip (motion
+  /// keyframes resolve at this instant in the shader/CPU preview).
+  double get previewLocalSeconds {
+    final clip = clipAtPlayhead;
+    if (clip == null) return 0;
+    final local = _playhead - clip.start;
+    return (local.isNegative ? Duration.zero : local).inMicroseconds / 1e6;
+  }
+
+  /// Transition active at the playhead (last [duration] of the
+  /// outgoing clip, matching the export xfade offset), with eased
+  /// progress, or null outside a transition window.
+  ({
+    motion.TransitionInstance instance,
+    double progress,
+    core.Clip from,
+    core.Clip to,
+  })?
+  get transitionAtPlayhead {
+    final track = videoTrack;
+    if (track == null || track.hidden) return null;
+    for (final transition in timeline.transitions) {
+      final from = track.clipById(transition.fromClipId);
+      final to = track.clipById(transition.toClipId);
+      if (from == null || to == null) continue;
+      final motion.TransitionInstance? instance;
+      try {
+        instance = transitionInstanceFor(transition);
+      } on Object {
+        continue;
+      }
+      if (instance == null) continue;
+      final start = to.start - transition.duration;
+      if (_playhead >= start && _playhead < to.start) {
+        final elapsed = (_playhead - start).inMicroseconds / 1e6;
+        return (
+          instance: instance,
+          progress: instance.progressAt(elapsed),
+          from: from,
+          to: to,
+        );
+      }
+    }
+    return null;
+  }
 
   /// Layers export composites at the playhead (J1 preview parity):
   /// base + overlay/text/audio in paint/mix order, same rules as

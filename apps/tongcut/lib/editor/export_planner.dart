@@ -5,10 +5,12 @@ import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
+import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_render/tongcut_render.dart';
 
 import 'colour_grade.dart';
 import 'font_pack.dart';
+import 'motion_edit.dart';
 
 /// Turns a [core.Project] timeline into one FFmpeg export command
 /// (I1 integration, J1 multi-track compositing).
@@ -53,7 +55,14 @@ import 'font_pack.dart';
 /// LUT file or unreadable grade refuses the export honestly),
 /// `beauty`
 /// (BeautySettings JSON; saved per clip, NOT applied in export
-/// until a landmark model is bundled — warned, not dropped).
+/// until a landmark model is bundled — warned, not dropped),
+/// `motionSpeedCurve` (N4b tongcut_motion speed curve + source
+/// span; video retimes through the curve, audio at the average
+/// speed — warned for variable curves). Keyframes ride core
+/// keyframeTracks/baseValues into a MotionTransformNode in the
+/// shared graph; timeline transitions with motion params join
+/// base clips with xfade/acrossfade and shrink total duration,
+/// with layer timings shifted to export time.
 ///
 /// All emitted filters are LGPL-clean (J1): colour compiles to
 /// colorbalance/curves/hue, blur to gblur, denoise to nlmeans —
@@ -241,14 +250,10 @@ RenderGraph graphForClip({
   if (denoise is num && denoise > 0) {
     nodes.add(DenoiseNode(strength: denoise.toDouble()));
   }
-  final scale = clip.baseValues[core.KeyframeProperty.scale] ?? 1.0;
-  final rotation = clip.baseValues[core.KeyframeProperty.rotation] ?? 0.0;
-  final opacity = clip.baseValues[core.KeyframeProperty.opacity] ?? 1.0;
-  if (scale != 1.0 || rotation != 0.0 || opacity != 1.0) {
-    nodes.add(
-      TransformNode(scale: scale, rotationDegrees: rotation, opacity: opacity),
-    );
-  }
+  // N4b: keyframed/static layer transform (position/scale/
+  // rotation/opacity) as one motion node in the shared graph.
+  final motionNode = motionNodeForClip(clip);
+  if (motionNode != null) nodes.add(motionNode);
   final volume = clip.baseValues[core.KeyframeProperty.volume] ?? 1.0;
   if (volume != 1.0) {
     nodes.add(AudioNode(volume: volume));
@@ -258,9 +263,12 @@ RenderGraph graphForClip({
       inputPath: asset.uri,
       width: asset.probe.displayWidth ?? project.canvas.width,
       height: asset.probe.displayHeight ?? project.canvas.height,
-      // The graph reads source media; clip speed is applied as a
-      // timestamp scale in the planner (see _speedFilters).
-      duration: clip.freezeFrame ? clip.duration : clip.sourceDuration,
+      // The graph reads source media; clip speed / speed curve is
+      // applied as a timestamp retime in the planner.
+      duration: clip.freezeFrame
+          ? clip.duration
+          : (speedCurveForClip(clip)?.sourceSpan ?? clip.sourceDuration),
+      timelineDuration: clip.duration,
       sourceIn: clip.sourceIn,
       hasAudio: asset.probe.hasAudio,
       fps: asset.probe.video?.fps ?? project.fps.toDouble(),
@@ -336,6 +344,87 @@ ExportPlan planExport({
   final solo = _anySolo(project);
   final warnings = <String>[];
 
+  // N4b transitions between adjacent base clips. Unreadable motion
+  // params refuse the export; a legacy transition without motion
+  // params is warned, not silently applied or dropped.
+  final transitionAfterClip = <String, motion.TransitionInstance>{};
+  final transitionCuts = <({Duration cut, Duration duration})>[];
+  if (videoTrack != null && !videoTrack.hidden) {
+    for (final transition in project.timeline.transitions) {
+      final from = videoTrack.clipById(transition.fromClipId);
+      final to = videoTrack.clipById(transition.toClipId);
+      if (from == null || to == null) continue;
+      final motion.TransitionInstance? instance;
+      try {
+        instance = transitionInstanceFor(transition);
+      } on FormatException catch (e) {
+        throw StateError(
+          'Transition after clip "${from.label}" is unreadable ($e). '
+          'Reset it in Edit > Transitions before exporting.',
+        );
+      }
+      if (instance == null) {
+        warnings.add(
+          'Transition after clip "${from.label}" has no motion '
+          'parameters; exported as a hard cut.',
+        );
+        continue;
+      }
+      if (to.start != from.end) {
+        warnings.add(
+          'Transition after clip "${from.label}" no longer joins '
+          'adjacent clips; exported as a hard cut.',
+        );
+        continue;
+      }
+      final shorter = from.duration < to.duration ? from.duration : to.duration;
+      if (transition.duration > shorter) {
+        throw StateError(
+          'Transition after clip "${from.label}" '
+          '(${transition.duration.inMilliseconds}ms) is longer than '
+          'the shorter clip; shorten it in Edit > Transitions.',
+        );
+      }
+      transitionAfterClip[from.id] = instance;
+      transitionCuts.add((cut: to.start, duration: transition.duration));
+    }
+  }
+  // Export time: xfade overlaps shrink the timeline; layers after
+  // a cut shift earlier by the transition lengths before them.
+  Duration exportTime(Duration timelineTime) {
+    var shift = Duration.zero;
+    for (final entry in transitionCuts) {
+      if (entry.cut <= timelineTime) shift += entry.duration;
+    }
+    final shifted = timelineTime - shift;
+    return shifted.isNegative ? Duration.zero : shifted;
+  }
+
+  // Unreadable speed curves refuse export (never drop the retime);
+  // variable curves warn that audio runs at the average speed.
+  for (final track in project.timeline.tracks) {
+    if (track.hidden) continue;
+    for (final clip in track.clips) {
+      final StoredSpeedCurve? stored;
+      try {
+        stored = speedCurveForClip(clip);
+      } on FormatException catch (e) {
+        throw StateError(
+          'Speed curve on clip "${clip.label}" is unreadable ($e). '
+          'Reset it in Edit > Speed before exporting.',
+        );
+      }
+      if (stored != null && !stored.isConstant) {
+        warnings.add(
+          'Speed curve on clip "${clip.label}": video retimes '
+          'through the curve; audio uses the average speed '
+          '${clip.speed.toStringAsFixed(2)}x, so audio sync drifts '
+          'within the clip.',
+        );
+      }
+    }
+  }
+
   bool audioAudible(core.Track track) =>
       !track.hidden && !track.muted && !(solo && !track.solo);
 
@@ -375,6 +464,7 @@ ExportPlan planExport({
       'Nothing to export yet — import a clip onto the video track first.',
     );
   }
+  final totalExport = exportTime(total);
   // K3: beauty settings are saved per clip but cannot be applied
   // in export until a face-landmark model is approved and bundled
   // (docs/BEAUTY_MODEL_LICENCES.md). Warn per clip, never drop
@@ -466,6 +556,11 @@ ExportPlan planExport({
   final graphHashes = <String>[];
   var segment = 0;
   var cursor = Duration.zero;
+  final segmentDurations = <Duration>[];
+  final segmentTransitionAfter = <motion.TransitionInstance?>[];
+  final hasTransitions = transitionAfterClip.isNotEmpty;
+  // acrossfade needs one sample format/layout on both sides.
+  final audioFormat = hasTransitions ? ',aformat=channel_layouts=stereo' : '';
 
   void addGap(Duration gap) {
     if (gap <= Duration.zero) return;
@@ -476,8 +571,10 @@ ExportPlan planExport({
     );
     chains.add(
       'anullsrc=channel_layout=stereo:sample_rate=48000'
-      ',atrim=0:${_seconds(gap)},asetpts=PTS-STARTPTS[a$segment]',
+      ',atrim=0:${_seconds(gap)},asetpts=PTS-STARTPTS$audioFormat[a$segment]',
     );
+    segmentDurations.add(gap);
+    segmentTransitionAfter.add(null);
     segment++;
   }
 
@@ -499,8 +596,16 @@ ExportPlan planExport({
         .replaceAll('[0:v]', '[$realInputIndex:v]')
         .replaceAll('[0:a]', '[$realInputIndex:a]')
         .replaceAll('[fg]', '[fg$segment]')
-        .replaceAll('[bg]', '[bg$segment]');
-    if (clip.speed != 1.0 && !clip.freezeFrame) {
+        .replaceAll('[bg]', '[bg$segment]')
+        .replaceAll('[mfg]', '[mfg$segment]')
+        .replaceAll('[mtc]', '[mtc$segment]');
+    final storedCurve = speedCurveForClip(clip);
+    if (storedCurve != null && !clip.freezeFrame) {
+      filter = filter.replaceFirst(
+        'setpts=PTS-STARTPTS',
+        speedCurveSetptsFilter(storedCurve),
+      );
+    } else if (clip.speed != 1.0 && !clip.freezeFrame) {
       filter = filter.replaceFirst(
         'setpts=PTS-STARTPTS',
         'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}',
@@ -536,28 +641,92 @@ ExportPlan planExport({
       }
       filter = filter.replaceAll(
         '[aout]',
-        '$speedAudio$fades,aresample=48000[a$segment]',
+        '$speedAudio$fades,aresample=48000$audioFormat[a$segment]',
       );
     } else {
       chains.add(
         'anullsrc=channel_layout=stereo:sample_rate=48000'
         ',atrim=0:${_seconds(clip.duration)},asetpts=PTS-STARTPTS'
-        '[a$segment]',
+        '$audioFormat[a$segment]',
       );
     }
     chains.add(filter);
+    segmentDurations.add(clip.duration);
+    segmentTransitionAfter.add(transitionAfterClip[clip.id]);
     segment++;
     cursor = clip.end;
   }
   if (cursor < total) addGap(total - cursor);
-  final concatInputs = [for (var i = 0; i < segment; i++) '[v$i][a$i]'].join();
-  chains.add('${concatInputs}concat=n=$segment:v=1:a=1[vbase][abase]');
+  if (!hasTransitions) {
+    final concatInputs = [for (var i = 0; i < segment; i++) '[v$i][a$i]']
+        .join();
+    chains.add('${concatInputs}concat=n=$segment:v=1:a=1[vbase][abase]');
+  } else {
+    // Pairwise join: xfade/acrossfade where a transition sits,
+    // plain concat elsewhere (gaps, hard cuts). Offsets follow
+    // tongcut_motion's chain maths on the accumulated stream.
+    var accVideo = 'v0';
+    var accAudio = 'a0';
+    var accDuration = segmentDurations.first;
+    for (var i = 1; i < segment; i++) {
+      final isLast = i == segment - 1;
+      final outVideo = isLast ? 'vbase' : 'vx$i';
+      final outAudio = isLast ? 'abase' : 'ax$i';
+      final instance = segmentTransitionAfter[i - 1];
+      if (instance == null) {
+        chains.add(
+          '[$accVideo][$accAudio][v$i][a$i]'
+          'concat=n=2:v=1:a=1[$outVideo][$outAudio]',
+        );
+        accDuration += segmentDurations[i];
+      } else {
+        final offset =
+            accDuration.inMicroseconds / 1e6 - instance.durationSeconds;
+        final plan = motion.buildXfadeFilter(
+          firstLabel: accVideo,
+          secondLabel: 'v$i',
+          outputLabel: outVideo,
+          transition: instance,
+          offsetSeconds: offset < 0 ? 0 : offset,
+        );
+        chains.add(plan.filterComplex);
+        warnings.addAll(plan.warnings);
+        if (instance.audioCrossfade) {
+          chains.add(
+            motion.buildAcrossfadeFilter(
+              firstLabel: accAudio,
+              secondLabel: 'a$i',
+              outputLabel: outAudio,
+              durationSeconds: instance.durationSeconds,
+              curve: instance.audioCurve,
+            ),
+          );
+        } else {
+          chains.add('[$accAudio][a$i]concat=n=2:v=0:a=1[$outAudio]');
+          warnings.add(
+            'Transition audio crossfade disabled; audio butt-joined '
+            'and drifts after the cut.',
+          );
+        }
+        accDuration +=
+            segmentDurations[i] -
+            Duration(microseconds: (instance.durationSeconds * 1e6).round());
+      }
+      accVideo = outVideo;
+      accAudio = outAudio;
+    }
+    if (segment == 1) {
+      chains.add('[v0]null[vbase]');
+      chains.add('[a0]anull[abase]');
+    }
+  }
 
   // --- Overlay / text / audio layers in track paint order. --------
   final compositedClipIds = <String>[];
   final mixLabels = <String>[];
   var videoLabel = 'vbase';
   var layer = 0;
+  int? overlayCanvasSize;
 
   String audioChainFor(
     core.Clip clip,
@@ -587,10 +756,10 @@ ExportPlan planExport({
     }
     filters.add('aresample=48000');
     filters.add('aformat=channel_layouts=stereo');
-    final delayMs = clip.start.inMilliseconds;
+    final delayMs = exportTime(clip.start).inMilliseconds;
     if (delayMs > 0) filters.add('adelay=$delayMs|$delayMs');
     filters.add('apad');
-    filters.add('atrim=0:${_seconds(total)}');
+    filters.add('atrim=0:${_seconds(totalExport)}');
     chains.add('[$inputIndex:a]${filters.join(',')}[$label]');
     mixLabels.add(label);
     return label;
@@ -601,16 +770,32 @@ ExportPlan planExport({
     final inputIndex = addInput(asset, clip);
     final sourceW = asset.probe.displayWidth ?? width;
     final sourceH = asset.probe.displayHeight ?? height;
-    final scale = clip.baseValues[core.KeyframeProperty.scale] ?? 1.0;
-    final fit = math.min(width / sourceW, height / sourceH) * scale;
     int even(double v) => math.max(2, (v / 2).round() * 2);
+    // N4b motion on overlay clips: same tracks/expressions as the
+    // base graph, with clip-local time (t - export start).
+    final node = motionNodeForClip(clip);
+    final tracks = node?.tracks;
+    final startExport = exportTime(clip.start);
+    final localVar = '(t-${_seconds(startExport)})';
+    bool animated(motion.KeyframeTrack? track) =>
+        track != null && track.keyframes.length > 1;
+    final scaleAnimated = animated(tracks?.scale);
+    final rotationAnimated = animated(tracks?.rotationDegrees);
+    final opacityAnimated = animated(tracks?.opacity);
+    final storedCurve = speedCurveForClip(clip);
     final filters = <String>[
       'trim=start=${_seconds(clip.sourceIn)}'
-          ':end=${_seconds(clip.sourceIn + (clip.freezeFrame ? clip.duration : clip.sourceDuration))}',
-      clip.freezeFrame || clip.speed == 1.0
-          ? 'setpts=PTS-STARTPTS+${_seconds(clip.start)}/TB'
-          : 'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}'
-                '+${_seconds(clip.start)}/TB',
+          ':end=${_seconds(clip.sourceIn + (clip.freezeFrame ? clip.duration : (storedCurve?.sourceSpan ?? clip.sourceDuration)))}',
+      if (storedCurve != null && !clip.freezeFrame)
+        speedCurveSetptsFilter(
+          storedCurve,
+          startOffsetSeconds: startExport.inMicroseconds / 1e6,
+        )
+      else if (clip.freezeFrame || clip.speed == 1.0)
+        'setpts=PTS-STARTPTS+${_seconds(startExport)}/TB'
+      else
+        'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}'
+            '+${_seconds(startExport)}/TB',
       'fps=${project.fps}',
     ];
     final filterName = clip.properties['filter'];
@@ -629,49 +814,125 @@ ExportPlan planExport({
     if (denoise > 0) {
       filters.add('nlmeans=s=${formatFilterNumber(denoise.clamp(1, 30))}');
     }
-    filters.add(
-      'scale=${even(sourceW * fit)}:${even(sourceH * fit)}'
-      ':flags=lanczos',
-    );
-    filters.add('format=rgba');
-    final rotation = clip.baseValues[core.KeyframeProperty.rotation] ?? 0.0;
-    if (rotation != 0) {
-      final radians = formatFilterNumber(rotation * math.pi / 180);
+    final fitBase = math.min(width / sourceW, height / sourceH);
+    final baseW = sourceW * fitBase;
+    final baseH = sourceH * fitBase;
+    if (scaleAnimated) {
+      final scaleExpr = motionTrackExpression(
+        tracks!.scale,
+        node!.base.scale,
+        timeVar: localVar,
+      );
       filters.add(
-        'rotate=$radians'
-        ':ow=ceil(rotw($radians)/2)*2'
-        ':oh=ceil(roth($radians)/2)*2:c=none',
+        "scale=w='max(2,trunc(${formatFilterNumber(baseW)}"
+        "*($scaleExpr)/2)*2)'"
+        ":h='max(2,trunc(${formatFilterNumber(baseH)}"
+        "*($scaleExpr)/2)*2)':eval=frame:flags=lanczos",
+      );
+    } else {
+      final scale = clip.baseValues[core.KeyframeProperty.scale] ?? 1.0;
+      filters.add(
+        'scale=${even(baseW * scale)}:${even(baseH * scale)}'
+        ':flags=lanczos',
       );
     }
-    final opacity = clip.baseValues[core.KeyframeProperty.opacity] ?? 1.0;
-    if (opacity != 1.0) {
-      filters.add('colorchannelmixer=aa=${formatFilterNumber(opacity)}');
+    filters.add('format=rgba');
+    final rotation = clip.baseValues[core.KeyframeProperty.rotation] ?? 0.0;
+    final hasRotation = rotationAnimated || rotation != 0;
+    final needsCanvas = scaleAnimated && (hasRotation || opacityAnimated);
+    final post = <String>[];
+    if (opacityAnimated) {
+      final opacityExpr = motionTrackExpression(
+        tracks!.opacity,
+        node!.base.opacity,
+        timeVar: '(T-${_seconds(startExport)})',
+      );
+      post.add(
+        "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)'"
+        ":a='alpha(X,Y)*clip($opacityExpr,0,1)'",
+      );
+    } else {
+      final opacity = clip.baseValues[core.KeyframeProperty.opacity] ?? 1.0;
+      if (opacity != 1.0) {
+        filters.add('colorchannelmixer=aa=${formatFilterNumber(opacity)}');
+      }
+    }
+    if (hasRotation) {
+      if (!rotationAnimated && !scaleAnimated) {
+        final radians = formatFilterNumber(rotation * math.pi / 180);
+        filters.add(
+          'rotate=$radians'
+          ':ow=ceil(rotw($radians)/2)*2'
+          ':oh=ceil(roth($radians)/2)*2:c=none',
+        );
+      } else {
+        final maxScale = [
+          node?.base.scale ?? 1.0,
+          if (tracks?.scale != null)
+            for (final key in tracks!.scale!.keyframes) key.value,
+        ].reduce(math.max);
+        final diag = math.sqrt(
+          math.pow(baseW * maxScale, 2) + math.pow(baseH * maxScale, 2),
+        );
+        final canvas = even(diag);
+        final angleExpr =
+            '(${motionTrackExpression(tracks?.rotationDegrees, node?.base.rotationDegrees ?? rotation, timeVar: localVar)})'
+            '*${formatFilterNumber(math.pi / 180)}';
+        post.add("rotate='$angleExpr':ow=$canvas:oh=$canvas:c=none");
+        overlayCanvasSize = canvas;
+      }
     }
     filters.add('setsar=1');
     final ovLabel = 'ov$layer';
+    final needsPost = post.isNotEmpty;
     final lutFragment = grade.lutGraphFragment(
       inputLabel: 'ovgrade$layer',
-      outputLabel: ovLabel,
+      outputLabel: needsPost ? 'ovlut$layer' : ovLabel,
       scratchPrefix: 'ovgrade${layer}lut',
     );
-    if (lutFragment == null) {
-      chains.add('[$inputIndex:v]${filters.join(',')}[$ovLabel]');
-    } else {
-      // Grade filters already ran in the linear chain; the LUT
-      // blend is the last grade step, before scale/rotate in
-      // spirit — geometry filters are already in the chain, so
-      // the blend applies to the composited-size overlay frame.
-      chains.add('[$inputIndex:v]${filters.join(',')}[ovgrade$layer]');
+    final preLabel = lutFragment != null
+        ? 'ovgrade$layer'
+        : (needsPost ? 'ovpre$layer' : ovLabel);
+    chains.add('[$inputIndex:v]${filters.join(',')}[$preLabel]');
+    var currentLabel = preLabel;
+    if (lutFragment != null) {
       chains.add(lutFragment);
+      currentLabel = needsPost ? 'ovlut$layer' : ovLabel;
     }
-    final posX = clip.baseValues[core.KeyframeProperty.positionX] ?? 0.0;
-    final posY = clip.baseValues[core.KeyframeProperty.positionY] ?? 0.0;
+    if (needsPost) {
+      if (needsCanvas) {
+        final canvas = overlayCanvasSize ?? even(math.max(baseW, baseH));
+        chains.add(
+          'color=c=black@0:s=${canvas}x$canvas:r=${project.fps}'
+          ':d=${_seconds(totalExport)},format=rgba[ovtc$layer]',
+        );
+        chains.add(
+          '[ovtc$layer][$currentLabel]overlay=(W-w)/2:(H-h)/2'
+          ':shortest=1,${post.join(',')}[$ovLabel]',
+        );
+      } else {
+        chains.add('[$currentLabel]${post.join(',')}[$ovLabel]');
+      }
+    }
+    final posXExpr = motionTrackExpression(
+      tracks?.offsetX,
+      node?.base.offsetX ??
+          (clip.baseValues[core.KeyframeProperty.positionX] ?? 0.0),
+      timeVar: localVar,
+    );
+    final posYExpr = motionTrackExpression(
+      tracks?.offsetY,
+      node?.base.offsetY ??
+          (clip.baseValues[core.KeyframeProperty.positionY] ?? 0.0),
+      timeVar: localVar,
+    );
     final outLabel = 'vc${layer++}';
+    final positionAnimated =
+        animated(tracks?.offsetX) || animated(tracks?.offsetY);
     chains.add(
       '[$videoLabel][$ovLabel]'
-      'overlay=x=(main_w-overlay_w)/2+${formatFilterNumber(posX * width)}'
-      ':y=(main_h-overlay_h)/2+${formatFilterNumber(posY * height)}'
-      ":enable='between(t,${_seconds(clip.start)},${_seconds(clip.end)})'"
+      '${positionAnimated ? "overlay=x='(main_w-overlay_w)/2+($posXExpr)*$width':y='(main_h-overlay_h)/2+($posYExpr)*$height'" : 'overlay=x=(main_w-overlay_w)/2+${formatFilterNumber((node?.base.offsetX ?? 0) * width)}:y=(main_h-overlay_h)/2+${formatFilterNumber((node?.base.offsetY ?? 0) * height)}'}'
+      ":enable='between(t,${_seconds(startExport)},${_seconds(exportTime(clip.end))})'"
       ':eof_action=pass[$outLabel]',
     );
     videoLabel = outLabel;
@@ -736,7 +997,7 @@ ExportPlan planExport({
         buffer.write(':box=1:boxcolor=black@0.5:boxborderw=8');
       }
       buffer.write(
-        ":enable='between(t,${_seconds(clip.start)},${_seconds(clip.end)})'",
+        ":enable='between(t,${_seconds(exportTime(clip.start))},${_seconds(exportTime(clip.end))})'",
       );
       final outLabel = 'vc${layer++}';
       chains.add('[$videoLabel]$buffer[$outLabel]');
@@ -772,7 +1033,7 @@ ExportPlan planExport({
       return;
     }
     final enable =
-        ":enable='between(t,${_seconds(clip.start)},${_seconds(clip.end)})'";
+        ":enable='between(t,${_seconds(exportTime(clip.start))},${_seconds(exportTime(clip.end))})'";
     final outLabel = 'vc${layer++}';
     chains.add(
       '[$videoLabel]${filters.map((f) => '$f$enable').join(',')}[$outLabel]',
@@ -885,7 +1146,7 @@ ExportPlan planExport({
 
   return ExportPlan(
     args: args,
-    duration: total,
+    duration: totalExport,
     warnings: warnings,
     graphHashes: graphHashes,
     compositedClipIds: compositedClipIds,
