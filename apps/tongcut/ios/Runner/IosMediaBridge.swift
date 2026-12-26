@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import Photos
 import PhotosUI
@@ -20,6 +21,9 @@ final class IosMediaBridge: NSObject {
   static let channelName = "au.parmtech.tongcut/native_media"
 
   private let channel: FlutterMethodChannel
+  // M1 preview audio: plays the rendered preview mix WAV.
+  private let previewAudioChannel: FlutterMethodChannel
+  private var previewPlayer: AVAudioPlayer?
   private weak var presenter: UIViewController?
   private var pendingPick: FlutterResult?
   private var pickIsGallery = true
@@ -28,9 +32,16 @@ final class IosMediaBridge: NSObject {
     channel = FlutterMethodChannel(
       name: Self.channelName, binaryMessenger: messenger
     )
+    previewAudioChannel = FlutterMethodChannel(
+      name: "au.parmtech.tongcut/preview_audio",
+      binaryMessenger: messenger
+    )
     super.init()
     channel.setMethodCallHandler { [weak self] call, result in
       self?.handle(call, result: result)
+    }
+    previewAudioChannel.setMethodCallHandler { [weak self] call, result in
+      self?.handlePreviewAudio(call, result: result)
     }
   }
 
@@ -69,6 +80,60 @@ final class IosMediaBridge: NSObject {
       publishExport(args: args, result: result)
     case "publishPhoto":
       publishPhoto(args: args, result: result)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  // MARK: - Preview audio (M1)
+
+  private func handlePreviewAudio(
+    _ call: FlutterMethodCall, result: @escaping FlutterResult
+  ) {
+    switch call.method {
+    case "play":
+      let args = call.arguments as? [String: Any] ?? [:]
+      guard let path = args["path"] as? String, !path.isEmpty else {
+        result(
+          FlutterError(
+            code: "preview_audio", message: "No path given", details: nil
+          )
+        )
+        return
+      }
+      do {
+        previewPlayer?.stop()
+        previewPlayer = nil
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, mode: .moviePlayback)
+        try session.setActive(true)
+        let player = try AVAudioPlayer(
+          contentsOf: URL(fileURLWithPath: path)
+        )
+        player.prepareToPlay()
+        guard player.play() else {
+          result(
+            FlutterError(
+              code: "preview_audio",
+              message: "AVAudioPlayer refused to play",
+              details: nil
+            )
+          )
+          return
+        }
+        previewPlayer = player
+        result(nil)
+      } catch {
+        result(
+          FlutterError(
+            code: "preview_audio", message: "\(error)", details: nil
+          )
+        )
+      }
+    case "stop":
+      previewPlayer?.stop()
+      previewPlayer = nil
+      result(nil)
     default:
       result(FlutterMethodNotImplemented)
     }

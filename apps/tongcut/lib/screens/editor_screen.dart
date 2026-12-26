@@ -577,16 +577,30 @@ class _PreviewStage extends StatelessWidget {
                       ),
                       const SizedBox(width: TcSpacing.sm),
                       Expanded(
-                        child: Text(
-                          clip == null
-                              ? 'No clip at playhead'
-                              : '${clip.label} · '
-                                    '${formatTimelineTime(controller.playhead)}'
-                                    '${descriptor == null ? '' : ' · preview ${descriptor.target} · graph ${descriptor.graphHash}'}'
-                                    '${controller.previewLayers.length <= 1 ? '' : ' · layers: ${controller.previewLayers.map((l) => l.kind).join('+')}'}',
-                          key: const Key('preview-info'),
-                          style: TcType.caption,
-                          overflow: TextOverflow.ellipsis,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              clip == null
+                                  ? 'No clip at playhead'
+                                  : '${clip.label} · '
+                                        '${formatTimelineTime(controller.playhead)}'
+                                        '${descriptor == null ? '' : ' · preview ${descriptor.target} · graph ${descriptor.graphHash}'}'
+                                        '${controller.previewLayers.length <= 1 ? '' : ' · layers: ${controller.previewLayers.map((l) => l.kind).join('+')}'}',
+                              key: const Key('preview-info'),
+                              style: TcType.caption,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            // M1: preview-audio state, honestly
+                            // (rendering/playing/silent/unavailable).
+                            Text(
+                              controller.previewAudioStatus,
+                              key: const Key('preview-audio-status'),
+                              style: TcType.caption,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ),
                       ),
                     ],
