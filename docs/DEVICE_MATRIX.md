@@ -1,6 +1,6 @@
 # TongCut — Device Matrix (honest evidence record)
 
-Updated: 2026-12-26 (J2 Android + K1 iOS bundled FFmpeg; still no real-device run). Rule: a cell says **NOT RUN** unless a real run
+Updated: 2026-12-26 (main `55974f38`: M1 preview audio, M3 design screenshots, M2 mobile drafts/photo export merged; still no real-device run). Rule: a cell says **NOT RUN** unless a real run
 happened and is recorded with date + build + result. CI runner builds are
 build evidence, not device evidence. Nothing below claims a real-device
 test that did not happen.
@@ -17,12 +17,16 @@ test that did not happen.
 | Pure-Dart package tests (core/media/render/export/text/motion/colour/track/beauty/l10n) | Local Linux host + CI for core | Pass, exact tallies in docs/STATUS.md |
 | Beauty pipeline on synthetic face/image | Local Linux host, `packages/tongcut_beauty/test/run_pipeline_tests.dart` | Pass (128 checks, I4); synthetic fixture only |
 | Beauty GPU shader compile/run | — | **NOT RUN** (no GPU/device run; shader text is contract-tested only) |
-| Real face landmark detection | — | **NOT RUN** (no model chosen/bundled; synthetic provider only) |
+| Real face landmark detection | — | **NOT RUN** (MediaPipe Face Landmarker chosen/recommended in docs/BEAUTY_MODEL_LICENCES.md and the fail-closed adapter merged in L3, but no model bundled and owner bundling approval pending; synthetic provider only) |
 | Android bundled FFmpeg packaging | GitHub CI `android-ffmpeg` arm64-apk job | arm64-v8a LGPL .so set staged into jniLibs, release APK contents verified (build evidence only) |
 | Android emulator import/export plumbing | GitHub CI `android-ffmpeg` emulator-x86_64 job (API 34) | Emulator only: app launch, bundled ffmpeg/ffprobe execution, synthetic MediaCodec export, MediaStore publish/copy-back. NOT a real device; picker UI not automated |
 | iOS bundled FFmpeg packaging | GitHub CI `ios-ffmpeg` device build | device-arm64 LGPL frameworks/XCFrameworks staged + embedded, unsigned release app contents verified (build evidence only) |
 | iOS simulator import/export plumbing | GitHub CI `ios-ffmpeg` XCTest on iPhone simulator | Simulator only: in-process VideoToolbox generate, ffprobe, frame extract, export transcode + progress, Photos save. NOT a real iPhone; PHPicker UI not automated |
 | Device smoke harness mechanics (synthetic media + checklist record/validate/summary) | Local Linux host + CI `device-smoke-ci` (ubuntu runner) | Pass (J4 self-tests + media generation); harness evidence only, **not** a device run |
+
+| Preview-audio native players (Android MediaPlayer, iOS/macOS AVAudioPlayer) | GitHub CI compile + local host mix tests (M1, PR #92) | Compile/host evidence only; device playback **NOT RUN** |
+| Mobile drafts directory + photo export | Local flutter 135 pass / 0 fail / 15 skip + CI 12/12 on exact head `46ac4a8d` (M2, PR #94, main `55974f38`) | Host/CI evidence only; real-device drafts/photo publish **NOT RUN** |
+| Design screenshots from code | Local headless capture harness (M3, PR #93) | 15 headless renders of real screens; not device screenshots, no device behaviour proven |
 
 ## Real-device matrix — all NOT RUN until recorded
 
