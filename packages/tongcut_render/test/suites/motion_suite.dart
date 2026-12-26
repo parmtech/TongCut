@@ -78,7 +78,10 @@ void registerMotionSuite(Harness h) {
     h.expectTrue(f.contains('eval=frame'), f);
     h.expectTrue(f.contains("rotate='"), f);
     h.expectTrue(f.contains('geq='), f);
-    h.expectTrue(f.contains('[mtc]'), 'transparent canvas for varying size');
+    h.expectTrue(
+      f.contains(':color=black@0:eval=frame'),
+      'fixed transparent canvas pad for varying size',
+    );
     h.expectTrue(f.contains("overlay=x='(W-w)/2+("), f);
     h.expectTrue(f.contains('if(lt(t,'), 'piecewise keyframe expression');
     // Preview descriptor compiles the identical graph.
@@ -88,6 +91,29 @@ void registerMotionSuite(Harness h) {
     );
     h.expectEq(preview.graphHash, compiled.graphHash);
     h.expectTrue(preview.compiled.filterComplex.contains('eval=frame'));
+  });
+
+  h.test('scale-only keyframes still land on the fixed canvas', () {
+    // Regression: scale-only used to skip the canvas, and FFmpeg's
+    // overlay resampled the varying foreground back to its initial
+    // size, so the export never shrank (docs/E2E_PROOF.md).
+    final compiled = compileGraph(
+      graphWith([
+        MotionTransformNode(
+          tracks: motion.TransformKeyframeTracks(
+            scale: track([(0, 1), (2, 0.5)]),
+          ),
+        ),
+      ]),
+      const RenderTarget(640, 360),
+    );
+    final f = compiled.filterComplex;
+    h.expectTrue(f.contains('eval=frame'), f);
+    h.expectTrue(
+      f.contains('pad=') && f.contains(':color=black@0:eval=frame'),
+      'scale-only graph pads onto fixed canvas: $f',
+    );
+    h.expectFalse(f.contains('[mtc]'), 'no overlay-onto-canvas: $f');
   });
 
   h.test('static motion node compiles like a transform', () {

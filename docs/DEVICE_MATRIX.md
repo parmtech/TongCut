@@ -1,6 +1,6 @@
 # TongCut — Device Matrix (honest evidence record)
 
-Updated: 2026-12-26 (main `55974f38`: M1 preview audio, M3 design screenshots, M2 mobile drafts/photo export merged; still no real-device run). Rule: a cell says **NOT RUN** unless a real run
+Updated: 2026-12-26 (main `2d9bc038`: STATUS refresh #107 on top of decoder-texture preview #106 / chip contrast #105 / N4d #104; scale-only keyframe export fix + pixel proof landed after this header's base; still no real-device run). Rule: a cell says **NOT RUN** unless a real run
 happened and is recorded with date + build + result. CI runner builds are
 build evidence, not device evidence. Nothing below claims a real-device
 test that did not happen.

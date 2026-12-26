@@ -889,7 +889,6 @@ ExportPlan planExport({
   final mixSources = <AudioMixSource>[];
   var videoLabel = 'vbase';
   var layer = 0;
-  int? overlayCanvasSize;
 
   String audioChainFor(
     core.Clip clip,
@@ -1063,7 +1062,15 @@ ExportPlan planExport({
         (clip.baseValues[core.KeyframeProperty.rotation] ?? 0.0) +
         (pip?.rotationDegrees ?? 0);
     final hasRotation = rotationAnimated || rotation != 0;
-    final needsCanvas = scaleAnimated && (hasRotation || opacityAnimated);
+    // Animated scale ALWAYS lands on a fixed canvas before the
+    // final overlay (same rule as the render compiler): FFmpeg's
+    // overlay resamples a varying-size foreground back to its
+    // initial size, so scale-only keyframes exported full-bleed.
+    // `pad=...:eval=frame` centres it on a fixed transparent
+    // canvas without resampling; overlaying onto a transparent
+    // canvas resamples the same way and is not a fix.
+    final needsCanvas = scaleAnimated;
+    int? overlayCanvasSize;
     final post = <String>[];
     if (opacityAnimated) {
       final opacityExpr = motionTrackExpression(
@@ -1082,6 +1089,18 @@ ExportPlan planExport({
       if (opacity != 1.0) {
         filters.add('colorchannelmixer=aa=${formatFilterNumber(opacity)}');
       }
+    }
+    if (scaleAnimated && !hasRotation) {
+      final maxScale = [
+        node?.base.scale ?? 1.0,
+        if (tracks?.scale != null)
+          for (final key in tracks!.scale!.keyframes) key.value,
+      ].reduce(math.max);
+      overlayCanvasSize = even(
+        math.sqrt(
+          math.pow(baseW * maxScale, 2) + math.pow(baseH * maxScale, 2),
+        ),
+      );
     }
     if (hasRotation) {
       if (!rotationAnimated && !scaleAnimated) {
@@ -1110,7 +1129,7 @@ ExportPlan planExport({
     }
     filters.add('setsar=1');
     final ovLabel = 'ov$layer';
-    final needsPost = post.isNotEmpty;
+    final needsPost = post.isNotEmpty || needsCanvas;
     final lutFragment = grade.lutGraphFragment(
       inputLabel: 'ovgrade$layer',
       outputLabel: needsPost ? 'ovlut$layer' : ovLabel,
@@ -1126,19 +1145,14 @@ ExportPlan planExport({
       currentLabel = needsPost ? 'ovlut$layer' : ovLabel;
     }
     if (needsPost) {
-      if (needsCanvas) {
-        final canvas = overlayCanvasSize ?? even(math.max(baseW, baseH));
-        chains.add(
-          'color=c=black@0:s=${canvas}x$canvas:r=${project.fps}'
-          ':d=${_seconds(totalExport)},format=rgba[ovtc$layer]',
-        );
-        chains.add(
-          '[ovtc$layer][$currentLabel]overlay=(W-w)/2:(H-h)/2'
-          ':shortest=1,${post.join(',')}[$ovLabel]',
-        );
-      } else {
-        chains.add('[$currentLabel]${post.join(',')}[$ovLabel]');
-      }
+      final canvasFilters = <String>[
+        if (needsCanvas)
+          'pad=${overlayCanvasSize ?? even(math.max(baseW, baseH))}'
+              ':${overlayCanvasSize ?? even(math.max(baseW, baseH))}'
+              ':(ow-iw)/2:(oh-ih)/2:color=black@0:eval=frame',
+        ...post,
+      ];
+      chains.add('[$currentLabel]${canvasFilters.join(',')}[$ovLabel]');
     }
     final posXExpr = motionTrackExpression(
       tracks?.offsetX,

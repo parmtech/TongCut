@@ -22,6 +22,8 @@ import 'package:tongcut_render/tongcut_render.dart';
 ///   generate (lavfi) -> import (ffprobe + validation, video + audio)
 ///   -> split -> trim -> colour grade (saturation -100)
 ///   -> position keyframes (x 0 -> 0.25) -> text clip -> manual caption
+///   (+ a second test: scale-only keyframes shrink base + overlay,
+///   corner-pixel proof)
 ///   clip -> audio volume + fade-in -> preview (frame + descriptor,
 ///   graph hash == export graph hash, preview layers)
 ///   -> export MP4 (720p) -> ffprobe stream/duration asserts
@@ -558,6 +560,149 @@ void main() {
       // post-fade RMS ~0.03; 0.01 still separates it from silence
       // by orders of magnitude.
       expect(lateRms, greaterThan(0.01), reason: 'export audio not silent');
+    },
+    skip: hasFfmpeg || required
+        ? false
+        : 'ffmpeg/ffprobe not on PATH (set TONGCUT_E2E_REQUIRE=1 to fail)',
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  test(
+    'scale-only keyframes shrink base + overlay picture (pixel proof)',
+    () async {
+      // Regression for the known gap formerly in docs/E2E_PROOF.md:
+      // scale-only keyframes exported full-bleed because FFmpeg's
+      // overlay resamples a varying-size foreground back to its
+      // initial size. Both the base clip (render compiler) and an
+      // overlay clip (export planner) shrink 1.0 -> 0.5 here; at
+      // the end the corner must be black canvas (neither clip
+      // reaches it) while the centre stays overlay-red. Before
+      // the fix the corner stayed red.
+      expect(hasFfmpeg, isTrue, reason: 'TONGCUT_E2E_REQUIRE=1, no ffmpeg');
+      final tempDir = await Directory.systemTemp.createTemp('tongcut-scalekf');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final gateway = ProcessMediaGateway();
+      Future<String> gen(String name, String colour) async {
+        final path = '${tempDir.path}/$name.mp4';
+        await _runFfmpeg([
+          '-y',
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=$colour:s=768x432:r=30:d=3',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:sample_rate=48000:d=3',
+          '-c:v',
+          await gateway.pickH264Encoder(),
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-shortest',
+          path,
+        ]);
+        return path;
+      }
+
+      final bluePath = await gen('blue', '0x2020C0');
+      final redPath = await gen('red', '0xC02020');
+      Future<media.ProbedMediaAsset> probe(String id, String path) async =>
+          media.FfprobeParser.parseAsset(
+            await gateway.probeJson(path),
+            id: id,
+            uri: path,
+            importedAt: DateTime.utc(2026),
+          );
+      final bin = {
+        'blue': await probe('blue', bluePath),
+        'red': await probe('red', redPath),
+      };
+      core.Clip scaleClip(String id, String mediaId) => core.Clip(
+        id: id,
+        start: Duration.zero,
+        duration: const Duration(seconds: 3),
+        mediaId: mediaId,
+        label: id,
+        keyframeTracks: [
+          core.KeyframeTrack(core.KeyframeProperty.scale, [
+            core.Keyframe(time: Duration.zero, value: 1),
+            core.Keyframe(time: const Duration(seconds: 3), value: 0.5),
+          ]),
+        ],
+      );
+      final now = DateTime.utc(2026);
+      final project = core.Project(
+        id: 'scalekf',
+        name: 'Scale keyframe proof',
+        canvas: core.CanvasSettings(width: 1280, height: 720),
+        fps: 30,
+        timeline: core.Timeline(
+          tracks: [
+            core.Track(
+              id: 'v',
+              type: core.TrackType.video,
+              clips: [scaleClip('base', 'blue')],
+            ),
+            core.Track(
+              id: 'o',
+              type: core.TrackType.overlay,
+              clips: [scaleClip('ov', 'red')],
+            ),
+          ],
+        ),
+        createdAt: now,
+        modifiedAt: now,
+      );
+      final outPath = '${tempDir.path}/out.mp4';
+      final plan = planExport(
+        project: project,
+        bin: bin,
+        preset: ExportPreset(
+          id: 'scalekf-720p',
+          label: '1280x720',
+          size: PlatformSize.landscape169,
+          fps: 30,
+          widthOverride: 1280,
+          heightOverride: 720,
+        ),
+        tempOutputPath: outPath,
+        videoEncoder: await gateway.pickH264Encoder(),
+      );
+      final graph = plan.args.join(' ');
+      expect(
+        graph,
+        contains(':color=black@0:eval=frame'),
+        reason: 'animated scale must pad onto a fixed canvas: $graph',
+      );
+      final run = await Process.run(_ffmpeg, plan.args);
+      expect(run.exitCode, 0, reason: 'export: ${run.stderr}');
+
+      final early = await _frameAt(outPath, 0.2);
+      final earlyCorner = early.meanRect(0.0, 0.0, 0.08, 0.08);
+      expect(
+        earlyCorner[0],
+        greaterThan(100),
+        reason: 'scale ~1: overlay red reaches corner, $earlyCorner',
+      );
+      final late = await _frameAt(outPath, 2.8);
+      final lateCorner = late.meanRect(0.0, 0.0, 0.08, 0.08);
+      expect(
+        lateCorner.reduce(math.max),
+        lessThan(40),
+        reason:
+            'scale ~0.53: corner must be black canvas (base blue '
+            'and overlay red both shrunk), got $lateCorner',
+      );
+      final lateCentre = late.meanRect(0.45, 0.45, 0.55, 0.55);
+      expect(
+        lateCentre[0],
+        greaterThan(100),
+        reason: 'shrunk overlay still red at centre, $lateCentre',
+      );
     },
     skip: hasFfmpeg || required
         ? false

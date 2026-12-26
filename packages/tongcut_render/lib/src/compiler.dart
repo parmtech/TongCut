@@ -426,7 +426,15 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
               '*${formatFilterNumber(math.pi / 180)}';
           rotateFilter = "rotate='$angleExpr':ow=$canvas:oh=$canvas:c=none";
         }
-        final needsCanvas = scaleAnimated && (hasRotation || opacityAnimated);
+        // Animated scale ALWAYS lands on a fixed canvas before the
+        // final overlay: FFmpeg's overlay resamples a varying-size
+        // foreground back to its initial size, so scale-only
+        // keyframes used to export full-bleed (docs/E2E_PROOF.md).
+        // `pad=...:eval=frame` centres the varying frame on a fixed
+        // transparent canvas without resampling it (an overlay onto
+        // a transparent canvas resamples the same way, so it is not
+        // a fix); alpha/rotation then run at fixed size.
+        final needsCanvas = scaleAnimated;
         final durationSec =
             source.effectiveTimelineDuration.inMicroseconds / 1e6;
         if (!needsCanvas) {
@@ -435,23 +443,14 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
           chains.add('$chainHead${video.join(',')}[fg]');
           compositeHead = '[bg][fg]';
         } else {
-          // Varying frame size cannot enter pad/rotate/geq (they fix
-          // size at graph init); composite onto a fixed transparent
-          // canvas first, then apply alpha/rotation at fixed size.
           chains.add('$chainHead${video.join(',')}[mfg]');
-          chains.add(
-            'color=c=black@0:s=${canvas}x$canvas'
-            ':r=${formatFilterNumber(source.fps)}'
-            ':d=${formatFilterNumber(durationSec)},format=rgba[mtc]',
-          );
           final post = <String>[
+            'pad=$canvas:$canvas:(ow-iw)/2:(oh-ih)/2'
+                ':color=black@0:eval=frame',
             if (geqFilter != null) geqFilter,
             if (rotateFilter != null) rotateFilter,
           ];
-          chains.add(
-            '[mtc][mfg]overlay=(W-w)/2:(H-h)/2:shortest=1'
-            '${post.isEmpty ? '' : ',${post.join(',')}'}[fg]',
-          );
+          chains.add('[mfg]${post.join(',')}[fg]');
           compositeHead = '[bg][fg]';
         }
         video.clear();
