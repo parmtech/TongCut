@@ -9,6 +9,7 @@ import 'package:tongcut_text/tongcut_text.dart' as text;
 import '../design/tokens.dart';
 import '../l10n/app_locale.dart';
 import '../timeline/timeline_widget.dart' show formatTimelineTime;
+import 'audio_fx.dart';
 import 'editor_controller.dart';
 
 /// L1 editor tool sheets: Audio, Text, Stickers, Effects, Captions.
@@ -283,6 +284,38 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
   double? _volumeDraft;
   double? _fadeInDraft;
   double? _fadeOutDraft;
+  double? _eqLowDraft;
+  double? _eqMidDraft;
+  double? _eqHighDraft;
+  double? _noiseDraft;
+  double? _duckDraft;
+
+  Widget _slider({
+    required String keyName,
+    required String label,
+    required double value,
+    required double min,
+    required double max,
+    required int divisions,
+    required ValueChanged<double> onDraft,
+    required ValueChanged<double> onCommit,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: TcType.label),
+        Slider(
+          key: Key(keyName),
+          value: value.clamp(min, max).toDouble(),
+          min: min,
+          max: max,
+          divisions: divisions,
+          onChanged: (v) => setState(() => onDraft(v)),
+          onChangeEnd: onCommit,
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -296,15 +329,66 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
         _volumeDraft ?? (clip?.baseValues[core.KeyframeProperty.volume] ?? 1.0);
     final fadeIn = _fadeInDraft ?? _propNum(clip, 'fadeInMs', 0);
     final fadeOut = _fadeOutDraft ?? _propNum(clip, 'fadeOutMs', 0);
+    // Fades can run the whole clip (capped at 10s in the UI).
+    final fadeMax = clip == null
+        ? 2000.0
+        : clip.duration.inMilliseconds.clamp(2000, 10000).toDouble();
+    final eq = clip == null ? (low: 0.0, mid: 0.0, high: 0.0) : eqGainsOf(clip);
+    final noise = _noiseDraft ?? (clip == null ? 0.0 : noiseReductionOf(clip));
+    final duck =
+        _duckDraft ?? (clip == null ? 0.0 : _propNum(clip, 'duckAmountDb', 0));
+    final role = clip?.properties['audioRole'];
+    final voiceFx = clip?.properties['voiceFx'];
+    final recording = controller.recordingVoiceover;
     return _SheetScaffold(
       sheetKey: const Key('audio-sheet'),
       title: 'Audio',
       children: [
         const _Note(
-          'Volume, fades, mute and solo apply in the export mix '
-          'and in preview audio playback (rendered mix synced to '
-          'the playhead; see the status line under the preview).',
+          'Volume, fades, EQ, noise reduction, voice effects and '
+          'ducking apply in the export mix and in preview audio '
+          'playback (rendered mix synced to the playhead) — same '
+          'filters both ways.',
         ),
+        const Text('Voiceover', style: TcType.title),
+        _Note(
+          controller.voiceRecorder.isSupported
+              ? 'Record with the ${controller.voiceRecorder.label}; '
+                    'the take lands at the playhead as a voice clip. '
+                    'Microphone permission is asked only when you '
+                    'tap Record.'
+              : 'Voiceover recording is ${controller.voiceRecorder.label}. '
+                    'Record on Android, iPhone/iPad or Mac, or import '
+                    'a voice file and add it from the media bin.',
+        ),
+        Wrap(
+          spacing: TcSpacing.xs,
+          children: [
+            if (!recording)
+              FilledButton.icon(
+                key: const Key('audio-voiceover-record'),
+                onPressed: () => controller.startVoiceover(),
+                icon: const Icon(Icons.mic_outlined),
+                label: const Text('Record voiceover'),
+              )
+            else ...[
+              FilledButton.icon(
+                key: const Key('audio-voiceover-stop'),
+                onPressed: () => controller.stopVoiceover(),
+                icon: const Icon(Icons.stop_circle_outlined),
+                label: const Text('Stop & place at playhead'),
+              ),
+              TextButton(
+                key: const Key('audio-voiceover-cancel'),
+                onPressed: () => controller.cancelVoiceover(),
+                child: const Text('Discard'),
+              ),
+            ],
+          ],
+        ),
+        if (recording)
+          const _Note('Recording… speak now, then Stop to place the take.'),
+        const Divider(),
         const Text('Add audio from media bin', style: TcType.title),
         if (audioAssets.isEmpty)
           const _Note(
@@ -327,49 +411,201 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
         const Divider(),
         if (clip == null)
           const _Note(
-            'Select a clip on the timeline to set its volume and '
-            'audio fades.',
+            'Select a clip on the timeline to set its volume, '
+            'fades, EQ, noise reduction, voice effect and ducking.',
           )
         else ...[
           Text('Selected: ${clip.label}', style: TcType.title),
-          Text('Volume ${volume.toStringAsFixed(2)}x', style: TcType.label),
-          Slider(
-            key: const Key('audio-volume'),
-            value: volume.clamp(0.0, 2.0).toDouble(),
+          _slider(
+            keyName: 'audio-volume',
+            label: 'Volume ${volume.toStringAsFixed(2)}x',
+            value: volume,
             min: 0,
             max: 2,
             divisions: 40,
-            onChanged: (v) => setState(() => _volumeDraft = v),
-            onChangeEnd: (v) {
+            onDraft: (v) => _volumeDraft = v,
+            onCommit: (v) {
               _volumeDraft = null;
               controller.setSelectedVolume(v);
             },
           ),
-          Text('Fade in ${fadeIn.round()} ms', style: TcType.label),
-          Slider(
-            key: const Key('audio-fade-in'),
-            value: fadeIn.clamp(0.0, 2000.0).toDouble(),
+          _slider(
+            keyName: 'audio-fade-in',
+            label: 'Fade in ${fadeIn.round()} ms',
+            value: fadeIn,
             min: 0,
-            max: 2000,
-            divisions: 40,
-            onChanged: (v) => setState(() => _fadeInDraft = v),
-            onChangeEnd: (v) {
+            max: fadeMax,
+            divisions: 50,
+            onDraft: (v) => _fadeInDraft = v,
+            onCommit: (v) {
               _fadeInDraft = null;
               controller.setSelectedAudioFades(fadeInMs: v.round());
             },
           ),
-          Text('Fade out ${fadeOut.round()} ms', style: TcType.label),
-          Slider(
-            key: const Key('audio-fade-out'),
-            value: fadeOut.clamp(0.0, 2000.0).toDouble(),
+          _slider(
+            keyName: 'audio-fade-out',
+            label: 'Fade out ${fadeOut.round()} ms',
+            value: fadeOut,
             min: 0,
-            max: 2000,
-            divisions: 40,
-            onChanged: (v) => setState(() => _fadeOutDraft = v),
-            onChangeEnd: (v) {
+            max: fadeMax,
+            divisions: 50,
+            onDraft: (v) => _fadeOutDraft = v,
+            onCommit: (v) {
               _fadeOutDraft = null;
               controller.setSelectedAudioFades(fadeOutMs: v.round());
             },
+          ),
+          Wrap(
+            spacing: TcSpacing.xs,
+            children: [
+              ChoiceChip(
+                key: const Key('audio-fade-curve-tri'),
+                label: const Text('Linear fades'),
+                selected: fadeCurveOf(clip) == 'tri',
+                onSelected: (_) => controller.setSelectedFadeCurve('tri'),
+              ),
+              ChoiceChip(
+                key: const Key('audio-fade-curve-qsin'),
+                label: const Text('Smooth fades'),
+                selected: fadeCurveOf(clip) == 'qsin',
+                onSelected: (_) => controller.setSelectedFadeCurve('qsin'),
+              ),
+              ActionChip(
+                key: const Key('audio-crossfade-next'),
+                avatar: const Icon(Icons.swap_horiz, size: 18),
+                label: const Text('Crossfade into next clip (1s)'),
+                onPressed: () => controller.crossfadeSelectedWithNext(),
+              ),
+            ],
+          ),
+          const SizedBox(height: TcSpacing.sm),
+          const Text('Equalizer', style: TcType.title),
+          _slider(
+            keyName: 'audio-eq-low',
+            label:
+                'Bass 100Hz ${(_eqLowDraft ?? eq.low).toStringAsFixed(0)} dB',
+            value: _eqLowDraft ?? eq.low,
+            min: -12,
+            max: 12,
+            divisions: 24,
+            onDraft: (v) => _eqLowDraft = v,
+            onCommit: (v) {
+              _eqLowDraft = null;
+              controller.setSelectedEq(lowDb: v);
+            },
+          ),
+          _slider(
+            keyName: 'audio-eq-mid',
+            label: 'Mid 1kHz ${(_eqMidDraft ?? eq.mid).toStringAsFixed(0)} dB',
+            value: _eqMidDraft ?? eq.mid,
+            min: -12,
+            max: 12,
+            divisions: 24,
+            onDraft: (v) => _eqMidDraft = v,
+            onCommit: (v) {
+              _eqMidDraft = null;
+              controller.setSelectedEq(midDb: v);
+            },
+          ),
+          _slider(
+            keyName: 'audio-eq-high',
+            label:
+                'Treble 8kHz ${(_eqHighDraft ?? eq.high).toStringAsFixed(0)} dB',
+            value: _eqHighDraft ?? eq.high,
+            min: -12,
+            max: 12,
+            divisions: 24,
+            onDraft: (v) => _eqHighDraft = v,
+            onCommit: (v) {
+              _eqHighDraft = null;
+              controller.setSelectedEq(highDb: v);
+            },
+          ),
+          _slider(
+            keyName: 'audio-noise-reduction',
+            label: 'Noise reduction ${(noise * 100).round()}%',
+            value: noise,
+            min: 0,
+            max: 1,
+            divisions: 20,
+            onDraft: (v) => _noiseDraft = v,
+            onCommit: (v) {
+              _noiseDraft = null;
+              controller.setSelectedNoiseReduction(v);
+            },
+          ),
+          const Text('Voice effect', style: TcType.title),
+          Wrap(
+            spacing: TcSpacing.xs,
+            children: [
+              ChoiceChip(
+                key: const Key('audio-voice-fx-none'),
+                label: const Text('None'),
+                selected: voiceFx == null,
+                onSelected: (_) => controller.setSelectedVoiceFx(null),
+              ),
+              for (final preset in voiceFxPresets)
+                ChoiceChip(
+                  key: Key('audio-voice-fx-${preset.id}'),
+                  label: Text(preset.label),
+                  selected: voiceFx == preset.id,
+                  onSelected: (_) => controller.setSelectedVoiceFx(preset.id),
+                ),
+            ],
+          ),
+          const SizedBox(height: TcSpacing.sm),
+          const Text('Ducking', style: TcType.title),
+          const _Note(
+            'Mark the talking clip as Voice, then set ducking on '
+            'the music: it dips automatically while voice/other '
+            'audio plays (sidechain), in preview and export.',
+          ),
+          Wrap(
+            spacing: TcSpacing.xs,
+            children: [
+              ChoiceChip(
+                key: const Key('audio-role-none'),
+                label: const Text('No role'),
+                selected: role == null,
+                onSelected: (_) => controller.setSelectedAudioRole(null),
+              ),
+              ChoiceChip(
+                key: const Key('audio-role-voice'),
+                label: const Text('Voice'),
+                selected: role == 'voice',
+                onSelected: (_) => controller.setSelectedAudioRole('voice'),
+              ),
+              ChoiceChip(
+                key: const Key('audio-role-music'),
+                label: const Text('Music'),
+                selected: role == 'music',
+                onSelected: (_) => controller.setSelectedAudioRole('music'),
+              ),
+            ],
+          ),
+          _slider(
+            keyName: 'audio-ducking',
+            label: role == 'voice'
+                ? 'Ducking off for voice clips'
+                : 'Duck under voice ${duck.toStringAsFixed(0)} dB',
+            value: role == 'voice' ? 0 : duck,
+            min: 0,
+            max: 24,
+            divisions: 24,
+            onDraft: (v) => _duckDraft = v,
+            onCommit: (v) {
+              _duckDraft = null;
+              if (role != 'voice') controller.setSelectedDucking(v);
+            },
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('audio-fx-reset'),
+              onPressed: () => controller.resetSelectedAudioFx(),
+              icon: const Icon(Icons.restart_alt),
+              label: const Text('Reset EQ / noise / voice / ducking'),
+            ),
           ),
           if (track != null) ...[
             SwitchListTile(

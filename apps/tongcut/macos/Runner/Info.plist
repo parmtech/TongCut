@@ -28,5 +28,7 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>TongCut records a voiceover only when you tap Record voiceover in the Audio sheet. The take stays on your device.</string>
 </dict>
 </plist>

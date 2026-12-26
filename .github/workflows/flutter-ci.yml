@@ -47,7 +47,7 @@ jobs:
           TONGCUT_E2E_REQUIRE: '1'
         run: |
           flutter test 2>&1 | tee /tmp/flutter-test.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E '\[E\]|Expected:|Actual:' /tmp/flutter-test.log | tail -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E -A2 '\[E\]|Expected:|Actual:' /tmp/flutter-test.log | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
   # Desktop builds bundle the pinned LGPL FFmpeg (N2): build it
   # from the pinned source, stage it into the app bundle layout,
   # build the app with TONGCUT_REQUIRE_BUNDLED_FFMPEG=true (fails

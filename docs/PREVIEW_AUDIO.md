@@ -1,4 +1,4 @@
-# Preview audio playback (M1)
+# Preview audio playback (M1) + audio depth (N4e)
 
 Play/pause in the editor now plays audio synced to the timeline
 playhead. Implementation: `apps/tongcut/lib/preview/preview_audio.dart`
@@ -20,8 +20,20 @@ Mix rules mirror the export planner:
 - Video, overlay, sticker-with-media, and audio track clips with
   an audio stream contribute; text/caption/effect clips do not.
 - Clip volume (base value and volume keyframes with easing) and
-  `fadeInMs`/`fadeOutMs` linear fades are applied as a per-frame
-  gain expression; overlapping fades multiply.
+  `fadeInMs`/`fadeOutMs` fades are applied as a per-frame gain
+  expression shaped by `fadeCurve` (`tri` linear, `qsin` smooth —
+  the same curves export's `afade` applies); overlapping fades
+  multiply.
+- N4e per-clip processing, compiled by the same
+  `lib/editor/audio_fx.dart` export uses (identical filter
+  strings, asserted in tests): 3-band EQ (`equalizer`
+  100Hz/1kHz/8kHz, ±12 dB), noise reduction (`afftdn`), own
+  voice-effect presets (deep/chipmunk pitch, echo, hall, robot,
+  telephone), and sidechain ducking (`sidechaincompress`):
+  duck-marked clips dip under the mix of every non-ducking
+  audible source (voiceover / talking clip). Voice-role clips
+  never duck. Base-track ducking in export is bus-level (the
+  whole concatenated base bus); preview ducks per clip.
 - Source trim (`sourceIn`), speed (`atempo` chain), and reversed
   clips (`areverse`) are honoured; clips are delayed to their
   timeline position (`adelay`) and mixed with
@@ -53,9 +65,19 @@ also reports `Preview silent: ...` instead of rendering.
 - Freeze-frame clips are silent; clips whose media is missing
   from the bin or has no audio stream are skipped with a
   warning in the status/warnings.
-- EQ/ducking/loudness/voice effects from the S10 audio model
-  are not in the editor clip properties yet, so preview (like
-  export) does not apply them.
+- Seeking into a clip restarts `afftdn`/echo state at the
+  rendered segment; export runs the whole clip. EQ, pitch and
+  ducking are exact either way. Loudness normalisation and beat
+  markers are not wired yet.
+- Voiceover recording (N4e): real microphone capture on
+  Android (`MediaRecorder`), iOS and macOS (`AVAudioRecorder`)
+  over `au.parmtech.tongcut/voice_recorder`, permission asked
+  only on the Record tap, take placed at the playhead as a
+  `voice` clip. Linux/Windows desktop builds refuse honestly
+  in-sheet (import a voice file instead). Real-microphone
+  capture on any device is **NOT RUN**; local proof is a fake
+  recorder placing a take + the refusal path, native code
+  compile-checked by CI only.
 - Device playback is **NOT RUN** on Android/iOS/macOS/Windows/
   Linux hardware. Local proof is planner/controller tests with
   a fake player plus a real-FFmpeg rendered-mix RMS check

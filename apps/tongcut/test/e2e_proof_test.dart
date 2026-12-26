@@ -208,6 +208,8 @@ void main() {
 
       // --- generate + import -------------------------------------
       // 3 s red + 3 s blue, 440 Hz base tone at half amplitude.
+      // 768x432: both dimensions multiples of 16, which the
+      // pinned libopenh264 requires (640x360 fails EINVAL/234).
       final sourcePath = '${tempDir.path}/source.mp4';
       await _runFfmpeg([
         '-y',
@@ -216,11 +218,11 @@ void main() {
         '-f',
         'lavfi',
         '-i',
-        'color=c=0xC02020:s=640x360:r=30:d=3',
+        'color=c=0xC02020:s=768x432:r=30:d=3',
         '-f',
         'lavfi',
         '-i',
-        'color=c=0x2020C0:s=640x360:r=30:d=3',
+        'color=c=0x2020C0:s=768x432:r=30:d=3',
         '-f',
         'lavfi',
         '-i',

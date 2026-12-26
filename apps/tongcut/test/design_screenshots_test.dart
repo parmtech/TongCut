@@ -554,4 +554,29 @@ void main() {
     expect(find.byKey(const Key('language-settings-sheet')), findsOneWidget);
     await capture(tester, 'tongcut-language-pa-phone-from-code', 3.0);
   }, skip: skip != null);
+
+  // N4e audio depth inside the Audio sheet, phone size. The
+  // synthetic clip carries real EQ/noise/voice/ducking state so
+  // sliders and chips show applied values, not defaults. Headless
+  // recorder is the honest unsupported stub, labelled in-sheet.
+  testWidgets('audio depth phone', (tester) async {
+    final controller = await pumpEditorWithClip(tester, phone);
+    controller.setSelectedAudioFades(fadeInMs: 800, fadeOutMs: 1200);
+    controller.setSelectedFadeCurve('qsin');
+    controller.setSelectedEq(lowDb: 6, midDb: -3, highDb: 4);
+    controller.setSelectedNoiseReduction(0.6);
+    controller.setSelectedVoiceFx('echo');
+    controller.setSelectedAudioRole('music');
+    controller.setSelectedDucking(12);
+    await tapTool(tester, 'Audio');
+    expect(find.byKey(const Key('audio-voiceover-record')), findsOneWidget);
+    await capture(tester, 'tongcut-audio-depth-phone-from-code', 3.0);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('audio-ducking')),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'tongcut-audio-eq-duck-phone-from-code', 3.0);
+  }, skip: skip != null);
 }
