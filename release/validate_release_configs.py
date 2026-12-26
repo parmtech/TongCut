@@ -138,6 +138,51 @@ for platform in ["macos", "windows", "linux"]:
     check(f"release {platform} licence-gates FFmpeg build",
           "check-no-gpl.sh" in section)
 
+# iOS release job stages the bundled FFmpeg XCFrameworks exactly
+# like the ios-ffmpeg.yml CI proof job (packaging slice): pinned
+# fetch, device+simulator build, stage-ios.sh, require flag on the
+# IPA build (embed phase fails closed without frameworks), and an
+# in-IPA verification step. Without these the signed IPA would
+# ship UI-only with media calls failing at runtime.
+ios_section = job_section("ios")
+check("release ios job exists", bool(ios_section))
+check("release ios fetches pinned FFmpeg",
+      "fetch-verify.sh" in ios_section)
+check("release ios builds device+simulator FFmpeg",
+      "TC_IOS_SLICES: device-arm64 sim-arm64" in ios_section
+      and "build-ios.sh --with-programs" in ios_section)
+check("release ios stages XCFrameworks",
+      "stage-ios.sh device-arm64 sim-arm64" in ios_section)
+check("release ios requires bundled FFmpeg (fail closed)",
+      "TONGCUT_REQUIRE_BUNDLED_FFMPEG: '1'" in ios_section)
+check("release ios licence-gates FFmpeg build",
+      "check-no-gpl.sh" in ios_section)
+check("release ios verifies frameworks inside IPA",
+      "Verify bundled FFmpeg inside the IPA" in ios_section
+      and "TongCutFFmpeg" in ios_section
+      and "$APP/Frameworks/$name.framework/$name" in ios_section
+      and "ffmpeg-licence/LICENCE_NOTICES.md" in ios_section)
+# Staging must precede the IPA build it feeds.
+check("release ios stages before IPA build",
+      0 <= ios_section.find("stage-ios.sh")
+      < ios_section.find("flutter build ipa"))
+
+# macOS release job builds the pinned external deps from
+# DEPS_PIN.txt (build-deps-macos.sh) instead of shipping the
+# reduced native+VideoToolbox-only bundle, and proves a software
+# encoder from those deps in-bundle.
+macos_section = job_section("macos")
+check("release macos builds pinned deps",
+      "build-deps-macos.sh" in macos_section
+      and "check-deps-pin.sh" in macos_section)
+check("release macos passes deps prefix to FFmpeg build + staging",
+      macos_section.count("TC_DEPS_PREFIX=") >= 2)
+check("release macos verifies software encoder in-bundle",
+      "verify-desktop-bundle.sh" in macos_section
+      and "libopenh264" in macos_section)
+check("release macos deps builder script exists",
+      (ROOT / "native/ffmpeg/scripts/build-deps-macos.sh").exists())
+
 # Honesty gates.
 matrix = read("docs/DEVICE_MATRIX.md")
 check("device matrix has NOT RUN cells", matrix.count("NOT RUN") >= 10)

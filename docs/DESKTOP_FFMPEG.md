@@ -62,13 +62,20 @@ duration.
   libvpl built from `DEPS_PIN.txt` (`build-deps-pinned.sh`),
   MediaFoundation + NVENC/QSV/AMF compiled in, required encoder
   `libopenh264`.
-- macOS: native + VideoToolbox build only (`build-macos.sh`
-  default deps). There is no libopenh264/kvazaar/libvpx/SVT-AV1/
-  Opus/MP3/libass in the macOS bundle until pinned macOS
-  dependencies land; the in-app capability probe reports the
-  available encoders honestly (H.264/HEVC via VideoToolbox, AAC).
-  Staged binaries are ad-hoc signed so they execute; that is not
-  Developer ID signing or notarization.
+- macOS: pinned external deps built from `DEPS_PIN.txt`
+  (`build-deps-macos.sh`, SHA-256 verified, no Homebrew codec
+  libraries: freetype/fribidi/harfbuzz/libass, lame, opus,
+  libopenh264, kvazaar, libvpx, SVT-AV1, dav1d, webp; system
+  zlib) plus VideoToolbox (`build-macos.sh` with
+  `TC_DEPS_PREFIX` set defaults to that full set). Required
+  encoders verified in-bundle: `libopenh264` (software) and
+  `h264_videotoolbox` (hardware). Host arch only (arm64 on CI
+  runners): a universal arm64+x86_64 bundle needs a cross build
+  + lipo step and is NOT RUN. Without a deps prefix
+  `build-macos.sh` still produces the native + VideoToolbox-only
+  proof build (ffmpeg-ci); that reduced bundle must not ship as
+  a release. Staged binaries are ad-hoc signed so they execute;
+  that is not Developer ID signing or notarization.
 
 ## Honest limits / NOT RUN
 

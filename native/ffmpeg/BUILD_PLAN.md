@@ -79,8 +79,11 @@ iOS device-arm64 builds with VideoToolbox trial probe, Windows real UCRT64 build
 Still remaining before release:
 1. Cross-build deps per platform/ABI at the `DEPS_PIN.txt` pins for
    shipping (CI distro/MSYS2 packages are recorded bootstrap versions
-   and may differ from pins; Android/iOS/macOS still native+hardware
-   only). Pins themselves are complete since J3 (17 deps, SHA-256).
+   and may differ from pins; Android deps cross-built from pins since
+   K2, macOS deps built from pins since the packaging slice
+   (`build-deps-macos.sh`, host arch only — universal bundle still
+   open); iOS still native+VideoToolbox only). Pins themselves are
+   complete since J3 (17 deps, SHA-256).
 2. Windows hardware trial-encode (MF/NVENC/QSV/AMF) on a real GPU
    host; MSVC/vcpkg variant only if a shipping ABI decision needs it.
 3. Licence scan (e.g. ScanCode) + SBOM on every shipped artifact.

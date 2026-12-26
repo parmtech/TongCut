@@ -200,22 +200,31 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      # macOS bundled FFmpeg is the native + VideoToolbox LGPL build
-      # (build-macos.sh default deps; no libopenh264/kvazaar/vpx/
-      # svtav1/opus/mp3/ass until pinned macOS deps land -- the
-      # capability probe reports that honestly). Staged into
-      # Contents/Resources/ffmpeg by the Runner "Bundle FFmpeg"
-      # build phase; TONGCUT_REQUIRE_BUNDLED_FFMPEG=true fails the
-      # build closed if staging was skipped.
+      # macOS bundled FFmpeg: pinned external deps built from
+      # DEPS_PIN.txt (build-deps-macos.sh: libopenh264/kvazaar/
+      # libvpx/SVT-AV1/Opus/MP3/libass/dav1d/webp) + VideoToolbox,
+      # staged into Contents/Resources/ffmpeg by the Runner
+      # "Bundle FFmpeg" build phase;
+      # TONGCUT_REQUIRE_BUNDLED_FFMPEG=true fails the build closed
+      # if staging was skipped. Same recipe as release-builds.yml
+      # macos job.
       - name: Build + stage bundled LGPL FFmpeg (macOS)
         run: |
-          brew install nasm pkg-config gnupg coreutils xz || true
+          brew install nasm pkg-config gnupg coreutils xz meson ninja cmake || true
+          native/ffmpeg/scripts/check-deps-pin.sh
           native/ffmpeg/scripts/fetch-verify.sh
+          native/ffmpeg/scripts/build-deps-macos.sh "$(uname -m)" \
+            2>&1 | tee /tmp/build-deps-macos.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR|error:' /tmp/build-deps-macos.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-deps-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           TC_MACOS_ARCHS="$(uname -m)" \
-            native/ffmpeg/scripts/build-macos.sh --with-programs
+          TC_DEPS_PREFIX="$PWD/third_party/deps/macos" \
+            native/ffmpeg/scripts/build-macos.sh --with-programs \
+            2>&1 | tee /tmp/build-macos.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR|error:' /tmp/build-macos.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -25 third_party/build/macos/$(uname -m)/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           native/ffmpeg/scripts/check-no-gpl.sh \
             "third_party/build/macos/$(uname -m)"
-          native/ffmpeg/scripts/stage-desktop.sh macos
+          TC_DEPS_PREFIX="$PWD/third_party/deps/macos/$(uname -m)" \
+            native/ffmpeg/scripts/stage-desktop.sh macos
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
@@ -226,6 +235,10 @@ jobs:
         run: |
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
           test -d "$APP"
+          # Software encoder from the pinned deps + VideoToolbox
+          # hardware encoder: both must encode in-bundle.
+          native/ffmpeg/scripts/verify-desktop-bundle.sh \
+            "$APP/Contents/Resources/ffmpeg" libopenh264 h264
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
             "$APP/Contents/Resources/ffmpeg" h264_videotoolbox h264
       - working-directory: apps/tongcut

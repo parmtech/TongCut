@@ -27,10 +27,10 @@ on the owner's explicit go-ahead, per store/platform.**
   build_number inputs) fails closed when signing secrets are
   absent; it uploads CI artefacts for owner inspection and
   never submits to a store.
-- [x] Release-config validator passes (632 passed / 0 failed
-  at N5a #98, incl. planted-secret negative test and static
-  gates on desktop FFmpeg staging/require/verify/licence
-  steps) — config evidence only.
+- [x] Release-config validator passes (660 passed / 0 failed at
+  the packaging slice, incl. planted-secret negative test and
+  static gates on desktop + iOS FFmpeg staging/require/verify/
+  licence steps and macOS pinned deps) — config evidence only.
 - [x] CI builds exist for Linux, Android (debug APK + arm64
   bundled-FFmpeg APK), Windows (unsigned), macOS (unsigned)
   and iOS (`--no-codesign`), plus Android emulator (incl. N6
@@ -89,12 +89,22 @@ Linux GPG signing key if AppImage/Flatpak signing is chosen.
 - [ ] Bundled-FFmpeg proof on clean machines with no system
   FFmpeg, per desktop OS: install → launch GUI → import →
   preview → export (CI proves in-bundle binaries only).
-- [ ] iOS release job stages the iOS FFmpeg XCFrameworks like
-  `ios-ffmpeg.yml` does (today it builds the IPA without that
-  staging step — observed in N5a, still open).
-- [ ] macOS pinned dependency bundle completed
-  (libopenh264/kvazaar/libvpx/SVT-AV1/Opus/MP3/libass) or the
-  reduced macOS format set explicitly accepted for release.
+- [x] iOS release job stages the iOS FFmpeg XCFrameworks like
+  `ios-ffmpeg.yml` does (packaging slice: fetch-verify,
+  device+simulator LGPL build, `stage-ios.sh`, IPA built with
+  `TONGCUT_REQUIRE_BUNDLED_FFMPEG=1`, frameworks + licence
+  verified inside the IPA; validator gates it statically). The
+  workflow is still dispatch-only and has NOT RUN as a signed
+  release build — that run, with owner secrets, is the signing
+  gate below.
+- [x] macOS pinned dependency bundle completed
+  (libopenh264/kvazaar/libvpx/SVT-AV1/Opus/MP3/libass/dav1d/
+  webp built from `DEPS_PIN.txt` by `build-deps-macos.sh`,
+  host arch; `flutter-ci.yml` + release macOS job verify
+  `libopenh264` and `h264_videotoolbox` in-bundle encodes).
+  Universal arm64+x86_64 bundle remains open (cross build +
+  lipo not built); the reduced native+VideoToolbox-only build
+  is CI proof only and must not ship.
 - [ ] Shipping FFmpeg/deps source-built at the `DEPS_PIN.txt`
   pins (17 deps, version + URL + SHA-256, zero TODO) on every
   platform (Linux deps still come from CI distro packages),
