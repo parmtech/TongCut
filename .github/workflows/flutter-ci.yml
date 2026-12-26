@@ -46,10 +46,10 @@ jobs:
         env:
           TONGCUT_E2E_REQUIRE: '1'
         run: |
-          # --concurrency=2: default parallelism OOM-kills the
+          # --concurrency=1: default parallelism OOM-kills the
           # runner (exit 143) as the suite grows; seen on main
           # b87fcecf analyze-test and this branch alike.
-          flutter test --concurrency=2 2>&1 | tee /tmp/flutter-test.log
+          flutter test --concurrency=1 2>&1 | tee /tmp/flutter-test.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E -A2 '\[E\]|Expected:|Actual:' /tmp/flutter-test.log | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
   # Desktop builds bundle the pinned LGPL FFmpeg (N2): build it
   # from the pinned source, stage it into the app bundle layout,
