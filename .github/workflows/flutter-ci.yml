@@ -65,6 +65,10 @@ jobs:
           # peak memory is one file's, never the suite's.
           for file in test/*_test.dart; do
             echo "== $file"
+            # Notice annotation per file: if the runner OOM-kills
+            # (exit 143) the last notice names the file that died,
+            # which the job log alone cannot show after the kill.
+            echo "::notice::TESTFILE $file"
             flutter test --concurrency=1 "$file" 2>&1 | tee "/tmp/flutter-test.log"
             test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$file $(grep -E -A2 '\[E\]|Expected:|Actual:' /tmp/flutter-test.log | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           done
