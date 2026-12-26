@@ -117,27 +117,16 @@ Future<void> _makeClip(
   required int height,
   int seconds = 2,
 }) async {
-  final ffmpeg = Platform.environment['TONGCUT_FFMPEG'] ?? 'ffmpeg';
-  final result = await Process.run(ffmpeg, [
-    '-y',
-    '-f',
-    'lavfi',
-    '-i',
-    'testsrc2=size=${width}x$height:rate=24:duration=$seconds',
-    '-f',
-    'lavfi',
-    '-i',
-    'sine=frequency=440:duration=$seconds',
-    '-c:v',
-    'mpeg4',
-    '-q:v',
-    '5',
-    '-c:a',
-    'aac',
-    '-shortest',
+  // Via the gateway so the encoder is the bundled LGPL pick
+  // (libopenh264 in CI's pinned build; mpeg4 is not compiled in
+  // there and raw Process ffmpeg failed exit 8 on the PR head).
+  await ProcessMediaGateway().generateSampleClip(
     path,
-  ]);
-  expect(result.exitCode, 0, reason: '${result.stderr}');
+    duration: Duration(seconds: seconds),
+    width: width,
+    height: height,
+    fps: 24,
+  );
 }
 
 void main() {
