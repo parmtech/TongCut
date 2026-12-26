@@ -6,6 +6,7 @@ import 'package:tongcut_l10n/tongcut_l10n.dart';
 
 import '../design/tokens.dart';
 import '../home/drafts_directory.dart';
+import '../settings/app_settings.dart';
 
 /// EN / PA (Gurmukhi) / HI (Devanagari) UI language wiring (N4c).
 ///
@@ -83,15 +84,10 @@ class AppLocaleController extends ChangeNotifier {
     final file = settingsFile;
     if (file == null) return;
     try {
-      file.parent.createSync(recursive: true);
-      // Write-then-rename so a crash mid-write cannot leave a torn
-      // settings file that resets the language on next launch.
-      final temp = File('${file.path}.tmp');
-      temp.writeAsStringSync(
-        jsonEncode({'languageTag': _locale.languageTag}),
-        flush: true,
-      );
-      temp.renameSync(file.path);
+      // Merge into the shared settings file (export defaults,
+      // proxy, autosave live there too) atomically, so switching
+      // language never erases the other settings.
+      mergeSettingsJson(file, {'languageTag': _locale.languageTag});
       _persistenceError = null;
     } on Object catch (e) {
       _persistenceError =

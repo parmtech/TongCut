@@ -9,8 +9,10 @@ import '../home/draft_store.dart';
 import '../home/drafts_directory.dart';
 import '../home/template_catalog.dart';
 import '../l10n/app_locale.dart';
+import '../settings/app_settings.dart';
 import 'editor_screen.dart';
 import 'photo_screen.dart';
+import 'settings_screen.dart';
 import 'templates_screen.dart';
 
 /// Home screen (L2): real draft persistence, templates, photo entry.
@@ -20,8 +22,8 @@ import 'templates_screen.dart';
 /// crash-recovery offers on launch). Templates come from the K4 own
 /// starter pack; using one instantiates and saves a draft, then opens
 /// it. Photo entry opens the photo-mode screen wired to the
-/// tongcut_beauty model. Settings opens the EN/PA/HI language
-/// switcher (N4c, tongcut_l10n catalog + bundled script fonts).
+/// tongcut_beauty model. Settings opens the real Settings screen
+/// (language, export defaults, proxy, autosave, storage, about).
 ///
 /// Drafts root (M2): on Android/iOS this is the app-support drafts
 /// directory resolved through the platform channel
@@ -49,6 +51,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   DraftStore? _storeOrNull;
+  AppSettingsController? _sessionSettings;
   DraftListing? _listing;
   String? _notice;
   String? _storeError;
@@ -110,13 +113,17 @@ class _HomeScreenState extends State<HomeScreen> {
   /// through its existing constructor parameter.
   Future<void> _openProject(core.Project project) async {
     final controller = EditorController(project: project, clock: widget.clock);
-    final autosaver = DraftAutosaver(_store);
+    final settings = context.appSettings;
+    controller.proxyEditingEnabled = settings.proxyEditing;
+    // Autosave setting gates the debounced snapshots; the explicit
+    // save on return below happens either way.
+    final autosaver = settings.autosave ? DraftAutosaver(_store) : null;
     var revision = 0;
     var lastProject = controller.project;
     void onChanged() {
       if (controller.project != lastProject) {
         lastProject = controller.project;
-        autosaver.onChanged(controller.project, ++revision);
+        autosaver?.onChanged(controller.project, ++revision);
       }
     }
 
@@ -127,7 +134,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     controller.removeListener(onChanged);
-    autosaver.dispose();
+    autosaver?.dispose();
     try {
       _store.saveProject(controller.project.touched(_now()));
       _store.discardAutosave(controller.project.id);
@@ -346,7 +353,18 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () {
               final localeController =
                   TongCutLocaleScope.maybeOf(context) ?? AppLocaleController();
-              showLanguageSettingsSheet(context, localeController);
+              final settingsController =
+                  TongCutSettingsScope.maybeOf(context) ??
+                  (_sessionSettings ??= AppSettingsController());
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SettingsScreen(
+                    localeController: localeController,
+                    settingsController: settingsController,
+                    draftsRoot: _storeOrNull?.root,
+                  ),
+                ),
+              );
             },
           ),
         ],
