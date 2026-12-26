@@ -1,8 +1,13 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_core/tongcut_core.dart' as core;
+import 'package:tongcut_l10n/tongcut_l10n.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
+import 'package:tongcut_text/tongcut_text.dart' as text;
 
 import '../design/tokens.dart';
+import '../l10n/app_locale.dart';
 import '../timeline/timeline_widget.dart' show formatTimelineTime;
 import 'editor_controller.dart';
 
@@ -853,6 +858,10 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
 }
 
 // --- Captions ---------------------------------------------------------
+//
+// N4c: manual captions + SRT import/export + own style presets
+// (tongcut_text). Auto captions are AI and skipped; the
+// AiProvider.transcribe hook stays untouched.
 
 class _CaptionsSheet extends StatefulWidget {
   const _CaptionsSheet({required this.controller});
@@ -867,7 +876,11 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
   EditorController get controller => widget.controller;
 
   late final TextEditingController _field;
+  late final TextEditingController _srtPath;
+  late final TextEditingController _srtPaste;
+  late final TextEditingController _srtExportPath;
   int _seconds = 3;
+  String? _srtPreview;
 
   core.Clip? get _editing {
     final clip = controller.selectedClip;
@@ -881,26 +894,35 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
   void initState() {
     super.initState();
     _field = TextEditingController(text: _editing?.text ?? '');
+    _srtPath = TextEditingController();
+    _srtPaste = TextEditingController();
+    final home = Platform.environment['HOME'] ?? Directory.systemTemp.path;
+    _srtExportPath = TextEditingController(text: '$home/tongcut-captions.srt');
   }
 
   @override
   void dispose() {
     _field.dispose();
+    _srtPath.dispose();
+    _srtPaste.dispose();
+    _srtExportPath.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final editing = _editing;
+    final preset = controller.captionStylePreset;
+    final captionCount = controller.clipsOfType(core.TrackType.caption).length;
     return _SheetScaffold(
       sheetKey: const Key('captions-sheet'),
-      title: 'Captions',
+      title: context.tr(L10nKey.captions),
       children: [
         const _Note(
           'Manual captions only — auto captions are AI and skipped '
           'in this build. Captions show over the preview and are '
-          'burned into export (boxed text at the bottom, bundled '
-          'font pack, script detected automatically).',
+          'burned into export with the bundled font pack (script '
+          'detected automatically, Gurmukhi/Devanagari included).',
         ),
         TextField(
           key: const Key('caption-field'),
@@ -944,8 +966,200 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
             );
             if (added != null) Navigator.of(context).pop();
           },
-          child: const Text('Add caption at playhead'),
+          child: Text(context.tr(L10nKey.addCaptions)),
         ),
+        const Divider(),
+        Text(context.tr(L10nKey.textStyle), style: TcType.title),
+        const _Note(
+          'Own caption styles. Applying one restyles every caption '
+          'clip (undoable) and is used for captions you add or '
+          'import next; preview and export render the same style.',
+        ),
+        Wrap(
+          spacing: TcSpacing.xs,
+          runSpacing: TcSpacing.xs,
+          children: [
+            for (final candidate in text.captionStylePresets)
+              ChoiceChip(
+                key: Key('caption-style-${candidate.id}'),
+                avatar: CircleAvatar(
+                  radius: 8,
+                  backgroundColor: Color(candidate.style.color.argb),
+                ),
+                label: Text(candidate.name),
+                selected: candidate.id == preset.id,
+                onSelected: (_) =>
+                    controller.applyCaptionStylePreset(candidate),
+              ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.xs),
+        Text(
+          preset.description,
+          key: const Key('caption-style-description'),
+          style: TcType.caption,
+        ),
+        // Live sample in the preset's own colours/font, including a
+        // Gurmukhi line so the bundled script font is visible.
+        const SizedBox(height: TcSpacing.sm),
+        Container(
+          key: const Key('caption-style-sample'),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          color: preset.style.backgroundColor == null
+              ? TcColors.carbon900
+              : Color(preset.style.backgroundColor!.argb),
+          child: Text(
+            'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ · Caption sample',
+            textAlign: switch (preset.style.alignment) {
+              text.TextAlignment.center ||
+              text.TextAlignment.justify => TextAlign.center,
+              text.TextAlignment.right => TextAlign.right,
+              text.TextAlignment.left => TextAlign.left,
+            },
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: preset.style.font.weight >= 600
+                  ? FontWeight.w700
+                  : FontWeight.w400,
+              color: Color(preset.style.color.argb),
+              fontFamily: fontFamilyForLocale(TongLocale.pa),
+              fontFamilyFallback: fontFallbackForLocale(TongLocale.pa),
+              shadows: [
+                if ((preset.style.stroke?.widthPx ?? 0) > 0)
+                  for (final offset in const [
+                    Offset(1.5, 0),
+                    Offset(-1.5, 0),
+                    Offset(0, 1.5),
+                    Offset(0, -1.5),
+                  ])
+                    Shadow(
+                      offset: offset,
+                      color: Color(preset.style.stroke!.color.argb),
+                    ),
+                if (preset.style.shadow != null)
+                  Shadow(
+                    offset: Offset(
+                      preset.style.shadow!.offsetXPx,
+                      preset.style.shadow!.offsetYPx,
+                    ),
+                    color: Color(preset.style.shadow!.color.argb),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const Divider(),
+        const Text('SRT import', style: TcType.title),
+        const _Note(
+          'Import an .srt file as caption clips at their authored '
+          'times. Malformed or overlapping cues are rejected with '
+          'the line named — nothing is imported on failure.',
+        ),
+        TextField(
+          key: const Key('srt-import-path'),
+          controller: _srtPath,
+          decoration: const InputDecoration(
+            labelText: 'SRT file path (.srt)',
+            hintText: '/home/you/captions.srt',
+          ),
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        Wrap(
+          spacing: TcSpacing.sm,
+          children: [
+            FilledButton(
+              key: const Key('srt-import-file'),
+              onPressed: () async {
+                final navigator = Navigator.of(context);
+                final imported = await controller.importSrtFile(_srtPath.text);
+                if (imported > 0 && mounted) navigator.pop();
+              },
+              child: const Text('Import SRT file'),
+            ),
+            OutlinedButton(
+              key: const Key('srt-import-pick'),
+              onPressed: controller.canPickMedia
+                  ? () async {
+                      final navigator = Navigator.of(context);
+                      final imported = await controller.importSrtFromPicker();
+                      if (imported > 0 && mounted) navigator.pop();
+                    }
+                  : null,
+              child: const Text('Pick .srt file'),
+            ),
+          ],
+        ),
+        if (!controller.canPickMedia)
+          const _Note(
+            'System file picker is not available on this platform; '
+            'enter a path or paste SRT text below.',
+          ),
+        TextField(
+          key: const Key('srt-paste-field'),
+          controller: _srtPaste,
+          maxLines: 5,
+          decoration: const InputDecoration(
+            labelText: 'Paste SRT text',
+            hintText: '1\n00:00:00,000 --> 00:00:02,000\nHello',
+          ),
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        FilledButton(
+          key: const Key('srt-import-paste'),
+          onPressed: () {
+            final imported = controller.importSrt(_srtPaste.text);
+            if (imported > 0) Navigator.of(context).pop();
+          },
+          child: const Text('Import pasted SRT'),
+        ),
+        const Divider(),
+        const Text('SRT export', style: TcType.title),
+        _Note(
+          captionCount == 0
+              ? 'No caption clips yet — add or import captions first.'
+              : '$captionCount caption cue(s) will be written as '
+                    'canonical SRT (times + text; style stays in the '
+                    'project for preview/export).',
+        ),
+        TextField(
+          key: const Key('srt-export-path'),
+          controller: _srtExportPath,
+          decoration: const InputDecoration(labelText: 'Export SRT to (.srt)'),
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        Wrap(
+          spacing: TcSpacing.sm,
+          children: [
+            FilledButton(
+              key: const Key('srt-export-file'),
+              onPressed: captionCount == 0
+                  ? null
+                  : () async {
+                      final navigator = Navigator.of(context);
+                      final ok = await controller.exportSrtFile(
+                        _srtExportPath.text,
+                      );
+                      if (ok && mounted) navigator.pop();
+                    },
+              child: const Text('Export SRT file'),
+            ),
+            OutlinedButton(
+              key: const Key('srt-export-preview'),
+              onPressed: captionCount == 0
+                  ? null
+                  : () => setState(() => _srtPreview = controller.exportSrt()),
+              child: const Text('Preview SRT'),
+            ),
+          ],
+        ),
+        if (_srtPreview != null) ...[
+          const SizedBox(height: TcSpacing.sm),
+          SelectableText(
+            _srtPreview!,
+            key: const Key('srt-export-preview-text'),
+            style: TcType.caption,
+          ),
+        ],
         const Divider(),
         const Text('Caption clips', style: TcType.title),
         _ClipList(

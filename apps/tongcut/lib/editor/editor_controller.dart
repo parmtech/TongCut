@@ -9,8 +9,10 @@ import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
 import 'package:tongcut_render/tongcut_render.dart';
+import 'package:tongcut_text/tongcut_text.dart' as text;
 
 import 'android_media.dart';
+import 'caption_io.dart';
 import 'colour_grade.dart';
 import 'ios_media.dart';
 import 'native_media_bridge.dart';
@@ -105,6 +107,10 @@ class EditorController extends ChangeNotifier {
   int _previewAudioEditTicks = 0;
   String? _previewAudioFile;
   bool _busy = false;
+
+  // N4c: caption style preset applied to new manual/imported
+  // captions; applying a preset also restyles existing clips.
+  String _captionStylePresetId = defaultCaptionStylePresetId;
   String _status = 'Import media or add a sample clip to start editing.';
   List<String> _warnings = const [];
 
@@ -876,18 +882,205 @@ class EditorController extends ChangeNotifier {
       label: trimmed.split('\n').first,
       text: trimmed,
       duration: duration,
-      properties: const {
-        'fontSizeFraction': 0.045,
-        'textX': 0.05,
-        'textY': 0.85,
-        'textColorArgb': 0xFFFFFFFF,
-        'fontBold': true,
-        'textBox': true,
-      },
+      properties: captionStyleProperties(captionStylePreset),
       status:
           'Caption added at the playhead (manual caption; '
           'auto captions are AI and skipped in this build).',
     );
+  }
+
+  // --- N4c captions: SRT import/export + style presets ---------------
+  //
+  // Manual captions only. Auto captions are AI and skipped; the
+  // AiProvider.transcribe hook (tongcut_core) stays untouched.
+
+  /// Style preset new manual/imported captions are created with.
+  /// When existing caption clips already carry a preset, that is
+  /// what the sheet shows as current.
+  text.CaptionStylePreset get captionStylePreset {
+    for (final clip in clipsOfType(core.TrackType.caption)) {
+      final preset = captionPresetOf(clip);
+      if (preset != null) return preset;
+    }
+    return text.captionPresetById(_captionStylePresetId) ??
+        text.captionStylePresets.first;
+  }
+
+  /// Applies [preset] to every existing caption clip (one undoable
+  /// command) and makes it the style for new captions. Preview
+  /// overlay and export drawtext read the same stored properties.
+  void applyCaptionStylePreset(text.CaptionStylePreset preset) {
+    _captionStylePresetId = preset.id;
+    final clips = clipsOfType(core.TrackType.caption);
+    if (clips.isEmpty) {
+      _setStatus(
+        'Caption style "${preset.name}" will apply to captions '
+        'you add or import.',
+      );
+      notifyListeners();
+      return;
+    }
+    final properties = captionStyleProperties(preset);
+    _session.execute(
+      core.TransformProjectCommand('Apply caption style', (p) {
+        final tl = core.Timeline(
+          tracks: [
+            for (final track in p.timeline.tracks)
+              if (track.type == core.TrackType.caption)
+                track.copyWith(
+                  clips: [
+                    for (final clip in track.clips)
+                      clip.copyWith(
+                        properties: {...clip.properties, ...properties},
+                      ),
+                  ],
+                )
+              else
+                track,
+          ],
+          transitions: p.timeline.transitions,
+          markers: p.timeline.markers,
+        );
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _setStatus(
+      'Caption style "${preset.name}" applied to '
+      '${clips.length} caption clip(s) (undoable; preview and '
+      'export use the same style).',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Imports SRT [source] as caption clips at their authored times,
+  /// styled with the current preset. One undoable command; a parse
+  /// error, overlapping cues, or a clash with existing caption
+  /// clips imports nothing and [status] says why (fail closed).
+  /// Returns how many cues were imported.
+  int importSrt(String source) {
+    final result = captionClipsFromSrt(
+      source,
+      preset: captionStylePreset,
+      idFor: (_) => _toolClipId('caption'),
+    );
+    if (!result.isOk) {
+      _setStatus(result.error!);
+      notifyListeners();
+      return 0;
+    }
+    final existing = clipsOfType(core.TrackType.caption);
+    for (final clip in result.clips) {
+      for (final other in existing) {
+        if (clip.start < other.end && other.start < clip.end) {
+          _setStatus(
+            'SRT import rejected: cue at '
+            '${text.formatSrtTimestamp(clip.start)} overlaps the '
+            'existing caption "${other.label}". Delete or move it '
+            'first; nothing was imported.',
+          );
+          notifyListeners();
+          return 0;
+        }
+      }
+    }
+    _session.execute(
+      core.TransformProjectCommand('Import SRT captions', (p) {
+        var tl = p.timeline;
+        var track = tl.tracks
+            .where((t) => t.type == core.TrackType.caption)
+            .firstOrNull;
+        if (track == null) {
+          var trackId = 'track-caption';
+          var suffix = 2;
+          while (tl.tracks.any((t) => t.id == trackId)) {
+            trackId = 'track-caption-${suffix++}';
+          }
+          track = core.Track(
+            id: trackId,
+            type: core.TrackType.caption,
+            name: 'Captions',
+          );
+          tl = tl.addTrack(track);
+        }
+        for (final clip in result.clips) {
+          tl = tl.addClip(track.id, clip);
+        }
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _selectedClipId = result.clips.first.id;
+    _setStatus(
+      'Imported ${result.clips.length} caption cue(s) from SRT '
+      '(manual captions, style "${captionStylePreset.name}"; '
+      'undoable).',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return result.clips.length;
+  }
+
+  /// Imports the `.srt` file at [path]. Unreadable files import
+  /// nothing and [status] names the failure.
+  Future<int> importSrtFile(String path) async {
+    final String source;
+    try {
+      source = await readSrtFile(path);
+    } on Object catch (e) {
+      _setStatus('SRT import failed: $e. Nothing was imported.');
+      notifyListeners();
+      return 0;
+    }
+    return importSrt(source);
+  }
+
+  /// Picks an `.srt` file with the system picker (mobile) and
+  /// imports it. False/0 when no picker exists on this platform —
+  /// the sheet's path field and paste box cover desktop.
+  Future<int> importSrtFromPicker() async {
+    final bridge = nativeBridge;
+    if (bridge == null) {
+      _setStatus(
+        'File picker is not available here; enter an .srt path '
+        'or paste SRT text.',
+      );
+      notifyListeners();
+      return 0;
+    }
+    final paths = await bridge.pickMedia(gallery: false);
+    if (paths.isEmpty) return 0;
+    return importSrtFile(paths.first);
+  }
+
+  /// Canonical SRT for the current caption track ('' when empty).
+  String exportSrt() {
+    final clips = clipsOfType(core.TrackType.caption);
+    return clips.isEmpty ? '' : srtFromCaptionClips(clips);
+  }
+
+  /// Writes the caption track to the `.srt` file at [path].
+  /// Returns false (and says why in [status]) when there are no
+  /// captions or the write fails; no partial file is promoted.
+  Future<bool> exportSrtFile(String path) async {
+    final srt = exportSrt();
+    if (srt.isEmpty) {
+      _setStatus('No caption clips to export as SRT yet.');
+      notifyListeners();
+      return false;
+    }
+    try {
+      final file = await writeSrtFile(path, srt);
+      _setStatus(
+        'Exported ${clipsOfType(core.TrackType.caption).length} '
+        'caption cue(s) to ${file.path}.',
+      );
+      notifyListeners();
+      return true;
+    } on Object catch (e) {
+      _setStatus('SRT export failed: $e');
+      notifyListeners();
+      return false;
+    }
   }
 
   /// Adds an own sticker (word/symbol from the built-in catalogue,

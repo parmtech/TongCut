@@ -49,6 +49,12 @@ dependencies:
     path: ../../packages/tongcut_assets
   tongcut_colour:
     path: ../../packages/tongcut_colour
+  # N4c: caption SRT/styles model + EN/PA/HI string catalog, wired
+  # into the app (were model-only with zero app imports).
+  tongcut_text:
+    path: ../../packages/tongcut_text
+  tongcut_l10n:
+    path: ../../packages/tongcut_l10n
 
 dev_dependencies:
   flutter_test:
