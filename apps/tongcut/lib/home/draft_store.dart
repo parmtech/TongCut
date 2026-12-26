@@ -22,12 +22,15 @@ import 'package:tongcut_core/tongcut_core.dart' as core;
 /// keeps home-screen state deterministic (and widget-testable).
 /// Corrupt files are reported, never silently dropped or half-loaded.
 ///
-/// Root resolution ([DraftStore.defaultRoot]): `$TONGCUT_DRAFTS_DIR`
-/// if set, else `$HOME/.tongcut/drafts`, else
-/// `<systemTemp>/tongcut/drafts`. NOTE (honest limit): on Android/iOS
-/// the app-support directory needs a platform channel / path plugin
-/// that is not wired yet, so mobile falls back to the temp path until
-/// that lands — desktop paths are real and persistent.
+/// Root resolution: `$TONGCUT_DRAFTS_DIR` if set (explicit override,
+/// any platform). On Android/iOS the root is the app-support
+/// drafts directory reported by the platform channel (M2,
+/// `resolveDraftsDirectory` in drafts_directory.dart) — there is
+/// **no temp fallback on mobile**: [DraftStore.defaultRoot] throws
+/// there instead of silently putting drafts somewhere the OS may
+/// purge. On desktop [DraftStore.defaultRoot] is
+/// `$HOME/.tongcut/drafts`, else `<systemTemp>/tongcut/drafts`
+/// (desktop temp is only reached when no home directory exists).
 class DraftStore {
   DraftStore(
     this.root, {
@@ -47,18 +50,44 @@ class DraftStore {
   core.AutosavePolicy get _autosavePolicy =>
       core.AutosavePolicy(format: format);
 
-  /// Default drafts directory for this platform (see class doc).
-  static Directory defaultRoot() {
-    final env = Platform.environment;
-    final override = env['TONGCUT_DRAFTS_DIR'];
+  /// Synchronous default drafts directory (desktop + explicit
+  /// override only; see class doc). On Android/iOS without an
+  /// override this throws [StateError]: the mobile root is async
+  /// (platform channel) and must come from
+  /// `resolveDraftsDirectory` — never from a temp fallback.
+  static Directory defaultRoot() => rootFor(
+    environment: Platform.environment,
+    isMobile: Platform.isAndroid || Platform.isIOS,
+    systemTempPath: Directory.systemTemp.path,
+  );
+
+  /// Pure root rules behind [defaultRoot], injectable for tests.
+  ///
+  /// [isMobile] true + no `$TONGCUT_DRAFTS_DIR` override throws:
+  /// mobile drafts belong in app-support, resolved asynchronously
+  /// through the platform channel. The temp path is a desktop-only
+  /// last resort when there is no home directory.
+  static Directory rootFor({
+    required Map<String, String> environment,
+    required bool isMobile,
+    required String systemTempPath,
+  }) {
+    final override = environment['TONGCUT_DRAFTS_DIR'];
     if (override != null && override.trim().isNotEmpty) {
       return Directory(override.trim());
     }
-    final home = env['HOME'];
+    if (isMobile) {
+      throw StateError(
+        'Mobile drafts directory must be resolved through the '
+        'platform channel (app-support); there is no temp fallback '
+        'on Android/iOS. Use resolveDraftsDirectory().',
+      );
+    }
+    final home = environment['HOME'];
     if (home != null && home.trim().isNotEmpty) {
       return Directory('$home/.tongcut/drafts');
     }
-    return Directory('${Directory.systemTemp.path}/tongcut/drafts');
+    return Directory('$systemTempPath/tongcut/drafts');
   }
 
   static String _safeId(String id) {

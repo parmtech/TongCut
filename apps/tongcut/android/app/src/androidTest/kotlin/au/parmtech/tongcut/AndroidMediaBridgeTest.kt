@@ -19,6 +19,9 @@ import java.io.File
  *     h264_mediacodec, ffprobe of the result).
  *  2. A finished export publishes to Movies/TongCut in the gallery
  *     and can be copied back through the import path byte-for-byte.
+ *  3. M2: drafts live in app-support (`filesDir/drafts`, never
+ *     cache/temp) and a finished photo publishes to
+ *     Pictures/TongCut, copyable back byte-for-byte.
  *
  * Emulator evidence is NOT real-device evidence; docs/DEVICE_MATRIX.md
  * keeps the device rows NOT RUN until a physical device run exists.
@@ -142,6 +145,76 @@ class AndroidMediaBridgeTest {
                     Uri.parse(published), null, null,
                 )
             }
+            source.delete()
+        }
+    }
+
+    @Test
+    fun draftsDirIsAppSupportNotCacheOrTemp() {
+        val paths = bridge.nativePaths()
+        val filesDir = paths["filesDir"] as String
+        val cacheDir = paths["cacheDir"] as String
+        assertEquals(filesDir, paths["appSupportDir"] as String)
+        val drafts = paths["draftsDir"] as String
+        assertEquals("$filesDir/drafts", drafts)
+        assertTrue(drafts, !drafts.startsWith(cacheDir))
+        assertTrue(bridge.draftsDir.isDirectory)
+        // A draft written there reads back (persistence smoke).
+        val draft = File(bridge.draftsDir, "instrumented-draft.tongcut")
+        draft.writeText("{\"kind\":\"m2-instrumented\"}")
+        assertEquals(
+            "{\"kind\":\"m2-instrumented\"}", draft.readText(),
+        )
+        draft.delete()
+    }
+
+    @Test
+    fun publishPhotoToGalleryAndCopyBack() {
+        // 1x1 transparent PNG; MediaStore round-trip byte-for-byte.
+        val payload = android.util.Base64.decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8" +
+                "Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+            android.util.Base64.DEFAULT,
+        )
+        val source = File(bridge.exportsDir, "instrumented-photo.png")
+        source.writeBytes(payload)
+        val displayName =
+            "tongcut-instrumented-${System.currentTimeMillis()}.png"
+        val published = bridge.publishPhoto(source.absolutePath, displayName)
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                assertTrue(published, published.startsWith("content://"))
+                val copied = bridge.copyUriToImports(Uri.parse(published))
+                assertTrue(copied.isFile)
+                assertTrue(payload.contentEquals(copied.readBytes()))
+                copied.delete()
+            } else {
+                val file = File(published)
+                assertTrue(file.isFile)
+                assertTrue(file.absolutePath.contains("Pictures"))
+                assertTrue(payload.contentEquals(file.readBytes()))
+                file.delete()
+            }
+        } finally {
+            if (Build.VERSION.SDK_INT >= 29) {
+                context.contentResolver.delete(
+                    Uri.parse(published), null, null,
+                )
+            }
+            source.delete()
+        }
+    }
+
+    @Test
+    fun publishPhotoRefusesNonImage() {
+        val source = File(bridge.exportsDir, "not-a-photo.mp4")
+        source.writeBytes(ByteArray(16) { 1 })
+        try {
+            bridge.publishPhoto(source.absolutePath, "not-a-photo.mp4")
+            org.junit.Assert.fail("publishPhoto accepted an mp4")
+        } catch (expected: java.io.IOException) {
+            // Honest refusal, nothing published.
+        } finally {
             source.delete()
         }
     }

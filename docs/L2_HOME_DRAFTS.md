@@ -49,15 +49,17 @@ parameter, and autosave listens to that controller from home.
 
 ## Honest limits
 
-- Mobile drafts root: Android/iOS app-support directory needs a
-  platform channel / path plugin that is not wired yet, so mobile
-  falls back to the temp path. Desktop (`$HOME/.tongcut/drafts`)
-  is real and persistent. **Device persistence NOT RUN.**
+- Mobile drafts root: at L2 Android/iOS fell back to the temp
+  path; **superseded by M2** (app-support drafts via the platform
+  channel, no temp fallback — docs/M2_MOBILE_DRAFTS_PHOTO_EXPORT.md).
+  Desktop (`$HOME/.tongcut/drafts`) is real and persistent.
+  **Device persistence NOT RUN.**
 - Photo preview colour is an approximation of the filter preset
   (saturation matrix + channel shifts; gamma/hue not modelled).
   Beauty strengths are recorded, not rendered (no landmark model
   chosen). Sticker artwork is not drawn (own-pack ids recorded).
-  Photo export/render is not wired.
+  Photo export/render was not wired at L2; **wired in M2** (PNG
+  render + gallery publish, beauty/sticker warnings).
 - Template placeholder slots carry no media; filling a slot with
   imported media in the editor is existing editor import, not a
   slot-targeted flow yet.

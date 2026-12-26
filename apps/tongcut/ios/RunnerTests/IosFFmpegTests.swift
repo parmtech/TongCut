@@ -217,6 +217,86 @@ final class IosFFmpegTests: XCTestCase {
     XCTAssertFalse(identifier.isEmpty)
   }
 
+  /// M2: drafts live in Application Support, never Documents,
+  /// Caches or tmp; the directory is created by the bridge.
+  func testDraftsDirIsApplicationSupport() throws {
+    let bridge = IosMediaBridge(messenger: DummyMessenger())
+    let support = bridge.appSupportDir()
+    let drafts = bridge.draftsDir()
+    XCTAssertTrue(
+      support.path.contains("Application Support"), support.path
+    )
+    XCTAssertEqual(drafts.deletingLastPathComponent().path, support.path)
+    XCTAssertEqual(drafts.lastPathComponent, "drafts")
+    XCTAssertFalse(drafts.path.contains("Documents"), drafts.path)
+    XCTAssertFalse(drafts.path.contains("Caches"), drafts.path)
+    XCTAssertFalse(drafts.path.hasPrefix("/tmp"), drafts.path)
+    var isDirectory: ObjCBool = false
+    XCTAssertTrue(
+      FileManager.default.fileExists(
+        atPath: drafts.path, isDirectory: &isDirectory
+      ) && isDirectory.boolValue
+    )
+    // A draft written there reads back (persistence smoke), then
+    // is removed so the simulator stays clean.
+    let draft = drafts.appendingPathComponent("m2-xctest-draft.tongcut")
+    try Data("{\"kind\":\"m2-xctest\"}".utf8).write(to: draft)
+    defer { try? FileManager.default.removeItem(at: draft) }
+    XCTAssertEqual(
+      try String(contentsOf: draft, encoding: .utf8),
+      "{\"kind\":\"m2-xctest\"}"
+    )
+  }
+
+  func testIsImagePath() {
+    XCTAssertTrue(IosMediaBridge.isImagePath("/exports/photo.png"))
+    XCTAssertTrue(IosMediaBridge.isImagePath("/exports/IMG_1.JPG"))
+    XCTAssertTrue(IosMediaBridge.isImagePath("photo.heic"))
+    XCTAssertFalse(IosMediaBridge.isImagePath("/exports/clip.mp4"))
+    XCTAssertFalse(IosMediaBridge.isImagePath("/exports/photo"))
+    XCTAssertFalse(IosMediaBridge.isImagePath("/exports/photo.bin"))
+  }
+
+  /// M2: a finished PNG saves to Photos as an image asset through
+  /// the bridge's own code path (simulator; CI pre-grants
+  /// photos-add). Real iPhone is NOT RUN.
+  func testSavePhotoToPhotos() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    // 1x1 transparent PNG.
+    let png = try XCTUnwrap(
+      Data(
+        base64Encoded:
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
+          + "Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+      )
+    )
+    let photo = dir.appendingPathComponent("tongcut-m2-xctest.png")
+    try png.write(to: photo)
+    let bridge = IosMediaBridge(messenger: DummyMessenger())
+    let expectation = expectation(description: "photos image save")
+    var outcome: Result<String, Error>?
+    bridge.savePhotoToPhotos(path: photo.path) { result in
+      outcome = result
+      expectation.fulfill()
+    }
+    wait(for: [expectation], timeout: 60)
+    let identifier = try XCTUnwrap(outcome).get()
+    XCTAssertFalse(identifier.isEmpty)
+  }
+
+  func testSavePhotoRefusesNonImage() throws {
+    let bridge = IosMediaBridge(messenger: DummyMessenger())
+    let expectation = expectation(description: "photos refusal")
+    var outcome: Result<String, Error>?
+    bridge.savePhotoToPhotos(path: "/exports/clip.mp4") { result in
+      outcome = result
+      expectation.fulfill()
+    }
+    wait(for: [expectation], timeout: 10)
+    XCTAssertThrowsError(try XCTUnwrap(outcome).get())
+  }
+
   func testImportDestinationNaming() throws {
     let dir = FileManager.default.temporaryDirectory
       .appendingPathComponent("tongcut-k1-names-\(UUID().uuidString)")

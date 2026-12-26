@@ -26,6 +26,10 @@ import java.util.concurrent.Executors
  *    permission is requested on any API level.
  *  - publishExport {path, displayName}: copy a finished export to
  *    Movies/TongCut in the gallery (MediaStore, API 29+).
+ *  - publishPhoto {path, displayName} (M2): copy a finished photo
+ *    export to Pictures/TongCut (MediaStore Images, API 29+).
+ *  - nativePaths also reports appSupportDir/draftsDir (M2):
+ *    persistent internal storage, never temp.
  */
 class MainActivity : FlutterActivity() {
 
@@ -118,11 +122,16 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
-                "publishExport" -> {
+                "publishExport", "publishPhoto" -> {
+                    val photo = call.method == "publishPhoto"
                     val path = call.argument<String>("path")
                     val displayName =
                         call.argument<String>("displayName")
-                            ?: "tongcut-export.mp4"
+                            ?: if (photo) {
+                                "tongcut-photo.png"
+                            } else {
+                                "tongcut-export.mp4"
+                            }
                     if (path.isNullOrEmpty()) {
                         result.error(
                             "publish_failed",
@@ -132,9 +141,11 @@ class MainActivity : FlutterActivity() {
                     } else {
                         ioExecutor.execute {
                             try {
-                                val uri = bridge.publishExport(
-                                    path, displayName,
-                                )
+                                val uri = if (photo) {
+                                    bridge.publishPhoto(path, displayName)
+                                } else {
+                                    bridge.publishExport(path, displayName)
+                                }
                                 runOnUiThread { result.success(uri) }
                             } catch (e: Exception) {
                                 runOnUiThread {

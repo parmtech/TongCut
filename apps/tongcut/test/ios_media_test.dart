@@ -135,6 +135,8 @@ void main() {
     cacheDir: '${dir.path}/Library/Caches',
     importsDir: '${dir.path}/Documents/imports',
     exportsDir: '${dir.path}/Documents/exports',
+    appSupportDir: '${dir.path}/Library/Application Support',
+    draftsDir: '${dir.path}/Library/Application Support/drafts',
     bundledFfmpeg: true,
   );
 
@@ -144,12 +146,28 @@ void main() {
       'cacheDir': '/var/mobile/Library/Caches',
       'importsDir': '/var/mobile/Documents/imports',
       'exportsDir': '/var/mobile/Documents/exports',
+      'appSupportDir': '/var/mobile/Library/Application Support',
+      'draftsDir': '/var/mobile/Library/Application Support/drafts',
       'bundledFfmpeg': true,
     });
     expect(paths.importsDir, endsWith('/imports'));
+    // M2: drafts in Application Support, never Documents/Caches/tmp.
+    expect(paths.draftsDir, contains('Application Support'));
+    expect(paths.draftsDir, isNot(contains('Caches')));
     expect(paths.bundledFfmpeg, isTrue);
     expect(
       () => IosNativePaths.fromMap({'documentsDir': '/x'}),
+      throwsA(isA<MediaGatewayException>()),
+    );
+    // Missing app-support keys fail closed (no derived fallback).
+    expect(
+      () => IosNativePaths.fromMap({
+        'documentsDir': '/var/mobile/Documents',
+        'cacheDir': '/var/mobile/Library/Caches',
+        'importsDir': '/var/mobile/Documents/imports',
+        'exportsDir': '/var/mobile/Documents/exports',
+        'bundledFfmpeg': true,
+      }),
       throwsA(isA<MediaGatewayException>()),
     );
   });
@@ -166,10 +184,13 @@ void main() {
               'cacheDir': '/caches',
               'importsDir': '/docs/imports',
               'exportsDir': '/docs/exports',
+              'appSupportDir': '/library/Application Support',
+              'draftsDir': '/library/Application Support/drafts',
               'bundledFfmpeg': true,
             },
             'pickMedia' => ['/docs/imports/a.mp4'],
             'publishExport' => 'photos-id-7',
+            'publishPhoto' => 'photos-image-id-8',
             'runFfmpeg' => {
               'exitCode': 0,
               'stdout': Uint8List.fromList(utf8.encode('encoders')),
@@ -194,6 +215,18 @@ void main() {
     expect(calls.last.arguments, {
       'path': '/docs/exports/x.mp4',
       'displayName': 'x.mp4',
+    });
+    // M2: app-support drafts + photo publish over the same channel.
+    expect(await bridge.appSupportDir(), '/library/Application Support');
+    expect(await bridge.draftsDir(), '/library/Application Support/drafts');
+    expect(
+      await bridge.publishPhoto('/docs/exports/photo.png', 'photo.png'),
+      'photos-image-id-8',
+    );
+    expect(calls.last.method, 'publishPhoto');
+    expect(calls.last.arguments, {
+      'path': '/docs/exports/photo.png',
+      'displayName': 'photo.png',
     });
     final run = await bridge.runFfmpeg('id-1', ['-encoders']);
     expect(run.exitCode, 0);

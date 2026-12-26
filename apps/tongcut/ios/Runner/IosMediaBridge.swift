@@ -5,9 +5,10 @@ import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// iOS side of the `au.parmtech.tongcut/native_media` channel (K1):
-/// bundled in-process FFmpeg, Photos picker import, Files picker
-/// import, and Photos export save. Dart contract: ios_media.dart.
+/// iOS side of the `au.parmtech.tongcut/native_media` channel (K1,
+/// M2): bundled in-process FFmpeg, Photos picker import, Files
+/// picker import, Photos export save (video + photo), and the
+/// app-support drafts directory. Dart contract: ios_media.dart.
 ///
 /// Import copies picked media into app-private Documents/imports —
 /// FFmpeg always gets a real filesystem path and no Photos read
@@ -77,6 +78,8 @@ final class IosMediaBridge: NSObject {
       pickMedia(gallery: args["gallery"] as? Bool ?? true, result: result)
     case "publishExport":
       publishExport(args: args, result: result)
+    case "publishPhoto":
+      publishPhoto(args: args, result: result)
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -150,6 +153,31 @@ final class IosMediaBridge: NSObject {
     return dir
   }
 
+  /// `Library/Application Support` (M2): persistent, backed up,
+  /// not user-visible, and never purged like Caches/tmp. Created
+  /// on access (iOS does not create it for us).
+  func appSupportDir() -> URL {
+    let dir = FileManager.default.urls(
+      for: .applicationSupportDirectory, in: .userDomainMask
+    )[0]
+    try? FileManager.default.createDirectory(
+      at: dir, withIntermediateDirectories: true
+    )
+    return dir
+  }
+
+  /// Drafts inside app-support (M2). There is deliberately no
+  /// Documents/Caches/tmp fallback: drafts must survive and must
+  /// not be user-visible files.
+  func draftsDir() -> URL {
+    let dir = appSupportDir()
+      .appendingPathComponent("drafts", isDirectory: true)
+    try? FileManager.default.createDirectory(
+      at: dir, withIntermediateDirectories: true
+    )
+    return dir
+  }
+
   private func nativePaths() -> [String: Any] {
     [
       "documentsDir": documentsDir().path,
@@ -158,6 +186,8 @@ final class IosMediaBridge: NSObject {
       )[0].path,
       "importsDir": stagingDir("imports").path,
       "exportsDir": stagingDir("exports").path,
+      "appSupportDir": appSupportDir().path,
+      "draftsDir": draftsDir().path,
       "bundledFfmpeg": TongCutFFmpegRunner.shared.isBundled,
     ]
   }
@@ -308,16 +338,29 @@ final class IosMediaBridge: NSObject {
   private func publishExport(
     args: [String: Any], result: @escaping FlutterResult
   ) {
+    publish(args: args, photo: false, result: result)
+  }
+
+  private func publishPhoto(
+    args: [String: Any], result: @escaping FlutterResult
+  ) {
+    publish(args: args, photo: true, result: result)
+  }
+
+  private func publish(
+    args: [String: Any], photo: Bool, result: @escaping FlutterResult
+  ) {
     guard let path = args["path"] as? String, !path.isEmpty else {
       result(
         FlutterError(
-          code: "bad_args", message: "publishExport needs {path}",
+          code: "bad_args",
+          message: "\(photo ? "publishPhoto" : "publishExport") needs {path}",
           details: nil
         )
       )
       return
     }
-    saveExportToPhotos(path: path) { outcome in
+    let completion: (Result<String, Error>) -> Void = { outcome in
       switch outcome {
       case .success(let identifier):
         result(identifier)
@@ -330,6 +373,43 @@ final class IosMediaBridge: NSObject {
         )
       }
     }
+    if photo {
+      savePhotoToPhotos(path: path, completion: completion)
+    } else {
+      saveExportToPhotos(path: path, completion: completion)
+    }
+  }
+
+  /// Image extensions photo export may publish (M2). Anything else
+  /// is refused instead of guessed: a PNG saved through the video
+  /// creation request (or vice versa) would fail or corrupt.
+  static func isImagePath(_ path: String) -> Bool {
+    ["png", "jpg", "jpeg", "heic", "heif", "webp", "gif"]
+      .contains((path as NSString).pathExtension.lowercased())
+  }
+
+  /// Saves a finished photo export to Photos as an image asset
+  /// (M2, add-only authorization). Internal so RunnerTests can
+  /// prove the exact code path the channel uses, on a simulator.
+  func savePhotoToPhotos(
+    path: String,
+    completion: @escaping (Result<String, Error>) -> Void
+  ) {
+    guard Self.isImagePath(path) else {
+      completion(
+        .failure(
+          NSError(
+            domain: "au.parmtech.tongcut.photos", code: 4,
+            userInfo: [
+              NSLocalizedDescriptionKey:
+                "Photo export must be an image file, got: \(path)"
+            ]
+          )
+        )
+      )
+      return
+    }
+    saveToPhotos(path: path, photo: true, completion: completion)
   }
 
   /// Saves a finished export video to Photos (add-only
@@ -337,6 +417,13 @@ final class IosMediaBridge: NSObject {
   /// code path the channel uses, on a simulator.
   func saveExportToPhotos(
     path: String,
+    completion: @escaping (Result<String, Error>) -> Void
+  ) {
+    saveToPhotos(path: path, photo: false, completion: completion)
+  }
+
+  private func saveToPhotos(
+    path: String, photo: Bool,
     completion: @escaping (Result<String, Error>) -> Void
   ) {
     let url = URL(fileURLWithPath: path)
@@ -375,8 +462,11 @@ final class IosMediaBridge: NSObject {
       }
       var placeholder: PHObjectPlaceholder?
       PHPhotoLibrary.shared().performChanges({
-        let request = PHAssetCreationRequest
-          .creationRequestForAssetFromVideo(atFileURL: url)
+        let request = photo
+          ? PHAssetCreationRequest
+            .creationRequestForAssetFromImage(atFileURL: url)
+          : PHAssetCreationRequest
+            .creationRequestForAssetFromVideo(atFileURL: url)
         placeholder = request?.placeholderForCreatedAsset
       }) { success, error in
         DispatchQueue.main.async {
