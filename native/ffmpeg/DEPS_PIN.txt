@@ -10,6 +10,10 @@
 #  * kvazaar, nv-codec-headers, libvpl: built FROM THESE PINS (fetch +
 #    SHA-256 verify, fail closed) by scripts/build-deps-windows.sh in
 #    Windows CI, and usable the same way on Linux.
+#  * Android (K2, build-deps-android.sh) and macOS (packaging slice,
+#    build-deps-macos.sh, host arch only): the shipped dep set is
+#    built FROM THESE PINS per ABI/arch, SHA-256 verified fail-closed;
+#    no distro/Homebrew codec libraries are linked there.
 #  * opus/lame/vpx/openh264/svtav1/aom/dav1d/ass(+freetype/fribidi/
 #    harfbuzz)/webp/zlib/amf-headers: CI bootstrap uses distro/MSYS2
 #    packages and records their exact versions in the build artifact

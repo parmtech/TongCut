@@ -136,6 +136,15 @@ abstraction. Swift: `IosMediaBridge.swift`.
    picker→import→export→publish through the controller with
    fakes.
 
+Release staging (packaging slice): the `release-builds.yml` iOS
+job runs this same recipe (fetch-verify, device-arm64 + sim-arm64
+build, licence gate, `stage-ios.sh`) before `flutter build ipa`,
+with `TONGCUT_REQUIRE_BUNDLED_FFMPEG=1` so the embed phase fails
+closed without frameworks, and verifies all 8 frameworks +
+privacy manifests + licence notices inside the IPA before upload.
+The workflow is dispatch-only, signing secrets are owner-set, and
+it has NOT RUN as a signed release build yet.
+
 NOT RUN / not claimed: real iPhone or iPad (install, launch,
 picker UI by hand, VideoToolbox encode on device silicon,
 thermal/performance), PHPicker/Files UI automation, signed

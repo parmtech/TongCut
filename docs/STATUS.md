@@ -63,6 +63,7 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | N4d masks/chroma/blend/PiP/stabilize | #104 | Effects sheet per-clip undoable masks (circle/rect/linear, feather), chroma key, blend modes, PiP transform, stabilization (`deshake`), optical-flow slow-mo (`minterpolate`); `tongcut_track` now wired; export planner composites all into the filtergraph, preview layers list same state. (PR #103 was closed unmerged, superseded by this hand-merge onto main `ccbaf340`.) Local: track_effects 13/13 incl. real-FFmpeg pixel exports (chroma+mask+PiP, blend multiply, deshake+optical-flow), track package 27/27 (299 assertions); full app suite locally OOM-killed, not claimed — CI on exact head was the gate. Real-footage stabilization quality / GPU preview parity NOT RUN |
 | Chip contrast fix | #105 | Selected-chip label dark on Matte Lemon (`secondaryLabelStyle` + checkmark) globally; regression test. Local: analyze clean, widget_test 14/14. Fixes the M3-observed low-contrast selected chips |
 | Decoder-texture preview frame source | #106 | Dart frame-source abstraction + selection (`lib/preview/frame_source.dart`): Android decoder texture (MediaPlayer/MediaCodec → SurfaceProducer, `DecoderTextureBridge.kt`) used **only** for visually-identity graphs, because Flutter fragment shaders cannot sample an external texture — effected graphs fall back to the FFmpeg-still shader path with the reason labelled in the editor stage, never the raw clip; decoder failure falls back with reason; transition windows take the still path. iOS/macOS AVPlayerItemVideoOutput/Metal and desktop decoder texture NOT implemented (honest labelled fallback). Local: analyze clean, frame_source+gpu_preview 23/0/0; full local flutter 223 pass / 27 skip / 1 fail was OOM-killed (the 1 e2e failure reran 1/1 alone), not claimed as a clean full pass. Merged main `730044cb`; CI 13/13 success on exact head `76ca0ece` (analyze-test via `flutter test --concurrency=1`; iOS job succeeded on rerun attempt 4 after queue cancellations). Android native side is compile/CI evidence only — real-device decoder-texture playback/seek/rotation NOT RUN; detail docs/DECODER_TEXTURE_PREVIEW.md |
+| iOS release FFmpeg staging + macOS pinned deps | packaging slice | `release-builds.yml` iOS job now stages the bundled FFmpeg XCFrameworks exactly like the `ios-ffmpeg.yml` CI proof job (fetch-verify, device-arm64 + sim-arm64 LGPL build, `stage-ios.sh`, licence gate), builds the IPA with `TONGCUT_REQUIRE_BUNDLED_FFMPEG=1` (embed phase fails closed without frameworks) and verifies all 8 frameworks + privacy manifests + licence notices inside the IPA before upload — previously the release IPA would have shipped UI-only. macOS: new `native/ffmpeg/scripts/build-deps-macos.sh` builds the pinned external deps from `DEPS_PIN.txt` (SHA-256 verified: freetype/fribidi/harfbuzz/libass, lame, opus, openh264, kvazaar, libvpx, SVT-AV1, dav1d, webp; system zlib) for the host arch, `build-macos.sh` defaults to the full dep set + VideoToolbox when `TC_DEPS_PREFIX` is set (native+VideoToolbox-only remains the ffmpeg-ci proof build and must not ship), and both `flutter-ci.yml` and the release macOS job build/stage/verify with it (`libopenh264` + `h264_videotoolbox` in-bundle encodes). Release-config validator extended with static gates for both (660 passed / 0 failed locally on the full scan tree). `release-builds.yml` is still dispatch-only and has NOT RUN as a release build; signing/submission remain owner-gated; universal arm64+x86_64 macOS bundle, clean-machine run and real-device runs NOT RUN |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 Main now: `730044cbf4d9c099b25e2421ea878c34016767a5` (merge of
@@ -83,10 +84,10 @@ the device/store layer):
 |---|---|---|---|
 | Feature code depth | 35% | ~75% | All `tongcut_*` packages are now app dependencies and wired (colour/motion/text/l10n/track joined in N4a–N4e); export/audio/captions/masks depth landed. Drag: beauty has no model and is not applied to real footage, asset libraries are starter-depth, canvas/settings/proxy/batch gaps |
 | App integration (preview=export) | 30% | ~65% | One graph drives preview+export, N6 e2e pixel/audio proof in CI, decoder texture for identity graphs. Drag: effected preview is still FFmpeg-still based (no native compositor over decoder texture), beauty/range-effect preview limits, preview fps unmeasured |
-| Platform engines + packaging | 15% | ~65% | LGPL FFmpeg bundled on Android, iOS and all three desktops (N2) with fail-closed staging/verify in CI. Drag: macOS bundle lacks pinned deps beyond VideoToolbox, iOS release job does not stage FFmpeg frameworks, hardware encode unproven on real GPUs, no clean-machine run |
+| Platform engines + packaging | 15% | ~70% | LGPL FFmpeg bundled on Android, iOS and all three desktops (N2) with fail-closed staging/verify in CI; iOS release job stages XCFrameworks like the CI proof job and macOS bundle carries the pinned deps beyond VideoToolbox (packaging slice). Drag: release workflow itself NOT RUN (dispatch-only, signing owner-gated), universal macOS bundle unbuilt, hardware encode unproven on real GPUs, no clean-machine run |
 | Device / store / release proof | 20% | ~10% | Configs, drafts, validator (632/0) and fail-closed release workflow exist. No real-device run, no signed build, no beta, no submission — this layer is almost entirely NOT RUN and caps the overall number |
 
-Weighted: 0.35×75 + 0.30×65 + 0.15×65 + 0.20×10 = 57.5 ≈ **58%**.
+Weighted: 0.35×75 + 0.30×65 + 0.15×70 + 0.20×10 = 58.25 ≈ **58%**.
 The ±3 range is layer-score judgement, not measurement error.
 Code+integration alone would read ~70%; quoting that as overall
 would hide the unrun device/store half, so it is not quoted.
@@ -189,8 +190,10 @@ release gates: docs/RELEASE_CHECKLIST.md.
    simulator execution proof, unsigned device packaging only),
    desktop FFmpeg bundled
    into the desktop bundles since N2 (CI-verified in-bundle;
-   clean-machine GUI run NOT RUN; macOS bundle still lacks
-   pinned libopenh264/kvazaar/vpx/SVT-AV1/Opus/MP3/libass);
+   clean-machine GUI run NOT RUN; macOS pinned deps
+   libopenh264/kvazaar/vpx/SVT-AV1/Opus/MP3/libass/dav1d/webp
+   build from DEPS_PIN.txt since the packaging slice, host-arch
+   only — universal arm64+x86_64 bundle NOT RUN);
    H.265 software
    path (Kvazaar) on devices and hardware encode on devices NOT
    PROVEN. External deps **are** pinned: `native/ffmpeg/DEPS_PIN.txt`

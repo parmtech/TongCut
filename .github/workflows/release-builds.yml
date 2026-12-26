@@ -5,6 +5,16 @@ name: release-builds
 # Secret NAMES only in this file — values live in GitHub Actions secrets
 # (see release/SIGNING.md). If a platform's secrets are absent, that job
 # fails closed instead of producing a debug-signed "release".
+# The iOS job stages the bundled FFmpeg XCFrameworks exactly like
+# the ios-ffmpeg.yml CI proof job (fetch-verify, device+simulator
+# LGPL build, stage-ios.sh) and builds the IPA with
+# TONGCUT_REQUIRE_BUNDLED_FFMPEG=1, then verifies the frameworks +
+# licence inside the IPA: a release IPA without the bundled FFmpeg
+# fails the job instead of shipping UI-only. The macOS job builds
+# the pinned external deps from DEPS_PIN.txt
+# (build-deps-macos.sh: libopenh264/kvazaar/libvpx/SVT-AV1/Opus/
+# MP3/libass/dav1d/webp) on top of VideoToolbox, like the other
+# desktops; the native+VideoToolbox-only build is CI proof only.
 # Desktop jobs (macos/windows/linux, N5a) stage the pinned LGPL
 # FFmpeg exactly like flutter-ci.yml and build with
 # TONGCUT_REQUIRE_BUNDLED_FFMPEG=true, then verify the in-bundle
@@ -112,14 +122,75 @@ jobs:
           security list-keychains -d user -s build.keychain login.keychain
           security set-key-partition-list -S apple-tool:,apple: -s -k "$RUNNER_TEMP" build.keychain
           sed "s/OWNER_TEAM_ID/$APPLE_TEAM_ID/" apps/tongcut/ios/ExportOptions.plist.example > apps/tongcut/ios/ExportOptions.plist
+      # Bundled LGPL FFmpeg (K1 recipe, same as ios-ffmpeg.yml):
+      # device-arm64 + sim-arm64 build, staged as XCFrameworks.
+      # Without this the IPA would ship UI-only (media calls fail
+      # at runtime); the require flag below fails the build closed
+      # if staging was skipped. Frameworks are re-signed with the
+      # distribution identity by the embed build phase.
+      - name: Fetch + PGP/SHA256 verify pinned FFmpeg
+        run: native/ffmpeg/scripts/fetch-verify.sh
+      - name: Build iOS device-arm64 + sim-arm64 LGPL FFmpeg (with programs)
+        env:
+          TC_IOS_SLICES: device-arm64 sim-arm64
+        run: |
+          native/ffmpeg/scripts/build-ios.sh --with-programs \
+            2>&1 | tee /tmp/build-ios.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/build-ios.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/check-no-gpl.sh \
+            third_party/build/ios/device-arm64
+          native/ffmpeg/scripts/check-no-gpl.sh \
+            third_party/build/ios/sim-arm64
+          grep -E 'CONFIG_(H264|HEVC)_VIDEOTOOLBOX_ENCODER' \
+            third_party/build/ios/device-arm64/ffbuild/config.mak
+      - name: Stage frameworks + XCFrameworks
+        run: |
+          native/ffmpeg/scripts/stage-ios.sh device-arm64 sim-arm64 \
+            2>&1 | tee /tmp/stage-ios.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR|error:|Undefined symbols|duplicate symbol|ld:' /tmp/stage-ios.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          for name in libavcodec libavformat libavfilter libavdevice \
+                      libavutil libswscale libswresample TongCutFFmpeg; do
+            test -d "apps/tongcut/ios/Frameworks/$name.xcframework" || {
+              echo "::error::$name.xcframework missing"; exit 1; }
+            lipo -info \
+              "apps/tongcut/ios/Frameworks/$name.xcframework/ios-arm64/$name.framework/$name" \
+              | grep -q arm64 || {
+              echo "::error::$name device slice is not arm64"; exit 1; }
+          done
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
+        env:
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: '1'
         run: >-
           flutter build ipa --release
           --build-name=${{ inputs.build_name }}
           --build-number=${{ inputs.build_number }}
           --export-options-plist=ios/ExportOptions.plist
+      - name: Verify bundled FFmpeg inside the IPA
+        run: |
+          IPA=$(ls apps/tongcut/build/ios/ipa/*.ipa | head -1)
+          test -n "$IPA"
+          rm -rf /tmp/tongcut-ipa && mkdir -p /tmp/tongcut-ipa
+          unzip -q "$IPA" -d /tmp/tongcut-ipa
+          APP=$(ls -d /tmp/tongcut-ipa/Payload/*.app | head -1)
+          test -d "$APP"
+          for name in libavcodec libavformat libavfilter libavdevice \
+                      libavutil libswscale libswresample TongCutFFmpeg; do
+            test -s "$APP/Frameworks/$name.framework/$name" || {
+              echo "::error::$name.framework missing from IPA"; exit 1; }
+            lipo -info "$APP/Frameworks/$name.framework/$name" \
+              | grep -q arm64 || {
+              echo "::error::$name.framework is not arm64"; exit 1; }
+            test -s "$APP/Frameworks/$name.framework/PrivacyInfo.xcprivacy" || {
+              echo "::error::$name.framework privacy manifest missing"; exit 1; }
+          done
+          test -s "$APP/ffmpeg-licence/LICENCE_NOTICES.md" || {
+            echo "::error::licence notices missing from IPA"; exit 1; }
+          test -s "$APP/PrivacyInfo.xcprivacy" || {
+            echo "::error::app privacy manifest missing"; exit 1; }
+          shasum -a 256 "$IPA"
+          ls -la "$APP/Frameworks"
       - uses: actions/upload-artifact@v4
         with:
           name: tongcut-ios-${{ inputs.build_name }}+${{ inputs.build_number }}
@@ -130,19 +201,26 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      # Bundled LGPL FFmpeg (N5a, same recipe as flutter-ci
-      # build-macos-ios): native + VideoToolbox build, staged into
+      # Bundled LGPL FFmpeg (N5a + pinned deps, same recipe as
+      # flutter-ci build-macos-ios): external deps built from
+      # DEPS_PIN.txt (build-deps-macos.sh), FFmpeg with the full
+      # dep set + VideoToolbox, staged into
       # Contents/Resources/ffmpeg by the Runner build phase. The
-      # build fails closed if staging was skipped.
+      # build fails closed if staging was skipped; a
+      # native+VideoToolbox-only bundle must not ship as release.
       - name: Build + stage bundled LGPL FFmpeg (macOS)
         run: |
-          brew install nasm pkg-config gnupg coreutils xz || true
+          brew install nasm pkg-config gnupg coreutils xz meson ninja cmake || true
+          native/ffmpeg/scripts/check-deps-pin.sh
           native/ffmpeg/scripts/fetch-verify.sh
+          native/ffmpeg/scripts/build-deps-macos.sh "$(uname -m)"
           TC_MACOS_ARCHS="$(uname -m)" \
+          TC_DEPS_PREFIX="$PWD/third_party/deps/macos" \
             native/ffmpeg/scripts/build-macos.sh --with-programs
           native/ffmpeg/scripts/check-no-gpl.sh \
             "third_party/build/macos/$(uname -m)"
-          native/ffmpeg/scripts/stage-desktop.sh macos
+          TC_DEPS_PREFIX="$PWD/third_party/deps/macos/$(uname -m)" \
+            native/ffmpeg/scripts/stage-desktop.sh macos
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       # Unsigned CI build for inspection. Signed + notarized DMG is made
@@ -159,6 +237,10 @@ jobs:
         run: |
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
           test -d "$APP"
+          # Software encoder from the pinned deps + VideoToolbox
+          # hardware encoder: both must encode in-bundle.
+          native/ffmpeg/scripts/verify-desktop-bundle.sh \
+            "$APP/Contents/Resources/ffmpeg" libopenh264 h264
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
             "$APP/Contents/Resources/ffmpeg" h264_videotoolbox h264
       - run: |
