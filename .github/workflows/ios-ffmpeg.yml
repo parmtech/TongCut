@@ -1,0 +1,181 @@
+name: ios-ffmpeg
+# K1: bundled LGPL FFmpeg for iOS (device-arm64 shipped build +
+# sim-arm64 simulator proof), Photos picker import, Photos export
+# save. Frameworks/XCFrameworks are CI-built artefacts staged by
+# native/ffmpeg/scripts/stage-ios.sh; binaries are never committed.
+# Simulator proof is NOT real-iPhone proof (docs/DEVICE_MATRIX.md):
+# the device job proves packaging/architecture only, unsigned.
+on:
+  pull_request:
+    paths:
+      - 'apps/tongcut/ios/**'
+      - 'apps/tongcut/lib/editor/**'
+      - 'apps/tongcut/lib/screens/editor_screen.dart'
+      - 'apps/tongcut/test/ios_media_test.dart'
+      - 'native/ffmpeg/**'
+      - '.github/workflows/ios-ffmpeg.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/tongcut/ios/**'
+      - 'apps/tongcut/lib/editor/**'
+      - 'apps/tongcut/lib/screens/editor_screen.dart'
+      - 'apps/tongcut/test/ios_media_test.dart'
+      - 'native/ffmpeg/**'
+      - '.github/workflows/ios-ffmpeg.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-ffmpeg-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ios-bundled-ffmpeg:
+    name: iOS bundled FFmpeg (device packaging + simulator proof)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain versions
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes | tail -5
+          uname -m
+      - name: Fetch + PGP/SHA256 verify pinned FFmpeg
+        run: native/ffmpeg/scripts/fetch-verify.sh
+      - name: Build iOS device-arm64 + sim-arm64 LGPL FFmpeg (with programs)
+        env:
+          TC_IOS_SLICES: device-arm64 sim-arm64
+        run: |
+          native/ffmpeg/scripts/build-ios.sh --with-programs \
+            2>&1 | tee /tmp/build-ios.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/build-ios.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::device config: $(tail -25 third_party/build/ios/device-arm64/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::sim config: $(tail -25 third_party/build/ios/sim-arm64/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/check-no-gpl.sh \
+            third_party/build/ios/device-arm64
+          native/ffmpeg/scripts/check-no-gpl.sh \
+            third_party/build/ios/sim-arm64
+          grep -E 'CONFIG_(H264|HEVC)_VIDEOTOOLBOX_ENCODER' \
+            third_party/build/ios/device-arm64/ffbuild/config.mak
+          ls third_party/prefix/ios/device-arm64/lib/ \
+             third_party/prefix/ios/sim-arm64/lib/
+      - name: Stage frameworks + XCFrameworks
+        run: |
+          native/ffmpeg/scripts/stage-ios.sh device-arm64 sim-arm64 \
+            2>&1 | tee /tmp/stage-ios.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR|error:|Undefined symbols|duplicate symbol|ld:' /tmp/stage-ios.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          for name in libavcodec libavformat libavfilter libavdevice \
+                      libavutil libswscale libswresample TongCutFFmpeg; do
+            test -d "apps/tongcut/ios/Frameworks/$name.xcframework" || {
+              echo "::error::$name.xcframework missing"; exit 1; }
+            lipo -info \
+              "apps/tongcut/ios/Frameworks/$name.xcframework/ios-arm64/$name.framework/$name"
+            lipo -info \
+              "apps/tongcut/ios/Frameworks/$name.xcframework/ios-arm64-simulator/$name.framework/$name"
+          done
+          otool -L apps/tongcut/ios/Frameworks/TongCutFFmpeg.xcframework/ios-arm64/TongCutFFmpeg.framework/TongCutFFmpeg
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - working-directory: apps/tongcut
+        run: flutter pub get
+      - name: Build device release app (unsigned, packaging proof)
+        working-directory: apps/tongcut
+        env:
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: '1'
+        run: |
+          flutter build ios --release --no-codesign \
+            2>&1 | tee /tmp/flutter-ios-device.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE|Could not' /tmp/flutter-ios-device.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - name: Verify device app packaging (arm64 frameworks + licence)
+        run: |
+          APP=apps/tongcut/build/ios/iphoneos/Runner.app
+          test -d "$APP"
+          for name in libavcodec libavformat libavfilter libavdevice \
+                      libavutil libswscale libswresample TongCutFFmpeg; do
+            test -s "$APP/Frameworks/$name.framework/$name" || {
+              echo "::error::$name.framework missing from device app"; exit 1; }
+            lipo -info "$APP/Frameworks/$name.framework/$name" \
+              | grep -q arm64 || {
+              echo "::error::$name.framework is not arm64"; exit 1; }
+            test -s "$APP/Frameworks/$name.framework/PrivacyInfo.xcprivacy" || {
+              echo "::error::$name.framework privacy manifest missing"; exit 1; }
+          done
+          test -s "$APP/ffmpeg-licence/LICENCE_NOTICES.md" || {
+            echo "::error::licence notices missing from device app"; exit 1; }
+          test -s "$APP/PrivacyInfo.xcprivacy" || {
+            echo "::error::app privacy manifest missing"; exit 1; }
+          /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryAddUsageDescription' \
+            "$APP/Info.plist"
+          ls -la "$APP/Frameworks"
+          du -sh "$APP"
+      - name: Build simulator debug app (bundled sim slice)
+        working-directory: apps/tongcut
+        env:
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: '1'
+        run: |
+          flutter build ios --simulator --debug \
+            2>&1 | tee /tmp/flutter-ios-sim.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE|Could not' /tmp/flutter-ios-sim.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          APP=build/ios/iphonesimulator/Runner.app
+          test -s "$APP/Frameworks/TongCutFFmpeg.framework/TongCutFFmpeg" || {
+            echo "::error::TongCutFFmpeg.framework missing from simulator app"; exit 1; }
+          lipo -info "$APP/Frameworks/TongCutFFmpeg.framework/TongCutFFmpeg"
+      - name: Simulator XCTest proof (in-process FFmpeg + Photos save)
+        run: |
+          UDID=$(xcrun simctl list devices available \
+            | grep -E 'iPhone' | head -1 \
+            | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          test -n "$UDID" || { echo "::error::no iPhone simulator available"; xcrun simctl list devices available; exit 1; }
+          echo "simulator UDID=$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          # Pre-grant add-only Photos so the save test exercises the
+          # real PHPhotoLibrary path without a UI prompt.
+          xcrun simctl privacy "$UDID" grant photos-add au.parmtech.tongcut \
+            || xcrun simctl privacy "$UDID" grant photos au.parmtech.tongcut
+          # Serial testing: the tests drive one in-process FFmpeg
+          # front-end (global state, fd redirection), so parallel
+          # clones must not run them concurrently.
+          xcodebuild test \
+            -workspace apps/tongcut/ios/Runner.xcworkspace \
+            -scheme Runner \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO \
+            -derivedDataPath /tmp/tongcut-derived \
+            -resultBundlePath /tmp/tongcut-result.xcresult \
+            TEST_RUNNER_TONGCUT_REQUIRE_BUNDLED_FFMPEG=1 \
+            2>&1 | tee /tmp/xcodebuild-test.log
+          rc=${PIPESTATUS[0]}
+          xcrun xcresulttool get test-results summary --path /tmp/tongcut-result.xcresult > /tmp/xcresult-summary.json 2>/dev/null || true
+          xcrun xcresulttool get test-results tests --path /tmp/tongcut-result.xcresult > /tmp/xcresult-tests.json 2>/dev/null || true
+          if [ $rc -ne 0 ]; then
+            # Surface the actual assertion failures first (they carry
+            # the FFmpeg stderr); the launch/test-case tail alone
+            # does not diagnose anything.
+            echo "::error::assertions: $(grep -aE 'IosFFmpegTests.swift:[0-9]+|recorded an issue|Expectation failed|unwaited expectation|XCTAssert|Asynchronous wait|error:' /tmp/xcodebuild-test.log | grep -v -E 'TREAT_MISSING|SwiftCompile|SwiftDriver' | head -12 | sed 's/%/%25/g' | tr '\n' '|' | cut -c1-3000)"
+            echo "::error::xcresult: $(python3 -c 'import json,sys; d=json.load(open("/tmp/xcresult-tests.json")); out=[]; stack=[d]; seen=0
+            while stack and seen<20000:
+             x=stack.pop(); seen+=1
+             if isinstance(x,dict):
+              if x.get("result") in ("Failed","failed") or "failureMessage" in x: out.append(str({k:x[k] for k in x if k in ("name","result","failureMessage","message")})[:800])
+              stack.extend(x.values())
+             elif isinstance(x,list): stack.extend(x)
+            print(" | ".join(out[:6]))' 2>/dev/null | sed 's/%/%25/g' | cut -c1-3000)"
+            echo "::error::cases: $(grep -aE 'Test Case|Test Suite|Executed [0-9]+ tests|dyld|Library not loaded|Symbol not found|EXC_|SIGSEGV|SIGABRT' /tmp/xcodebuild-test.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"
+            echo "::error::summary: $(cat /tmp/xcresult-summary.json 2>/dev/null | tr -d '\n' | sed 's/%/%25/g' | cut -c1-1500)"
+            echo "::error::logtail: $(tail -45 /tmp/xcodebuild-test.log | sed 's/%/%25/g' | tr '\n' '|' | cut -c1-3500)"
+            exit 1
+          fi
+          grep -E "Test Suite|Executed [0-9]+ tests" /tmp/xcodebuild-test.log | tail -10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tongcut-ios-ffmpeg
+          path: |
+            apps/tongcut/ios/Frameworks/ffmpeg-licence/
+            third_party/prefix/ios/device-arm64/tongcut-ffmpeg-build-info.txt
+            third_party/prefix/ios/sim-arm64/tongcut-ffmpeg-build-info.txt
+            /tmp/xcodebuild-test.log
+            /tmp/xcresult-summary.json
+            /tmp/xcresult-tests.json
+          if-no-files-found: error
+          retention-days: 14

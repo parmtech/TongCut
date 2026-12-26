@@ -1,4 +1,4 @@
-# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J1–J4 + K3 + K4 merged; K2 Android deps/fonts; L2 home + L3 beauty adapter merged; L1 editor tools UI in PR, hand-merged with L2+L3)
+# TongCut status — 2026-12-26 (S0–S18 + I1–I4 + J1–J4 + K2/K3/K4 + L1/L2/L3 merged; K1 iOS FFmpeg in PR #87, hand-merged with L1+L2+L3)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4). Own code/assets, CapCut-inspired UX only. AI skipped,
@@ -36,16 +36,17 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 
 | J3 Windows build + deps pin + H.265 | #82 | Windows real MSYS2 UCRT64 FFmpeg 9.1 LGPL build in CI: MF/D3D11VA + NVENC/QSV/AMF compiled in, licence gate pass, software encoders (libopenh264/libkvazaar/libvpx-vp9/libsvtav1) trial-required and probe passed on windows-latest; DEPS_PIN.txt 17 deps pinned version+URL+SHA-256, zero TODO, check-deps-pin gates CI; kvazaar 2.3.1 H.265 software fallback default on Windows+Linux (local eval 640x360 30f in 0.74s ~41fps; Linux CI H.265 synthetic export required). MF/NVENC/QSV/AMF hardware trial on real GPU: NOT PROVEN. MSVC/vcpkg: NOT RUN |
 
-| K2 Android external deps + OFL font pack | (this PR) | Pinned deps cross-built per ABI from DEPS_PIN tarballs (SHA-256 verified): libass/FreeType/FriBidi/HarfBuzz (drawtext/subtitles, no fontconfig), LAME MP3, Opus, OpenH264/Kvazaar/libvpx/SVT-AV1 software encoders, staged into jniLibs beside FFmpeg; bundled OFL font pack (Noto Sans/Gurmukhi/Devanagari Regular+Bold, Bebas Neue, licence texts in-app) installed to filesDir/fonts, planner emits drawtext fontfile= by fontId/script/bold. Local: font_pack_test 6/6, drawtext+subtitles burn-in with bundled Gurmukhi font on host FFmpeg (frame PNG 6893/5700 bytes vs 1501 blank). Android arm64 build + x86_64 emulator proof in android-ffmpeg CI; real device NOT RUN |
+| K2 Android external deps + OFL font pack | #86 | Pinned deps cross-built per ABI from DEPS_PIN tarballs (SHA-256 verified): libass/FreeType/FriBidi/HarfBuzz (drawtext/subtitles, no fontconfig), LAME MP3, Opus, OpenH264/Kvazaar/libvpx/SVT-AV1 software encoders, staged into jniLibs beside FFmpeg; bundled OFL font pack (Noto Sans/Gurmukhi/Devanagari Regular+Bold, Bebas Neue, licence texts in-app) installed to filesDir/fonts, planner emits drawtext fontfile= by fontId/script/bold. Local: font_pack_test 6/6, drawtext+subtitles burn-in with bundled Gurmukhi font on host FFmpeg (frame PNG 6893/5700 bytes vs 1501 blank). Android arm64 build + x86_64 emulator proof in android-ffmpeg CI; real device NOT RUN |
 
 | K3 beauty UI wiring + landmark licence eval | #88 | Beauty tool opens panel: presets, 28 sliders by category, colour swatches, before/after hold+split, CPU-reference preview on synthetic fixture (labelled synthetic in UI); settings save per clip undoable in clip properties; export planner warns beauty saved-but-not-applied (no model bundled). Local: app flutter test 59/59 (47 baseline + 12 new beauty), analyze clean; beauty package 189/189 + 128/128. Licence eval docs/BEAUTY_MODEL_LICENCES.md: MediaPipe Face Landmarker recommended (Apache-2.0 code+weights, 478 pts), owner approval pending; dlib/InsightFace weights non-commercial, face-api.js/OpenCV LBF unclear — none bundled |
+| K1 iOS bundled FFmpeg + Photos picker | (this PR) | LGPL FFmpeg device-arm64 + sim-arm64 CI-built, staged as dynamic frameworks/XCFrameworks (libav* + TongCutFFmpeg in-process fftools, licence + privacy manifests in app), gateway runs bundled FFmpeg in-process with h264_videotoolbox export, PHPicker/Files import (copy to app-private, no Photos read permission), Photos add-only export save; ios-ffmpeg CI: unsigned device packaging verified + simulator XCTest (generate/probe/frame/export/Photos save); real iPhone NOT RUN — docs/IOS_FFMPEG.md |
 
 
 | L2 home drafts/templates/photo | merged | Real draft persistence (.tongcut files, atomic save, rename/duplicate/delete, corrupt drafts surfaced with parse error), debounced autosave + crash-recovery banner, templates screen over the K4 own starter pack (8 templates/12 filters bundled byte-identical, drift-checked by test; instantiates a real saved draft), photo editor entry wired to PhotoEditSession (crop/rotate/flip/filter/beauty strengths/text+sticker records, session JSON save/reload). Mobile drafts root falls back to temp until a platform app-support channel lands; photo beauty recorded not rendered, photo export not wired. Local: flutter test 87/87 (22 new L2); analyze 1 pre-existing info in editor_controller (fixed by L1). Device persistence NOT RUN; detail docs/L2_HOME_DRAFTS.md |
 
 | L3 beauty landmark adapter (fail-closed) | merged | MediaPipe Face Landmarker licence record (Apache-2.0 code+weights, 478 pts, SHA-256 pinned, not bundled), gate refusing inference until owner approval/bundling/hash/notices/platform floors, documented topology (image-left), strict 478->468 conversion + iris centres, provider over injected detector; synthetic 478 fixture -> CPU retouch/reshape/makeup proof. Local: beauty analyze clean, adapter 67/67, existing 189/189 + pipeline 128/128. Real model/face/device NOT RUN; blocker in docs/BEAUTY_MODEL_LICENCES.md |
 
-| L1 editor tools UI (Audio/Text/Stickers/Effects/Captions) | (this PR) | All five remaining editor tools wired to real undoable timeline state: audio bin add + selected-clip volume/fades + track mute/solo (export mix; preview has no audio playback yet, labelled in-sheet), text clips (font/bold/box/size/position/colour/duration, script-detected bundled OFL fonts), own word/symbol sticker catalogue drawn with bundled fonts (glyphs verified in TTF cmaps, no external assets), per-clip blur/denoise sliders on the shared render graph + timed effect-range clips composited in export via timeline-enabled gblur/nlmeans/colour-preset filters (preview lists the layer; shader frame does not apply range effects yet, labelled), manual captions (auto captions AI, skipped). Preview stage draws text/caption/sticker clips at the playhead at export position/size/font. Planner: media-less sticker drawtext, effect-track compositing (unknown effects warn per clip), base-clip audio fades. Local: flutter analyze clean, flutter test 78/78 (65 baseline + 13 new editor_tools incl. real-FFmpeg synthetic export with sticker+caption+range-effect, ffprobe-verified). Device runs NOT RUN |
+| L1 editor tools UI (Audio/Text/Stickers/Effects/Captions) | merged | All five remaining editor tools wired to real undoable timeline state: audio bin add + selected-clip volume/fades + track mute/solo (export mix; preview has no audio playback yet, labelled in-sheet), text clips (font/bold/box/size/position/colour/duration, script-detected bundled OFL fonts), own word/symbol sticker catalogue drawn with bundled fonts (glyphs verified in TTF cmaps, no external assets), per-clip blur/denoise sliders on the shared render graph + timed effect-range clips composited in export via timeline-enabled gblur/nlmeans/colour-preset filters (preview lists the layer; shader frame does not apply range effects yet, labelled), manual captions (auto captions AI, skipped). Preview stage draws text/caption/sticker clips at the playhead at export position/size/font. Planner: media-less sticker drawtext, effect-track compositing (unknown effects warn per clip), base-clip audio fades. Local: flutter analyze clean, flutter test 78/78 (65 baseline + 13 new editor_tools incl. real-FFmpeg synthetic export with sticker+caption+range-effect, ffprobe-verified). Device runs NOT RUN |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 
@@ -71,7 +72,7 @@ Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
   drive the CPU reference on the synthetic fixture; per-clip
   settings save/undo/round-trip; export warns beauty not applied.
   Synthetic only — no real-frame beauty proof.
-- Editor tools UI (L1, in PR): Audio/Text/Stickers/Effects/
+- Editor tools UI (L1, merged): Audio/Text/Stickers/Effects/
   Captions sheets write undoable timeline clips/properties that
   preview layers and the export planner consume (78/78 app tests
   incl. real-FFmpeg synthetic sticker+caption+range-effect
@@ -87,13 +88,15 @@ Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
    (docs/DEVICE_MATRIX.md). Fill it only via docs/DEVICE_SMOKE.md.
 2. Android app import/export on a real device (J2 bundles FFmpeg +
    picker + MediaStore publish, emulator-proven in CI; physical
-   device NOT RUN). iOS: bundled native FFmpeg not yet in the app,
-   no file-picker/gallery proof — gateway fails honestly.
+   device NOT RUN). iOS: K1 bundles FFmpeg in-process +
+   PHPicker/Files import + Photos save, simulator-proven in CI;
+   real iPhone/iPad NOT RUN, picker UI not automated.
 3. Real GPU/device preview frame vs export parity; decoder-texture
    frame source. Headless compile ≠ device GPU proof.
 4. Native FFmpeg device proof: Android arm64 bundled in-app (J2,
-   emulator x86_64 proof), macOS/iOS CI build jobs exist but are
-   not bundled into the app yet, Windows dry-run only; H.265 software path (Kvazaar) and
+   emulator x86_64 proof), iOS device-arm64 bundled in-app (K1,
+   simulator execution proof, unsigned device packaging only),
+   macOS not bundled into the app yet; H.265 software path (Kvazaar) and
    hardware encode on devices NOT PROVEN; external deps not all
    version-pinned (`native/ffmpeg/DEPS_PIN.txt` TODO rows).
 5. Beauty: real landmark model not bundled (K3 recommends

@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>TongCut saves your finished exports to Photos when you export.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>TongCut imports only the photos and videos you pick for editing. Picking uses the system picker and does not give TongCut access to your whole library.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

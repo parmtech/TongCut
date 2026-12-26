@@ -1,6 +1,6 @@
 # TongCut — Device Matrix (honest evidence record)
 
-Updated: 2026-12-26 (J2 Android bundled FFmpeg; still no real-device run). Rule: a cell says **NOT RUN** unless a real run
+Updated: 2026-12-26 (J2 Android + K1 iOS bundled FFmpeg; still no real-device run). Rule: a cell says **NOT RUN** unless a real run
 happened and is recorded with date + build + result. CI runner builds are
 build evidence, not device evidence. Nothing below claims a real-device
 test that did not happen.
@@ -20,6 +20,8 @@ test that did not happen.
 | Real face landmark detection | — | **NOT RUN** (no model chosen/bundled; synthetic provider only) |
 | Android bundled FFmpeg packaging | GitHub CI `android-ffmpeg` arm64-apk job | arm64-v8a LGPL .so set staged into jniLibs, release APK contents verified (build evidence only) |
 | Android emulator import/export plumbing | GitHub CI `android-ffmpeg` emulator-x86_64 job (API 34) | Emulator only: app launch, bundled ffmpeg/ffprobe execution, synthetic MediaCodec export, MediaStore publish/copy-back. NOT a real device; picker UI not automated |
+| iOS bundled FFmpeg packaging | GitHub CI `ios-ffmpeg` device build | device-arm64 LGPL frameworks/XCFrameworks staged + embedded, unsigned release app contents verified (build evidence only) |
+| iOS simulator import/export plumbing | GitHub CI `ios-ffmpeg` XCTest on iPhone simulator | Simulator only: in-process VideoToolbox generate, ffprobe, frame extract, export transcode + progress, Photos save. NOT a real iPhone; PHPicker UI not automated |
 | Device smoke harness mechanics (synthetic media + checklist record/validate/summary) | Local Linux host + CI `device-smoke-ci` (ubuntu runner) | Pass (J4 self-tests + media generation); harness evidence only, **not** a device run |
 
 ## Real-device matrix — all NOT RUN until recorded

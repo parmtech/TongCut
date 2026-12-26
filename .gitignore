@@ -19,3 +19,8 @@ ExportOptions.plist
 .env
 .env.*
 !*.example
+
+# Staged iOS FFmpeg frameworks/XCFrameworks — CI-built artefacts,
+# never committed (K1, docs/IOS_FFMPEG.md)
+apps/tongcut/ios/Frameworks/
+third_party/

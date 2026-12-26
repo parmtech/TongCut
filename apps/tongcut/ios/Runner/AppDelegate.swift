@@ -3,6 +3,11 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  // K1 iOS media bridge (bundled FFmpeg + Photos picker/save).
+  // Retained for the app's lifetime; the channel handler is
+  // registered in its initializer.
+  private var iosMediaBridge: IosMediaBridge?
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -12,5 +17,10 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(
+      forPlugin: "IosMediaBridge"
+    ) {
+      iosMediaBridge = IosMediaBridge(messenger: registrar.messenger())
+    }
   }
 }

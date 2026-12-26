@@ -1,0 +1,425 @@
+import Flutter
+import Photos
+import PhotosUI
+import UIKit
+import UniformTypeIdentifiers
+
+/// iOS side of the `au.parmtech.tongcut/native_media` channel (K1):
+/// bundled in-process FFmpeg, Photos picker import, Files picker
+/// import, and Photos export save. Dart contract: ios_media.dart.
+///
+/// Import copies picked media into app-private Documents/imports —
+/// FFmpeg always gets a real filesystem path and no Photos read
+/// permission is requested (PHPicker runs out-of-process). Export
+/// save uses add-only Photos authorization
+/// (NSPhotoLibraryAddUsageDescription); the finished file is only
+/// handed here after a successful encode, so a partial export can
+/// never reach Photos.
+final class IosMediaBridge: NSObject {
+  static let channelName = "au.parmtech.tongcut/native_media"
+
+  private let channel: FlutterMethodChannel
+  private weak var presenter: UIViewController?
+  private var pendingPick: FlutterResult?
+  private var pickIsGallery = true
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(
+      name: Self.channelName, binaryMessenger: messenger
+    )
+    super.init()
+    channel.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result: result)
+    }
+  }
+
+  /// The view controller pickers are presented from. Resolved at
+  /// call time from the key window so scene changes cannot strand
+  /// a stale controller.
+  private func topViewController() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+    let window = scenes.flatMap { $0.windows }.first { $0.isKeyWindow }
+      ?? scenes.first?.windows.first
+    var controller = window?.rootViewController
+    while let presented = controller?.presentedViewController {
+      controller = presented
+    }
+    return controller
+  }
+
+  private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any] ?? [:]
+    switch call.method {
+    case "nativePaths":
+      result(nativePaths())
+    case "runFfmpeg", "runFfprobe":
+      runFfmpeg(
+        args: args, ffprobe: call.method == "runFfprobe", result: result
+      )
+    case "cancelFfmpeg":
+      if let id = args["id"] as? String {
+        TongCutFFmpegRunner.shared.cancel(id: id)
+      }
+      result(nil)
+    case "pickMedia":
+      pickMedia(gallery: args["gallery"] as? Bool ?? true, result: result)
+    case "publishExport":
+      publishExport(args: args, result: result)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  // MARK: - Paths
+
+  private func documentsDir() -> URL {
+    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+  }
+
+  private func stagingDir(_ name: String) -> URL {
+    let dir = documentsDir().appendingPathComponent(name, isDirectory: true)
+    try? FileManager.default.createDirectory(
+      at: dir, withIntermediateDirectories: true
+    )
+    return dir
+  }
+
+  private func nativePaths() -> [String: Any] {
+    [
+      "documentsDir": documentsDir().path,
+      "cacheDir": FileManager.default.urls(
+        for: .cachesDirectory, in: .userDomainMask
+      )[0].path,
+      "importsDir": stagingDir("imports").path,
+      "exportsDir": stagingDir("exports").path,
+      "bundledFfmpeg": TongCutFFmpegRunner.shared.isBundled,
+    ]
+  }
+
+  // MARK: - FFmpeg
+
+  private func runFfmpeg(
+    args: [String: Any], ffprobe: Bool, result: @escaping FlutterResult
+  ) {
+    guard let id = args["id"] as? String,
+      let argv = args["args"] as? [String]
+    else {
+      result(
+        FlutterError(
+          code: "bad_args", message: "runFfmpeg needs {id, args}",
+          details: nil
+        )
+      )
+      return
+    }
+    TongCutFFmpegRunner.shared.run(
+      id: id, args: argv, ffprobe: ffprobe,
+      onProgressUs: { [weak self] outTimeUs in
+        DispatchQueue.main.async {
+          self?.channel.invokeMethod(
+            "ffmpegProgress",
+            arguments: ["id": id, "outTimeMs": outTimeUs]
+          )
+        }
+      },
+      completion: { outcome in
+        DispatchQueue.main.async {
+          switch outcome {
+          case .success(let run):
+            result([
+              "exitCode": run.exitCode,
+              "stdout": FlutterStandardTypedData(bytes: run.stdout),
+              "stderr": run.stderr,
+            ])
+          case .failure(let error):
+            result(
+              FlutterError(
+                code: "ffmpeg_unavailable",
+                message: String(describing: error), details: nil
+              )
+            )
+          }
+        }
+      }
+    )
+  }
+
+  // MARK: - Picker import
+
+  private func pickMedia(gallery: Bool, result: @escaping FlutterResult) {
+    guard pendingPick == nil else {
+      result(
+        FlutterError(
+          code: "picker_busy", message: "A picker is already open",
+          details: nil
+        )
+      )
+      return
+    }
+    guard let presenter = topViewController() else {
+      result(
+        FlutterError(
+          code: "no_presenter",
+          message: "No view controller to present the picker from",
+          details: nil
+        )
+      )
+      return
+    }
+    pendingPick = result
+    pickIsGallery = gallery
+    if gallery {
+      var configuration = PHPickerConfiguration(photoLibrary: .shared())
+      configuration.filter = .any(of: [.videos, .images])
+      configuration.selectionLimit = 0
+      // Current representation: the file as stored, no transcoding
+      // surprises; FFmpeg probes whatever arrives.
+      configuration.preferredAssetRepresentationMode = .current
+      let picker = PHPickerViewController(configuration: configuration)
+      picker.delegate = self
+      presenter.present(picker, animated: true)
+    } else {
+      let types: [UTType] = [.movie, .video, .image, .audio]
+      let picker = UIDocumentPickerViewController(
+        forOpeningContentTypes: types, asCopy: true
+      )
+      picker.delegate = self
+      picker.allowsMultipleSelection = true
+      presenter.present(picker, animated: true)
+    }
+  }
+
+  private func finishPick(paths: [String]) {
+    let result = pendingPick
+    pendingPick = nil
+    result?(paths)
+  }
+
+  private func failPick(_ message: String) {
+    let result = pendingPick
+    pendingPick = nil
+    result?(
+      FlutterError(code: "pick_failed", message: message, details: nil)
+    )
+  }
+
+  /// Unique destination in imports/ for a picked file, preserving
+  /// its extension so probe/validation see the real container.
+  static func importDestination(
+    in dir: URL, suggestedName: String?, type: UTType?
+  ) -> URL {
+    var base = "picked-\(UUID().uuidString)"
+    if let suggestedName, !suggestedName.isEmpty {
+      base = (suggestedName as NSString).deletingPathExtension
+      if base.isEmpty { base = "picked-\(UUID().uuidString)" }
+    }
+    var ext = (suggestedName as NSString?)?.pathExtension ?? ""
+    if ext.isEmpty {
+      ext = type?.preferredFilenameExtension ?? "bin"
+    }
+    var destination = dir.appendingPathComponent(base)
+      .appendingPathExtension(ext)
+    var counter = 1
+    while FileManager.default.fileExists(atPath: destination.path) {
+      destination = dir.appendingPathComponent("\(base)-\(counter)")
+        .appendingPathExtension(ext)
+      counter += 1
+    }
+    return destination
+  }
+
+  private func copyIntoImports(_ source: URL) throws -> String {
+    let destination = Self.importDestination(
+      in: stagingDir("imports"),
+      suggestedName: source.lastPathComponent, type: nil
+    )
+    try FileManager.default.copyItem(at: source, to: destination)
+    return destination.path
+  }
+
+  // MARK: - Photos export save
+
+  private func publishExport(
+    args: [String: Any], result: @escaping FlutterResult
+  ) {
+    guard let path = args["path"] as? String, !path.isEmpty else {
+      result(
+        FlutterError(
+          code: "bad_args", message: "publishExport needs {path}",
+          details: nil
+        )
+      )
+      return
+    }
+    saveExportToPhotos(path: path) { outcome in
+      switch outcome {
+      case .success(let identifier):
+        result(identifier)
+      case .failure(let error):
+        result(
+          FlutterError(
+            code: "photos_save_failed",
+            message: error.localizedDescription, details: nil
+          )
+        )
+      }
+    }
+  }
+
+  /// Saves a finished export video to Photos (add-only
+  /// authorization). Internal so RunnerTests can prove the exact
+  /// code path the channel uses, on a simulator.
+  func saveExportToPhotos(
+    path: String,
+    completion: @escaping (Result<String, Error>) -> Void
+  ) {
+    let url = URL(fileURLWithPath: path)
+    guard FileManager.default.fileExists(atPath: path) else {
+      completion(
+        .failure(
+          NSError(
+            domain: "au.parmtech.tongcut.photos", code: 1,
+            userInfo: [
+              NSLocalizedDescriptionKey:
+                "Export file does not exist: \(path)"
+            ]
+          )
+        )
+      )
+      return
+    }
+    PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+      guard status == .authorized || status == .limited else {
+        DispatchQueue.main.async {
+          completion(
+            .failure(
+              NSError(
+                domain: "au.parmtech.tongcut.photos", code: 2,
+                userInfo: [
+                  NSLocalizedDescriptionKey:
+                    "Photos add permission was not granted "
+                    + "(status \(status.rawValue)); the export file "
+                    + "is kept in the app exports folder."
+                ]
+              )
+            )
+          )
+        }
+        return
+      }
+      var placeholder: PHObjectPlaceholder?
+      PHPhotoLibrary.shared().performChanges({
+        let request = PHAssetCreationRequest
+          .creationRequestForAssetFromVideo(atFileURL: url)
+        placeholder = request?.placeholderForCreatedAsset
+      }) { success, error in
+        DispatchQueue.main.async {
+          if success, let identifier = placeholder?.localIdentifier {
+            completion(.success(identifier))
+          } else {
+            completion(
+              .failure(
+                error
+                  ?? NSError(
+                    domain: "au.parmtech.tongcut.photos", code: 3,
+                    userInfo: [
+                      NSLocalizedDescriptionKey:
+                        "Photos save failed without an error"
+                    ]
+                  )
+              )
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+// MARK: - PHPickerViewControllerDelegate
+
+extension IosMediaBridge: PHPickerViewControllerDelegate {
+  func picker(
+    _ picker: PHPickerViewController,
+    didFinishPicking results: [PHPickerResult]
+  ) {
+    picker.dismiss(animated: true)
+    if results.isEmpty {
+      finishPick(paths: [])
+      return
+    }
+    let imports = stagingDir("imports")
+    let group = DispatchGroup()
+    let lock = NSLock()
+    var paths: [String] = []
+    var failures: [String] = []
+    for item in results {
+      let provider = item.itemProvider
+      // Prefer a movie representation, then image; loadFileRepresentation
+      // hands us a temporary file that must be copied before returning.
+      let type: UTType = provider.hasItemConformingToTypeIdentifier(
+        UTType.movie.identifier
+      ) ? .movie : .image
+      group.enter()
+      provider.loadFileRepresentation(
+        forTypeIdentifier: type.identifier
+      ) { url, error in
+        defer { group.leave() }
+        guard let url else {
+          lock.lock()
+          failures.append(error?.localizedDescription ?? "unknown load error")
+          lock.unlock()
+          return
+        }
+        do {
+          let destination = Self.importDestination(
+            in: imports, suggestedName: url.lastPathComponent, type: type
+          )
+          try FileManager.default.copyItem(at: url, to: destination)
+          lock.lock()
+          paths.append(destination.path)
+          lock.unlock()
+        } catch {
+          lock.lock()
+          failures.append(error.localizedDescription)
+          lock.unlock()
+        }
+      }
+    }
+    group.notify(queue: .main) { [weak self] in
+      guard let self else { return }
+      if paths.isEmpty, !failures.isEmpty {
+        self.failPick(
+          "Could not import picked media: \(failures.joined(separator: "; "))"
+        )
+      } else {
+        self.finishPick(paths: paths)
+      }
+    }
+  }
+}
+
+// MARK: - UIDocumentPickerDelegate
+
+extension IosMediaBridge: UIDocumentPickerDelegate {
+  func documentPicker(
+    _ controller: UIDocumentPickerViewController,
+    didPickDocumentsAt urls: [URL]
+  ) {
+    do {
+      // asCopy: true already gave us app-owned copies; move them
+      // into imports/ so staging cleanup has one home.
+      let paths = try urls.map { try copyIntoImports($0) }
+      finishPick(paths: paths)
+    } catch {
+      failPick("Could not import picked files: \(error.localizedDescription)")
+    }
+  }
+
+  func documentPickerWasCancelled(
+    _ controller: UIDocumentPickerViewController
+  ) {
+    finishPick(paths: [])
+  }
+}
