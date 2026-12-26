@@ -109,6 +109,10 @@ flutter:
     - assets/starter/transitions/
     - assets/starter/text-styles/
     - assets/starter/stickers/
+    # Music browser slice: own generated music loops (MIT licence
+    # records in the manifest), byte-identical copies of repo-root
+    # assets/starter/music/ (drift-checked by test).
+    - assets/starter/music/
     - assets/starter/manifest.json
     # N4a: K4 own starter LUTs, byte-identical copies of repo-root
     # assets/starter/luts/ (drift-checked by test). Installed to a

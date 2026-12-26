@@ -99,8 +99,11 @@ unrecorded bundled files.
   preview/export parity for pack filters NOT RUN.
 - SVG shape-sticker rendering on a real device — NOT RUN
   (host/CI evidence only; see rendering slice below).
-- Music-loop browser/apply UI and bundling — not in this slice.
-- Save-own-template/share, user packs, store/signed builds — NOT RUN.
+- Music-loop browser/apply UI and bundling — not in this slice
+  (superseded by the music/templates slice below).
+- Save-own-template/share, user packs, store/signed builds — NOT RUN
+  (save-own-template/share-file superseded below; user packs and
+  store/signed builds still NOT RUN).
 
 ## SVG shape-sticker rendering slice (after pack 1.1.0)
 
@@ -130,3 +133,15 @@ PR from CI on the exact head. Design screenshots from actual code
 (templates wedding phone+desktop, stickers sheet with shapes,
 filters pack section) captured headlessly — not device
 screenshots. Real-device shape-sticker rendering/export NOT RUN.
+
+## Music browser/bundling + save-own-template (after SVG stickers)
+
+Base: main `cbe3794f`. The 4 own generated music loops are now
+bundled byte-identical in the app (all 148 pack assets bundled,
+drift-checked), with an Audio-sheet Own music library (manifest
+licence-validated catalogue, preview play/stop, SHA-256 + WAV
+verified install, add as music-role clip at the playhead).
+Save-own-template landed with sanitised snapshots (user media →
+placeholder slots, no device paths, bundled music kept as a bundle
+reference), Your-templates list/use/export-file/import/delete.
+Detail + NOT RUN list: docs/MUSIC_TEMPLATES.md.

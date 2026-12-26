@@ -7,9 +7,11 @@ import 'package:tongcut_l10n/tongcut_l10n.dart';
 
 import '../design/tokens.dart';
 import '../editor/editor_controller.dart';
+import '../editor/music_library.dart';
 import '../home/draft_store.dart';
 import '../home/drafts_directory.dart';
 import '../home/template_catalog.dart';
+import '../home/user_template.dart';
 import '../l10n/app_locale.dart';
 import '../settings/app_settings.dart';
 import 'editor_screen.dart';
@@ -138,7 +140,24 @@ class _HomeScreenState extends State<HomeScreen> {
     controller.addListener(onChanged);
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => EditorScreen(controller: controller),
+        builder: (_) => EditorScreen(
+          controller: controller,
+          onSaveAsTemplate: (name) async {
+            try {
+              final template = userTemplateFromProject(
+                controller.project,
+                id: _newId('template'),
+                name: name,
+                now: _now(),
+              );
+              _store.saveUserTemplate(template);
+              return 'Saved template "${template.name}" — find it '
+                  'under Templates → Your templates.';
+            } catch (e) {
+              return 'Could not save template: $e';
+            }
+          },
+        ),
       ),
     );
     controller.removeListener(onChanged);
@@ -192,13 +211,138 @@ class _HomeScreenState extends State<HomeScreen> {
     await _openProject(project);
   }
 
+  Future<void> _useUserTemplate(UserTemplate template) async {
+    // Re-install any bundled own-music loops the template references
+    // so its music clips play/export on this device.
+    final installed = <String, String>{};
+    try {
+      if (template.bundledMusicIds.isNotEmpty) {
+        final tracks = await loadBundledMusic();
+        final dir = await resolveMusicDirectory(
+          draftsDirectory: () async => _store.root,
+        );
+        for (final track in tracks) {
+          if (template.bundledMusicIds.contains(track.id)) {
+            installed[track.id] = (await installBundledMusic(
+              track,
+              musicDirectory: dir,
+            )).path;
+          }
+        }
+      }
+    } catch (e) {
+      _reload('Template music could not be installed: $e');
+      return;
+    }
+    final project = template.instantiate(
+      id: _newId('project'),
+      now: _now(),
+      installedMusicPaths: installed,
+    );
+    try {
+      _store.saveProject(project);
+    } catch (e) {
+      _reload('Could not create template draft: $e');
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(); // close templates screen
+    await _openProject(project);
+  }
+
   void _openTemplates() {
     if (_storeOrNull == null) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => TemplatesScreen(onUseTemplate: _useTemplate),
+        builder: (_) => TemplatesScreen(
+          onUseTemplate: _useTemplate,
+          userTemplates: _store.listUserTemplates().templates,
+          onUseUserTemplate: _useUserTemplate,
+          onExportUserTemplate: (template) async {
+            try {
+              final home =
+                  Platform.environment['HOME'] ?? _store.root.parent.path;
+              final safeName = template.name.replaceAll(
+                RegExp(r'[^A-Za-z0-9._-]+'),
+                '-',
+              );
+              final file = _store.exportUserTemplateFile(
+                template,
+                '$home/$safeName${UserTemplate.fileExtension}',
+              );
+              return 'Template file exported to ${file.path} — share '
+                  'that file; it contains no media or device paths.';
+            } catch (e) {
+              return 'Template export failed: $e';
+            }
+          },
+          onDeleteUserTemplate: (template) {
+            _store.deleteUserTemplate(template.id);
+          },
+          onImportUserTemplate: (path) async {
+            try {
+              final imported = _store.importUserTemplateFile(
+                path,
+                newId: _newId('template'),
+              );
+              return (
+                'Imported template "${imported.name}".',
+                _store.listUserTemplates().templates,
+              );
+            } catch (e) {
+              return (
+                'Template import failed: $e',
+                _store.listUserTemplates().templates,
+              );
+            }
+          },
+        ),
       ),
     );
+  }
+
+  Future<void> _saveDraftAsTemplate(DraftSummary draft) async {
+    final controller = TextEditingController(text: draft.project.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Save as template'),
+        content: TextField(
+          key: const Key('draft-save-template-field'),
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Template name'),
+          onSubmitted: (v) => Navigator.of(context).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(context.tr(L10nKey.cancel)),
+          ),
+          FilledButton(
+            key: const Key('draft-save-template-confirm'),
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('Save template'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.trim().isEmpty) return;
+    try {
+      final template = userTemplateFromProject(
+        _store.loadProject(draft.project.id),
+        id: _newId('template'),
+        name: name,
+        now: _now(),
+      );
+      _store.saveUserTemplate(template);
+      _reload(
+        'Saved template "${template.name}" — find it under '
+        'Templates → Your templates.',
+      );
+    } catch (e) {
+      _reload('Could not save template: $e');
+    }
   }
 
   void _openPhoto() {
@@ -327,6 +471,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 _reload('Duplicate failed: $e');
               }
             },
+            onSaveDraftAsTemplate: _saveDraftAsTemplate,
             onDeleteDraft: (draft) {
               _store.deleteProject(draft.project.id);
               _reload('Deleted "${draft.project.name}".');
@@ -482,6 +627,7 @@ class _HomeContent extends StatelessWidget {
     required this.onOpenDraft,
     required this.onRenameDraft,
     required this.onDuplicateDraft,
+    required this.onSaveDraftAsTemplate,
     required this.onDeleteDraft,
     required this.onRestoreRecovery,
     required this.onDiscardRecovery,
@@ -498,6 +644,7 @@ class _HomeContent extends StatelessWidget {
   final void Function(DraftSummary) onOpenDraft;
   final void Function(DraftSummary) onRenameDraft;
   final void Function(DraftSummary) onDuplicateDraft;
+  final void Function(DraftSummary) onSaveDraftAsTemplate;
   final void Function(DraftSummary) onDeleteDraft;
   final void Function(RecoveryCandidate) onRestoreRecovery;
   final void Function(RecoveryCandidate) onDiscardRecovery;
@@ -540,7 +687,7 @@ class _HomeContent extends StatelessWidget {
               key: const Key('entry-templates'),
               icon: Icons.dashboard_customize_outlined,
               title: context.tr(L10nKey.templates),
-              subtitle: 'Own starter pack (8)',
+              subtitle: 'Own pack (20) + your templates',
               onTap: onTemplates,
             ),
             _EntryCard(
@@ -639,6 +786,7 @@ class _HomeContent extends StatelessWidget {
                 onOpen: () => onOpenDraft(draft),
                 onRename: () => onRenameDraft(draft),
                 onDuplicate: () => onDuplicateDraft(draft),
+                onSaveAsTemplate: () => onSaveDraftAsTemplate(draft),
                 onDelete: () => onDeleteDraft(draft),
               );
             },
@@ -730,6 +878,7 @@ class _DraftCard extends StatelessWidget {
     required this.onOpen,
     required this.onRename,
     required this.onDuplicate,
+    required this.onSaveAsTemplate,
     required this.onDelete,
   });
 
@@ -737,6 +886,7 @@ class _DraftCard extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onRename;
   final VoidCallback onDuplicate;
+  final VoidCallback onSaveAsTemplate;
   final VoidCallback onDelete;
 
   String get _durationLabel {
@@ -794,6 +944,7 @@ class _DraftCard extends StatelessWidget {
                     onSelected: (action) {
                       if (action == 'rename') onRename();
                       if (action == 'duplicate') onDuplicate();
+                      if (action == 'save-template') onSaveAsTemplate();
                       if (action == 'delete') onDelete();
                     },
                     itemBuilder: (context) => const [
@@ -801,6 +952,10 @@ class _DraftCard extends StatelessWidget {
                       PopupMenuItem(
                         value: 'duplicate',
                         child: Text('Duplicate'),
+                      ),
+                      PopupMenuItem(
+                        value: 'save-template',
+                        child: Text('Save as template'),
                       ),
                       PopupMenuItem(value: 'delete', child: Text('Delete')),
                     ],

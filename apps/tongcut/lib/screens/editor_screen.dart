@@ -103,10 +103,15 @@ String _ratioLabel(core.CanvasSettings canvas) => switch (canvas.ratio) {
 /// bundled LGPL FFmpeg, the system gallery/Photos/file picker for
 /// import, and publish finished exports to the gallery/Photos.
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key, this.controller});
+  const EditorScreen({super.key, this.controller, this.onSaveAsTemplate});
 
   /// Injectable for tests; the app creates a real one.
   final EditorController? controller;
+
+  /// Saves the current project as the user's own template under the
+  /// given name; returns a status message. Null hides the button
+  /// (editor opened without a draft store behind it).
+  final Future<String> Function(String name)? onSaveAsTemplate;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -214,6 +219,54 @@ class _EditorScreenState extends State<EditorScreen> {
     } else if (path != null && path.trim().isNotEmpty) {
       await _controller.importFile(path);
     }
+  }
+
+  Future<void> _saveAsTemplateDialog() async {
+    final nameController = TextEditingController(
+      text: _controller.project.name,
+    );
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Save as template'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Your media becomes placeholder slots; text, timing, '
+              'effects and bundled own music are kept. The template '
+              'can be reused and exported as a shareable file.',
+              style: TcType.caption,
+            ),
+            const SizedBox(height: TcSpacing.md),
+            TextField(
+              key: const Key('save-template-name-field'),
+              controller: nameController,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Template name'),
+              onSubmitted: (v) => Navigator.of(context).pop(v),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(context.tr(L10nKey.cancel)),
+          ),
+          FilledButton(
+            key: const Key('save-template-confirm'),
+            onPressed: () => Navigator.of(context).pop(nameController.text),
+            child: const Text('Save template'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    final message = await widget.onSaveAsTemplate!(name.trim());
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _exportDialog() async {
@@ -352,7 +405,12 @@ class _EditorScreenState extends State<EditorScreen> {
           tooltip: 'Back to home',
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: Text(controller.project.name, style: TcType.title),
+        title: Text(
+          controller.project.name,
+          style: TcType.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           IconButton(
             key: const Key('import-button'),
@@ -368,6 +426,13 @@ class _EditorScreenState extends State<EditorScreen> {
                 ? null
                 : () => controller.addSampleClip(),
           ),
+          if (widget.onSaveAsTemplate != null)
+            IconButton(
+              key: const Key('save-template-button'),
+              icon: const Icon(Icons.bookmark_add_outlined),
+              tooltip: 'Save as template',
+              onPressed: _saveAsTemplateDialog,
+            ),
           IconButton(
             key: const Key('undo-button'),
             icon: const Icon(Icons.undo),
@@ -382,12 +447,19 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: TcSpacing.sm),
-            child: FilledButton.icon(
-              key: const Key('export-button'),
-              onPressed: exporting ? null : _exportDialog,
-              icon: const Icon(Icons.ios_share, size: 18),
-              label: Text(context.tr(L10nKey.export)),
-            ),
+            child: layout.isPhone
+                ? IconButton.filled(
+                    key: const Key('export-button'),
+                    tooltip: context.tr(L10nKey.export),
+                    onPressed: exporting ? null : _exportDialog,
+                    icon: const Icon(Icons.ios_share, size: 18),
+                  )
+                : FilledButton.icon(
+                    key: const Key('export-button'),
+                    onPressed: exporting ? null : _exportDialog,
+                    icon: const Icon(Icons.ios_share, size: 18),
+                    label: Text(context.tr(L10nKey.export)),
+                  ),
           ),
         ],
       ),

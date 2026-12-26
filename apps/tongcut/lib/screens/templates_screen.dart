@@ -3,6 +3,7 @@ import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 
 import '../design/tokens.dart';
 import '../home/template_catalog.dart';
+import '../home/user_template.dart';
 
 /// Templates screen (L2 + asset-pack expansion): the own pack.
 ///
@@ -18,6 +19,11 @@ class TemplatesScreen extends StatefulWidget {
     super.key,
     required this.onUseTemplate,
     this.loader = loadStarterTemplates,
+    this.userTemplates = const [],
+    this.onUseUserTemplate,
+    this.onExportUserTemplate,
+    this.onDeleteUserTemplate,
+    this.onImportUserTemplate,
   });
 
   /// Called with the chosen template definition.
@@ -26,6 +32,19 @@ class TemplatesScreen extends StatefulWidget {
   /// Injectable for tests; defaults to the bundled starter pack.
   final Future<List<assets.TemplateDef>> Function() loader;
 
+  /// The user's own saved templates (save-own-template slice).
+  final List<UserTemplate> userTemplates;
+  final void Function(UserTemplate template)? onUseUserTemplate;
+
+  /// Exports a shareable template file; returns a status message.
+  final Future<String> Function(UserTemplate template)? onExportUserTemplate;
+  final void Function(UserTemplate template)? onDeleteUserTemplate;
+
+  /// Imports a shared template file by path; returns a status
+  /// message and the refreshed own-template list.
+  final Future<(String, List<UserTemplate>)> Function(String path)?
+  onImportUserTemplate;
+
   @override
   State<TemplatesScreen> createState() => _TemplatesScreenState();
 }
@@ -33,6 +52,185 @@ class TemplatesScreen extends StatefulWidget {
 class _TemplatesScreenState extends State<TemplatesScreen> {
   late Future<List<assets.TemplateDef>> _future;
   String _category = 'all';
+  String? _userNotice;
+  late List<UserTemplate> _userTemplates = widget.userTemplates;
+
+  Future<void> _importUserTemplate() async {
+    final controller = TextEditingController();
+    final path = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Import template file'),
+        content: TextField(
+          key: const Key('user-template-import-field'),
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Path to .tongcut-template.json file',
+          ),
+          onSubmitted: (v) => Navigator.of(context).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('user-template-import-confirm'),
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+    if (path == null || path.trim().isEmpty) return;
+    final (message, refreshed) = await widget.onImportUserTemplate!(
+      path.trim(),
+    );
+    if (mounted) {
+      setState(() {
+        _userNotice = message;
+        _userTemplates = refreshed;
+      });
+    }
+  }
+
+  Widget _userTemplatesSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text('Your templates', style: TcType.headline),
+            ),
+            if (widget.onImportUserTemplate != null)
+              FilledButton.icon(
+                key: const Key('user-template-import'),
+                onPressed: _importUserTemplate,
+                icon: const Icon(Icons.file_open_outlined, size: 18),
+                label: const Text('Import file'),
+              ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.xs),
+        const Text(
+          'Saved from your own projects. Media becomes placeholder '
+          'slots; bundled own music keeps playing. Export writes a '
+          'shareable .tongcut-template.json file (no media, no '
+          'device paths inside).',
+          style: TcType.bodySecondary,
+        ),
+        if (_userNotice != null) ...[
+          const SizedBox(height: TcSpacing.sm),
+          Text(
+            _userNotice!,
+            key: const Key('user-template-notice'),
+            style: TcType.bodySecondary,
+          ),
+        ],
+        const SizedBox(height: TcSpacing.md),
+        if (_userTemplates.isEmpty)
+          const Card(
+            key: Key('user-templates-empty'),
+            child: Padding(
+              padding: EdgeInsets.all(TcSpacing.lg),
+              child: Text(
+                'No saved templates yet — save one from a draft '
+                '(draft menu) or from inside the editor.',
+                style: TcType.bodySecondary,
+              ),
+            ),
+          )
+        else
+          for (final template in _userTemplates)
+            Card(
+              key: Key('user-template-${template.id}'),
+              child: Padding(
+                padding: const EdgeInsets.all(TcSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.bookmark_outline,
+                          color: TcColors.matteLemon,
+                        ),
+                        const SizedBox(width: TcSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            template.name,
+                            style: TcType.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: TcSpacing.xs),
+                    Text(
+                      '${template.snapshot.canvas.width}×'
+                      '${template.snapshot.canvas.height} · '
+                      '${template.duration.inMilliseconds / 1000}s · '
+                      '${template.clipCount} clips · '
+                      '${template.placeholderCount} media slots',
+                      style: TcType.caption,
+                    ),
+                    const SizedBox(height: TcSpacing.sm),
+                    Wrap(
+                      spacing: TcSpacing.xs,
+                      children: [
+                        FilledButton(
+                          key: Key('use-user-template-${template.id}'),
+                          onPressed: widget.onUseUserTemplate == null
+                              ? null
+                              : () => widget.onUseUserTemplate!(template),
+                          child: const Text('Use'),
+                        ),
+                        if (widget.onExportUserTemplate != null)
+                          OutlinedButton.icon(
+                            key: Key('export-user-template-${template.id}'),
+                            icon: const Icon(
+                              Icons.ios_share_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('Export file'),
+                            onPressed: () async {
+                              final message =
+                                  await widget.onExportUserTemplate!(template);
+                              if (mounted) {
+                                setState(() => _userNotice = message);
+                              }
+                            },
+                          ),
+                        if (widget.onDeleteUserTemplate != null)
+                          IconButton(
+                            key: Key('delete-user-template-${template.id}'),
+                            tooltip: 'Delete template',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () {
+                              widget.onDeleteUserTemplate!(template);
+                              setState(
+                                () => _userTemplates = [
+                                  for (final t in _userTemplates)
+                                    if (t.id != template.id) t,
+                                ],
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        const SizedBox(height: TcSpacing.lg),
+        const Divider(),
+        const SizedBox(height: TcSpacing.lg),
+      ],
+    );
+  }
 
   @override
   void initState() {
@@ -59,7 +257,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
             );
           }
           final templates = snapshot.data ?? const [];
-          if (templates.isEmpty) {
+          if (templates.isEmpty && _userTemplates.isEmpty) {
             return const Center(
               child: Text(
                 'No templates in the bundled starter pack.',
@@ -77,6 +275,10 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
           return ListView(
             padding: EdgeInsets.all(layout.pagePadding),
             children: [
+              if (_userTemplates.isNotEmpty ||
+                  widget.onUseUserTemplate != null ||
+                  widget.onImportUserTemplate != null)
+                _userTemplatesSection(),
               Text(
                 'Own asset pack — ${templates.length} templates '
                 'generated in-house, no third-party templates. '
@@ -94,8 +296,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                       key: Key('templates-category-$category'),
                       label: Text(category),
                       selected: _category == category,
-                      onSelected: (_) =>
-                          setState(() => _category = category),
+                      onSelected: (_) => setState(() => _category = category),
                     ),
                 ],
               ),

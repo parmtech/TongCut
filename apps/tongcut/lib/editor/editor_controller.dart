@@ -24,6 +24,7 @@ import 'font_pack.dart';
 import 'media_gateway.dart';
 import 'svg_sticker.dart';
 import 'motion_edit.dart';
+import 'music_library.dart';
 import 'track_effects.dart';
 import '../preview/frame_source.dart';
 import '../preview/proxy_media.dart';
@@ -516,6 +517,82 @@ class EditorController extends ChangeNotifier {
       }),
     );
     _selectedClipId = clip.id;
+  }
+
+  /// Adds a bundled own-music loop (installed + verified by
+  /// installBundledMusic) to the audio track at the playhead as a
+  /// music-role clip. One undoable command; the clip records
+  /// `bundledMusicId` so templates can re-install the loop from the
+  /// bundle instead of carrying a device path. Re-adding the same
+  /// loop reuses its bin asset.
+  void addBundledMusic(BundledMusicTrack track, String installedPath) {
+    final existing = _bin.values
+        .where((a) => a.uri == installedPath)
+        .firstOrNull;
+    // Fresh id must not collide with media already in the project
+    // (e.g. a reopened draft whose bin starts empty).
+    var freshId = 'media-${++_mediaCounter}';
+    while (_bin.containsKey(freshId) || project.mediaById(freshId) != null) {
+      freshId = 'media-${++_mediaCounter}';
+    }
+    final asset =
+        existing ??
+        probedMusicAsset(
+          track,
+          id: freshId,
+          path: installedPath,
+          importedAt: _clock().toUtc(),
+        );
+    _bin[asset.id] = asset;
+    final duration = track.duration;
+    final clipId = 'clip-${++_clipCounter}';
+    final coreAsset = core.MediaAsset.fromJson(asset.toCoreMediaJson());
+    final playhead = _playhead;
+    late Duration placedStart;
+    _session.execute(
+      core.TransformProjectCommand('Add music ${track.name}', (p) {
+        var next = p.mediaById(asset.id) == null ? p.addMedia(coreAsset) : p;
+        var tl = next.timeline;
+        var audioTrack = tl.tracks
+            .where((t) => t.type == core.TrackType.audio)
+            .firstOrNull;
+        if (audioTrack == null) {
+          audioTrack = core.Track(
+            id: 'track-audio',
+            type: core.TrackType.audio,
+            name: 'Audio',
+          );
+          tl = tl.addTrack(audioTrack);
+        }
+        placedStart = _placementStart(audioTrack, playhead, duration);
+        tl = tl.addClip(
+          audioTrack.id,
+          core.Clip(
+            id: clipId,
+            start: placedStart,
+            duration: duration,
+            mediaId: asset.id,
+            label: track.name,
+            properties: {
+              'bundledMusicId': track.id,
+              'audioRole': 'music',
+              'musicBpm': track.bpm,
+              'musicLicence': track.licence,
+            },
+          ),
+        );
+        return next.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _selectedClipId = clipId;
+    _setStatus(
+      'Added own music loop "${track.name}" '
+      '(${track.bpm} BPM, ${_formatDuration(duration)}) at '
+      '${_formatDuration(placedStart)} — duplicate it to cover a '
+      'longer timeline.',
+    );
+    notifyListeners();
+    _refreshPreview();
   }
 
   /// Adds another clip for an already-imported bin asset.

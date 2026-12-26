@@ -8,9 +8,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/editor/editor_controller.dart';
+import 'package:tongcut/editor/music_library.dart';
+import 'package:tongcut/editor/tool_sheets.dart';
 import 'package:tongcut/editor/track_effects.dart';
 import 'package:tongcut/home/draft_store.dart';
 import 'package:tongcut/home/template_catalog.dart';
+import 'package:tongcut/home/user_template.dart';
 import 'package:tongcut/l10n/app_locale.dart';
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut/screens/editor_screen.dart';
@@ -56,6 +59,7 @@ void main() {
   const desktop = Size(1440, 900);
 
   late final List<assets.TemplateDef> starterTemplates;
+  late final List<BundledMusicTrack> musicTracks;
 
   setUpAll(() async {
     if (skip != null) return;
@@ -102,6 +106,7 @@ void main() {
     // rootBundle futures created inside one widget test's fake-async
     // zone can hang when reused by the next test.
     starterTemplates = await loadStarterTemplates();
+    musicTracks = await loadBundledMusic();
   });
 
   Future<void> capture(
@@ -675,6 +680,71 @@ void main() {
       );
       expect(find.byKey(const Key('settings-screen')), findsOneWidget);
       await capture(tester, name, ratio);
+    }, skip: skip != null);
+  }
+
+  // Music browser + save-own-template slice: Audio sheet own-music
+  // library (real bundled catalogue) and Templates screen with a
+  // saved own template, from actual code.
+  testWidgets('audio music browser phone', (tester) async {
+    final controller = EditorController(project: syntheticProject());
+    addTearDown(controller.dispose);
+    controller.selectClip('sample1');
+    await pump(
+      tester,
+      phone,
+      Scaffold(
+        body: Builder(
+          builder: (context) => FilledButton(
+            // Preloaded catalogue (real async, setUpAll) for the
+            // rootBundle fake-async reason noted there; the sheet
+            // and tracks are the real code/data.
+            onPressed: () => showAudioSheet(
+              context,
+              controller,
+              musicLoader: () async => musicTracks,
+            ),
+            child: const Text('open audio'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open audio'));
+    await tester.pumpAndSettle();
+    await waitFor(tester, find.text('River Calm'));
+    expect(find.text('Own music library'), findsOneWidget);
+    expect(find.text('Festival Pulse'), findsOneWidget);
+    await capture(tester, 'tongcut-audio-music-phone-from-code', 3.0);
+  }, skip: skip != null);
+
+  for (final (name, size, ratio) in [
+    ('phone', phone, 3.0),
+    ('desktop', desktop, 1.5),
+  ]) {
+    testWidgets('your templates $name', (tester) async {
+      final template = userTemplateFromProject(
+        syntheticProject(),
+        id: 'template-design',
+        name: 'My Wedding Template',
+        now: t0,
+      );
+      await pump(
+        tester,
+        size,
+        TemplatesScreen(
+          onUseTemplate: (_) {},
+          loader: () async => starterTemplates,
+          userTemplates: [template],
+          onUseUserTemplate: (_) {},
+          onExportUserTemplate: (_) async => '',
+          onDeleteUserTemplate: (_) {},
+          onImportUserTemplate: (_) async => ('', [template]),
+        ),
+        settle: false,
+      );
+      await waitFor(tester, find.text('My Wedding Template'));
+      expect(find.text('Your templates'), findsOneWidget);
+      await capture(tester, 'tongcut-your-templates-$name-from-code', ratio);
     }, skip: skip != null);
   }
 }

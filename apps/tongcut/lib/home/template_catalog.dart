@@ -9,7 +9,7 @@ import 'package:tongcut_core/tongcut_core.dart' as core;
 /// The canonical pack lives at repo-root `assets/starter/`
 /// (generated in-house, licence manifest there). The app bundles
 /// byte-identical copies of the template/filter/transition/
-/// text-style/sticker JSON+SVG and the manifest under
+/// text-style/sticker JSON+SVG, the music-loop WAVs and the manifest under
 /// `apps/tongcut/assets/starter/` so they ship inside the app;
 /// `test/asset_pack_test.dart` asserts the copies match the
 /// canonical pack byte for byte and that every manifest asset is
@@ -17,8 +17,9 @@ import 'package:tongcut_core/tongcut_core.dart' as core;
 /// validation is the pack model ([assets.TemplateDef] /
 /// [assets.FilterPreset] / [assets.TransitionPreset] /
 /// [assets.WordSticker] / [assets.TextStylePreset]) — no
-/// re-definition. Music loops and LUTs stay canonical-pack /
-/// LUT-directory assets (LUT copies are drift-checked separately).
+/// re-definition. Music loops are bundled for the Audio-sheet
+/// browser (lib/editor/music_library.dart); LUT copies are
+/// drift-checked separately.
 /// Template ids in display order (wedding/Punjabi/business/reel first).
 const List<String> kStarterTemplateIds = [
   'punjabi-wedding-reel-9x16',
