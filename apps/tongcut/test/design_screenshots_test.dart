@@ -1,0 +1,351 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:tongcut/design/theme.dart';
+import 'package:tongcut/editor/editor_controller.dart';
+import 'package:tongcut/home/draft_store.dart';
+import 'package:tongcut/home/template_catalog.dart';
+import 'package:tongcut_assets/tongcut_assets.dart' as assets;
+import 'package:tongcut/screens/editor_screen.dart';
+import 'package:tongcut/screens/home_screen.dart';
+import 'package:tongcut/screens/templates_screen.dart';
+import 'package:tongcut_core/tongcut_core.dart' as core;
+
+/// Design screenshots rendered from the actual app code (M3).
+///
+/// Opt-in capture harness, not a golden comparison: it only runs when
+/// TONGCUT_SCREENSHOT_DIR is set, so CI never compares pixels across
+/// hosts/fonts. Run e.g.:
+///
+///   TONGCUT_SCREENSHOT_DIR=/tmp/tongcut-shots \
+///     flutter test test/design_screenshots_test.dart
+///
+/// Honest scope: these are headless widget renders, not device
+/// screenshots. The editor starts empty; tool/beauty sheets are opened
+/// over a synthetic selected clip (labelled in the project name);
+/// beauty preview is the panel's own labelled synthetic CPU reference;
+/// templates are the real bundled K4 starter pack. The platform
+/// default font is unavailable headless, so the harness loads the
+/// app's declared fonts (FontManifest: MaterialIcons + bundled OFL
+/// Noto/Bebas) and points the theme's text styles at bundled Noto
+/// Sans for the render only — layout, colours, icons and copy are
+/// the app's.
+void main() {
+  final outDir = Platform.environment['TONGCUT_SCREENSHOT_DIR'];
+  final skip = outDir == null || outDir.isEmpty
+      ? 'set TONGCUT_SCREENSHOT_DIR to capture design screenshots'
+      : null;
+  final t0 = DateTime.utc(2026, 12, 26, 9);
+  const phone = Size(390, 844);
+  const desktop = Size(1440, 900);
+
+  late final List<assets.TemplateDef> starterTemplates;
+
+  setUpAll(() async {
+    if (skip != null) return;
+    TestWidgetsFlutterBinding.ensureInitialized();
+    Future<void> load(String family, List<String> assets) async {
+      final loader = FontLoader(family);
+      for (final asset in assets) {
+        loader.addFont(rootBundle.load(asset));
+      }
+      await loader.load();
+    }
+
+    // Every font the app declares (MaterialIcons, Noto families,
+    // Bebas, CupertinoIcons), exactly as a device would have them.
+    final manifest =
+        jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;
+    for (final entry in manifest.cast<Map<String, Object?>>()) {
+      await load(entry['family']! as String, [
+        for (final font
+            in (entry['fonts']! as List).cast<Map<String, Object?>>())
+          font['asset']! as String,
+      ]);
+    }
+    // Default-family substitute (see header).
+    await load('Roboto', [
+      'assets/fonts/NotoSans-Regular.ttf',
+      'assets/fonts/NotoSans-Bold.ttf',
+    ]);
+    await load('Noto Sans', [
+      'assets/fonts/NotoSans-Regular.ttf',
+      'assets/fonts/NotoSans-Bold.ttf',
+    ]);
+    await load('Noto Sans Gurmukhi', [
+      'assets/fonts/NotoSansGurmukhi-Regular.ttf',
+      'assets/fonts/NotoSansGurmukhi-Bold.ttf',
+    ]);
+    await load('Noto Sans Devanagari', [
+      'assets/fonts/NotoSansDevanagari-Regular.ttf',
+      'assets/fonts/NotoSansDevanagari-Bold.ttf',
+    ]);
+    await load('Bebas Neue', ['assets/fonts/BebasNeue-Regular.ttf']);
+    if (outDir != null) Directory(outDir).createSync(recursive: true);
+    // Load the real bundled starter pack once, here in real async:
+    // rootBundle futures created inside one widget test's fake-async
+    // zone can hang when reused by the next test.
+    starterTemplates = await loadStarterTemplates();
+  });
+
+  Future<void> capture(
+    WidgetTester tester,
+    String name,
+    double pixelRatio,
+  ) async {
+    await tester.pumpAndSettle();
+    // Let Image.memory previews (beauty synthetic face) decode.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 400)),
+    );
+    await tester.pump();
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(const Key('screenshot-boundary')),
+    );
+    await tester.runAsync(() async {
+      final image = await boundary.toImage(pixelRatio: pixelRatio);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      final file = File('$outDir/$name.png');
+      await file.writeAsBytes(bytes!.buffer.asUint8List(), flush: true);
+      // ignore: avoid_print
+      print('screenshot ${file.path} ${image.width}x${image.height}');
+      image.dispose();
+    });
+  }
+
+  /// App theme with text styles pointed at bundled Noto Sans (see
+  /// header); every other token/colour/shape is tongCutTheme()'s.
+  ThemeData screenshotTheme() {
+    final base = tongCutTheme();
+    const family = 'Noto Sans';
+    return base.copyWith(
+      textTheme: base.textTheme.apply(fontFamily: family),
+      primaryTextTheme: base.primaryTextTheme.apply(fontFamily: family),
+      chipTheme: base.chipTheme.copyWith(
+        labelStyle: base.chipTheme.labelStyle?.copyWith(fontFamily: family),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: base.filledButtonTheme.style?.copyWith(
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(fontFamily: family, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          textStyle: const TextStyle(
+            fontFamily: family,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      navigationBarTheme: base.navigationBarTheme.copyWith(
+        labelTextStyle: const WidgetStatePropertyAll(
+          TextStyle(fontFamily: family, fontSize: 12),
+        ),
+      ),
+      snackBarTheme: base.snackBarTheme.copyWith(
+        contentTextStyle: base.snackBarTheme.contentTextStyle?.copyWith(
+          fontFamily: family,
+        ),
+      ),
+    );
+  }
+
+  Future<void> pump(
+    WidgetTester tester,
+    Size size,
+    Widget home, {
+    bool settle = true,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: const Key('screenshot-boundary'),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: screenshotTheme(),
+          home: home,
+        ),
+      ),
+    );
+    // Templates load via rootBundle (real async) behind an infinite
+    // spinner, so pumpAndSettle can time out there; waitFor drives it.
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+    }
+  }
+
+  /// Waits (real async) for rootBundle-backed content (templates).
+  Future<void> waitFor(WidgetTester tester, Finder finder) async {
+    for (var i = 0; i < 150 && finder.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  core.Project syntheticProject() => core.Project(
+    id: 'design-screenshots',
+    name: 'Sample project (synthetic clip)',
+    canvas: core.CanvasSettings.vertical9x16(),
+    fps: 30,
+    timeline: core.Timeline(
+      tracks: [
+        core.Track(
+          id: 'track-video',
+          type: core.TrackType.video,
+          name: 'Video',
+          clips: [
+            core.Clip(
+              id: 'sample1',
+              start: Duration.zero,
+              duration: const Duration(seconds: 8),
+              mediaId: 'sample-media',
+              label: 'Sample clip',
+            ),
+          ],
+        ),
+        core.Track(id: 'track-text', type: core.TrackType.text, name: 'Text'),
+        core.Track(
+          id: 'track-audio',
+          type: core.TrackType.audio,
+          name: 'Audio',
+        ),
+      ],
+    ),
+    createdAt: t0,
+    modifiedAt: t0,
+  );
+
+  Future<EditorController> pumpEditorWithClip(
+    WidgetTester tester,
+    Size size,
+  ) async {
+    final controller = EditorController(project: syntheticProject());
+    addTearDown(controller.dispose);
+    controller.selectClip('sample1');
+    await pump(tester, size, EditorScreen(controller: controller));
+    return controller;
+  }
+
+  Future<void> tapTool(WidgetTester tester, String label) async {
+    // Phone: tools live in a lazily built horizontal strip, so
+    // off-screen labels (Captions/Beauty/Canvas) do not exist until
+    // scrolled to. Desktop: side-inspector list.
+    final toolbar = find.byKey(const Key('bottom-toolbar'));
+    if (toolbar.evaluate().isNotEmpty) {
+      final finder = find.descendant(of: toolbar, matching: find.text(label));
+      await tester.scrollUntilVisible(
+        finder,
+        80,
+        scrollable: find.descendant(
+          of: toolbar,
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+    } else {
+      final finder = find.text(label).last;
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+    }
+    await tester.pumpAndSettle();
+  }
+
+  for (final (name, size, ratio) in [
+    ('phone', phone, 3.0),
+    ('desktop', desktop, 1.5),
+  ]) {
+    testWidgets('home $name', (tester) async {
+      // Empty draft store; the home screen prints this path, so keep
+      // it stable and clearly a capture fixture, not a real library.
+      final dir = Directory(
+        '${Directory.systemTemp.path}/tongcut-design-drafts',
+      );
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      dir.createSync(recursive: true);
+      addTearDown(() {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      });
+      await pump(
+        tester,
+        size,
+        HomeScreen(
+          store: DraftStore(dir, clock: () => t0),
+          clock: () => t0,
+        ),
+      );
+      expect(find.byKey(const Key('entry-new-project')), findsOneWidget);
+      await capture(tester, 'tongcut-home-$name-from-code', ratio);
+    }, skip: skip != null);
+
+    testWidgets('editor (empty) $name', (tester) async {
+      await pump(tester, size, const EditorScreen());
+      expect(find.byKey(const Key('preview-stage')), findsOneWidget);
+      await capture(tester, 'tongcut-editor-$name-from-code', ratio);
+    }, skip: skip != null);
+
+    testWidgets('templates $name', (tester) async {
+      await pump(
+        tester,
+        size,
+        TemplatesScreen(
+          onUseTemplate: (_) {},
+          loader: () async => starterTemplates,
+        ),
+        settle: false,
+      );
+      await waitFor(tester, find.text('Quick Reel'));
+      expect(find.text('Quick Reel'), findsOneWidget);
+      await capture(tester, 'tongcut-templates-$name-from-code', ratio);
+    }, skip: skip != null);
+
+    testWidgets('beauty $name', (tester) async {
+      await pumpEditorWithClip(tester, size);
+      await tapTool(tester, 'Beauty');
+      expect(find.byKey(const Key('beauty-honest-note')), findsOneWidget);
+      await capture(tester, 'tongcut-beauty-$name-from-code', ratio);
+    }, skip: skip != null);
+  }
+
+  // Every wired L1 tool sheet + Filters, phone size; Text also at
+  // desktop size to show the sheet over the side-inspector layout.
+  for (final label in [
+    'Filters',
+    'Audio',
+    'Text',
+    'Stickers',
+    'Effects',
+    'Captions',
+  ]) {
+    testWidgets('tool sheet $label phone', (tester) async {
+      await pumpEditorWithClip(tester, phone);
+      await tapTool(tester, label);
+      await capture(
+        tester,
+        'tongcut-tools-${label.toLowerCase()}-phone-from-code',
+        3.0,
+      );
+    }, skip: skip != null);
+  }
+
+  testWidgets('tool sheet Text desktop', (tester) async {
+    await pumpEditorWithClip(tester, desktop);
+    await tapTool(tester, 'Text');
+    await capture(tester, 'tongcut-tools-text-desktop-from-code', 1.5);
+  }, skip: skip != null);
+}
