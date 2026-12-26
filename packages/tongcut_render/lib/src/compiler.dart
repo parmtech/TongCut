@@ -96,10 +96,8 @@ class CompiledRender {
         trimmed = trimmed.substring(close + 1);
       }
       if (trimmed.isEmpty) continue;
-      final name = trimmed
-          .split('=')
-          .first
-          .replaceAll(RegExp(r'\[[^\]]*\]$'), '');
+      final name =
+          trimmed.split('=').first.replaceAll(RegExp(r'\[[^\]]*\]$'), '');
       if (name.isNotEmpty) names.add(name);
     }
     return names;
@@ -183,6 +181,14 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
   var frameHeight = source.height;
   var composited = false;
 
+  // Pad label(s) feeding the current linear video chain. Starts as
+  // the source input; a partial-intensity LUT grade flushes the
+  // chain and continues from its blend output, and the transform
+  // switches the head to the [bg][fg] overlay pair. With no grade
+  // the emitted strings are exactly the pre-N4a ones.
+  var chainHead = '[0:v]';
+  var gradeCount = 0;
+
   void applyColour(ColourParams params) {
     video.addAll(colourFiltersForParams(params));
   }
@@ -204,6 +210,31 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
         applyColour(node.params);
       case FilterPresetNode():
         applyColour(node.resolvedParams);
+      case ColourGradeNode():
+        // N4a full grade: tongcut_colour adjustment/HSL/curves chain
+        // (plus a full-intensity lut3d) in graph order. A
+        // partial-intensity LUT cannot be a linear filter, so flush
+        // the chain so far and continue from the split/blend output.
+        video.addAll(node.toFfmpegFilters());
+        final lutFragment = node.lutGraphFragment(
+          inputLabel: 'grade${gradeCount}in',
+          outputLabel: 'grade${gradeCount}out',
+          scratchPrefix: 'grade${gradeCount}lut',
+        );
+        if (lutFragment != null) {
+          // After a transform the pending chain is the overlay
+          // chain fed by [bg][fg]; before it, chainHead feeds it.
+          final head = composited ? '[bg][fg]' : chainHead;
+          chains.add(
+            '$head${video.isEmpty ? 'null' : video.join(',')}'
+            '[grade${gradeCount}in]',
+          );
+          if (composited) composited = false;
+          video.clear();
+          chains.add(lutFragment);
+          chainHead = '[grade${gradeCount}out]';
+        }
+        gradeCount++;
       case TransformNode():
         // Scale relative to fit-to-target, rotate with transparent
         // fill, apply opacity, composite centred over the background.
@@ -234,7 +265,7 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
           video.add('colorchannelmixer=aa=${formatFilterNumber(node.opacity)}');
         }
         final durationSec = source.duration.inMicroseconds / 1e6;
-        chains.add('[0:v]${video.join(',')}[fg]');
+        chains.add('$chainHead${video.join(',')}[fg]');
         video.clear();
         chains.add(
           'color=c=${_argbToFfmpegColor(graph.canvas.backgroundColorArgb)}'
@@ -312,7 +343,7 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
   if (composited) {
     chains.add('[bg][fg]${video.join(',')}[vout]');
   } else {
-    chains.add('[0:v]${video.join(',')}[vout]');
+    chains.add('$chainHead${video.join(',')}[vout]');
   }
 
   // --- Audio chain --------------------------------------------------------
@@ -551,10 +582,8 @@ List<String> buildArgsForCompiled(
 
 /// POSIX-shell-quoted rendering of an argument list, for logs only.
 /// Never feed this back into a shell to execute; use the list form.
-String shellQuoteArgs(List<String> args) => args
-    .map((arg) {
+String shellQuoteArgs(List<String> args) => args.map((arg) {
       if (arg.isEmpty) return "''";
       if (RegExp(r'^[A-Za-z0-9_@%+=:,./-]+$').hasMatch(arg)) return arg;
       return "'${arg.replaceAll("'", r"'\''")}'";
-    })
-    .join(' ');
+    }).join(' ');

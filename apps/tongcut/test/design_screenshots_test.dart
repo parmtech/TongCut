@@ -14,7 +14,9 @@ import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut/screens/editor_screen.dart';
 import 'package:tongcut/screens/home_screen.dart';
 import 'package:tongcut/screens/templates_screen.dart';
+import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_core/tongcut_core.dart' as core;
+import 'package:tongcut_render/tongcut_render.dart';
 
 /// Design screenshots rendered from the actual app code (M3).
 ///
@@ -340,6 +342,45 @@ void main() {
         'tongcut-tools-${label.toLowerCase()}-phone-from-code',
         3.0,
       );
+    }, skip: skip != null);
+  }
+
+  // N4a colour grade tabs inside the Filters sheet, phone size.
+  // The synthetic clip carries a real grade so sliders/HSL/curves/
+  // LUT show applied state, not defaults.
+  for (final tab in ['adjust', 'hsl', 'curves', 'lut']) {
+    testWidgets('colour tab $tab phone', (tester) async {
+      final controller = await pumpEditorWithClip(tester, phone);
+      controller.setSelectedColourGrade(
+        ColourGradeNode(
+          adjustment: colour.ColourAdjustment(
+            brightness: 15,
+            contrast: 20,
+            saturation: 25,
+            temperature: 30,
+            vignette: 40,
+          ),
+          hsl: colour.HslAdjustments({
+            colour.HueBand.red: colour.HslBandAdjustment(saturation: 50),
+          }),
+          curves: colour.CurveSet(
+            master: colour.ToneCurve([
+              colour.CurvePoint(0, 0),
+              colour.CurvePoint(0.25, 0.18),
+              colour.CurvePoint(0.5, 0.58),
+              colour.CurvePoint(0.75, 0.82),
+              colour.CurvePoint(1, 1),
+            ]),
+          ),
+          lutName: 'Matte Lemon',
+          lutPath: '/luts/lut-matte-lemon.cube',
+          lutIntensity: 0.8,
+        ),
+      );
+      await tapTool(tester, 'Filters');
+      await tester.tap(find.byKey(Key('colour-tab-$tab')));
+      await tester.pumpAndSettle();
+      await capture(tester, 'tongcut-colour-$tab-phone-from-code', 3.0);
     }, skip: skip != null);
   }
 

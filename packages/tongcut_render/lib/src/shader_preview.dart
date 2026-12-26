@@ -58,6 +58,8 @@ library;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:tongcut_colour/tongcut_colour.dart' as colour;
+
 import 'ir.dart';
 import 'validation.dart';
 
@@ -220,13 +222,20 @@ class GpuColourStage {
     required this.nodeType,
     required this.params,
     required this.beforeTransform,
+    this.grade,
   });
 
   /// Index into [RenderGraph.nodes] this stage came from.
   final int nodeIndex;
 
-  /// `colourEq` or `filterPreset`.
+  /// `colourEq`, `filterPreset` or `colourGrade`.
   final String nodeType;
+
+  /// The full grade for a `colourGrade` stage (N4a), else null.
+  /// [params] carries only its basic brightness/contrast/saturation
+  /// part, which is all the fixed GPU shader can apply; the CPU
+  /// reference applies [grade] in full.
+  final ColourGradeNode? grade;
 
   /// Resolved parameters (presets already scaled by intensity, the
   /// same values the export compiler feeds to eq/hue).
@@ -269,6 +278,7 @@ class GpuPreviewProgram {
     required this.backgroundRgb,
     required this.sourceWidth,
     required this.sourceHeight,
+    this.cpuCanHonour = false,
   });
 
   /// Identical to the export compile's hash for the same graph.
@@ -311,6 +321,12 @@ class GpuPreviewProgram {
   final int sourceHeight;
 
   bool get supported => unsupportedReasons.isEmpty;
+
+  /// True when the only reasons the GPU shader cannot honour this
+  /// graph are advanced colour-grade parts the CPU reference
+  /// applies in full (N4a), so the CPU still-frame preview is a
+  /// faithful route instead of the unsupported panel.
+  final bool cpuCanHonour;
 
   /// Stages applied to the clip before compositing.
   int get preStageCount =>
@@ -417,6 +433,7 @@ GpuPreviewProgram buildGpuPreviewProgram(RenderGraph graph) {
   final transformIndex = graph.nodes.indexWhere(
     (node) => node is TransformNode,
   );
+  var gradeUnsupported = false;
   final stages = <GpuColourStage>[];
   CropNode? crop;
   TransformNode? transform;
@@ -454,6 +471,34 @@ GpuPreviewProgram buildGpuPreviewProgram(RenderGraph graph) {
             beforeTransform: transformIndex < 0 || i < transformIndex,
           ),
         );
+      case ColourGradeNode():
+        stages.add(
+          GpuColourStage(
+            nodeIndex: i,
+            nodeType: node.type,
+            params: node.basicParams,
+            beforeTransform: transformIndex < 0 || i < transformIndex,
+            grade: node,
+          ),
+        );
+        if (node.hasAdvanced) {
+          gradeUnsupported = true;
+          unsupported.add(
+            'colour grade (nodes[$i]) has advanced parts '
+            '(exposure/highlights/shadows/temperature/tint/'
+            'sharpness/vignette/grain/HSL/curves/LUT) the fixed GPU '
+            'shader cannot carry; it previews brightness/contrast/'
+            'saturation only, so the CPU reference applies the full '
+            'grade to the still frame instead',
+          );
+        }
+        if (node.adjustment.sharpness != 0) {
+          warnings.add(
+            'colour grade sharpness (nodes[$i]) is a spatial '
+            'unsharp in export and is not applied in the CPU still '
+            'preview; grain/vignette preview are approximations',
+          );
+        }
       case BlurNode():
         if (node.sigma > 0) {
           unsupported.add(
@@ -517,6 +562,11 @@ GpuPreviewProgram buildGpuPreviewProgram(RenderGraph graph) {
     ],
     sourceWidth: graph.source.width,
     sourceHeight: graph.source.height,
+    // CPU can honour the graph when every unsupported reason is the
+    // advanced-grade one (text/blur/denoise/crop-order/capacity
+    // reasons keep the unsupported panel).
+    cpuCanHonour: gradeUnsupported &&
+        unsupported.every((r) => r.startsWith('colour grade (')),
   );
 }
 
@@ -565,6 +615,15 @@ GpuFallbackDecision decideGpuFallback({
     );
   }
   if (!program.supported) {
+    if (program.cpuCanHonour && cpuFallbackAvailable) {
+      return const GpuFallbackDecision(
+        GpuPreviewPath.cpuReference,
+        'advanced colour grade: CPU preview applies the full grade '
+        '(adjustment/HSL/curves/LUT) to the still frame; export '
+        'applies the same grade via FFmpeg filters (close, not '
+        'pixel-identical; device GPU parity NOT RUN)',
+      );
+    }
     return GpuFallbackDecision(
       GpuPreviewPath.unsupported,
       'GPU shader cannot honour this graph: '
@@ -617,15 +676,12 @@ List<double> applyColourStageRgb(
   // hue saturation + rotation on the BT.601 chroma vector.
   final chromaScale = params.saturation * params.hueSaturation;
   if (params.hueDegrees != 0 || chromaScale != 1.0) {
-    final y =
-        16.0 / 255.0 +
+    final y = 16.0 / 255.0 +
         (219.0 / 255.0) * (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]);
-    var cb =
-        128.0 / 255.0 +
+    var cb = 128.0 / 255.0 +
         (224.0 / 255.0) *
             (-0.168736 * rgb[0] - 0.331264 * rgb[1] + 0.5 * rgb[2]);
-    var cr =
-        128.0 / 255.0 +
+    var cr = 128.0 / 255.0 +
         (224.0 / 255.0) *
             (0.5 * rgb[0] - 0.418688 * rgb[1] - 0.081312 * rgb[2]);
     final radians = params.hueDegrees * math.pi / 180.0;
@@ -642,6 +698,145 @@ List<double> applyColourStageRgb(
       clamp01(yy + 1.402 * vv),
       clamp01(yy - 0.344136 * uu - 0.714136 * vv),
       clamp01(yy + 1.772 * uu),
+    ];
+  }
+  return rgb;
+}
+
+/// Applies a full colour grade to an RGB triple (0..1), in the same
+/// order the export compiler emits the FFmpeg chain: adjustment,
+/// HSL, curves, LUT. This is the CPU still-preview model for the
+/// advanced grade parts the GPU shader cannot carry.
+///
+/// Honest approximations vs the FFmpeg filters (preview is close,
+/// not pixel-identical; device parity NOT RUN): exposure is a
+/// 2^(slider/50) gain, temperature/tint are linear white-balance
+/// gains, highlights/shadows/fade reuse the package tone-curve
+/// points, HSL uses the package triangular-falloff reference
+/// (export `huesaturation` differs in detail), curves evaluate the
+/// same PCHIP model, LUT samples trilinearly (export defaults to
+/// tetrahedral) blended by intensity, vignette is a radial darken,
+/// grain is deterministic hash noise, and sharpness (spatial
+/// `unsharp`) is NOT applied here — the program warning says so.
+List<double> applyColourGradeRgb(
+  double r,
+  double g,
+  double b,
+  ColourGradeNode grade, {
+  colour.CubeLut? lut,
+  double u = 0.5,
+  double v = 0.5,
+  int pixelX = 0,
+  int pixelY = 0,
+}) {
+  double clamp01(double x) => x < 0 ? 0 : (x > 1 ? 1 : x);
+  final adj = grade.adjustment;
+  var rgb = [r, g, b];
+
+  // Exposure first, matching the adjustment chain order.
+  if (adj.exposure != 0) {
+    final gain = math.pow(2, adj.exposure / 50).toDouble();
+    rgb = [for (final c in rgb) clamp01(c * gain)];
+  }
+  // Brightness/contrast/saturation: identical stage math to the
+  // shader and the colorbalance/curves/hue export chain.
+  rgb = applyColourStageRgb(rgb[0], rgb[1], rgb[2], grade.basicParams);
+  // Temperature (+ warmer: red up, blue down) and tint (+ magenta:
+  // green down, red/blue up) as linear gains approximating
+  // colortemperature / colorbalance midtones.
+  if (adj.temperature != 0 || adj.tint != 0) {
+    final t = adj.temperature / 100;
+    final m = adj.tint / 100;
+    rgb = [
+      clamp01(rgb[0] * (1 + 0.18 * t) + 0.05 * m),
+      clamp01(rgb[1] * (1 + 0.04 * t) - 0.08 * m),
+      clamp01(rgb[2] * (1 - 0.18 * t) + 0.05 * m),
+    ];
+  }
+  // Highlights/shadows/fade: same master tone-curve points the
+  // package compiles to `curves`.
+  if (adj.highlights != 0 || adj.shadows != 0 || adj.fade != 0) {
+    final lift = adj.fade / 100 * 0.25;
+    final rawY = <double>[
+      lift,
+      0.25 + adj.shadows * 0.0015,
+      0.5,
+      0.75 + adj.highlights * 0.0015,
+      1 - lift,
+    ];
+    final xs = [0.0, 0.25, 0.5, 0.75, 1.0];
+    var floor = 0.0;
+    final points = <colour.CurvePoint>[];
+    for (var i = 0; i < xs.length; i++) {
+      final y = clamp01(math.max(rawY[i], floor));
+      floor = y;
+      points.add(colour.CurvePoint(xs[i], y));
+    }
+    final curve = colour.ToneCurve(points);
+    rgb = [for (final c in rgb) curve.evaluate(c)];
+  }
+  // Vignette: radial darken (reverse lightens), approximating the
+  // FFmpeg vignette angle falloff.
+  if (adj.vignette != 0) {
+    final dx = u - 0.5;
+    final dy = v - 0.5;
+    final dist = math.sqrt(dx * dx + dy * dy) * 2; // 0 centre, ~1.41 corner
+    final falloff = (dist * dist).clamp(0.0, 1.0);
+    final factor = 1 - (adj.vignette / 100) * 0.85 * falloff;
+    rgb = [for (final c in rgb) clamp01(c * factor)];
+  }
+  // Grain: deterministic per-pixel hash noise (export noise is
+  // temporal uniform; a still preview cannot match its pattern).
+  if (adj.grain != 0) {
+    var hash = (pixelX * 374761393 + pixelY * 668265263) & 0xFFFFFFFF;
+    hash = ((hash ^ (hash >> 13)) * 1274126177) & 0xFFFFFFFF;
+    final noise = (((hash ^ (hash >> 16)) & 0xFFFF) / 0xFFFF - 0.5) *
+        (adj.grain / 100) *
+        0.35;
+    rgb = [for (final c in rgb) clamp01(c + noise)];
+  }
+  // HSL per-hue: package reference model.
+  if (!grade.hsl.isIdentity) {
+    final out = grade.hsl.applyToRgb(
+      colour.RgbColor(
+        (clamp01(rgb[0]) * 255).round(),
+        (clamp01(rgb[1]) * 255).round(),
+        (clamp01(rgb[2]) * 255).round(),
+      ),
+    );
+    rgb = [out.r / 255, out.g / 255, out.b / 255];
+  }
+  // Tone curves: master, then per-channel (FFmpeg curves applies
+  // master and channel curves in one filter; order here matches
+  // the documented preview model).
+  if (!grade.curves.isIdentity) {
+    final master = grade.curves.master;
+    if (master != null && !master.isIdentity) {
+      rgb = [for (final c in rgb) master.evaluate(c)];
+    }
+    final channels = [grade.curves.red, grade.curves.green, grade.curves.blue];
+    for (var i = 0; i < 3; i++) {
+      final curve = channels[i];
+      if (curve != null && !curve.isIdentity) {
+        rgb[i] = curve.evaluate(rgb[i]);
+      }
+    }
+  }
+  // LUT last, blended by intensity (export split/blend).
+  if (grade.hasLut) {
+    if (lut == null) {
+      throw StateError(
+        'colour grade LUT "${grade.lutName ?? grade.lutPath}" needs '
+        'its parsed .cube data for CPU preview; refusing to preview '
+        'without it',
+      );
+    }
+    final sampled = lut.sampleTrilinear(rgb[0], rgb[1], rgb[2]);
+    final t = grade.lutIntensity;
+    rgb = [
+      clamp01(rgb[0] + (sampled.r - rgb[0]) * t),
+      clamp01(rgb[1] + (sampled.g - rgb[1]) * t),
+      clamp01(rgb[2] + (sampled.b - rgb[2]) * t),
     ];
   }
   return rgb;
@@ -696,15 +891,22 @@ class RgbaImage {
 /// geometry). This is the headless golden-test reference and the
 /// honest fallback path.
 ///
-/// Throws [StateError] when the program is unsupported — the CPU
-/// reference does not pretend to draw text either.
+/// Throws [StateError] when the program is unsupported and not
+/// [GpuPreviewProgram.cpuCanHonour] — the CPU reference does not
+/// pretend to draw text either. Advanced colour grades are applied
+/// in full here (see [applyColourGradeRgb]).
 RgbaImage renderCpuReference(
   GpuPreviewProgram program,
   RgbaImage source, {
   required int targetWidth,
   required int targetHeight,
+
+  /// Parsed `.cube` data when the graph's grade carries a LUT
+  /// (the caller reads the file; this package stays pure). A grade
+  /// LUT without it throws instead of previewing ungraded.
+  colour.CubeLut? lut,
 }) {
-  if (!program.supported) {
+  if (!program.supported && !program.cpuCanHonour) {
     throw StateError(
       'CPU reference cannot honour this graph: '
       '${program.unsupportedReasons.join('; ')}',
@@ -783,7 +985,19 @@ RgbaImage renderCpuReference(
         var fg = [texel[0], texel[1], texel[2]];
         for (final stage in program.stages) {
           if (!stage.beforeTransform) break;
-          fg = applyColourStageRgb(fg[0], fg[1], fg[2], stage.params);
+          fg = stage.grade != null
+              ? applyColourGradeRgb(
+                  fg[0],
+                  fg[1],
+                  fg[2],
+                  stage.grade!,
+                  lut: lut,
+                  u: frameU,
+                  v: frameV,
+                  pixelX: px,
+                  pixelY: py,
+                )
+              : applyColourStageRgb(fg[0], fg[1], fg[2], stage.params);
         }
         final alpha = (texel[3] * program.opacity).clamp(0.0, 1.0);
         colour = [
@@ -796,12 +1010,24 @@ RgbaImage renderCpuReference(
           seenPre++;
           continue;
         }
-        colour = applyColourStageRgb(
-          colour[0],
-          colour[1],
-          colour[2],
-          stage.params,
-        );
+        colour = stage.grade != null
+            ? applyColourGradeRgb(
+                colour[0],
+                colour[1],
+                colour[2],
+                stage.grade!,
+                lut: lut,
+                u: (px + 0.5) / targetWidth,
+                v: (py + 0.5) / targetHeight,
+                pixelX: px,
+                pixelY: py,
+              )
+            : applyColourStageRgb(
+                colour[0],
+                colour[1],
+                colour[2],
+                stage.params,
+              );
       }
       assert(seenPre == program.preStageCount);
       final i = (py * targetWidth + px) * 4;

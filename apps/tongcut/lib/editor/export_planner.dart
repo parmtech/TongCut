@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
@@ -6,6 +7,7 @@ import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
 import 'package:tongcut_render/tongcut_render.dart';
 
+import 'colour_grade.dart';
 import 'font_pack.dart';
 
 /// Turns a [core.Project] timeline into one FFmpeg export command
@@ -45,7 +47,11 @@ import 'font_pack.dart';
 /// `stickerId` (own catalogue id; the sticker content is clip text,
 /// drawn with drawtext like text clips), `effect`/`effectStrength`
 /// (timed effect-range clips: blur/denoise/filter-preset name,
-/// applied with timeline-enabled LGPL filters), `beauty`
+/// applied with timeline-enabled LGPL filters), `colourGrade`
+/// (N4a tongcut_colour grade JSON: adjustment/HSL/curves/LUT,
+/// compiled into the same render graph preview uses; a missing
+/// LUT file or unreadable grade refuses the export honestly),
+/// `beauty`
 /// (BeautySettings JSON; saved per clip, NOT applied in export
 /// until a landmark model is bundled — warned, not dropped).
 ///
@@ -216,6 +222,17 @@ RenderGraph graphForClip({
   if (filterName is String && filterName.isNotEmpty) {
     nodes.add(FilterPresetNode(preset: FilterPreset.byName(filterName)));
   }
+  // N4a: full colour grade in the shared preview/export graph.
+  final ColourGradeNode grade;
+  try {
+    grade = colourGradeForClip(clip);
+  } on FormatException catch (e) {
+    throw StateError(
+      'Colour grade on clip "${clip.label}" is unreadable ($e). '
+      'Reset it in Filters > Adjust before exporting.',
+    );
+  }
+  if (!grade.isIdentity) nodes.add(grade);
   final blur = clip.properties['blurSigma'];
   if (blur is num && blur > 0) {
     nodes.add(BlurNode(sigma: blur.toDouble()));
@@ -377,6 +394,29 @@ ExportPlan planExport({
         warnings.add(
           'Beauty settings on clip "${clip.label}" are saved but '
           'not applied in export yet (no landmark model bundled).',
+        );
+      }
+    }
+  }
+  // N4a: a grade LUT whose installed file vanished must refuse
+  // the export, not encode ungraded or fail inside FFmpeg.
+  for (final track in project.timeline.tracks) {
+    if (track.hidden) continue;
+    for (final clip in track.clips) {
+      final ColourGradeNode grade;
+      try {
+        grade = colourGradeForClip(clip);
+      } on FormatException catch (e) {
+        throw StateError(
+          'Colour grade on clip "${clip.label}" is unreadable ($e). '
+          'Reset it in Filters > Adjust before exporting.',
+        );
+      }
+      if (grade.hasLut && !File(grade.lutPath!).existsSync()) {
+        throw StateError(
+          'LUT "${grade.lutName ?? grade.lutPath}" on clip '
+          '"${clip.label}" is missing (${grade.lutPath}). '
+          'Re-import it in Filters > LUT before exporting.',
         );
       }
     }
@@ -579,6 +619,10 @@ ExportPlan planExport({
         colourFiltersForParams(FilterPreset.byName(filterName).params),
       );
     }
+    // N4a: overlay clips carry the same grade; linear part joins
+    // this chain, a partial-intensity LUT splits it (below).
+    final grade = colourGradeForClip(clip);
+    if (!grade.isIdentity) filters.addAll(grade.toFfmpegFilters());
     final blur = _propNum(clip, 'blurSigma', 0);
     if (blur > 0) filters.add('gblur=sigma=${formatFilterNumber(blur)}');
     final denoise = _propNum(clip, 'denoise', 0);
@@ -605,7 +649,21 @@ ExportPlan planExport({
     }
     filters.add('setsar=1');
     final ovLabel = 'ov$layer';
-    chains.add('[$inputIndex:v]${filters.join(',')}[$ovLabel]');
+    final lutFragment = grade.lutGraphFragment(
+      inputLabel: 'ovgrade$layer',
+      outputLabel: ovLabel,
+      scratchPrefix: 'ovgrade${layer}lut',
+    );
+    if (lutFragment == null) {
+      chains.add('[$inputIndex:v]${filters.join(',')}[$ovLabel]');
+    } else {
+      // Grade filters already ran in the linear chain; the LUT
+      // blend is the last grade step, before scale/rotate in
+      // spirit — geometry filters are already in the chain, so
+      // the blend applies to the composited-size overlay frame.
+      chains.add('[$inputIndex:v]${filters.join(',')}[ovgrade$layer]');
+      chains.add(lutFragment);
+    }
     final posX = clip.baseValues[core.KeyframeProperty.positionX] ?? 0.0;
     final posY = clip.baseValues[core.KeyframeProperty.positionY] ?? 0.0;
     final outLabel = 'vc${layer++}';

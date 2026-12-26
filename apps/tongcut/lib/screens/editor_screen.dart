@@ -3,11 +3,11 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
-import 'package:tongcut_render/tongcut_render.dart';
 
 import '../beauty/beauty_panel.dart';
 import '../design/theme.dart';
 import '../design/tokens.dart';
+import '../editor/colour_sheet.dart';
 import '../editor/editor_controller.dart';
 import '../editor/font_pack.dart';
 import '../editor/tool_sheets.dart';
@@ -282,39 +282,8 @@ class _EditorScreenState extends State<EditorScreen> {
       );
       return;
     }
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(TcSpacing.md),
-          child: Wrap(
-            spacing: TcSpacing.sm,
-            runSpacing: TcSpacing.sm,
-            children: [
-              ChoiceChip(
-                key: const Key('filter-none'),
-                label: const Text('None'),
-                selected: clip.properties['filter'] == null,
-                onSelected: (_) {
-                  _controller.setSelectedFilter(null);
-                  Navigator.of(context).pop();
-                },
-              ),
-              for (final preset in FilterPreset.values)
-                ChoiceChip(
-                  key: Key('filter-${preset.name}'),
-                  label: Text(preset.name),
-                  selected: clip.properties['filter'] == preset.name,
-                  onSelected: (_) {
-                    _controller.setSelectedFilter(preset.name);
-                    Navigator.of(context).pop();
-                  },
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
+    // N4a: presets + Adjust/HSL/Curves/LUT grade sheet.
+    showColourSheet(context, _controller);
   }
 
   void _beautySheet() {
@@ -478,6 +447,8 @@ class _PreviewStage extends StatelessWidget {
                     key: const Key('preview-frame'),
                     graph: controller.previewGraph!,
                     sourceImage: controller.previewImage,
+                    cpuFrame: controller.previewCpuFrame,
+                    lut: controller.previewLut,
                   )
                 else if (frame != null)
                   Image.memory(

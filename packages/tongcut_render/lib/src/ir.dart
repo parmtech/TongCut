@@ -16,6 +16,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:tongcut_colour/tongcut_colour.dart' as colour;
+
 /// The source media a graph reads from (input 0 of the FFmpeg command).
 class SourceClip {
   const SourceClip({
@@ -48,24 +50,24 @@ class SourceClip {
   final double fps;
 
   Map<String, Object?> toJson() => {
-    'inputPath': inputPath,
-    'width': width,
-    'height': height,
-    'durationMs': duration.inMilliseconds,
-    'sourceInMs': sourceIn.inMilliseconds,
-    'hasAudio': hasAudio,
-    'fps': fps,
-  };
+        'inputPath': inputPath,
+        'width': width,
+        'height': height,
+        'durationMs': duration.inMilliseconds,
+        'sourceInMs': sourceIn.inMilliseconds,
+        'hasAudio': hasAudio,
+        'fps': fps,
+      };
 
   factory SourceClip.fromJson(Map<String, Object?> json) => SourceClip(
-    inputPath: _reqString(json, 'inputPath'),
-    width: _reqInt(json, 'width'),
-    height: _reqInt(json, 'height'),
-    duration: Duration(milliseconds: _reqInt(json, 'durationMs')),
-    sourceIn: Duration(milliseconds: _optInt(json, 'sourceInMs', 0)),
-    hasAudio: _optBool(json, 'hasAudio', true),
-    fps: _optDouble(json, 'fps', 30),
-  );
+        inputPath: _reqString(json, 'inputPath'),
+        width: _reqInt(json, 'width'),
+        height: _reqInt(json, 'height'),
+        duration: Duration(milliseconds: _reqInt(json, 'durationMs')),
+        sourceIn: Duration(milliseconds: _optInt(json, 'sourceInMs', 0)),
+        hasAudio: _optBool(json, 'hasAudio', true),
+        fps: _optDouble(json, 'fps', 30),
+      );
 }
 
 /// Output canvas the clip is composited onto (export pixel size).
@@ -83,16 +85,16 @@ class RenderCanvas {
   final int backgroundColorArgb;
 
   Map<String, Object?> toJson() => {
-    'width': width,
-    'height': height,
-    'backgroundColorArgb': backgroundColorArgb,
-  };
+        'width': width,
+        'height': height,
+        'backgroundColorArgb': backgroundColorArgb,
+      };
 
   factory RenderCanvas.fromJson(Map<String, Object?> json) => RenderCanvas(
-    width: _reqInt(json, 'width'),
-    height: _reqInt(json, 'height'),
-    backgroundColorArgb: _optInt(json, 'backgroundColorArgb', 0xFF000000),
-  );
+        width: _reqInt(json, 'width'),
+        height: _reqInt(json, 'height'),
+        backgroundColorArgb: _optInt(json, 'backgroundColorArgb', 0xFF000000),
+      );
 }
 
 /// Base type for every effect node. Sealed so the compiler and the
@@ -112,6 +114,7 @@ sealed class EffectNode {
       'transform' => TransformNode.fromJson(json),
       'colourEq' => ColourEqNode.fromJson(json),
       'filterPreset' => FilterPresetNode.fromJson(json),
+      'colourGrade' => ColourGradeNode.fromJson(json),
       'blur' => BlurNode.fromJson(json),
       'denoise' => DenoiseNode.fromJson(json),
       'textOverlay' => TextOverlayNode.fromJson(json),
@@ -144,19 +147,19 @@ class CropNode extends EffectNode {
 
   @override
   Map<String, Object?> toJson() => {
-    'type': type,
-    'left': left,
-    'top': top,
-    'width': width,
-    'height': height,
-  };
+        'type': type,
+        'left': left,
+        'top': top,
+        'width': width,
+        'height': height,
+      };
 
   factory CropNode.fromJson(Map<String, Object?> json) => CropNode(
-    left: _reqDouble(json, 'left'),
-    top: _reqDouble(json, 'top'),
-    width: _reqDouble(json, 'width'),
-    height: _reqDouble(json, 'height'),
-  );
+        left: _reqDouble(json, 'left'),
+        top: _reqDouble(json, 'top'),
+        width: _reqDouble(json, 'width'),
+        height: _reqDouble(json, 'height'),
+      );
 }
 
 /// Scale / rotate / opacity, composited centred over the canvas
@@ -180,17 +183,17 @@ class TransformNode extends EffectNode {
 
   @override
   Map<String, Object?> toJson() => {
-    'type': type,
-    'scale': scale,
-    'rotationDegrees': rotationDegrees,
-    'opacity': opacity,
-  };
+        'type': type,
+        'scale': scale,
+        'rotationDegrees': rotationDegrees,
+        'opacity': opacity,
+      };
 
   factory TransformNode.fromJson(Map<String, Object?> json) => TransformNode(
-    scale: _optDouble(json, 'scale', 1),
-    rotationDegrees: _optDouble(json, 'rotationDegrees', 0),
-    opacity: _optDouble(json, 'opacity', 1),
-  );
+        scale: _optDouble(json, 'scale', 1),
+        rotationDegrees: _optDouble(json, 'rotationDegrees', 0),
+        opacity: _optDouble(json, 'opacity', 1),
+      );
 }
 
 /// Resolved colour parameters: what a [ColourEqNode] or a
@@ -229,20 +232,20 @@ class ColourParams {
 
   /// Interpolates from identity toward this value by [intensity] 0..1.
   ColourParams scaledBy(double intensity) => ColourParams(
-    brightness: brightness * intensity,
-    contrast: 1 + (contrast - 1) * intensity,
-    saturation: 1 + (saturation - 1) * intensity,
-    hueDegrees: hueDegrees * intensity,
-    hueSaturation: 1 + (hueSaturation - 1) * intensity,
-  );
+        brightness: brightness * intensity,
+        contrast: 1 + (contrast - 1) * intensity,
+        saturation: 1 + (saturation - 1) * intensity,
+        hueDegrees: hueDegrees * intensity,
+        hueSaturation: 1 + (hueSaturation - 1) * intensity,
+      );
 
   Map<String, Object?> toJson() => {
-    'brightness': brightness,
-    'contrast': contrast,
-    'saturation': saturation,
-    'hueDegrees': hueDegrees,
-    'hueSaturation': hueSaturation,
-  };
+        'brightness': brightness,
+        'contrast': contrast,
+        'saturation': saturation,
+        'hueDegrees': hueDegrees,
+        'hueSaturation': hueSaturation,
+      };
 }
 
 /// Manual colour adjustment (brightness / contrast / saturation).
@@ -258,27 +261,27 @@ class ColourEqNode extends EffectNode {
   final double saturation;
 
   ColourParams get params => ColourParams(
-    brightness: brightness,
-    contrast: contrast,
-    saturation: saturation,
-  );
+        brightness: brightness,
+        contrast: contrast,
+        saturation: saturation,
+      );
 
   @override
   String get type => 'colourEq';
 
   @override
   Map<String, Object?> toJson() => {
-    'type': type,
-    'brightness': brightness,
-    'contrast': contrast,
-    'saturation': saturation,
-  };
+        'type': type,
+        'brightness': brightness,
+        'contrast': contrast,
+        'saturation': saturation,
+      };
 
   factory ColourEqNode.fromJson(Map<String, Object?> json) => ColourEqNode(
-    brightness: _optDouble(json, 'brightness', 0),
-    contrast: _optDouble(json, 'contrast', 1),
-    saturation: _optDouble(json, 'saturation', 1),
-  );
+        brightness: _optDouble(json, 'brightness', 0),
+        contrast: _optDouble(json, 'contrast', 1),
+        saturation: _optDouble(json, 'saturation', 1),
+      );
 }
 
 /// Built-in filter presets. A preset is nothing but named
@@ -333,16 +336,191 @@ class FilterPresetNode extends EffectNode {
 
   @override
   Map<String, Object?> toJson() => {
-    'type': type,
-    'preset': preset.name,
-    'intensity': intensity,
-  };
+        'type': type,
+        'preset': preset.name,
+        'intensity': intensity,
+      };
 
   factory FilterPresetNode.fromJson(Map<String, Object?> json) =>
       FilterPresetNode(
         preset: FilterPreset.byName(_reqString(json, 'preset')),
         intensity: _optDouble(json, 'intensity', 1),
       );
+}
+
+/// Full colour grade (N4a): the tongcut_colour model — adjustment
+/// sliders, per-hue HSL, master/R/G/B tone curves and an optional
+/// `.cube` 3D LUT — carried in the render graph so preview and
+/// export compile the identical grade.
+///
+/// Export compiles, in this order, the package's FFmpeg filters:
+/// adjustment chain, `huesaturation` per HSL band, one `curves`
+/// filter, then `lut3d` (split/blend at partial [lutIntensity]).
+/// Preview: the GPU shader stage carries the basic
+/// brightness/contrast/saturation part; when any advanced part is
+/// active the preview program routes to the CPU reference, which
+/// applies the full grade to the still frame (documented
+/// approximations of the FFmpeg filters, not pixel-identical;
+/// on-device GPU parity NOT RUN).
+///
+/// Unlike the other nodes, the colour model constructors throw on
+/// out-of-range sliders (tongcut_colour validates eagerly), so a
+/// grade node is always in range; [validateGraph] still checks the
+/// LUT fields this node adds.
+class ColourGradeNode extends EffectNode {
+  ColourGradeNode({
+    colour.ColourAdjustment? adjustment,
+    colour.HslAdjustments? hsl,
+    this.curves = const colour.CurveSet(),
+    this.lutPath,
+    this.lutName,
+    this.lutIntensity = 1.0,
+  })  : adjustment = adjustment ?? colour.ColourAdjustment(),
+        hsl = hsl ?? colour.HslAdjustments();
+
+  final colour.ColourAdjustment adjustment;
+  final colour.HslAdjustments hsl;
+  final colour.CurveSet curves;
+
+  /// Real file path of the `.cube` LUT at export/preview time (the
+  /// app installs bundled/imported LUTs to app storage and stores
+  /// that path), or null for no LUT.
+  final String? lutPath;
+
+  /// Display name (bundled catalogue name or imported file name).
+  final String? lutName;
+
+  /// LUT blend 0..1 (1 = full LUT, 0 = no-op).
+  final double lutIntensity;
+
+  bool get hasLut => lutPath != null && lutPath!.isNotEmpty && lutIntensity > 0;
+
+  bool get isIdentity =>
+      adjustment.isIdentity && hsl.isIdentity && curves.isIdentity && !hasLut;
+
+  /// Basic stage the GPU shader can carry exactly (same mapping the
+  /// adjustment chain compiles to: brightness slider/200 additive,
+  /// contrast/saturation 1 + slider/100).
+  ColourParams get basicParams => ColourParams(
+        brightness: adjustment.brightness / 200,
+        contrast: 1 + adjustment.contrast / 100,
+        saturation: 1 + adjustment.saturation / 100,
+      );
+
+  /// True when anything beyond brightness/contrast/saturation is
+  /// active — the part the fixed GPU shader cannot carry and the
+  /// CPU preview reference applies instead.
+  bool get hasAdvanced =>
+      adjustment.exposure != 0 ||
+      adjustment.highlights != 0 ||
+      adjustment.shadows != 0 ||
+      adjustment.temperature != 0 ||
+      adjustment.tint != 0 ||
+      adjustment.sharpness != 0 ||
+      adjustment.vignette != 0 ||
+      adjustment.grain != 0 ||
+      adjustment.fade != 0 ||
+      !hsl.isIdentity ||
+      !curves.isIdentity ||
+      hasLut;
+
+  /// Ordered linear FFmpeg filters for the grade, excluding a
+  /// partial-intensity LUT (which needs a split/blend graph; see
+  /// [lutGraphFragment]). A full-intensity LUT is linear and is
+  /// included last.
+  List<String> toFfmpegFilters() {
+    final filters = <String>[
+      ...adjustment.toFfmpegFilters(),
+      ...hsl.toFfmpegFilters(),
+    ];
+    final curveFilter = curves.toFfmpegFilter();
+    if (curveFilter != null) filters.add(curveFilter);
+    if (hasLut && lutIntensity >= 1) {
+      filters.add(colour.CubeLut.ffmpegFilterForPath(lutPath!));
+    }
+    return filters;
+  }
+
+  /// Split/blend filtergraph fragment for a partial-intensity LUT,
+  /// or null when the LUT is absent/full/zero (linear or no-op).
+  String? lutGraphFragment({
+    required String inputLabel,
+    required String outputLabel,
+    required String scratchPrefix,
+  }) {
+    if (!hasLut || lutIntensity >= 1) return null;
+    return colour.CubeLut.ffmpegGraphWithIntensity(
+      inputLabel: inputLabel,
+      outputLabel: outputLabel,
+      path: lutPath!,
+      intensity: lutIntensity,
+      scratchPrefix: scratchPrefix,
+    );
+  }
+
+  ColourGradeNode copyWith({
+    colour.ColourAdjustment? adjustment,
+    colour.HslAdjustments? hsl,
+    colour.CurveSet? curves,
+    String? lutPath,
+    String? lutName,
+    double? lutIntensity,
+    bool clearLut = false,
+  }) =>
+      ColourGradeNode(
+        adjustment: adjustment ?? this.adjustment,
+        hsl: hsl ?? this.hsl,
+        curves: curves ?? this.curves,
+        lutPath: clearLut ? null : (lutPath ?? this.lutPath),
+        lutName: clearLut ? null : (lutName ?? this.lutName),
+        lutIntensity: lutIntensity ?? this.lutIntensity,
+      );
+
+  @override
+  String get type => 'colourGrade';
+
+  @override
+  Map<String, Object?> toJson() => {
+        'type': type,
+        'adjustment': adjustment.toJson(),
+        'hsl': hsl.toJson(),
+        'curves': curves.toJson(),
+        'lutPath': lutPath,
+        'lutName': lutName,
+        'lutIntensity': lutIntensity,
+      };
+
+  factory ColourGradeNode.fromJson(Map<String, Object?> json) {
+    Map<String, Object?> section(String key) {
+      final raw = json[key];
+      if (raw == null) return const {};
+      if (raw is Map) return raw.map((k, v) => MapEntry(k.toString(), v));
+      throw FormatException('colourGrade.$key must be an object, got $raw');
+    }
+
+    return ColourGradeNode(
+      adjustment: colour.ColourAdjustment.fromJson(section('adjustment')),
+      hsl: colour.HslAdjustments.fromJson(section('hsl')),
+      curves: colour.CurveSet.fromJson(section('curves')),
+      lutPath: _optString(json, 'lutPath'),
+      lutName: _optString(json, 'lutName'),
+      lutIntensity: _optDouble(json, 'lutIntensity', 1),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ColourGradeNode &&
+      other.adjustment == adjustment &&
+      other.hsl == hsl &&
+      other.curves == curves &&
+      other.lutPath == lutPath &&
+      other.lutName == lutName &&
+      other.lutIntensity == lutIntensity;
+
+  @override
+  int get hashCode =>
+      Object.hash(adjustment, hsl, curves, lutPath, lutName, lutIntensity);
 }
 
 /// Gaussian blur (J1): compiles to LGPL `gblur`, replacing the GPL
@@ -425,14 +603,14 @@ class TextOverlayNode extends EffectNode {
 
   @override
   Map<String, Object?> toJson() => {
-    'type': type,
-    'text': text,
-    'x': x,
-    'y': y,
-    'fontSizeFraction': fontSizeFraction,
-    'colorArgb': colorArgb,
-    'fontFile': fontFile,
-  };
+        'type': type,
+        'text': text,
+        'x': x,
+        'y': y,
+        'fontSizeFraction': fontSizeFraction,
+        'colorArgb': colorArgb,
+        'fontFile': fontFile,
+      };
 
   factory TextOverlayNode.fromJson(Map<String, Object?> json) =>
       TextOverlayNode(
@@ -468,17 +646,17 @@ class AudioNode extends EffectNode {
 
   @override
   Map<String, Object?> toJson() => {
-    'type': type,
-    'volume': volume,
-    'fadeInMs': fadeIn.inMilliseconds,
-    'fadeOutMs': fadeOut.inMilliseconds,
-  };
+        'type': type,
+        'volume': volume,
+        'fadeInMs': fadeIn.inMilliseconds,
+        'fadeOutMs': fadeOut.inMilliseconds,
+      };
 
   factory AudioNode.fromJson(Map<String, Object?> json) => AudioNode(
-    volume: _optDouble(json, 'volume', 1),
-    fadeIn: Duration(milliseconds: _optInt(json, 'fadeInMs', 0)),
-    fadeOut: Duration(milliseconds: _optInt(json, 'fadeOutMs', 0)),
-  );
+        volume: _optDouble(json, 'volume', 1),
+        fadeIn: Duration(milliseconds: _optInt(json, 'fadeInMs', 0)),
+        fadeOut: Duration(milliseconds: _optInt(json, 'fadeOutMs', 0)),
+      );
 }
 
 /// One source clip + ordered effect nodes + output canvas.
@@ -502,11 +680,11 @@ class RenderGraph {
   Iterable<T> nodesOfType<T extends EffectNode>() => nodes.whereType<T>();
 
   Map<String, Object?> toJson() => {
-    'version': 1,
-    'source': source.toJson(),
-    'canvas': canvas.toJson(),
-    'nodes': [for (final node in nodes) node.toJson()],
-  };
+        'version': 1,
+        'source': source.toJson(),
+        'canvas': canvas.toJson(),
+        'nodes': [for (final node in nodes) node.toJson()],
+      };
 
   factory RenderGraph.fromJson(Map<String, Object?> json) {
     final version = _optInt(json, 'version', 1);
