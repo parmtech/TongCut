@@ -1,20 +1,26 @@
 # TongCut feature matrix — cross-platform truth record
 
-Updated 2026-12-26 against main `55974f38` (merge of PR #94 M2;
-M1 #92 preview audio and M3 #93 design screenshots merged before
-it). This replaces the legacy Android-alpha matrix (Media3/
-ExoPlayer era), which described the superseded Kotlin alpha, not
-the current product. The current product is the Flutter app in
+Updated 2026-12-26 against main `730044cb` (merge of PR #106
+decoder-texture preview, CI 13/13 on exact head `76ca0ece`;
+N1–N6 pro-tools/desktop/export/e2e slices #95–#102, N4d #104
+and chip contrast #105 merged before it; 0 open PRs at this
+refresh). The current product is the Flutter app in
 `apps/tongcut` for Android, iPhone/iPad, Windows, Mac and Linux,
 with own code and own assets only (CapCut-inspired UX, no CapCut
 code or assets). AI features are skipped for now by owner
 decision; hooks may exist, no AI feature is claimed.
 
-Honest overall completion is **~44%** (2026-12-26 audit, range
-42–46%) against the blueprint premium scope plus device/store
-gates. All 19 blueprint slices S0–S18 are merged; that is
-slice-count complete, not product complete. Exact evidence
-tallies live in docs/STATUS.md; device evidence in
+Honest overall completion is **~58%** (2026-12-26 recount,
+range 55–61%; method and layer scores in docs/STATUS.md),
+up from ~44% at main `55974f38`. The rise is the N-series
+wiring: every `tongcut_*` package is now an app dependency
+(colour/motion/text/l10n/track joined in #97/#99/#100/#104),
+desktop FFmpeg is bundled (#96), export breadth landed (#98)
+and an e2e pixel/audio proof runs in CI (#102). What still
+caps the number: beauty is not applied to real footage (no
+model bundled), effected preview is still-based, and the
+entire real-device/signed/store layer is NOT RUN. Exact
+evidence tallies live in docs/STATUS.md; device evidence in
 docs/DEVICE_MATRIX.md.
 
 ## How to read this file
@@ -26,25 +32,22 @@ docs/DEVICE_MATRIX.md.
   happened on any platform**.
 - **Model-only** — package/model logic with tests, but not
   imported by `apps/tongcut/lib`, so a user cannot reach it.
+  No whole package is model-only any more; individual features
+  below still are.
 - **NOT RUN / not done** — not executed, not bundled, or absent.
   Nothing in this state may be claimed as working.
-
-The app depends only on `tongcut_core`, `tongcut_media`,
-`tongcut_export`, `tongcut_render`, `tongcut_beauty` and
-`tongcut_assets`. The packages `tongcut_colour`, `tongcut_motion`,
-`tongcut_text`, `tongcut_track` and `tongcut_l10n` are model-only.
 
 ## Platforms and engines
 
 | Area | State | Truth |
 |---|---|---|
-| Android app + bundled LGPL FFmpeg (arm64-v8a) | Wired | FFmpeg/ffprobe staged in APK, gallery/Files picker import (copy to app-private), MediaStore Movies/TongCut publish, `h264_mediacodec` export. Proven: CI packaging contents + x86_64 emulator (API 34) launch/ffmpeg/MediaCodec synthetic export/publish. Real device NOT RUN; picker UI not automated |
-| iOS app + bundled LGPL FFmpeg | Wired | Device-arm64 + sim-arm64 dynamic XCFrameworks, in-process fftools, `h264_videotoolbox` export, PHPicker/Files import (no Photos read permission), Photos add-only save, privacy manifests + licence notices in app. Proven: unsigned device packaging contents + simulator XCTest. Real iPhone/iPad NOT RUN; HEVC end-to-end NOT RUN (compiled/probe-recognised only); iPad layout NOT RUN |
-| Linux desktop | Wired (host-proven) | Import → edit → preview → FFmpeg export proven with synthetic media on the host (1280×720 ffprobe-verified, plus overlay/text/audio/sticker/caption/range-effect synthetic exports). Uses system FFmpeg or `TONGCUT_FFMPEG`; FFmpeg is **not bundled** into the Linux app. No real-desktop GUI run recorded |
-| Windows | Build/probe only | CI unsigned release build; real MSYS2 UCRT64 LGPL FFmpeg 9.1 build in CI with encoder probe passed on the runner. FFmpeg **not bundled** into the app (gateway uses system PATH); no Windows app run/export recorded; MF/NVENC/QSV/AMF hardware encode NOT PROVEN |
-| macOS | Build only | CI unsigned release build. FFmpeg **not bundled** into the macOS app (system PATH); no macOS run recorded |
-| Encoder ladder | Wired (probe-gated) | LGPL-clean FFmpeg only (no libx264/libx265); availability by trial encode, never by listing. H.264 hardware-first with OpenH264 fallback; H.265 Kvazaar software fallback; VP9/AV1 software paths. Device hardware encode NOT PROVEN — see native/ffmpeg/ENCODER_MATRIX.md |
-| Signed builds / stores / beta | NOT RUN | No signed production build on any platform, no store submission, no beta distributed. Configs and listing drafts only — see docs/RELEASE_CHECKLIST.md |
+| Android app + bundled LGPL FFmpeg (arm64-v8a) | Wired | FFmpeg/ffprobe staged in APK, gallery/Files picker import (copy to app-private), MediaStore Movies/TongCut publish, `h264_mediacodec` export. Proven: CI packaging contents + x86_64 emulator (API 34) launch/ffmpeg/MediaCodec synthetic export/publish + N6 emulator e2e edit→export. Real device NOT RUN; picker UI not automated |
+| iOS app + bundled LGPL FFmpeg | Wired | Device-arm64 + sim-arm64 dynamic XCFrameworks, in-process fftools, `h264_videotoolbox` export, PHPicker/Files import (no Photos read permission), Photos add-only save, privacy manifests + licence notices in app. Proven: unsigned device packaging contents + simulator XCTest. Real iPhone/iPad NOT RUN; HEVC end-to-end NOT RUN (compiled/probe-recognised only); iPad layout NOT RUN; iOS release workflow job does not stage FFmpeg frameworks yet |
+| Linux desktop | Wired (CI-proven) | Bundled pinned LGPL FFmpeg inside the app bundle since N2 (resolver prefers bundled, fail-closed staging, CI verifies in-bundle binaries clean-env); host import→edit→preview→export proven with synthetic media incl. N6 pixel/audio asserts; Linux bundle headless launch smoke under Xvfb in CI. No real-desktop GUI / clean-machine run recorded |
+| Windows | Wired (CI-proven) | Bundled LGPL FFmpeg (MSYS2 UCRT64, MF/D3D11VA + NVENC/QSV/AMF compiled in) staged beside `tongcut.exe`, in-bundle verify in CI; unsigned CI release build. No Windows app run/export on a real machine recorded; MF/NVENC/QSV/AMF hardware encode NOT PROVEN (GPU-less runner) |
+| macOS | Wired (CI-proven, deps incomplete) | Bundled FFmpeg in `Contents/Resources/ffmpeg`, in-bundle verify in CI; unsigned CI release build, ad-hoc signed staged binaries only. Bundle is native+VideoToolbox only — no libopenh264/kvazaar/libvpx/SVT-AV1/Opus/MP3/libass until pinned macOS deps land, so the export dialog honestly refuses those formats there. No macOS run on a real Mac; sandboxed-app helper spawn NOT RUN; Developer ID/notarization NOT RUN |
+| Encoder ladder | Wired (probe-gated) | LGPL-clean FFmpeg only (no libx264/libx265 in bundled builds); availability by trial encode, never by listing. H.264 hardware-first with OpenH264 fallback; H.265 Kvazaar software fallback; VP9/AV1 software paths. Device hardware encode NOT PROVEN — see native/ffmpeg/ENCODER_MATRIX.md |
+| Signed builds / stores / beta | NOT RUN | No signed production build on any platform, no store submission, no beta distributed, `release-builds.yml` dispatch-only and never run as a release build. Configs and listing drafts only — see docs/RELEASE_CHECKLIST.md |
 
 ## Home, drafts, templates, photo
 
@@ -52,21 +55,21 @@ The app depends only on `tongcut_core`, `tongcut_media`,
 |---|---|---|
 | Drafts | Wired | Real `.tongcut` drafts: atomic save, rename/duplicate/delete, corrupt drafts surfaced with parse error, debounced autosave + crash-recovery banner. Mobile drafts root is app-support storage since M2 (Android filesDir/drafts, iOS Library/Application Support/drafts; no temp fallback, resolution failure is an honest error). Device persistence NOT RUN |
 | Templates | Wired (starter depth) | Templates screen over the own K4 starter pack (8 templates + 12 filters bundled byte-identical, drift-tested); instantiating a template creates a real saved draft. Placeholder slots only; save-own-template/share NOT RUN |
-| Photo editor | Wired | Crop/rotate/flip/filter+strength/beauty strengths/text+sticker records/collage math, session save/reload, preview. Photo export wired in M2: renders PNG (4096px cap, temp+rename) and publishes to gallery/Photos/desktop exports, with beauty/sticker/gamma-hue warnings. Photo beauty is recorded, not rendered; sticker artwork not drawn; background blur absent. Real device NOT RUN |
-| Settings | Not done | Honest placeholder screen; no settings UI yet |
-| Localisation EN/PA/HI | Model-only | `tongcut_l10n` catalogue (82 keys × 3) tested in isolation; not wired into the UI (no locale delegates in `main.dart`); native-speaker review NOT RUN |
+| Photo editor | Wired | Crop/rotate/flip/filter+strength/beauty strengths/text+sticker records/collage math, session save/reload, preview. Photo export renders PNG (4096px cap, temp+rename) and publishes to gallery/Photos/desktop exports, with beauty/sticker/gamma-hue warnings. Photo beauty is recorded, not rendered; sticker artwork not drawn; background blur absent. Real device NOT RUN |
+| Settings | Wired (language only) | Settings sheet with EN/PA/HI language switcher since N4c (persisted, script-aware first launch). No general settings UI beyond language |
+| Localisation EN/PA/HI | Wired (partial coverage) | `tongcut_l10n` is an app dependency; home nav/entries/settings, editor tool labels, import/export dialogs, transport/canvas and captions headings localised; labels without a catalog key stay English. Native-speaker review NOT RUN; screen-reader traversal in PA/HI NOT RUN |
 
-## Editor tools (all 9 wired; depth is the gap)
+## Editor tools (all 9 wired; depth gaps listed)
 
 | Tool | Wired in app | Model-only / not done |
 |---|---|---|
-| Edit / timeline | Split at playhead, trim handles, drag reorder, magnet snapping, zoom, scrub, undo/redo, autosave drafts | Ripple delete, duplicate, replace clip, freeze/reverse/speed UI, markers, keyframe UI/graphs, transitions UI, overlay/PiP add UI — absent (`tongcut_motion`/`tongcut_track` model-only) |
-| Filters | Filter preset sheet on the selected clip, same render graph as export | Adjustment sliders, HSL, curves, colour wheels, LUT import/apply UI — `tongcut_colour` model-only |
-| Audio | Add from media bin, clip volume, fade in/out, track mute/solo, preview-audio mix playback synced to playhead (M1, rendered mix; native players CI-compile only, device playback NOT RUN) | Voiceover recording, ducking, EQ, noise reduction, voice effects, loudness, beat markers, waveform UI, audio extract — none wired |
-| Text | Text clips: bundled OFL fonts incl. Gurmukhi/Devanagari, bold, box, size, position, colour, duration; drawn in preview at export position, burned via drawtext | Stroke/shadow/glow, text animation, styles/presets UI, lyrics mode — `tongcut_text` model-only |
+| Edit / timeline | Split at playhead, trim handles, drag reorder, magnet snapping, zoom, scrub, undo/redo, autosave drafts; keyframes (position/scale/rotation/opacity, graph, easings), speed presets + 5-point custom curves with ripple, xfade-equivalent transitions, PiP overlay transform (N4b/N4d) | Ripple delete, duplicate, replace clip, freeze/reverse UI, markers UI — absent. **Known bug: scale-only keyframes do not shrink the exported picture** (fixed-canvas composite only when rotation/opacity also animated; docs/E2E_PROOF.md) |
+| Filters / colour | Filter presets + Adjust (12 sliders) / 6-band HSL / master+R/G/B curves / bundled + imported `.cube` LUTs, in shared graph + export; advanced parts via labelled CPU-reference still preview (N4a) | Colour wheels, adjustment layers — not wired. CPU still vs FFmpeg export close, not pixel-identical (documented approximations) |
+| Audio | Add from bin, volume/fades (linear/smooth curves, crossfade-into-next), mute/solo, preview-audio mix synced to playhead (M1), 3-band EQ, noise reduction, voice presets, voice/music ducking, voiceover recording code (Android/iOS/macOS native, honest refusal on Linux/Windows) — one preview=export compiler (N4e) | Loudness normalisation, beat markers, waveform UI, audio extract — none wired. Real microphone capture NOT RUN on any device |
+| Text | Text clips: bundled OFL fonts incl. Gurmukhi/Devanagari, bold, box, size, position, colour, duration; drawn in preview at export position, burned via drawtext; caption style presets add stroke/shadow/box/anchors | Text animation, lyrics mode, general text styles/presets UI beyond caption presets — not wired |
 | Stickers | Own word/symbol glyph catalogue (bundled-font glyphs), size/duration, media-less drawtext in export | K4 sticker artwork (24 SVGs) not bundled/rendered in app; no sticker pack browser |
-| Effects | Per-clip blur/denoise sliders + timed effect-range clips (gblur/nlmeans/colour preset) composited in export | Video/body/photo effect libraries, animation in/out/combo, masks, chroma key, blend modes UI — none; range effects not applied in shader preview (labelled in UI) |
-| Captions | Manual caption clips add/edit at playhead, burned in export | SRT/WebVTT import/export UI and caption styles — package model only. Auto captions are AI: skipped |
+| Effects | Per-clip blur/denoise + timed effect-range clips composited in export; masks (circle/rect/linear, feather), chroma key, blend modes, PiP, stabilization (`deshake`), optical-flow slow-mo (`minterpolate`) per-clip in export (N4d) | Video/body/photo effect libraries, animation in/out/combo — none; range effects and mask/chroma not applied in shader preview (labelled; preview layers list the state) |
+| Captions | Manual caption clips; SRT import (path/picker/paste, strict rejection) + canonical SRT export; 7 style presets in preview + drawtext export (N4c) | WebVTT import not wired (package export only); per-cue styling absent. Auto captions are AI: skipped |
 | Beauty | Panel: presets, 28 sliders, swatches, before/after hold+split, per-clip settings saved undoable | Preview is a labelled synthetic CPU face, not the user's clip; export warns "saved but not applied"; no landmark model bundled (see Beauty below) |
 | Canvas | 9:16 / 16:9 / 1:1 / 4:5 ratio chips | Original + custom ratio, crop/rotate/flip/zoom-pan UI, background blur/colour/image, frame/border — absent |
 
@@ -74,31 +77,41 @@ The app depends only on `tongcut_core`, `tongcut_media`,
 
 | Area | State | Truth |
 |---|---|---|
-| GPU shader preview | Wired (headless-proven) | One fragment shader driven by uniforms from the same render graph export uses; compiles/paints headless in widget tests; CPU-reference fallback labelled; explicit unsupported panel. Frame source is an FFmpeg-extracted still PNG at the playhead — **no decoder-texture/video-texture source**, so playback preview is playhead + rendered audio mix over stills, not live video. Blur/denoise and effect-range clips are shader-unsupported (export-only, labelled). Real GPU/device frame, preview fps, thermal: NOT RUN |
-| Preview/export parity | Measured on host only | CPU-reference vs FFmpeg: colour-only mean abs diff ~1.0/255, full graph ~6.3–6.6/255. No device GPU frame vs export parity anywhere |
-| Export dialog | Wired (narrow) | Resolution tier chips (720p default), capability check against the real encoder probe, progress/cancel, temp→final, gallery/Photos publish on mobile. Only H.264/AAC MP4 is selectable; 2K/4K, fps 24–60, MOV/GIF/MP3/WAV, H.265, bitrate exist in the preset model only; audio-only export not wired; no batch, background, or cover export |
+| Preview frame source | Wired (identity texture + still fallback) | Android decoder texture (MediaPlayer/MediaCodec → SurfaceProducer) for visually-identity graphs only; effected graphs take the FFmpeg-still GPU-shader/CPU-reference path with the reason labelled, never the raw clip (#106). Flutter shaders cannot sample external textures, so effected live-video preview needs a native GL/Metal compositor — not started. iOS/macOS/desktop decoder texture not implemented. Device playback/seek/fps NOT RUN |
+| GPU shader preview | Wired (headless-proven) | One fragment shader driven by uniforms from the same render graph export uses (colour grade + motion transform nodes included); compiles/paints headless in widget tests; CPU-reference fallback labelled. Blur/denoise, effect-range and mask/chroma are shader-unsupported (export-only, labelled). Real GPU/device frame, preview fps, thermal: NOT RUN |
+| Preview/export parity | Measured on host only | CPU-reference vs FFmpeg: colour-only mean abs diff ~1.0/255, full graph ~6.3–6.6/255; N6 asserts preview graph hash = export graph hash and pixel/audio content of the export. No device GPU frame vs export parity anywhere |
+| Export dialog | Wired (broad) | MP4·H.264/H.265, MOV·H.264/H.265, WebM·VP9, MP4·AV1, GIF, MP3/WAV audio-only; 720p/1080p/2K/4K, fps 24–60, MP3 bitrate, size estimate, live encoder-probe capability verdict with refused presets disabled + reason; progress/cancel, temp→final, gallery/Photos publish on mobile (N5a). No batch, background, or cover export; audio-only still composites then sinks the video graph |
+| E2E proof | Wired in CI | N6 host proof (pixel/audio asserts, fails instead of skipping in CI) + Android-emulator app-binary edit→export + Linux headless launch smoke. iOS simulator/macOS/Windows app-binary e2e NOT RUN; emulator/Xvfb are not device evidence |
 | Proxy editing | Model-only | Policy/args/guard + synthetic 4K host proof done; proxy UI toggle, on-device generation and low-end smoothness NOT RUN |
 
 ## Beauty
 
-Model-only + synthetic, end to end — the single largest
+Model-only + synthetic, end to end — still the single largest
 premium-feature gap. Pipeline math is proven on a synthetic
 468-point fixture; the panel UI drives a labelled synthetic CPU
 face; the MediaPipe Face Landmarker adapter is fail-closed with a
 licence record (Apache-2.0 code+weights, 478→468 conversion,
-synthetic fixture proof). **No landmark model is bundled**;
-owner approval for bundling plus platform floors (Android
-API 28+, macOS 14+ Apple Silicon; Intel/older-Android gating) is
-still pending per docs/BEAUTY_MODEL_LICENCES.md. Beauty is not
-applied to real clips, photo, or export. Real face, GPU beauty
-shader compile/run, real-time fps, preview=export beauty parity:
-all NOT RUN.
+synthetic fixture proof). **No landmark model is bundled.**
+Recommended option for owner approval: **MediaPipe Face
+Landmarker** (`face_landmarker.task` float16 v1, ~3.8 MB,
+478 points) via Google's official `mediapipe_vision` package —
+the only candidate permissive in code *and* weights, on-device,
+five-platform. Rejected: dlib / InsightFace (weights
+non-commercial), face-api.js / OpenCV LBF (unclear weights
+licence), ML Kit / Apple Vision (not five-platform), YuNet
+(5 points). Owner must still approve bundling + notices,
+478-point topology, beauty platform floors (Android API 28+,
+macOS 14+ Apple Silicon; gating vs app-floor raise) and
+store/privacy disclosure — docs/BEAUTY_MODEL_LICENCES.md.
+Beauty is not applied to real clips, photo, or export. Real
+face, GPU beauty shader compile/run, real-time fps,
+preview=export beauty parity: all NOT RUN.
 
 ## Assets
 
 | Area | State | Truth |
 |---|---|---|
-| K4 starter pack | Wired in part | 64 own/generated assets (8 templates, 12 transitions, 12 filters, 24 stickers, 4 music loops, 4 LUTs; 801,622 bytes) with per-asset licence manifest (SHA-256, MIT, no UNKNOWN). Only templates+filters JSON and fonts are bundled into the app; transitions/music/LUTs/sticker artwork exist in `assets/starter/` with no app browser/apply UI |
+| K4 starter pack | Wired in part | 64 own/generated assets (8 templates, 12 transitions, 12 filters, 24 stickers, 4 music loops, 4 LUTs; 801,622 bytes) with per-asset licence manifest (SHA-256, MIT, no UNKNOWN). Templates+filters JSON, LUTs (since N4a) and fonts are bundled into the app; transitions/music/sticker artwork exist in `assets/starter/` with no app browser/apply UI (editor transitions are the N4b xfade presets, not K4 assets) |
 | Font pack | Wired | Bundled OFL fonts (Noto Sans/Gurmukhi/Devanagari + Bebas Neue, licences in-app) used by text/sticker/caption rendering and drawtext |
 | Larger/premium packs, user templates | Not done | No pack beyond the starter; no user save/share; licence record needed for anything beyond the starter pack |
 
@@ -108,6 +121,8 @@ all NOT RUN.
   NOT RUN in docs/DEVICE_MATRIX.md); performance gates
   (preview fps, 1080p/4K export time, peak memory, low-end
   proxy smoothness) unmeasured everywhere.
+- Real microphone capture, real-face beauty, hardware encode
+  on real GPUs, decoder-texture playback on hardware.
 - Screen-reader traversal (TalkBack/VoiceOver/Narrator/Orca),
   large-text and touch-target behaviour on devices — checklist
   only.
