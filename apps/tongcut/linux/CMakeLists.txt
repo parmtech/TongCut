@@ -126,3 +126,29 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endif()
+
+# Bundled pinned LGPL FFmpeg (N2): staged into ffmpeg-bundle/ by
+# native/ffmpeg/scripts/stage-desktop.sh (CI-built artefact,
+# git-ignored, never committed). Installed as ffmpeg/ beside the
+# executable, where the app resolver (media_gateway.dart) finds it
+# before any system FFmpeg. Set TONGCUT_REQUIRE_BUNDLED_FFMPEG=true
+# to fail closed when the bundle was not staged (CI/release);
+# without it a UI-only dev build warns and falls back honestly.
+set(TONGCUT_FFMPEG_BUNDLE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg-bundle")
+if(EXISTS "${TONGCUT_FFMPEG_BUNDLE_DIR}/ffmpeg")
+  install(DIRECTORY "${TONGCUT_FFMPEG_BUNDLE_DIR}/"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}/ffmpeg"
+    USE_SOURCE_PERMISSIONS
+    COMPONENT Runtime)
+elseif("$ENV{TONGCUT_REQUIRE_BUNDLED_FFMPEG}" STREQUAL "true")
+  message(FATAL_ERROR
+    "Bundled FFmpeg missing from ${TONGCUT_FFMPEG_BUNDLE_DIR}. "
+    "Build it with native/ffmpeg/scripts/build-linux.sh "
+    "--with-programs and stage with stage-desktop.sh linux "
+    "(see docs/DESKTOP_FFMPEG.md).")
+else()
+  message(WARNING
+    "Bundled FFmpeg not staged (ffmpeg-bundle/ missing); this build "
+    "will fall back to a system FFmpeg on PATH. See "
+    "docs/DESKTOP_FFMPEG.md.")
+endif()

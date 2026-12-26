@@ -24,3 +24,9 @@ ExportOptions.plist
 # never committed (K1, docs/IOS_FFMPEG.md)
 apps/tongcut/ios/Frameworks/
 third_party/
+
+# Staged desktop FFmpeg bundles — CI-built artefacts, never
+# committed (N2, docs/DESKTOP_FFMPEG.md)
+apps/tongcut/linux/ffmpeg-bundle/
+apps/tongcut/windows/ffmpeg-bundle/
+apps/tongcut/macos/ffmpeg-bundle/

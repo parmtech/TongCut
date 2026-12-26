@@ -33,6 +33,18 @@ jobs:
           TC_WIN_NVENC=1 TC_WIN_QSV=1 TC_WIN_AMF=1 \
             native/ffmpeg/scripts/build-windows.sh --dry-run
           native/ffmpeg/scripts/check-deps-pin.sh
+          # Desktop staging/verify must fail closed on missing input
+          # (N2): a bundle that was never staged is not a pass.
+          if native/ffmpeg/scripts/stage-desktop.sh linux /tmp/no-such-prefix /tmp/no-such-dest; then
+            echo "FAIL: stage-desktop accepted a missing prefix"; exit 1
+          fi
+          if native/ffmpeg/scripts/verify-desktop-bundle.sh /tmp/no-such-bundle libopenh264 h264; then
+            echo "FAIL: verify-desktop-bundle accepted a missing bundle"; exit 1
+          fi
+          if native/ffmpeg/scripts/stage-desktop.sh plan9; then
+            echo "FAIL: stage-desktop accepted an unknown platform"; exit 1
+          fi
+          echo "OK: desktop staging/verify fail closed"
       - name: GPL dep must be refused before configure
         run: |
           if native/ffmpeg/scripts/build-linux.sh --dry-run --deps x264; then

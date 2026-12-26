@@ -1,0 +1,96 @@
+# Desktop bundled FFmpeg (N2)
+
+TongCut's desktop builds (Linux, Windows, macOS) ship the pinned
+LGPL FFmpeg inside the app bundle. A shipped desktop build needs
+no system FFmpeg on PATH and none of the codec libraries
+installed. This is the desktop counterpart of
+`docs/ANDROID_FFMPEG.md` (J2/K2) and `docs/IOS_FFMPEG.md` (K1);
+the same pinned source (`native/ffmpeg/VERSION_PIN.txt`, FFmpeg
+9.1, `--disable-gpl --disable-nonfree --disable-version3`) and the
+same licence gate (`scripts/check-no-gpl.sh`) apply. No GPL or
+nonfree component is bundled on any desktop platform.
+
+## Bundle layout and resolution
+
+Staging (`native/ffmpeg/scripts/stage-desktop.sh <platform>`)
+copies the CI-built prefix into a git-ignored
+`apps/tongcut/<platform>/ffmpeg-bundle/` artefact (never
+committed), and the platform build installs it as `ffmpeg/`:
+
+| Platform | In-app location | Libraries |
+|---|---|---|
+| Linux | `<bundle>/ffmpeg/` beside `tongcut` | `ffmpeg/lib/*.so.*`, rpath `$ORIGIN`/`$ORIGIN/lib` |
+| Windows | `<install>/ffmpeg/` beside `tongcut.exe` | DLLs beside `ffmpeg.exe` (Windows loader search) |
+| macOS | `tongcut.app/Contents/Resources/ffmpeg/` | `ffmpeg/lib/*.dylib`, `@rpath` + `@loader_path` |
+
+`LICENCE_NOTICES.md`, `tongcut-ffmpeg-build-info.txt` and
+`BUNDLED_FFMPEG.txt` (version + per-file SHA-256 manifest) ship
+beside the binaries. External dependency libraries are bundled
+transitively (DT_NEEDED / DLL / otool closure), except OS and
+driver libraries that must come from the host (libc/libstdc++/
+GL on Linux — libva/libdrm *are* bundled because FFmpeg links
+them and must start without a VAAPI stack; System32 DLLs on
+Windows; `/usr/lib` + `/System` on macOS).
+
+The app resolver (`resolveDesktopFfmpeg` in
+`apps/tongcut/lib/editor/media_gateway.dart`) picks, in order:
+explicit arguments (Android delegate), then the bundled pair
+relative to the running executable, then
+`TONGCUT_FFMPEG`/`TONGCUT_FFPROBE` (development/CI), then PATH
+(development fallback only). A partial bundle is used as-is so it
+fails honestly instead of silently switching FFmpeg builds.
+
+## Build, stage, prove (what CI does)
+
+`flutter-ci.yml` desktop jobs (`build-linux`, `build-windows`,
+`build-macos-ios`) each: build the pinned LGPL FFmpeg with
+programs, run the licence gate, stage the bundle, build the app
+with `TONGCUT_REQUIRE_BUNDLED_FFMPEG=true` (the Linux/Windows
+CMake install rules and the macOS Runner "Bundle FFmpeg" build
+phase fail closed if staging was skipped; without the variable a
+UI-only dev build warns), then run
+`native/ffmpeg/scripts/verify-desktop-bundle.sh` against the
+`ffmpeg/` directory **inside the built app bundle**: clean
+environment (no PATH/`LD_LIBRARY_PATH` help), version, licence
+gate, synthetic encode, ffprobe verification of codec/size/
+duration.
+
+- Linux: distro `-dev` dependency packages (exact versions
+  printed in the CI log; pinned source builds remain the release
+  gate per `DEPS_PIN.txt`), required encoder `libopenh264`.
+- Windows: MSYS2 UCRT64 packages plus kvazaar/nv-codec-headers/
+  libvpl built from `DEPS_PIN.txt` (`build-deps-pinned.sh`),
+  MediaFoundation + NVENC/QSV/AMF compiled in, required encoder
+  `libopenh264`.
+- macOS: native + VideoToolbox build only (`build-macos.sh`
+  default deps). There is no libopenh264/kvazaar/libvpx/SVT-AV1/
+  Opus/MP3/libass in the macOS bundle until pinned macOS
+  dependencies land; the in-app capability probe reports the
+  available encoders honestly (H.264/HEVC via VideoToolbox, AAC).
+  Staged binaries are ad-hoc signed so they execute; that is not
+  Developer ID signing or notarization.
+
+## Honest limits / NOT RUN
+
+- **Windows hardware encode (MediaFoundation, NVENC, QSV, AMF):
+  NOT PROVEN.** The encoders are compiled in and
+  `probe-encoders.sh windows` trial results are recorded in CI,
+  but GitHub runners have no GPU; a trial pass on a real Windows
+  GPU host is still required. Same for Linux VAAPI/NVENC/QSV.
+  The macOS VideoToolbox encode is proven on the CI runner only,
+  not on a real Mac.
+- **No real desktop device run** (clean-machine install,
+  import→preview→export in the GUI) on Linux, Windows or macOS.
+  CI proves the bundled binaries inside the built bundle encode
+  and probe; it does not prove the GUI spawning them on a user
+  machine. On macOS the app is sandboxed; spawning the bundled
+  helper from the signed/sandboxed app is NOT RUN.
+- **Signed release builds are not wired yet**: the manual
+  `release-builds.yml` desktop jobs do not stage FFmpeg or set
+  `TONGCUT_REQUIRE_BUNDLED_FFMPEG=true`, and nested-binary
+  signing (Authenticode / Developer ID + notarization) is part of
+  the release slice. Do not ship a desktop release built without
+  the staged bundle.
+- Linux dependency libraries come from the CI runner's distro
+  packages (versions recorded in the log), not yet from pinned
+  source builds; see the release gate in `DEPS_PIN.txt`.
