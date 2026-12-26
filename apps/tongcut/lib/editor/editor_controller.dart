@@ -24,6 +24,7 @@ import 'font_pack.dart';
 import 'media_gateway.dart';
 import 'motion_edit.dart';
 import 'track_effects.dart';
+import '../preview/frame_source.dart';
 import '../preview/preview_audio.dart';
 
 /// Editor state + operations for the I1 end-to-end flow:
@@ -51,7 +52,12 @@ class EditorController extends ChangeNotifier {
     DateTime Function()? clock,
     PreviewAudioPlayer? previewAudioPlayer,
     VoiceRecorder? voiceRecorder,
-  }) : previewAudioPlayer = previewAudioPlayer ?? defaultPreviewAudioPlayer(),
+    DecoderTextureSession? decoderTextureSession,
+    PreviewPlatform? previewPlatform,
+  }) : decoderTextureSession =
+           decoderTextureSession ?? MethodChannelDecoderTextureSession(),
+       previewPlatform = previewPlatform ?? currentPreviewPlatform(),
+       previewAudioPlayer = previewAudioPlayer ?? defaultPreviewAudioPlayer(),
        voiceRecorder = voiceRecorder ?? defaultVoiceRecorder(),
        gateway =
            gateway ??
@@ -81,6 +87,13 @@ class EditorController extends ChangeNotifier {
   /// Microphone capture for voiceover (N4e); injected in tests.
   /// Unsupported platforms carry an honest-refusal recorder.
   final VoiceRecorder voiceRecorder;
+
+  /// Platform decoder-texture session (Android identity-graph
+  /// preview; see lib/preview/frame_source.dart). Injected in tests.
+  final DecoderTextureSession decoderTextureSession;
+
+  /// Platform frame-source selection runs for; injected in tests.
+  final PreviewPlatform previewPlatform;
 
   bool _recordingVoiceover = false;
 
@@ -140,6 +153,9 @@ class EditorController extends ChangeNotifier {
   String? _previewClipId;
   Uint8List? _previewTransitionFrame;
   int _previewGeneration = 0;
+  int? _previewTextureId;
+  String? _previewTexturePath;
+  PreviewFrameSourceDecision? _previewFrameSource;
 
   bool _disposed = false;
   ExportJob? _activeJob;
@@ -205,6 +221,14 @@ class EditorController extends ChangeNotifier {
   /// the installed file could be read.
   colour.CubeLut? get previewLut => _previewLut;
   PreviewDescriptor? get previewDescriptor => _previewDescriptor;
+
+  /// Live decoder-texture id when selection chose the platform
+  /// decoder texture (Android, identity graph), else null.
+  int? get previewTextureId => _previewTextureId;
+
+  /// Frame-source decision + stated reason for the current preview
+  /// (decoder texture vs FFmpeg-still shader fallback).
+  PreviewFrameSourceDecision? get previewFrameSource => _previewFrameSource;
   ExportJob? get activeJob => _activeJob;
   CapabilityReport? get capability => _capability;
 
@@ -2073,6 +2097,7 @@ class EditorController extends ChangeNotifier {
     _previewAudioRender?.cancel();
     _previewAudioRender = null;
     unawaited(previewAudioPlayer.stop());
+    unawaited(decoderTextureSession.dispose());
     if (_previewAudioState != PreviewAudioState.idle) {
       _previewAudioState = PreviewAudioState.idle;
       _previewAudioStatus =
@@ -2218,6 +2243,10 @@ class EditorController extends ChangeNotifier {
       _previewGraph = null;
       _previewClipId = null;
       _previewTransitionFrame = null;
+      _previewTextureId = null;
+      _previewTexturePath = null;
+      _previewFrameSource = null;
+      unawaited(decoderTextureSession.dispose());
       return;
     }
     try {
@@ -2261,6 +2290,68 @@ class EditorController extends ChangeNotifier {
       );
     }
     final sourceTime = clip.sourceIn + sourceOffset;
+    // Decoder-texture selection: hardware texture only for a
+    // visually-identity graph on a platform that implements it;
+    // otherwise the FFmpeg still feeds the shader, reason stated
+    // (frame_source.dart). A transition blend needs both clips'
+    // frames, so it always takes the still path.
+    var decision = _previewGraph == null
+        ? const PreviewFrameSourceDecision(
+            PreviewFrameSourceKind.ffmpegStillShader,
+            'Preview graph unavailable; FFmpeg still frame shown.',
+          )
+        : selectPreviewFrameSource(
+            platform: previewPlatform,
+            decoderTextureAvailable: decoderTextureImplementedFor(
+              previewPlatform,
+            ),
+            graph: _previewGraph!,
+          );
+    if (decision.usesDecoderTexture && transitionAtPlayhead != null) {
+      decision = const PreviewFrameSourceDecision(
+        PreviewFrameSourceKind.ffmpegStillShader,
+        'FFmpeg still → preview: transition blend needs both '
+        'clips\' frames, not one decoder texture.',
+      );
+    }
+    if (decision.usesDecoderTexture) {
+      try {
+        if (_previewTextureId != null && _previewTexturePath == asset.uri) {
+          await decoderTextureSession.seek(sourceTime);
+        } else {
+          final handle = await decoderTextureSession.open(
+            asset.uri,
+            sourceTime,
+          );
+          if (generation != _previewGeneration || _disposed) return;
+          _previewTextureId = handle.textureId;
+          _previewTexturePath = asset.uri;
+        }
+        if (generation != _previewGeneration || _disposed) return;
+        _previewFrameSource = decision;
+        _previewFrame = null;
+        _previewImage = null;
+        _previewCpuFrame = null;
+        _previewLut = null;
+        _previewTransitionFrame = null;
+        if (!_disposed) notifyListeners();
+        return;
+      } on DecoderTextureException catch (e) {
+        if (generation != _previewGeneration || _disposed) return;
+        _previewTextureId = null;
+        _previewTexturePath = null;
+        decision = PreviewFrameSourceDecision(
+          PreviewFrameSourceKind.ffmpegStillShader,
+          'Decoder texture failed (${e.message}); FFmpeg still '
+          '→ shader fallback.',
+        );
+      }
+    } else if (_previewTextureId != null) {
+      _previewTextureId = null;
+      _previewTexturePath = null;
+      unawaited(decoderTextureSession.dispose());
+    }
+    _previewFrameSource = decision;
     final frame = await gateway.extractFrame(asset.uri, at: sourceTime);
     if (generation != _previewGeneration || _disposed) return;
     _previewFrame = frame;

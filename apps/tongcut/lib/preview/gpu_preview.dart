@@ -13,9 +13,12 @@
 /// - otherwise -> an explicit unsupported panel with the reason.
 /// The unfiltered clip is never shown as "preview".
 ///
-/// The source frame is a decoded [ui.Image] today; the platform
-/// texture frame source (video decoder -> texture) plugs in by
-/// supplying frames here once import/decode integration lands.
+/// The source frame is a decoded [ui.Image] here: Flutter
+/// fragment shaders cannot sample an external decoder texture, so
+/// frame-source selection (frame_source.dart) uses the Android
+/// decoder texture only for visually-identity graphs (shown via
+/// the Texture widget in the editor stage) and feeds this shader
+/// the FFmpeg still frame otherwise, with the reason labelled.
 /// Real GPU/device execution is NOT RUN yet (no device evidence);
 /// shader compilation is proven by platform builds + tests.
 library;

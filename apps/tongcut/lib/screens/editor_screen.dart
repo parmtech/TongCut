@@ -452,7 +452,17 @@ class _PreviewStage extends StatelessWidget {
             builder: (context, constraints) => Stack(
               fit: StackFit.expand,
               children: [
-                if (controller.previewGraph != null &&
+                if (controller.previewTextureId != null)
+                  Semantics(
+                    label:
+                        'Decoder texture preview (identity graph; '
+                        'hardware-decoded frame)',
+                    child: Texture(
+                      key: const Key('preview-decoder-texture'),
+                      textureId: controller.previewTextureId!,
+                    ),
+                  )
+                else if (controller.previewGraph != null &&
                     controller.previewImage != null)
                   TongCutGpuPreview(
                     key: const Key('preview-frame'),
@@ -486,7 +496,7 @@ class _PreviewStage extends StatelessWidget {
                           'Import media or add a sample clip — preview '
                           'frames come from the same render graph as export',
                           textAlign: TextAlign.center,
-                          maxLines: 3,
+                          maxLines: 6,
                           overflow: TextOverflow.ellipsis,
                           style: TcType.bodySecondary,
                         ),
@@ -521,6 +531,31 @@ class _PreviewStage extends StatelessWidget {
                 // instead of showing the plain frame as the result.
                 for (final fxClip in _trackEffectClipsAt(controller))
                   _trackEffectsOutline(fxClip, constraints),
+                if (controller.previewFrameSource != null)
+                  Positioned(
+                    left: TcSpacing.sm,
+                    top: TcSpacing.sm,
+                    right: TcSpacing.sm,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: TcColors.carbon900.withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(TcRadius.sm),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(TcSpacing.xs),
+                          child: Text(
+                            controller.previewFrameSource!.reason,
+                            key: const Key('preview-frame-source'),
+                            style: TcType.bodySecondary,
+                            maxLines: 6,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 Positioned(
                   left: TcSpacing.sm,
                   right: TcSpacing.sm,

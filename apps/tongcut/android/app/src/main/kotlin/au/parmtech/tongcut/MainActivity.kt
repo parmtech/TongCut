@@ -35,6 +35,11 @@ import java.util.concurrent.Executors
  *  - nativePaths also reports appSupportDir/draftsDir (M2):
  *    persistent internal storage, never temp.
  *
+ * Method channel `au.parmtech.tongcut/decoder_texture`
+ * (decoder-texture slice, DecoderTextureBridge.kt): MediaPlayer
+ * hardware decode into a SurfaceProducer texture for identity-graph
+ * preview; selection/fallback in lib/preview/frame_source.dart.
+ *
  * Method channel `au.parmtech.tongcut/voice_recorder` (N4e,
  * contract in lib/editor/voice_recorder.dart): start/stop/cancel
  * microphone capture to an app-private AAC .m4a. RECORD_AUDIO is
@@ -43,6 +48,7 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
 
     private val bridge by lazy { AndroidMediaBridge(applicationContext) }
+    private val decoderTextureBridge = DecoderTextureBridge()
 
     // M1 preview audio: plays the rendered preview mix WAV.
     private var previewPlayer: MediaPlayer? = null
@@ -172,6 +178,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        decoderTextureBridge.releaseAll()
         stopPreviewAudio()
         releaseVoiceRecorder(deleteFile = true)
         super.onDestroy()
@@ -244,6 +251,7 @@ class MainActivity : FlutterActivity() {
         }
         registerPreviewAudio(flutterEngine)
         registerVoiceRecorder(flutterEngine)
+        decoderTextureBridge.register(flutterEngine)
     }
 
     // N4e voiceover: start/stop/cancel microphone capture.
