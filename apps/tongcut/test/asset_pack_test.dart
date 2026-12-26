@@ -406,6 +406,7 @@ void main() {
       await tester.ensureVisible(
         find.byKey(const Key('pack-filter-haldi-yellow')),
       );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('pack-filter-haldi-yellow')));
       await tester.pump();
       expect(controller.selectedClip!.properties['packFilterId'], 'haldi-yellow');
@@ -426,6 +427,7 @@ void main() {
       await tester.ensureVisible(
         find.byKey(const Key('pack-transition-circle-open')),
       );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('pack-transition-circle-open')));
       await tester.pump();
       expect(controller.selectedTransition?.presetId, 'pack-circle-open');
@@ -457,13 +459,15 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pump();
       await waitFor(tester, find.byKey(const Key('text-style-punjabi-title')));
+      await tester.enterText(find.byKey(const Key('text-field')), 'ਪੰਜਾਬੀ');
       await tester.ensureVisible(
         find.byKey(const Key('text-style-punjabi-title')),
       );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('text-style-punjabi-title')));
-      await tester.pump();
-      await tester.enterText(find.byKey(const Key('text-field')), 'ਪੰਜਾਬੀ');
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('text-add')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('text-add')));
       await tester.pumpAndSettle();
       final clips = controller.clipsOfType(core.TrackType.text);
@@ -498,6 +502,7 @@ void main() {
       await tester.pump();
       await waitFor(tester, find.byKey(const Key('pack-sticker-mubarak')));
       await tester.ensureVisible(find.byKey(const Key('pack-sticker-mubarak')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('pack-sticker-mubarak')));
       await tester.pumpAndSettle();
       final clips = controller.clipsOfType(core.TrackType.sticker);
