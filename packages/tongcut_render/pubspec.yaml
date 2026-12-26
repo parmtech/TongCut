@@ -22,3 +22,8 @@ environment:
 dependencies:
   tongcut_colour:
     path: ../tongcut_colour
+  # N4b: tongcut_motion owns the keyframe tracks / transform state
+  # the MotionTransformNode carries, so preview evaluation and the
+  # export filtergraph compile the identical animation.
+  tongcut_motion:
+    path: ../tongcut_motion

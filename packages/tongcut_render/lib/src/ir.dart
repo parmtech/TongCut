@@ -17,6 +17,7 @@ library;
 import 'dart:convert';
 
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
+import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 
 /// The source media a graph reads from (input 0 of the FFmpeg command).
 class SourceClip {
@@ -28,6 +29,7 @@ class SourceClip {
     this.sourceIn = Duration.zero,
     this.hasAudio = true,
     this.fps = 30,
+    this.timelineDuration,
   });
 
   /// Path/URI passed to FFmpeg as `-i <inputPath>`.
@@ -49,6 +51,15 @@ class SourceClip {
   /// when a transform composites over it.
   final double fps;
 
+  /// Timeline length after speed retiming (N4b), when it differs from
+  /// the source span [duration] (clip speed / speed curve). The
+  /// compiler sizes background/transparent-canvas sources with this
+  /// so a slowed clip is not cut off by its own background.
+  final Duration? timelineDuration;
+
+  /// Effective timeline length: [timelineDuration] or [duration].
+  Duration get effectiveTimelineDuration => timelineDuration ?? duration;
+
   Map<String, Object?> toJson() => {
         'inputPath': inputPath,
         'width': width,
@@ -57,6 +68,7 @@ class SourceClip {
         'sourceInMs': sourceIn.inMilliseconds,
         'hasAudio': hasAudio,
         'fps': fps,
+        'timelineDurationMs': timelineDuration?.inMilliseconds,
       };
 
   factory SourceClip.fromJson(Map<String, Object?> json) => SourceClip(
@@ -67,6 +79,9 @@ class SourceClip {
         sourceIn: Duration(milliseconds: _optInt(json, 'sourceInMs', 0)),
         hasAudio: _optBool(json, 'hasAudio', true),
         fps: _optDouble(json, 'fps', 30),
+        timelineDuration: json['timelineDurationMs'] == null
+            ? null
+            : Duration(milliseconds: _optInt(json, 'timelineDurationMs', 0)),
       );
 }
 
@@ -115,6 +130,7 @@ sealed class EffectNode {
       'colourEq' => ColourEqNode.fromJson(json),
       'filterPreset' => FilterPresetNode.fromJson(json),
       'colourGrade' => ColourGradeNode.fromJson(json),
+      'motionTransform' => MotionTransformNode.fromJson(json),
       'blur' => BlurNode.fromJson(json),
       'denoise' => DenoiseNode.fromJson(json),
       'textOverlay' => TextOverlayNode.fromJson(json),
@@ -194,6 +210,90 @@ class TransformNode extends EffectNode {
         rotationDegrees: _optDouble(json, 'rotationDegrees', 0),
         opacity: _optDouble(json, 'opacity', 1),
       );
+}
+
+/// Animated layer transform (N4b): tongcut_motion keyframe tracks
+/// (position X/Y as fractions of canvas width/height, scale relative
+/// to fit-to-canvas, rotation degrees clockwise, opacity 0..1) over
+/// clip-local timeline seconds, on top of a static [base] state for
+/// properties without a track.
+///
+/// One graph drives both sides: preview resolves [evaluateAt] at the
+/// playhead into shader uniforms / CPU reference geometry, export
+/// compiles the identical tracks to per-frame FFmpeg expressions
+/// (scale `eval=frame`, rotate angle, geq alpha, overlay x/y). The
+/// polynomial easings (linear/hold/easeIn/easeOut/easeInOut) are
+/// exact in both; cubic-bezier tracks compile to a piecewise-linear
+/// expression sampled per segment (documented approximation, error
+/// bounded by the sample density in the compiler).
+class MotionTransformNode extends EffectNode {
+  const MotionTransformNode({
+    this.base = motion.TransformState.identity,
+    this.tracks = const motion.TransformKeyframeTracks(),
+  });
+
+  /// Static state for properties without a keyframe track.
+  final motion.TransformState base;
+
+  /// Keyframe tracks; a present track overrides [base] for its
+  /// property at every time (clamped to the keyframed range).
+  final motion.TransformKeyframeTracks tracks;
+
+  bool get isIdentity => base.isIdentity && tracks.isEmpty;
+
+  bool get isAnimated => !tracks.isEmpty;
+
+  /// Resolved layer state at clip-local timeline [seconds].
+  motion.TransformState evaluateAt(double seconds) {
+    final animated = tracks.evaluate(seconds);
+    return motion.TransformState(
+      offsetX: tracks.offsetX == null ? base.offsetX : animated.offsetX,
+      offsetY: tracks.offsetY == null ? base.offsetY : animated.offsetY,
+      scale: tracks.scale == null ? base.scale : animated.scale,
+      rotationDegrees: tracks.rotationDegrees == null
+          ? base.rotationDegrees
+          : animated.rotationDegrees,
+      opacity: tracks.opacity == null ? base.opacity : animated.opacity,
+      blurSigma: tracks.blurSigma == null ? base.blurSigma : animated.blurSigma,
+    );
+  }
+
+  @override
+  String get type => 'motionTransform';
+
+  @override
+  Map<String, Object?> toJson() => {
+        'type': type,
+        'base': base.toJson(),
+        'tracks': tracks.toJson(),
+      };
+
+  factory MotionTransformNode.fromJson(Map<String, Object?> json) {
+    Map<String, Object?> section(String key) {
+      final raw = json[key];
+      if (raw == null) return const {};
+      if (raw is Map) return raw.map((k, v) => MapEntry(k.toString(), v));
+      throw FormatException('motionTransform.$key must be an object');
+    }
+
+    try {
+      return MotionTransformNode(
+        base: motion.TransformState.fromJson(section('base')),
+        tracks: motion.TransformKeyframeTracks.fromJson(section('tracks')),
+      );
+    } on ArgumentError catch (e) {
+      throw FormatException('motionTransform is invalid: $e');
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is MotionTransformNode &&
+      other.base == base &&
+      other.tracks == tracks;
+
+  @override
+  int get hashCode => Object.hash(base, tracks);
 }
 
 /// Resolved colour parameters: what a [ColourEqNode] or a

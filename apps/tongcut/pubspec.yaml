@@ -49,6 +49,8 @@ dependencies:
     path: ../../packages/tongcut_assets
   tongcut_colour:
     path: ../../packages/tongcut_colour
+  tongcut_motion:
+    path: ../../packages/tongcut_motion
   # N4c: caption SRT/styles model + EN/PA/HI string catalog, wired
   # into the app (were model-only with zero app imports).
   tongcut_text:

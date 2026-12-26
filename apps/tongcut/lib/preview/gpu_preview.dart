@@ -37,6 +37,7 @@ class TongCutGpuPreview extends StatefulWidget {
     this.cpuFrame,
     this.lut,
     this.forceCpuFallback = false,
+    this.timeSeconds = 0,
   });
 
   /// The export render graph to preview.
@@ -54,6 +55,10 @@ class TongCutGpuPreview extends StatefulWidget {
 
   /// Test/debug hook: pretend the shader failed to load.
   final bool forceCpuFallback;
+
+  /// Clip-local timeline seconds motion keyframes resolve at
+  /// (N4b playhead); export compiles the whole animation.
+  final double timeSeconds;
 
   @override
   State<TongCutGpuPreview> createState() => _TongCutGpuPreviewState();
@@ -91,7 +96,10 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
   Widget build(BuildContext context) {
     final GpuPreviewProgram program;
     try {
-      program = buildGpuPreviewProgram(widget.graph);
+      program = buildGpuPreviewProgram(
+        widget.graph,
+        timeSeconds: widget.timeSeconds,
+      );
     } on RenderValidationException catch (error) {
       return _UnsupportedPanel(
         reason:
@@ -187,6 +195,11 @@ class _ShaderPainter extends CustomPainter {
   @override
   bool shouldRepaint(_ShaderPainter oldDelegate) =>
       oldDelegate.preview.graphHash != preview.graphHash ||
+      oldDelegate.preview.scale != preview.scale ||
+      oldDelegate.preview.rotationDegrees != preview.rotationDegrees ||
+      oldDelegate.preview.opacity != preview.opacity ||
+      oldDelegate.preview.offsetX != preview.offsetX ||
+      oldDelegate.preview.offsetY != preview.offsetY ||
       oldDelegate.image != image ||
       oldDelegate.program != program;
 }

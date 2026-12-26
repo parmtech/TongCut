@@ -1,0 +1,654 @@
+/// Edit sheet (N4b): keyframes, speed curves and transitions for
+/// the selected clip, wiring tongcut_motion into the app.
+///
+/// Every control commits one undoable command through
+/// [EditorController]; keyframes ride the shared preview/export
+/// render graph (MotionTransformNode), speed curves retime video
+/// through the curve integral (audio at the average speed, labelled
+/// below), and transitions join base clips with FFmpeg
+/// xfade/acrossfade in export while the preview stage blends the
+/// same window. Only transition presets with a direct xfade
+/// equivalent are offered — spin/zoom-out are not, rather than
+/// exporting a substitute the preview did not show.
+library;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:tongcut_core/tongcut_core.dart' as core;
+import 'package:tongcut_motion/tongcut_motion.dart' as motion;
+
+import '../design/tokens.dart';
+import 'editor_controller.dart';
+import 'motion_edit.dart';
+
+void showMotionSheet(BuildContext context, EditorController controller) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    enableDrag: false,
+    builder: (context) => FractionallySizedBox(
+      heightFactor: 0.92,
+      child: MotionSheet(controller: controller),
+    ),
+  );
+}
+
+enum _Tab { keyframes, speed, transitions }
+
+class _PropertySpec {
+  const _PropertySpec(this.property, this.label, this.min, this.max, this.unit);
+  final core.KeyframeProperty property;
+  final String label;
+  final double min;
+  final double max;
+  final String unit;
+}
+
+const _specs = <_PropertySpec>[
+  _PropertySpec(core.KeyframeProperty.positionX, 'Position X', -0.5, 0.5, ''),
+  _PropertySpec(core.KeyframeProperty.positionY, 'Position Y', -0.5, 0.5, ''),
+  _PropertySpec(core.KeyframeProperty.scale, 'Scale', 0.1, 3, 'x'),
+  _PropertySpec(core.KeyframeProperty.rotation, 'Rotation', -180, 180, '°'),
+  _PropertySpec(core.KeyframeProperty.opacity, 'Opacity', 0, 1, ''),
+];
+
+class MotionSheet extends StatefulWidget {
+  const MotionSheet({super.key, required this.controller});
+
+  final EditorController controller;
+
+  @override
+  State<MotionSheet> createState() => _MotionSheetState();
+}
+
+class _MotionSheetState extends State<MotionSheet> {
+  _Tab _tab = _Tab.keyframes;
+  _PropertySpec _spec = _specs[2];
+  core.Easing _easing = core.Easing.easeInOut;
+  double? _draftValue;
+  double _constantSpeed = 1;
+  List<double> _curveSpeeds = [1, 1, 0.5, 1, 1];
+  double? _transitionDuration;
+
+  EditorController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.addListener(_rebuild);
+    final stored = controller.selectedSpeedCurve;
+    if (stored != null) {
+      _constantSpeed = stored.isConstant ? stored.constantSpeed : 1;
+      _curveSpeeds = [
+        for (final position in [0.0, 0.25, 0.5, 0.75, 1.0])
+          stored.curve.speedAt(position),
+      ];
+    }
+    _transitionDuration = controller.selectedTransition?.durationSeconds;
+  }
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    controller.removeListener(_rebuild);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final clip = controller.selectedClip;
+    return SafeArea(
+      child: Padding(
+        key: const Key('motion-sheet'),
+        padding: const EdgeInsets.all(TcSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    clip == null ? 'Edit' : 'Edit · ${clip.label}',
+                    style: TcType.headline,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+            const Text(
+              'Split, trim and reorder on the timeline below. '
+              'Keyframes, speed and transitions here apply in '
+              'preview and export from the same motion graph.',
+              key: Key('motion-note'),
+              style: TcType.caption,
+            ),
+            const SizedBox(height: TcSpacing.sm),
+            Wrap(
+              spacing: TcSpacing.xs,
+              children: [
+                for (final tab in _Tab.values)
+                  ChoiceChip(
+                    key: Key('motion-tab-${tab.name}'),
+                    label: Text(switch (tab) {
+                      _Tab.keyframes => 'Keyframes',
+                      _Tab.speed => 'Speed',
+                      _Tab.transitions => 'Transitions',
+                    }),
+                    selected: _tab == tab,
+                    onSelected: (_) => setState(() => _tab = tab),
+                  ),
+              ],
+            ),
+            const SizedBox(height: TcSpacing.sm),
+            Expanded(
+              child: clip == null
+                  ? const Text(
+                      'Select a clip on the timeline first.',
+                      style: TcType.bodySecondary,
+                    )
+                  : SingleChildScrollView(
+                      child: switch (_tab) {
+                        _Tab.keyframes => _keyframes(clip),
+                        _Tab.speed => _speed(clip),
+                        _Tab.transitions => _transitions(clip),
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _keyframes(core.Clip clip) {
+    final local = controller.selectedLocalPlayhead;
+    final localSeconds = local.inMicroseconds / 1e6;
+    final state = motionStateAt(clip, local);
+    final currentValue = switch (_spec.property) {
+      core.KeyframeProperty.positionX => state.offsetX,
+      core.KeyframeProperty.positionY => state.offsetY,
+      core.KeyframeProperty.scale => state.scale,
+      core.KeyframeProperty.rotation => state.rotationDegrees,
+      core.KeyframeProperty.opacity => state.opacity,
+      core.KeyframeProperty.volume => 1.0,
+    };
+    final value = (_draftValue ?? currentValue).clamp(_spec.min, _spec.max);
+    final track = clip.keyframeTracks[_spec.property];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: TcSpacing.xs,
+          children: [
+            for (final spec in _specs)
+              ChoiceChip(
+                key: Key('motion-property-${spec.property.name}'),
+                label: Text(spec.label),
+                selected: _spec.property == spec.property,
+                onSelected: (_) => setState(() {
+                  _spec = spec;
+                  _draftValue = null;
+                }),
+              ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        Container(
+          key: const Key('motion-keyframe-graph'),
+          height: 120,
+          decoration: BoxDecoration(
+            color: TcColors.carbon700,
+            borderRadius: BorderRadius.circular(TcRadius.md),
+            border: Border.all(color: TcColors.carbon500),
+          ),
+          child: CustomPaint(
+            painter: _KeyframeGraphPainter(
+              clip: clip,
+              spec: _spec,
+              playheadSeconds: localSeconds,
+            ),
+            size: Size.infinite,
+          ),
+        ),
+        const SizedBox(height: TcSpacing.xs),
+        Text(
+          'Playhead ${localSeconds.toStringAsFixed(2)}s of '
+          '${(clip.duration.inMicroseconds / 1e6).toStringAsFixed(2)}s · '
+          '${_spec.label} ${currentValue.toStringAsFixed(2)}${_spec.unit}',
+          key: const Key('motion-keyframe-readout'),
+          style: TcType.caption,
+        ),
+        Row(
+          children: [
+            SizedBox(width: 104, child: Text(_spec.label, style: TcType.label)),
+            Expanded(
+              child: Slider(
+                key: const Key('motion-keyframe-value'),
+                value: value.toDouble(),
+                min: _spec.min,
+                max: _spec.max,
+                onChanged: (v) => setState(() => _draftValue = v),
+              ),
+            ),
+            SizedBox(
+              width: 56,
+              child: Text(
+                '${value.toStringAsFixed(2)}${_spec.unit}',
+                style: TcType.caption,
+                textAlign: TextAlign.end,
+              ),
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: TcSpacing.xs,
+          children: [
+            for (final easing in core.Easing.values)
+              ChoiceChip(
+                key: Key('motion-easing-${easing.name}'),
+                label: Text(easing.name),
+                selected: _easing == easing,
+                onSelected: (_) => setState(() => _easing = easing),
+              ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        Wrap(
+          spacing: TcSpacing.sm,
+          children: [
+            FilledButton.icon(
+              key: const Key('motion-add-keyframe'),
+              onPressed: () {
+                controller.upsertSelectedKeyframe(
+                  _spec.property,
+                  value.toDouble(),
+                  easing: _easing,
+                );
+                setState(() => _draftValue = null);
+              },
+              icon: const Icon(Icons.diamond_outlined, size: 18),
+              label: const Text('Add keyframe at playhead'),
+            ),
+            OutlinedButton(
+              key: const Key('motion-set-base'),
+              onPressed: () {
+                controller.setSelectedBaseValue(
+                  _spec.property,
+                  value.toDouble(),
+                );
+                setState(() => _draftValue = null);
+              },
+              child: const Text('Set as base value'),
+            ),
+            TextButton(
+              key: const Key('motion-clear-keyframes'),
+              onPressed: clip.keyframeTracks.isEmpty
+                  ? null
+                  : controller.clearSelectedKeyframes,
+              child: const Text('Clear all keyframes'),
+            ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        if (track == null || track.isEmpty)
+          const Text(
+            'No keyframes on this property yet — the base value '
+            'holds for the whole clip.',
+            style: TcType.caption,
+          )
+        else
+          for (final key in track.keyframes)
+            ListTile(
+              dense: true,
+              leading: const Icon(
+                Icons.diamond,
+                size: 16,
+                color: TcColors.matteLemon,
+              ),
+              title: Text(
+                '${(key.time.inMicroseconds / 1e6).toStringAsFixed(2)}s · '
+                '${key.value.toStringAsFixed(2)}${_spec.unit} · '
+                '${key.easingToNext.name}',
+                style: TcType.bodySecondary,
+              ),
+              trailing: IconButton(
+                key: Key('motion-delete-key-${key.time.inMicroseconds}'),
+                icon: const Icon(Icons.delete_outline, size: 18),
+                tooltip: 'Delete keyframe',
+                onPressed: () =>
+                    controller.removeSelectedKeyframe(_spec.property, key.time),
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _speed(core.Clip clip) {
+    final stored = controller.selectedSpeedCurve;
+    final span = sourceSpanForClip(clip);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Current: ${stored == null
+              ? '${clip.speed}x constant'
+              : stored.isConstant
+              ? '${stored.constantSpeed}x constant'
+              : 'curve, average ${clip.speed.toStringAsFixed(2)}x'} '
+          '· timeline ${(clip.duration.inMicroseconds / 1e6).toStringAsFixed(2)}s '
+          'from ${(span.inMicroseconds / 1e6).toStringAsFixed(2)}s of source. '
+          'Following clips ripple to stay joined.',
+          key: const Key('motion-speed-readout'),
+          style: TcType.caption,
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        Wrap(
+          spacing: TcSpacing.xs,
+          runSpacing: TcSpacing.xs,
+          children: [
+            for (final preset in motion.speedCurvePresets)
+              ChoiceChip(
+                key: Key('motion-speed-preset-${preset.id}'),
+                label: Text(preset.name),
+                selected: stored?.presetId == preset.id,
+                onSelected: (_) => controller.setSelectedSpeedCurve(
+                  preset.curve,
+                  presetId: preset.id,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.md),
+        Row(
+          children: [
+            const SizedBox(
+              width: 104,
+              child: Text('Constant', style: TcType.label),
+            ),
+            Expanded(
+              child: Slider(
+                key: const Key('motion-speed-constant'),
+                value: _constantSpeed.clamp(0.1, 4),
+                min: 0.1,
+                max: 4,
+                divisions: 78,
+                label: '${_constantSpeed.toStringAsFixed(2)}x',
+                onChanged: (v) => setState(() => _constantSpeed = v),
+                onChangeEnd: (v) => controller.setSelectedSpeedCurve(
+                  motion.SpeedCurve.constant(v),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 56,
+              child: Text(
+                '${_constantSpeed.toStringAsFixed(2)}x',
+                style: TcType.caption,
+                textAlign: TextAlign.end,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        const Text('Custom curve (speed across the clip)', style: TcType.label),
+        for (var i = 0; i < _curveSpeeds.length; i++)
+          Row(
+            children: [
+              SizedBox(
+                width: 104,
+                child: Text('${i * 25}%', style: TcType.label),
+              ),
+              Expanded(
+                child: Slider(
+                  key: Key('motion-speed-point-$i'),
+                  value: _curveSpeeds[i].clamp(0.1, 4),
+                  min: 0.1,
+                  max: 4,
+                  divisions: 78,
+                  onChanged: (v) => setState(() => _curveSpeeds[i] = v),
+                ),
+              ),
+              SizedBox(
+                width: 56,
+                child: Text(
+                  '${_curveSpeeds[i].toStringAsFixed(2)}x',
+                  style: TcType.caption,
+                  textAlign: TextAlign.end,
+                ),
+              ),
+            ],
+          ),
+        const SizedBox(height: TcSpacing.sm),
+        FilledButton.icon(
+          key: const Key('motion-speed-apply-curve'),
+          onPressed: () => controller.setSelectedSpeedCurve(
+            motion.SpeedCurve([
+              for (var i = 0; i < _curveSpeeds.length; i++)
+                motion.SpeedPoint.checked(
+                  i / (_curveSpeeds.length - 1),
+                  _curveSpeeds[i],
+                ),
+            ]),
+          ),
+          icon: const Icon(Icons.show_chart, size: 18),
+          label: const Text('Apply custom curve'),
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        const Text(
+          'Video retimes through the curve; audio plays at the '
+          'average speed (pitch-preserved), so sync drifts within '
+          'a variable-speed clip. Export warns about this too.',
+          style: TcType.caption,
+        ),
+      ],
+    );
+  }
+
+  Widget _transitions(core.Clip clip) {
+    final next = controller.nextClipAfterSelected;
+    if (next == null) {
+      return const Text(
+        'No clip directly after this one. Transitions join two '
+        'adjacent clips on the video track — select the first of '
+        'the pair.',
+        key: Key('motion-transition-none'),
+        style: TcType.bodySecondary,
+      );
+    }
+    final current = controller.selectedTransition;
+    final shorter =
+        (clip.duration < next.duration ? clip.duration : next.duration)
+            .inMicroseconds /
+        1e6;
+    final maxDuration = shorter < 2 ? shorter : 2.0;
+    final duration = (_transitionDuration ?? current?.durationSeconds ?? 0.5)
+        .clamp(0.1, maxDuration);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '${clip.label} to ${next.label}'
+          '${current == null ? ' · hard cut' : ' · ${current.presetId ?? current.kind.name} ${current.durationSeconds}s'}'
+          '. Export overlaps the clips (xfade), so total duration '
+          'shrinks by the transition length; preview blends the '
+          'last part of this clip the same way.',
+          key: const Key('motion-transition-readout'),
+          style: TcType.caption,
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        Wrap(
+          spacing: TcSpacing.xs,
+          runSpacing: TcSpacing.xs,
+          children: [
+            ChoiceChip(
+              key: const Key('motion-transition-cut'),
+              label: const Text('Cut (none)'),
+              selected: current == null,
+              onSelected: (_) {
+                setState(() => _transitionDuration = null);
+                controller.setSelectedTransition(null);
+              },
+            ),
+            for (final preset in offeredTransitionPresets)
+              ChoiceChip(
+                key: Key('motion-transition-${preset.id}'),
+                label: Text(preset.name),
+                selected: current?.presetId == preset.id,
+                onSelected: (_) {
+                  // Export-exact parameters: xfade has no softness /
+                  // intensity / custom easing, so the placed
+                  // instance normalises them instead of previewing
+                  // a look export cannot reproduce.
+                  final instance = preset
+                      .instantiate(durationSeconds: duration.toDouble())
+                      .copyWith(
+                        softness: 0,
+                        intensity: 1,
+                        easing: motion.CubicBezierEasing.linear,
+                      );
+                  controller.setSelectedTransition(instance);
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.md),
+        Row(
+          children: [
+            const SizedBox(
+              width: 104,
+              child: Text('Duration', style: TcType.label),
+            ),
+            Expanded(
+              child: Slider(
+                key: const Key('motion-transition-duration'),
+                value: duration.toDouble(),
+                min: 0.1,
+                max: maxDuration,
+                divisions: 38,
+                label: '${duration.toStringAsFixed(2)}s',
+                onChanged: (v) => setState(() => _transitionDuration = v),
+                onChangeEnd: (v) {
+                  if (current != null) {
+                    controller.setSelectedTransition(
+                      current.copyWith(durationSeconds: v),
+                    );
+                  }
+                },
+              ),
+            ),
+            SizedBox(
+              width: 56,
+              child: Text(
+                '${duration.toStringAsFixed(2)}s',
+                style: TcType.caption,
+                textAlign: TextAlign.end,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        const Text(
+          'Spin and zoom-out are not offered: FFmpeg xfade has no '
+          'equivalent, and TongCut does not export a substitute '
+          'the preview did not show.',
+          style: TcType.caption,
+        ),
+      ],
+    );
+  }
+}
+
+/// Keyframe graph: sampled motion track curve, keyframe dots and
+/// the playhead, drawn from the same evaluation preview/export use.
+class _KeyframeGraphPainter extends CustomPainter {
+  _KeyframeGraphPainter({
+    required this.clip,
+    required this.spec,
+    required this.playheadSeconds,
+  });
+
+  final core.Clip clip;
+  final _PropertySpec spec;
+  final double playheadSeconds;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final duration = clip.duration.inMicroseconds / 1e6;
+    if (duration <= 0) return;
+    double xFor(double seconds) => size.width * (seconds / duration);
+    double yFor(double value) {
+      final fraction = (value - spec.min) / (spec.max - spec.min);
+      return size.height * (1 - fraction.clamp(0.0, 1.0));
+    }
+
+    final grid = Paint()
+      ..color = TcColors.carbon500
+      ..strokeWidth = 1;
+    for (var i = 1; i < 4; i++) {
+      final y = size.height * i / 4;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+    }
+    final path = Path();
+    const steps = 64;
+    for (var i = 0; i <= steps; i++) {
+      final seconds = duration * i / steps;
+      final state = motionStateAt(
+        clip,
+        Duration(microseconds: (seconds * 1e6).round()),
+      );
+      final value = switch (spec.property) {
+        core.KeyframeProperty.positionX => state.offsetX,
+        core.KeyframeProperty.positionY => state.offsetY,
+        core.KeyframeProperty.scale => state.scale,
+        core.KeyframeProperty.rotation => state.rotationDegrees,
+        core.KeyframeProperty.opacity => state.opacity,
+        core.KeyframeProperty.volume => 1.0,
+      };
+      final point = Offset(xFor(seconds), yFor(value));
+      if (i == 0) {
+        path.moveTo(point.dx, point.dy);
+      } else {
+        path.lineTo(point.dx, point.dy);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = TcColors.matteLemon
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke,
+    );
+    final track = clip.keyframeTracks[spec.property];
+    if (track != null) {
+      final dot = Paint()..color = TcColors.matteLemon;
+      for (final key in track.keyframes) {
+        canvas.drawCircle(
+          Offset(xFor(key.time.inMicroseconds / 1e6), yFor(key.value)),
+          4,
+          dot,
+        );
+      }
+    }
+    canvas.drawLine(
+      Offset(xFor(playheadSeconds), 0),
+      Offset(xFor(playheadSeconds), size.height),
+      Paint()
+        ..color = TcColors.textPrimary
+        ..strokeWidth = 1.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_KeyframeGraphPainter old) =>
+      old.clip != clip ||
+      old.spec.property != spec.property ||
+      old.playheadSeconds != playheadSeconds;
+}

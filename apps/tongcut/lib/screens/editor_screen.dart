@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_core/tongcut_core.dart' as core;
@@ -12,6 +13,7 @@ import '../editor/colour_sheet.dart';
 import '../editor/editor_controller.dart';
 import '../editor/export_dialog.dart';
 import '../editor/font_pack.dart';
+import '../editor/motion_sheet.dart';
 import '../editor/tool_sheets.dart';
 import '../l10n/app_locale.dart';
 import '../preview/gpu_preview.dart';
@@ -243,11 +245,18 @@ class _EditorScreenState extends State<EditorScreen> {
   void _toolTap(_Tool tool) {
     switch (tool.id) {
       case 'edit':
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Timeline below — split, trim, drag to reorder'),
-          ),
-        );
+        if (_controller.selectedClip == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Select a clip, then edit keyframes, speed and '
+                'transitions (split/trim/reorder on the timeline)',
+              ),
+            ),
+          );
+        } else {
+          showMotionSheet(context, _controller);
+        }
       case 'filters':
         _filterSheet();
       case 'audio':
@@ -450,6 +459,7 @@ class _PreviewStage extends StatelessWidget {
                     sourceImage: controller.previewImage,
                     cpuFrame: controller.previewCpuFrame,
                     lut: controller.previewLut,
+                    timeSeconds: controller.previewLocalSeconds,
                   )
                 else if (frame != null)
                   Image.memory(
@@ -482,6 +492,22 @@ class _PreviewStage extends StatelessWidget {
                       ),
                     ],
                   ),
+                // N4b transition blend: incoming frame over the
+                // outgoing one with the xfade progress the export
+                // will encode (fade/dissolve/blur by opacity,
+                // slide/wipe/zoom by transform approximation
+                // labelled in the Edit sheet).
+                if (controller.transitionAtPlayhead case final active?)
+                  if (controller.previewTransitionFrame != null)
+                    Positioned.fill(
+                      child: _TransitionBlend(
+                        key: const Key('preview-transition'),
+                        frame: controller.previewTransitionFrame!,
+                        kind: active.instance.kind.name,
+                        direction: active.instance.direction.name,
+                        progress: active.progress,
+                      ),
+                    ),
                 // L1: text/caption/sticker clips at the playhead drawn
                 // over the frame at their export position/size/font,
                 // so the preview shows the same layers export burns in.
@@ -894,12 +920,83 @@ class _Inspector extends StatelessWidget {
               '${clip.properties['blurSigma'] == null ? '' : ' · blur ${clip.properties['blurSigma']}'}'
               '${clip.properties['denoise'] == null ? '' : ' · denoise ${clip.properties['denoise']}'}'
               '${clip.baseValues[core.KeyframeProperty.volume] == 1.0 ? '' : ' · volume ${clip.baseValues[core.KeyframeProperty.volume]}x'}'
-              '${controller.selectedBeauty.isIdentity ? '' : ' · beauty ${controller.selectedBeauty.activeParameters.length} effects (saved, not in export yet)'}',
+              '${controller.selectedBeauty.isIdentity ? '' : ' · beauty ${controller.selectedBeauty.activeParameters.length} effects (saved, not in export yet)'}'
+              '${clip.keyframeTracks.isEmpty ? '' : ' · keyframes ${clip.keyframeTracks.values.fold<int>(0, (sum, t) => sum + t.keyframes.length)}'}'
+              '${controller.selectedSpeedCurve == null ? '' : ' · speed curve'}'
+              '${controller.selectedTransition == null ? '' : ' · transition ${controller.selectedTransition!.durationSeconds}s'}',
               style: TcType.caption,
             ),
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Preview-stage transition blend (N4b): the incoming clip frame
+/// composited over the outgoing frame at the eased xfade progress.
+/// Fade/dissolve/blur blend by opacity; slide translates, wipe
+/// clips, zoom scales — close to the xfade look, not pixel-equal
+/// (the Edit sheet labels the export as the xfade encode).
+class _TransitionBlend extends StatelessWidget {
+  const _TransitionBlend({
+    super.key,
+    required this.frame,
+    required this.kind,
+    required this.direction,
+    required this.progress,
+  });
+
+  final List<int> frame;
+  final String kind;
+  final String direction;
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = Image.memory(
+      Uint8List.fromList(frame),
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final h = constraints.maxHeight;
+        return switch (kind) {
+          'slide' => Transform.translate(
+            offset: switch (direction) {
+              'left' => Offset(w * (1 - progress), 0),
+              'right' => Offset(-w * (1 - progress), 0),
+              'up' => Offset(0, h * (1 - progress)),
+              _ => Offset(0, -h * (1 - progress)),
+            },
+            child: image,
+          ),
+          'wipe' => ClipRect(
+            child: Align(
+              alignment: switch (direction) {
+                'left' => Alignment.centerRight,
+                'right' => Alignment.centerLeft,
+                'up' => Alignment.bottomCenter,
+                _ => Alignment.topCenter,
+              },
+              widthFactor: (direction == 'left' || direction == 'right')
+                  ? progress
+                  : 1,
+              heightFactor: (direction == 'up' || direction == 'down')
+                  ? progress
+                  : 1,
+              child: image,
+            ),
+          ),
+          'zoom' => Transform.scale(
+            scale: 0.5 + 0.5 * progress,
+            child: Opacity(opacity: progress, child: image),
+          ),
+          _ => Opacity(opacity: progress, child: image),
+        };
+      },
     );
   }
 }

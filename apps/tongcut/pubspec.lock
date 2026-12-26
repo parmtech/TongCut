@@ -278,6 +278,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  tongcut_motion:
+    dependency: "direct main"
+    description:
+      path: "../../packages/tongcut_motion"
+      relative: true
+    source: path
+    version: "0.1.0"
   tongcut_render:
     dependency: "direct main"
     description:

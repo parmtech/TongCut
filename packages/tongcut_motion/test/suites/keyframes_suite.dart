@@ -213,4 +213,25 @@ void runKeyframesSuite(Harness h) {
     h.expectThrows<ArgumentError>(() => TransformState.checked(scale: 0));
     h.expectEq(TransformState.fromJson(b.toJson()), b);
   });
+
+  h.test('polynomial easings match core formulas exactly (N4b)', () {
+    KeyframeTrack make(KeyframeInterpolation interpolation) => KeyframeTrack([
+          Keyframe(0, 0, interpolation: interpolation),
+          const Keyframe(2, 10),
+        ]);
+    // easeIn: x^2; at t=1 progress 0.5 -> 0.25 -> 2.5
+    h.expectClose(make(KeyframeInterpolation.easeIn).evaluate(1), 2.5);
+    // easeOut: 1-(1-x)^2; progress 0.5 -> 0.75 -> 7.5
+    h.expectClose(make(KeyframeInterpolation.easeOut).evaluate(1), 7.5);
+    // easeInOut quadratic; progress 0.25 -> 0.125 -> 1.25
+    h.expectClose(make(KeyframeInterpolation.easeInOut).evaluate(0.5), 1.25);
+    h.expectClose(make(KeyframeInterpolation.easeInOut).evaluate(1), 5);
+    // Derivatives.
+    h.expectClose(make(KeyframeInterpolation.easeIn).evaluateDerivative(1), 5);
+    h.expectClose(make(KeyframeInterpolation.easeOut).evaluateDerivative(1), 5);
+    // JSON round-trip keeps the interpolation name.
+    final restored =
+        KeyframeTrack.fromJson(make(KeyframeInterpolation.easeInOut).toJson());
+    h.expectEq(restored, make(KeyframeInterpolation.easeInOut));
+  });
 }

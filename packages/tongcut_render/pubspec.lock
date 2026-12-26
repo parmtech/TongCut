@@ -8,5 +8,12 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  tongcut_motion:
+    dependency: "direct main"
+    description:
+      path: "../tongcut_motion"
+      relative: true
+    source: path
+    version: "0.1.0"
 sdks:
   dart: ">=3.0.0 <4.0.0"

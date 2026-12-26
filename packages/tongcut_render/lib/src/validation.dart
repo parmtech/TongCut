@@ -7,6 +7,8 @@
 /// (placeholder text, no-op nodes, invisible/muted output).
 library;
 
+import 'package:tongcut_motion/tongcut_motion.dart' as motion;
+
 import 'ir.dart';
 
 /// One validation problem or warning, tied to a graph location.
@@ -138,8 +140,16 @@ ValidationReport validateGraph(RenderGraph graph) {
     final node = graph.nodes[i];
     final location = 'nodes[$i] (${node.type})';
 
-    if (node is CropNode || node is TransformNode || node is AudioNode) {
-      final first = seenSingletons[node.type];
+    if (node is CropNode ||
+        node is TransformNode ||
+        node is MotionTransformNode ||
+        node is AudioNode) {
+      // Transform and motionTransform both composite over the
+      // background; together they would double-composite.
+      final singletonKey = node is TransformNode || node is MotionTransformNode
+          ? 'transform'
+          : node.type;
+      final first = seenSingletons[singletonKey];
       if (first != null) {
         error(
           location,
@@ -147,7 +157,7 @@ ValidationReport validateGraph(RenderGraph graph) {
           'at most one ${node.type} per graph',
         );
       } else {
-        seenSingletons[node.type] = i;
+        seenSingletons[singletonKey] = i;
       }
     }
 
@@ -195,6 +205,49 @@ ValidationReport validateGraph(RenderGraph graph) {
         }
         if (node.isIdentity) {
           warn(location, 'transform is identity (no-op)');
+        }
+      case MotionTransformNode():
+        // Base + every keyframe value must stay renderable; the
+        // motion model already rejects non-finite values, ranges
+        // are the compiler's contract (scale cap keeps the rotate
+        // canvas bounded).
+        range(location, 'base.scale', node.base.scale, 0, 8,
+            minExclusive: true);
+        range(location, 'base.opacity', node.base.opacity, 0, 1);
+        finite(location, 'base.offsetX', node.base.offsetX);
+        finite(location, 'base.offsetY', node.base.offsetY);
+        finite(location, 'base.rotationDegrees', node.base.rotationDegrees);
+        void checkTrack(
+            String name, motion.KeyframeTrack? track, double min, double max,
+            {bool minExclusive = false}) {
+          if (track == null) return;
+          for (final key in track.keyframes) {
+            range(location, '$name keyframe value', key.value, min, max,
+                minExclusive: minExclusive);
+            final t = key.timeSeconds;
+            if (t < 0 ||
+                t >
+                    source.effectiveTimelineDuration.inMicroseconds / 1e6 +
+                        1e-9) {
+              error(
+                  location,
+                  '$name keyframe at ${t}s is outside the clip timeline '
+                  'duration ${source.effectiveTimelineDuration}');
+            }
+          }
+        }
+
+        checkTrack('offsetX', node.tracks.offsetX, -2, 2);
+        checkTrack('offsetY', node.tracks.offsetY, -2, 2);
+        checkTrack('scale', node.tracks.scale, 0, 8, minExclusive: true);
+        checkTrack('opacity', node.tracks.opacity, 0, 1);
+        if (node.tracks.rotationDegrees != null) {
+          for (final key in node.tracks.rotationDegrees!.keyframes) {
+            finite(location, 'rotation keyframe value', key.value);
+          }
+        }
+        if (node.isIdentity) {
+          warn(location, 'motion transform is identity (no-op)');
         }
       case ColourEqNode():
         range(location, 'brightness', node.brightness, -1, 1);

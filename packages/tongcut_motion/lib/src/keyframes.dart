@@ -19,6 +19,17 @@ enum KeyframeInterpolation {
 
   /// Cubic-bezier easing stored on the left keyframe.
   bezier,
+
+  /// Quadratic ease-in (`x^2`) — N4b: the polynomial easings match
+  /// tongcut_core's `Easing` and compile to exact FFmpeg expressions,
+  /// so preview evaluation and export agree bit-for-bit on the curve.
+  easeIn,
+
+  /// Quadratic ease-out (`1 - (1 - x)^2`).
+  easeOut,
+
+  /// Quadratic ease-in-out (tongcut_core `Easing.easeInOut`).
+  easeInOut,
 }
 
 /// One keyframe: [value] at [timeSeconds], plus how the segment *to the
@@ -93,19 +104,20 @@ class Keyframe {
     double? value,
     KeyframeInterpolation? interpolation,
     CubicBezierEasing? easing,
-  }) => Keyframe.checked(
-    timeSeconds ?? this.timeSeconds,
-    value ?? this.value,
-    interpolation: interpolation ?? this.interpolation,
-    easing: easing ?? this.easing,
-  );
+  }) =>
+      Keyframe.checked(
+        timeSeconds ?? this.timeSeconds,
+        value ?? this.value,
+        interpolation: interpolation ?? this.interpolation,
+        easing: easing ?? this.easing,
+      );
 
   Map<String, Object?> toJson() => <String, Object?>{
-    'time': timeSeconds,
-    'value': value,
-    'interpolation': interpolation.name,
-    'easing': easing.toJson(),
-  };
+        'time': timeSeconds,
+        'value': value,
+        'interpolation': interpolation.name,
+        'easing': easing.toJson(),
+      };
 
   @override
   bool operator ==(Object other) =>
@@ -129,18 +141,18 @@ class Keyframe {
 /// value) — the editor never extrapolates a property past its keys.
 class KeyframeTrack {
   KeyframeTrack(List<Keyframe> keyframes)
-    : keyframes = List<Keyframe>.unmodifiable(_validated(keyframes));
+      : keyframes = List<Keyframe>.unmodifiable(_validated(keyframes));
 
   factory KeyframeTrack.fromJson(List<Object?> json) => KeyframeTrack(
-    json.map((raw) {
-      if (raw is! Map) {
-        throw FormatException('keyframe must be an object, got $raw');
-      }
-      return Keyframe.fromJson(
-        raw.map((key, value) => MapEntry(key.toString(), value)),
+        json.map((raw) {
+          if (raw is! Map) {
+            throw FormatException('keyframe must be an object, got $raw');
+          }
+          return Keyframe.fromJson(
+            raw.map((key, value) => MapEntry(key.toString(), value)),
+          );
+        }).toList(),
       );
-    }).toList(),
-  );
 
   final List<Keyframe> keyframes;
 
@@ -196,6 +208,11 @@ class KeyframeTrack {
       KeyframeInterpolation.hold => 0.0,
       KeyframeInterpolation.linear => progress,
       KeyframeInterpolation.bezier => a.easing.evaluate(progress),
+      KeyframeInterpolation.easeIn => progress * progress,
+      KeyframeInterpolation.easeOut => 1 - (1 - progress) * (1 - progress),
+      KeyframeInterpolation.easeInOut => progress < 0.5
+          ? 2 * progress * progress
+          : 1 - ((-2 * progress + 2) * (-2 * progress + 2)) / 2,
     };
     return a.value + (b.value - a.value) * eased;
   }
@@ -217,6 +234,10 @@ class KeyframeTrack {
       KeyframeInterpolation.hold => 0.0,
       KeyframeInterpolation.linear => 1.0,
       KeyframeInterpolation.bezier => a.easing.derivative(progress),
+      KeyframeInterpolation.easeIn => 2 * progress,
+      KeyframeInterpolation.easeOut => 2 * (1 - progress),
+      KeyframeInterpolation.easeInOut =>
+        progress < 0.5 ? 4 * progress : 4 * (1 - progress),
     };
     return (b.value - a.value) * slope / span;
   }
@@ -240,16 +261,15 @@ class KeyframeTrack {
 
   /// Copy with [keyframe] inserted, replacing any key at the same time.
   KeyframeTrack withKeyframe(Keyframe keyframe) => KeyframeTrack(<Keyframe>[
-    for (final existing in keyframes)
-      if (existing.timeSeconds != keyframe.timeSeconds) existing,
-    keyframe,
-  ]);
+        for (final existing in keyframes)
+          if (existing.timeSeconds != keyframe.timeSeconds) existing,
+        keyframe,
+      ]);
 
   /// Copy without the key at [timeSeconds]; refuses to empty the track.
   KeyframeTrack withoutKeyframe(double timeSeconds) {
-    final kept = keyframes
-        .where((key) => key.timeSeconds != timeSeconds)
-        .toList();
+    final kept =
+        keyframes.where((key) => key.timeSeconds != timeSeconds).toList();
     if (kept.isEmpty) {
       throw ArgumentError('cannot remove the last keyframe');
     }
@@ -359,13 +379,14 @@ class TransformKeyframeTracks {
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
-    if (offsetX != null) 'offsetX': offsetX!.toJson(),
-    if (offsetY != null) 'offsetY': offsetY!.toJson(),
-    if (scale != null) 'scale': scale!.toJson(),
-    if (rotationDegrees != null) 'rotationDegrees': rotationDegrees!.toJson(),
-    if (opacity != null) 'opacity': opacity!.toJson(),
-    if (blurSigma != null) 'blurSigma': blurSigma!.toJson(),
-  };
+        if (offsetX != null) 'offsetX': offsetX!.toJson(),
+        if (offsetY != null) 'offsetY': offsetY!.toJson(),
+        if (scale != null) 'scale': scale!.toJson(),
+        if (rotationDegrees != null)
+          'rotationDegrees': rotationDegrees!.toJson(),
+        if (opacity != null) 'opacity': opacity!.toJson(),
+        if (blurSigma != null) 'blurSigma': blurSigma!.toJson(),
+      };
 
   @override
   bool operator ==(Object other) =>

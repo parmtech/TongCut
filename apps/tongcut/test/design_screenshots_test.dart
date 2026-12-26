@@ -17,6 +17,7 @@ import 'package:tongcut/screens/home_screen.dart';
 import 'package:tongcut/screens/templates_screen.dart';
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_core/tongcut_core.dart' as core;
+import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_l10n/tongcut_l10n.dart';
 import 'package:tongcut_render/tongcut_render.dart';
 import 'package:tongcut_text/tongcut_text.dart' as text;
@@ -418,6 +419,84 @@ void main() {
       await tester.tap(find.byKey(Key('colour-tab-$tab')));
       await tester.pumpAndSettle();
       await capture(tester, 'tongcut-colour-$tab-phone-from-code', 3.0);
+    }, skip: skip != null);
+  }
+
+  // N4b motion tabs inside the Edit sheet, phone size. Two
+  // synthetic clips with real keyframes / speed curve / transition
+  // so graph, presets and readout show applied state.
+  for (final tab in ['keyframes', 'speed', 'transitions']) {
+    testWidgets('motion tab $tab phone', (tester) async {
+      final project = core.Project(
+        id: 'design-motion',
+        name: 'Sample project (synthetic clips)',
+        canvas: core.CanvasSettings.vertical9x16(),
+        fps: 30,
+        timeline: core.Timeline(
+          tracks: [
+            core.Track(
+              id: 'track-video',
+              type: core.TrackType.video,
+              name: 'Video',
+              clips: [
+                core.Clip(
+                  id: 'sample1',
+                  start: Duration.zero,
+                  duration: const Duration(seconds: 8),
+                  mediaId: 'sample-media',
+                  label: 'Sample clip',
+                ),
+                core.Clip(
+                  id: 'sample2',
+                  start: const Duration(seconds: 8),
+                  duration: const Duration(seconds: 8),
+                  mediaId: 'sample-media-2',
+                  label: 'Second clip',
+                ),
+              ],
+            ),
+            core.Track(
+              id: 'track-text',
+              type: core.TrackType.text,
+              name: 'Text',
+            ),
+            core.Track(
+              id: 'track-audio',
+              type: core.TrackType.audio,
+              name: 'Audio',
+            ),
+          ],
+        ),
+        createdAt: t0,
+        modifiedAt: t0,
+      );
+      final controller = EditorController(project: project);
+      addTearDown(controller.dispose);
+      controller.selectClip('sample1');
+      controller.setPlayhead(Duration.zero);
+      controller.upsertSelectedKeyframe(core.KeyframeProperty.scale, 0.6);
+      controller.upsertSelectedKeyframe(core.KeyframeProperty.opacity, 0.4);
+      controller.setPlayhead(const Duration(seconds: 4));
+      controller.upsertSelectedKeyframe(core.KeyframeProperty.scale, 1.4);
+      controller.setPlayhead(const Duration(seconds: 8));
+      controller.upsertSelectedKeyframe(core.KeyframeProperty.scale, 1);
+      controller.upsertSelectedKeyframe(core.KeyframeProperty.opacity, 1);
+      controller.setPlayhead(const Duration(seconds: 4));
+      controller.setSelectedSpeedCurve(
+        motion.speedCurvePresetById('hero-middle').curve,
+        presetId: 'hero-middle',
+      );
+      controller.setSelectedTransition(
+        motion.transitionPresetById('tong-fade').instantiate(),
+      );
+      await pump(tester, phone, EditorScreen(controller: controller));
+      await tapTool(tester, 'Edit');
+      if (tab != 'keyframes') {
+        await tester.tap(find.byKey(Key('motion-tab-$tab')));
+        await tester.pumpAndSettle();
+      }
+      expect(find.byKey(const Key('motion-sheet')), findsOneWidget);
+      await capture(tester, 'tongcut-motion-$tab-phone-from-code', 3.0);
     }, skip: skip != null);
   }
 

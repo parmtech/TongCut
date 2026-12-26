@@ -88,6 +88,7 @@ uniform vec4 uBackground;
 uniform vec4 uCrop;
 uniform vec4 uGeometry;
 uniform vec4 uControl;
+uniform vec2 uOffset;
 uniform vec4 uStage0A;
 uniform vec4 uStage0B;
 uniform vec4 uStage1A;
@@ -189,7 +190,7 @@ void main() {
   // not distorted by canvas aspect) into the displayed clip rect.
   // Positive rotationDegrees is clockwise on screen, matching
   // FFmpeg's rotate filter (measured).
-  vec2 p = (uv - 0.5) * uSize;
+  vec2 p = (uv - 0.5 - uOffset) * uSize;
   float cosR = uGeometry.z;
   float sinR = uGeometry.w;
   vec2 q = vec2(p.x * cosR + p.y * sinR, -p.x * sinR + p.y * cosR);
@@ -275,6 +276,8 @@ class GpuPreviewProgram {
     required this.scale,
     required this.rotationDegrees,
     required this.opacity,
+    this.offsetX = 0,
+    this.offsetY = 0,
     required this.backgroundRgb,
     required this.sourceWidth,
     required this.sourceHeight,
@@ -313,6 +316,11 @@ class GpuPreviewProgram {
   /// Clip opacity over the background (1 without transform).
   final double opacity;
 
+  /// Layer offset as fractions of canvas width/height (N4b motion
+  /// position keyframes resolved at the preview time; 0 centred).
+  final double offsetX;
+  final double offsetY;
+
   /// Canvas background as [r, g, b] in 0..1. Alpha is dropped, as
   /// the export compiler's `color` source drops it.
   final List<double> backgroundRgb;
@@ -349,7 +357,8 @@ class GpuPreviewProgram {
   /// separately (`setImageSampler(0, image)`).
   ///
   /// Layout: uSize(2) uTextureSize(2) uBackground(4) uCrop(4)
-  /// uGeometry(4) uControl(4) then 8 stages x (A:4 + B:4) = 84 floats.
+  /// uGeometry(4) uControl(4) uOffset(2) then 8 stages x (A:4 + B:4)
+  /// = 86 floats.
   List<double> uniformFloatsForSize({
     required double targetWidth,
     required double targetHeight,
@@ -389,6 +398,8 @@ class GpuPreviewProgram {
       preStageCount.toDouble(),
       stages.length.toDouble(),
       0.0,
+      offsetX,
+      offsetY,
     ];
     for (var i = 0; i < maxGpuColourStages; i++) {
       if (i < stages.length) {
@@ -414,7 +425,7 @@ class GpuPreviewProgram {
 }
 
 /// Total float uniforms the shader declares (see layout above).
-const int gpuUniformFloatCount = 20 + maxGpuColourStages * 8;
+const int gpuUniformFloatCount = 22 + maxGpuColourStages * 8;
 
 /// Resolves [graph] for GPU preview.
 ///
@@ -423,7 +434,13 @@ const int gpuUniformFloatCount = 20 + maxGpuColourStages * 8;
 /// A valid graph the shader cannot honour returns a program with
 /// [GpuPreviewProgram.unsupportedReasons] instead of throwing, so the
 /// UI can route to the fallback with the reasons on screen.
-GpuPreviewProgram buildGpuPreviewProgram(RenderGraph graph) {
+GpuPreviewProgram buildGpuPreviewProgram(
+  RenderGraph graph, {
+  /// Clip-local timeline seconds the motion keyframes resolve at
+  /// (the playhead). Export compiles the whole animation; preview
+  /// shows the identical tracks evaluated at this instant.
+  double timeSeconds = 0,
+}) {
   final report = requireValid(graph);
   final unsupported = <String>[];
   final warnings = <String>[
@@ -431,12 +448,13 @@ GpuPreviewProgram buildGpuPreviewProgram(RenderGraph graph) {
   ];
 
   final transformIndex = graph.nodes.indexWhere(
-    (node) => node is TransformNode,
+    (node) => node is TransformNode || node is MotionTransformNode,
   );
   var gradeUnsupported = false;
   final stages = <GpuColourStage>[];
   CropNode? crop;
   TransformNode? transform;
+  MotionTransformNode? motionTransform;
 
   for (var i = 0; i < graph.nodes.length; i++) {
     final node = graph.nodes[i];
@@ -453,6 +471,8 @@ GpuPreviewProgram buildGpuPreviewProgram(RenderGraph graph) {
         }
       case TransformNode():
         transform = node;
+      case MotionTransformNode():
+        motionTransform = node;
       case ColourEqNode():
         stages.add(
           GpuColourStage(
@@ -552,9 +572,17 @@ GpuPreviewProgram buildGpuPreviewProgram(RenderGraph graph) {
     cropWidth: crop?.width ?? 1.0,
     cropHeight: crop?.height ?? 1.0,
     frameAspect: cropWidthPx / cropHeightPx,
-    scale: transform?.scale ?? 1.0,
-    rotationDegrees: transform?.rotationDegrees ?? 0.0,
-    opacity: transform?.opacity ?? 1.0,
+    scale: motionTransform?.evaluateAt(timeSeconds).scale ??
+        transform?.scale ??
+        1.0,
+    rotationDegrees: motionTransform?.evaluateAt(timeSeconds).rotationDegrees ??
+        transform?.rotationDegrees ??
+        0.0,
+    opacity: motionTransform?.evaluateAt(timeSeconds).opacity ??
+        transform?.opacity ??
+        1.0,
+    offsetX: motionTransform?.evaluateAt(timeSeconds).offsetX ?? 0,
+    offsetY: motionTransform?.evaluateAt(timeSeconds).offsetY ?? 0,
     backgroundRgb: [
       ((argb >> 16) & 0xFF) / 255.0,
       ((argb >> 8) & 0xFF) / 255.0,
@@ -970,8 +998,8 @@ RgbaImage renderCpuReference(
   for (var py = 0; py < targetHeight; py++) {
     for (var px = 0; px < targetWidth; px++) {
       // Pixel centres, matching FlutterFragCoord at pixel centres.
-      final dx = px + 0.5 - targetWidth / 2;
-      final dy = py + 0.5 - targetHeight / 2;
+      final dx = px + 0.5 - targetWidth / 2 - program.offsetX * targetWidth;
+      final dy = py + 0.5 - targetHeight / 2 - program.offsetY * targetHeight;
       final qx = dx * cosR + dy * sinR;
       final qy = -dx * sinR + dy * cosR;
       final frameU = qx / display.width + 0.5;
@@ -1055,6 +1083,7 @@ List<String> validateShaderSource(String source) {
     'uniform vec4 uCrop;',
     'uniform vec4 uGeometry;',
     'uniform vec4 uControl;',
+    'uniform vec2 uOffset;',
     'uniform vec4 uStage0A;',
     'uniform vec4 uStage0B;',
     'uniform vec4 uStage1A;',
