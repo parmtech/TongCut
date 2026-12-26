@@ -51,7 +51,10 @@ import 'track_effects.dart';
 /// `fontSizeFraction`, `textColorArgb`, `fontFile`, `fontId`
 /// (bundled OFL pack id, see font_pack.dart), `fontBold`, `textBox`,
 /// `stickerId` (own catalogue id; the sticker content is clip text,
-/// drawn with drawtext like text clips), `effect`/`effectStrength`
+/// drawn with drawtext like text clips), `stickerShapeId` (own SVG
+/// shape id; the caller rasterises the bundled artwork in-app to a
+/// transparent PNG passed via `stickerPngPaths`, composited here
+/// with `overlay` at `textX`/`textY`/`stickerSizeFraction`), `effect`/`effectStrength`
 /// (timed effect-range clips: blur/denoise/filter-preset name,
 /// applied with timeline-enabled LGPL filters), `colourGrade`
 /// (N4a tongcut_colour grade JSON: adjustment/HSL/curves/LUT,
@@ -219,6 +222,16 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
               label: clip.label,
               kind: 'overlay',
               detail: _effectDetail(clip),
+            ),
+          );
+        } else if (clip.properties['stickerShapeId'] is String) {
+          layers.add(
+            CompositeLayer(
+              trackType: track.type,
+              clipId: clip.id,
+              label: clip.label,
+              kind: 'sticker',
+              detail: 'svg-shape',
             ),
           );
         } else if ((clip.text ?? '').trim().isNotEmpty) {
@@ -402,6 +415,12 @@ ExportPlan planExport({
   /// and `fontBold` — so drawtext always gets a real `fontfile=`
   /// on Android, whose FFmpeg build has no fontconfig/system fonts.
   Map<String, String> bundledFontPaths = const {},
+
+  /// In-app rasterised transparent PNGs for SVG shape-sticker
+  /// clips, keyed by clip id (see svg_sticker.dart). A shape clip
+  /// without its PNG warns and is not composited — never a silent
+  /// drop, and never a fake placeholder burned into the export.
+  Map<String, String> stickerPngPaths = const {},
 }) {
   // N5a: every preset container is planned, not just MP4/MOV.
   // Audio-only presets have no output frame; the graph still
@@ -529,7 +548,9 @@ ExportPlan planExport({
         case core.TrackType.caption:
           extendTotal(clip.end);
         case core.TrackType.sticker:
-          if (clip.mediaId != null || (clip.text ?? '').trim().isNotEmpty) {
+          if (clip.mediaId != null ||
+              clip.properties['stickerShapeId'] is String ||
+              (clip.text ?? '').trim().isNotEmpty) {
             extendTotal(clip.end);
           }
         case core.TrackType.audio:
@@ -1413,6 +1434,49 @@ ExportPlan planExport({
     compositedClipIds.add(clip.id);
   }
 
+  /// Own SVG shape sticker: the caller-rasterised transparent PNG
+  /// as a looped still input, scaled to `stickerSizeFraction` of
+  /// canvas height and overlaid at `textX`/`textY` for the clip's
+  /// range — the same geometry the preview paints.
+  void compositeShapeSticker(core.Track track, core.Clip clip) {
+    final shapeId = clip.properties['stickerShapeId'];
+    final pngPath = stickerPngPaths[clip.id];
+    if (pngPath == null || !File(pngPath).existsSync()) {
+      warnings.add(
+        'Shape sticker "${clip.label}" ($shapeId) has no rasterised '
+        'PNG; not composited into export.',
+      );
+      return;
+    }
+    inputArgs.addAll([
+      '-loop',
+      '1',
+      '-t',
+      _seconds(clip.duration),
+      '-i',
+      pngPath,
+    ]);
+    final inputIndex = inputCount++;
+    var size = (_propNum(clip, 'stickerSizeFraction', 0.27) * height).round();
+    if (size.isOdd) size += 1;
+    size = size.clamp(2, math.max(2, height));
+    final x = (_propNum(clip, 'textX', 0.35) * width).round();
+    final y = (_propNum(clip, 'textY', 0.3) * height).round();
+    final start = _seconds(exportTime(clip.start));
+    final end = _seconds(exportTime(clip.end));
+    final outLabel = 'vc${layer++}';
+    chains.add(
+      '[$inputIndex:v]scale=$size:$size,format=rgba,'
+      'setpts=PTS-STARTPTS+$start/TB[shape${clip.id.hashCode.abs()}]',
+    );
+    chains.add(
+      '[$videoLabel][shape${clip.id.hashCode.abs()}]'
+      "overlay=x=$x:y=$y:enable='between(t,$start,$end)'[$outLabel]",
+    );
+    videoLabel = outLabel;
+    compositedClipIds.add(clip.id);
+  }
+
   void compositeEffect(core.Track track, core.Clip clip) {
     final effect = clip.properties['effect'];
     final strength = _propNum(clip, 'effectStrength', 6);
@@ -1473,6 +1537,8 @@ ExportPlan planExport({
         for (final clip in track.clips) {
           if (clip.mediaId != null) {
             compositeOverlay(track, clip);
+          } else if (clip.properties['stickerShapeId'] is String) {
+            compositeShapeSticker(track, clip);
           } else if ((clip.text ?? '').trim().isNotEmpty) {
             // Own word/symbol sticker: drawn with drawtext and the
             // bundled OFL font named by fontId, like a text clip.

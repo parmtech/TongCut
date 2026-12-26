@@ -9,11 +9,12 @@ import 'package:tongcut_text/tongcut_text.dart' as text;
 
 import '../design/tokens.dart';
 import '../home/template_catalog.dart'
-    show loadStarterTextStyles, loadStarterWordStickers;
+    show kStarterStickerIds, loadStarterTextStyles, loadStarterWordStickers;
 import '../l10n/app_locale.dart';
 import '../timeline/timeline_widget.dart' show formatTimelineTime;
 import 'audio_fx.dart';
 import 'editor_controller.dart';
+import 'svg_sticker.dart';
 import 'track_effects_sheet.dart';
 
 /// L1 editor tool sheets: Audio, Text, Stickers, Effects, Captions.
@@ -813,9 +814,9 @@ class _TextSheetState extends _SheetState<_TextSheet> {
                 label: Text(label),
                 selected: _fontId == id,
                 onSelected: (_) => setState(() {
-                    _fontId = id;
-                    _textStyleId = null;
-                  }),
+                  _fontId = id;
+                  _textStyleId = null;
+                }),
               ),
           ],
         ),
@@ -1072,6 +1073,46 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
                 ),
             ],
           ),
+        const SizedBox(height: TcSpacing.md),
+        const Text('Own SVG shape stickers', style: TcType.label),
+        const Text(
+          'Geometric shapes generated in-house and bundled as SVG; '
+          'the preview paints the artwork and export composites it '
+          'as an in-app rasterised PNG overlay — no third-party '
+          'stickers. Shape height is 3x the size slider.',
+          key: Key('shape-sticker-note'),
+          style: TcType.caption,
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        Wrap(
+          spacing: TcSpacing.sm,
+          runSpacing: TcSpacing.sm,
+          children: [
+            for (final id in kStarterStickerIds)
+              InkWell(
+                key: Key('shape-sticker-$id'),
+                onTap: () {
+                  controller.addShapeStickerClip(
+                    shapeId: id,
+                    sizeFraction: (_size * 3).clamp(0.12, 0.6),
+                    duration: Duration(seconds: _seconds),
+                  );
+                  Navigator.of(context).pop();
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 56,
+                      height: 56,
+                      child: SvgStickerWidget(stickerId: id),
+                    ),
+                    Text(id, style: TcType.caption),
+                  ],
+                ),
+              ),
+          ],
+        ),
         const Divider(),
         const Text('Sticker clips', style: TcType.title),
         _ClipList(

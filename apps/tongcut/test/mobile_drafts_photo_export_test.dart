@@ -408,7 +408,7 @@ void main() {
       );
     });
 
-    test('beauty + sticker warnings, text overlay drawn', () async {
+    test('beauty warning, sticker + text overlay drawn', () async {
       final source = await writeSourcePng(
         tempDir,
         'black.png',
@@ -446,7 +446,12 @@ void main() {
       );
       final warnings = result.warnings.join(' ');
       expect(warnings, contains('Skin smooth'));
-      expect(warnings, contains('star'));
+      // Shape sticker artwork is drawn now, not warned away.
+      expect(warnings, isNot(contains('not drawn')));
+      final stickerImg = await decodeRgba(result.file);
+      final starCentre = pixelAt(stickerImg, 87, 12);
+      expect(starCentre.r, greaterThan(180), reason: 'star drawn: $starCentre');
+      expect(starCentre.g, greaterThan(180), reason: '$starCentre');
       final img = await decodeRgba(result.file);
       var bright = 0;
       for (var y = 75; y < 100; y++) {

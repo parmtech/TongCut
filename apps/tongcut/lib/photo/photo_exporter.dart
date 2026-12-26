@@ -7,6 +7,8 @@ import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
 
 import '../editor/native_media_bridge.dart';
+import '../editor/svg_sticker.dart';
+import '../home/template_catalog.dart' show kStarterStickerIds;
 import '../home/draft_store.dart';
 
 /// Photo export rendering (M2): renders a [beauty.PhotoEditSession]
@@ -15,11 +17,12 @@ import '../home/draft_store.dart';
 /// matrix as the preview, so preview = export for colour), and
 /// text overlays at their recorded bounds.
 ///
-/// Honest limits, reported in [PhotoExportResult.warnings] rather
-/// than silently dropped: beauty strengths are recorded but not
-/// rendered (no landmark model chosen yet), sticker artwork is not
-/// drawn (own-pack ids recorded, artwork rendering not wired),
-/// filter gamma/hue are not modelled in preview or export, and an
+/// Own SVG shape stickers are drawn at their recorded bounds with
+/// the same parser/painter as the photo preview. Honest limits,
+/// reported in [PhotoExportResult.warnings] rather than silently
+/// dropped: beauty strengths are recorded but not rendered (no
+/// landmark model chosen yet), filter gamma/hue are not modelled
+/// in preview or export, and an
 /// animated source exports its first frame. A chosen filter whose
 /// preset cannot be found fails closed instead of exporting
 /// unfiltered. Output is PNG (lossless; `dart:ui` has no JPEG
@@ -135,11 +138,15 @@ class PhotoExporter {
         'is recorded but not rendered yet (no landmark model).',
       );
     }
-    if (session.stickers.isNotEmpty) {
-      warnings.add(
-        'Sticker artwork (${session.stickers.map((s) => s.assetId).join(', ')}) '
-        'is recorded but not drawn yet.',
-      );
+    // Fail closed on a sticker id outside the own pack: drawing
+    // nothing while claiming success would silently drop it.
+    for (final sticker in session.stickers) {
+      if (!kStarterStickerIds.contains(sticker.assetId)) {
+        throw PhotoExportException(
+          'Sticker "${sticker.assetId}" is not in the own sticker '
+          'pack, so the photo was not exported without it.',
+        );
+      }
     }
 
     final source = File(session.imageRef);
@@ -185,7 +192,14 @@ class PhotoExporter {
           'to export with mismatched crop coordinates.',
         );
       }
+      final stickerArt = <String, SvgStickerArt>{
+        for (final sticker in session.stickers)
+          sticker.assetId: parseSvgSticker(
+            await loadSvgSticker(sticker.assetId),
+          ),
+      };
       return await _render(
+        stickerArt: stickerArt,
         session: session,
         image: image,
         preset: preset,
@@ -200,6 +214,7 @@ class PhotoExporter {
   }
 
   Future<PhotoExportResult> _render({
+    required Map<String, SvgStickerArt> stickerArt,
     required beauty.PhotoEditSession session,
     required ui.Image image,
     required assets.FilterPreset? preset,
@@ -266,6 +281,18 @@ class PhotoExporter {
     );
     canvas.restore();
 
+    for (final sticker in session.stickers) {
+      paintSvgSticker(
+        canvas,
+        stickerArt[sticker.assetId]!,
+        ui.Rect.fromLTWH(
+          sticker.bounds.left * outWidth,
+          sticker.bounds.top * outHeight,
+          sticker.bounds.width * outWidth,
+          sticker.bounds.height * outHeight,
+        ),
+      );
+    }
     for (final text in session.texts) {
       _drawText(canvas, text, outWidth, outHeight);
     }
