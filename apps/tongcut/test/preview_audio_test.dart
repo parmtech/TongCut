@@ -474,6 +474,24 @@ void main() {
       markTestSkipped('ffmpeg not available on this host');
       return;
     }
+    // The pinned LGPL build CI points TONGCUT_FFMPEG at has no
+    // mpeg4 encoder (decoder only; see native/ffmpeg/scripts/
+    // common.sh) — it encodes H.264 via libopenh264. Probe like
+    // editor_tools_test.dart instead of assuming mpeg4 exists.
+    String? videoEncoder;
+    final enc = await Process.run(ffmpeg, ['-hide_banner', '-encoders']);
+    if (enc.exitCode == 0) {
+      for (final name in ['libopenh264', 'libx264', 'mpeg4']) {
+        if (enc.stdout.toString().contains(' $name ')) {
+          videoEncoder = name;
+          break;
+        }
+      }
+    }
+    if (videoEncoder == null) {
+      markTestSkipped('no usable video encoder in ffmpeg on this host');
+      return;
+    }
     final dir = await Directory.systemTemp.createTemp('tongcut-m1');
     addTearDown(() => dir.delete(recursive: true));
     final src = '${dir.path}/tone.mp4';
@@ -484,13 +502,15 @@ void main() {
       '-f',
       'lavfi',
       '-i',
-      'testsrc2=size=64x64:rate=10:duration=4',
+      'testsrc2=size=320x240:rate=10:duration=4',
       '-f',
       'lavfi',
       '-i',
       'sine=frequency=440:sample_rate=48000:duration=4',
       '-c:v',
-      'mpeg4',
+      videoEncoder,
+      '-pix_fmt',
+      'yuv420p',
       '-c:a',
       'aac',
       '-shortest',
