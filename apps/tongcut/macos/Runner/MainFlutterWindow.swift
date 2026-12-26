@@ -7,6 +7,10 @@ class MainFlutterWindow: NSWindow {
   // (au.parmtech.tongcut/preview_audio, same contract as iOS).
   private var previewPlayer: AVAudioPlayer?
   private var previewAudioChannel: FlutterMethodChannel?
+  // N4e voiceover recorder (au.parmtech.tongcut/voice_recorder).
+  private var voiceRecorder: AVAudioRecorder?
+  private var voiceFile: URL?
+  private var voiceRecorderChannel: FlutterMethodChannel?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -67,6 +71,132 @@ class MainFlutterWindow: NSWindow {
       case "stop":
         self.previewPlayer?.stop()
         self.previewPlayer = nil
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+
+    // N4e voiceover: microphone capture to app-private AAC .m4a.
+    // Permission is requested only on `start` (the Record tap).
+    let voiceChannel = FlutterMethodChannel(
+      name: "au.parmtech.tongcut/voice_recorder",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    voiceRecorderChannel = voiceChannel
+    voiceChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      switch call.method {
+      case "start":
+        guard self.voiceRecorder == nil else {
+          result(
+            FlutterError(
+              code: "voice_recorder",
+              message: "A voiceover recording is already in progress.",
+              details: nil
+            )
+          )
+          return
+        }
+        AVCaptureDevice.requestAccess(for: .audio) { granted in
+          DispatchQueue.main.async {
+            guard granted else {
+              result(
+                FlutterError(
+                  code: "voice_recorder",
+                  message: "Microphone permission was denied, so nothing "
+                    + "was recorded. Allow microphone access or import a "
+                    + "voice file instead.",
+                  details: nil
+                )
+              )
+              return
+            }
+            do {
+              let support = FileManager.default.urls(
+                for: .applicationSupportDirectory, in: .userDomainMask
+              )[0].appendingPathComponent("voiceover", isDirectory: true)
+              try FileManager.default.createDirectory(
+                at: support, withIntermediateDirectories: true
+              )
+              let file = support.appendingPathComponent(
+                "voiceover-\(UUID().uuidString).m4a"
+              )
+              let settings: [String: Any] = [
+                AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+                AVSampleRateKey: 48000,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderBitRateKey: 128000,
+              ]
+              let recorder = try AVAudioRecorder(
+                url: file, settings: settings
+              )
+              recorder.prepareToRecord()
+              guard recorder.record() else {
+                result(
+                  FlutterError(
+                    code: "voice_recorder",
+                    message: "Microphone recording failed to start.",
+                    details: nil
+                  )
+                )
+                return
+              }
+              self.voiceRecorder = recorder
+              self.voiceFile = file
+              result(nil)
+            } catch {
+              result(
+                FlutterError(
+                  code: "voice_recorder",
+                  message: "Microphone recording failed to start: \(error)",
+                  details: nil
+                )
+              )
+            }
+          }
+        }
+      case "stop":
+        guard let recorder = self.voiceRecorder, let file = self.voiceFile
+        else {
+          result(
+            FlutterError(
+              code: "voice_recorder",
+              message: "No voiceover recording is in progress.",
+              details: nil
+            )
+          )
+          return
+        }
+        let durationMs = Int(recorder.currentTime * 1000)
+        recorder.stop()
+        self.voiceRecorder = nil
+        self.voiceFile = nil
+        let size =
+          (try? FileManager.default.attributesOfItem(atPath: file.path)[.size]
+            as? Int) ?? 0
+        guard size > 0 else {
+          result(
+            FlutterError(
+              code: "voice_recorder",
+              message: "Voiceover recording produced no audio; "
+                + "nothing was added.",
+              details: nil
+            )
+          )
+          return
+        }
+        result(["path": file.path, "durationMs": durationMs])
+      case "cancel":
+        self.voiceRecorder?.stop()
+        if let file = self.voiceFile {
+          try? FileManager.default.removeItem(at: file)
+        }
+        self.voiceRecorder = nil
+        self.voiceFile = nil
         result(nil)
       default:
         result(FlutterMethodNotImplemented)

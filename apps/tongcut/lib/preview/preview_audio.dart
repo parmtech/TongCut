@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_media/tongcut_media.dart' as media;
 
+import '../editor/audio_fx.dart';
+
 /// Preview audio playback (M1).
 ///
 /// The editor playhead is the master clock. On play (and on seek or
@@ -13,7 +15,10 @@ import 'package:tongcut_media/tongcut_media.dart' as media;
 /// export uses, applying the same rules as the export planner:
 /// hidden / muted / solo-excluded tracks are silent, clip volume
 /// (base value + volume keyframes with easing), `fadeInMs` /
-/// `fadeOutMs` linear fades, source trim, speed (`atempo`) and
+/// `fadeOutMs` fades (linear or smooth `fadeCurve`), the N4e
+/// per-clip chain (EQ, `afftdn` noise reduction, voice effects)
+/// and sidechain ducking — all compiled by the same audio_fx.dart
+/// the export planner uses — source trim, speed (`atempo`) and
 /// reversed clips (`areverse`) are honoured, and every clip is
 /// delayed to its timeline position and mixed with
 /// `amix=normalize=0` so levels are preserved. The rendered WAV is
@@ -85,20 +90,25 @@ class PreviewAudioPlan {
   bool get isSilent => segments.isEmpty;
 }
 
-/// Gain (volume keyframes/base x linear fades) of [clip] at
-/// clip-local [localTime]. Mirrors the export planner: base volume
-/// from `KeyframeProperty.volume`, fades from the `fadeInMs` /
-/// `fadeOutMs` clip properties with FFmpeg `afade`'s default
-/// linear curve. Overlapping fades multiply.
+/// Gain (volume keyframes/base x fades) of [clip] at clip-local
+/// [localTime]. Mirrors the export planner: base volume from
+/// `KeyframeProperty.volume`, fades from the `fadeInMs` /
+/// `fadeOutMs` clip properties shaped by `fadeCurve` (`tri`
+/// linear, `qsin` quarter-sine — FFmpeg afade's own curves).
+/// Overlapping fades multiply. EQ/noise/voice/ducking are not
+/// gain, so they are not folded in here.
 double previewClipGainAt(core.Clip clip, Duration localTime) {
   var gain = clip.valueAt(core.KeyframeProperty.volume, localTime);
   final fadeInMs = _propNum(clip, 'fadeInMs', 0);
   final fadeOutMs = _propNum(clip, 'fadeOutMs', 0);
   final localMs = localTime.inMicroseconds / 1000;
-  if (fadeInMs > 0 && localMs < fadeInMs) gain *= localMs / fadeInMs;
+  final curve = fadeCurveOf(clip);
+  if (fadeInMs > 0 && localMs < fadeInMs) {
+    gain *= fadeCurveGain(curve, localMs / fadeInMs);
+  }
   final remainingMs = clip.duration.inMicroseconds / 1000 - localMs;
   if (fadeOutMs > 0 && remainingMs < fadeOutMs) {
-    gain *= (remainingMs / fadeOutMs).clamp(0.0, 1.0);
+    gain *= fadeCurveGain(curve, remainingMs / fadeOutMs);
   }
   return gain;
 }
@@ -176,14 +186,19 @@ String _volumeFilter(core.Clip clip, Duration localStart) {
         'if(lt($u\\,${_sec(kfs.first.time)})\\,${_num(kfs.first.value)}\\,$expr)';
   }
   var gain = '($volumeExpr)';
+  // Fade shape matches export's afade curve: tri = clip(x,0,1),
+  // qsin = sin(clip(x,0,1)*pi/2).
+  String shaped(String x) => fadeCurveOf(clip) == 'qsin'
+      ? 'sin(clip($x\\,0\\,1)*1.570796)'
+      : 'clip($x\\,0\\,1)';
   if (fadeInMs > 0) {
     final fadeIn = fadeInMs / 1000;
-    gain = '($gain*clip($u/${_num(fadeIn)}\\,0\\,1))';
+    gain = '($gain*${shaped('$u/${_num(fadeIn)}')})';
   }
   if (fadeOutMs > 0) {
     final fadeOut = fadeOutMs / 1000;
     final clipSec = clip.duration.inMicroseconds / 1e6;
-    gain = '($gain*clip((${_num(clipSec)}-$u)/${_num(fadeOut)}\\,0\\,1))';
+    gain = '($gain*${shaped('(${_num(clipSec)}-$u)/${_num(fadeOut)}')})';
   }
   return "volume='$gain':eval=frame";
 }
@@ -224,6 +239,7 @@ PreviewAudioPlan planPreviewAudio({
   final inputArgs = <String>[];
   final chains = <String>[];
   final labels = <String>[];
+  final mixSources = <AudioMixSource>[];
   var inputCount = 0;
 
   for (final track in project.timeline.tracks) {
@@ -297,6 +313,10 @@ PreviewAudioPlan planPreviewAudio({
       if (volume.isNotEmpty) filters.add(volume);
       filters.add('aresample=48000');
       filters.add('aformat=channel_layouts=stereo');
+      // N4e: identical EQ/noise/voice chain export inserts here.
+      // Seeking into a clip restarts afftdn/echo state at the
+      // segment (export runs the whole clip); EQ/pitch are exact.
+      filters.addAll(audioFxFilters(clip));
       final delayMs = (segStart - start).inMilliseconds;
       if (delayMs > 0) filters.add('adelay=$delayMs|$delayMs');
       filters.add('apad');
@@ -304,6 +324,7 @@ PreviewAudioPlan planPreviewAudio({
       final label = 'pa${labels.length}';
       chains.add('[$inputIndex:a]${filters.join(',')}[$label]');
       labels.add(label);
+      mixSources.add(AudioMixSource(label, duckAmountDb: duckAmountDbOf(clip)));
       segments.add(
         PreviewAudioSegment(
           trackId: track.id,
@@ -329,14 +350,20 @@ PreviewAudioPlan planPreviewAudio({
       outputPath: outputPath,
     );
   }
-  if (labels.length == 1) {
-    chains.add('[${labels.single}]anull[pafinal]');
-  } else {
-    chains.add(
-      '${labels.map((l) => '[$l]').join()}'
-      'amix=inputs=${labels.length}:normalize=0[pafinal]',
+  if (mixSources.any((s) => s.duckAmountDb > 0) &&
+      !mixSources.any((s) => s.duckAmountDb <= 0)) {
+    warnings.add(
+      'Preview audio: ducking is set but no other audible audio '
+      'to duck under; levels unchanged.',
     );
   }
+  chains.addAll(
+    buildAudioMixChains(
+      sources: mixSources,
+      outputSuffix: '[pafinal]',
+      prefix: 'pamx',
+    ),
+  );
   return PreviewAudioPlan(
     from: start,
     duration: duration,

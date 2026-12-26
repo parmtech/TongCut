@@ -13,10 +13,12 @@ import 'package:tongcut_render/tongcut_render.dart';
 import 'package:tongcut_text/tongcut_text.dart' as text;
 
 import 'android_media.dart';
+import 'audio_fx.dart';
 import 'caption_io.dart';
 import 'colour_grade.dart';
 import 'ios_media.dart';
 import 'native_media_bridge.dart';
+import 'voice_recorder.dart';
 import 'export_planner.dart';
 import 'font_pack.dart';
 import 'media_gateway.dart';
@@ -47,7 +49,9 @@ class EditorController extends ChangeNotifier {
     core.Project? project,
     DateTime Function()? clock,
     PreviewAudioPlayer? previewAudioPlayer,
+    VoiceRecorder? voiceRecorder,
   }) : previewAudioPlayer = previewAudioPlayer ?? defaultPreviewAudioPlayer(),
+       voiceRecorder = voiceRecorder ?? defaultVoiceRecorder(),
        gateway =
            gateway ??
            (Platform.isAndroid
@@ -72,6 +76,15 @@ class EditorController extends ChangeNotifier {
 
   /// Plays the rendered preview-audio mix (M1); injected in tests.
   final PreviewAudioPlayer previewAudioPlayer;
+
+  /// Microphone capture for voiceover (N4e); injected in tests.
+  /// Unsupported platforms carry an honest-refusal recorder.
+  final VoiceRecorder voiceRecorder;
+
+  bool _recordingVoiceover = false;
+
+  /// True between a successful record start and stop/cancel.
+  bool get recordingVoiceover => _recordingVoiceover;
 
   /// Picker/gallery bridge (Android MediaStore, iOS Photos), null
   /// on desktop.
@@ -1236,6 +1249,313 @@ class EditorController extends ChangeNotifier {
     );
   }
 
+  // --- N4e audio depth: EQ / noise / voice fx / ducking / fades ---
+  //
+  // Every setter is one undoable command writing the clip
+  // properties audio_fx.dart compiles identically for the preview
+  // mix and the export filtergraph.
+
+  /// Fade curve on the selected clip: `tri` (linear) or `qsin`
+  /// (smooth). Applies to both fades; preview gain maths and
+  /// export afade use the same curve.
+  void setSelectedFadeCurve(String curve) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    final normalised = curve == 'qsin' ? 'qsin' : 'tri';
+    updateClip(
+      clip.id,
+      properties: {'fadeCurve': normalised == 'tri' ? null : normalised},
+      commandLabel: 'Set fade curve',
+      status:
+          'Fade curve ${normalised == 'qsin' ? 'smooth' : 'linear'} '
+          'on "${clip.label}" (preview and export).',
+    );
+  }
+
+  /// Crossfades the selected clip into the next clip on its track:
+  /// fade-out here + fade-in there, one undoable command. The
+  /// clips keep their positions (overlap them on the timeline for
+  /// a true overlap crossfade in the mix).
+  bool crossfadeSelectedWithNext({int durationMs = 1000}) {
+    final clip = selectedClip;
+    if (clip == null) return false;
+    final track = trackOfClip(clip.id);
+    if (track == null) return false;
+    final sorted = [...track.clips]..sort((a, b) => a.start.compareTo(b.start));
+    final index = sorted.indexWhere((c) => c.id == clip.id);
+    if (index < 0 || index + 1 >= sorted.length) {
+      _setStatus(
+        'No next clip on this track to crossfade "${clip.label}" into.',
+      );
+      notifyListeners();
+      return false;
+    }
+    final next = sorted[index + 1];
+    final capMs = [
+      clip.duration.inMilliseconds,
+      next.duration.inMilliseconds,
+      durationMs,
+    ].reduce((a, b) => a < b ? a : b);
+    if (capMs <= 0) return false;
+    _session.execute(
+      core.TransformProjectCommand('Crossfade clips', (p) {
+        var next0 = _withClip(p, clip.id, (c) {
+          return c.copyWith(properties: {...c.properties, 'fadeOutMs': capMs});
+        });
+        next0 = _withClip(next0, next.id, (c) {
+          return c.copyWith(properties: {...c.properties, 'fadeInMs': capMs});
+        });
+        return next0.touched(_clock());
+      }),
+    );
+    _setStatus(
+      'Crossfade ${capMs}ms: "${clip.label}" fades out as '
+      '"${next.label}" fades in (undoable).',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return true;
+  }
+
+  /// 3-band EQ gains (dB, -12..+12; 0 clears a band).
+  void setSelectedEq({double? lowDb, double? midDb, double? highDb}) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    double? stored(double? v) =>
+        v == null ? null : (v.clamp(-12.0, 12.0).toDouble());
+    updateClip(
+      clip.id,
+      properties: {
+        if (lowDb != null) 'eqLowDb': stored(lowDb) == 0 ? null : stored(lowDb),
+        if (midDb != null) 'eqMidDb': stored(midDb) == 0 ? null : stored(midDb),
+        if (highDb != null)
+          'eqHighDb': stored(highDb) == 0 ? null : stored(highDb),
+      },
+      commandLabel: 'Set EQ',
+      status:
+          'EQ updated on "${clip.label}" '
+          '(100Hz/1kHz/8kHz, preview and export).',
+    );
+  }
+
+  /// Noise-reduction strength 0..1 (afftdn; 0 clears).
+  void setSelectedNoiseReduction(double strength) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    final clamped = strength.clamp(0.0, 1.0).toDouble();
+    updateClip(
+      clip.id,
+      properties: {'noiseReduction': clamped <= 0 ? null : clamped},
+      commandLabel: 'Set noise reduction',
+      status:
+          'Noise reduction ${(clamped * 100).round()}% on '
+          '"${clip.label}" (afftdn, preview and export).',
+    );
+  }
+
+  /// Own voice-effect preset id (see voiceFxPresets) or null.
+  void setSelectedVoiceFx(String? presetId) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    if (presetId != null && voiceFxPresetById(presetId) == null) {
+      _setStatus('Unknown voice effect "$presetId"; nothing changed.');
+      notifyListeners();
+      return;
+    }
+    updateClip(
+      clip.id,
+      properties: {'voiceFx': presetId},
+      commandLabel: 'Set voice effect',
+      status: presetId == null
+          ? 'Voice effect cleared on "${clip.label}".'
+          : 'Voice effect ${voiceFxPresetById(presetId)!.label} on '
+                '"${clip.label}" (preview and export).',
+    );
+  }
+
+  /// Ducking amount (dB, 0..24; 0 clears): this clip is
+  /// sidechain-compressed under the other audible audio
+  /// (voiceover / talking clip) in preview and export.
+  void setSelectedDucking(double amountDb) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    final clamped = amountDb.clamp(0.0, 24.0).toDouble();
+    updateClip(
+      clip.id,
+      properties: {'duckAmountDb': clamped <= 0 ? null : clamped},
+      commandLabel: 'Set ducking',
+      status: clamped <= 0
+          ? 'Ducking off on "${clip.label}".'
+          : 'Ducking ${clamped.toStringAsFixed(0)}dB on "${clip.label}": '
+                'it dips under voice/other audio (sidechain, '
+                'preview and export).',
+    );
+  }
+
+  /// Audio role: `voice` (never ducked, drives ducking), `music`
+  /// (label), or null. Voiceover clips are placed as `voice`.
+  void setSelectedAudioRole(String? role) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    final normalised = (role == 'voice' || role == 'music') ? role : null;
+    updateClip(
+      clip.id,
+      properties: {'audioRole': normalised},
+      commandLabel: 'Set audio role',
+      status: normalised == null
+          ? 'Audio role cleared on "${clip.label}".'
+          : '"${clip.label}" marked as $normalised'
+                '${normalised == 'voice' ? ' (never ducked; other clips duck under it)' : ''}.',
+    );
+  }
+
+  /// Clears EQ, noise reduction, voice effect and ducking on the
+  /// selected clip (volume/fades/role stay), one undoable command.
+  void resetSelectedAudioFx() {
+    final clip = selectedClip;
+    if (clip == null) return;
+    updateClip(
+      clip.id,
+      properties: const {
+        'eqLowDb': null,
+        'eqMidDb': null,
+        'eqHighDb': null,
+        'noiseReduction': null,
+        'voiceFx': null,
+        'duckAmountDb': null,
+      },
+      commandLabel: 'Reset audio effects',
+      status: 'Audio effects reset on "${clip.label}".',
+    );
+  }
+
+  // --- N4e voiceover recording -------------------------------------
+  //
+  // Real mic capture where the platform build carries it
+  // (Android/iOS/macOS); elsewhere the recorder refuses honestly
+  // and the status line says why plus the import alternative.
+
+  /// Starts recording a voiceover at the playhead. Returns false
+  /// (with the reason in [status]) when recording is unavailable
+  /// or permission is denied — nothing is faked.
+  Future<bool> startVoiceover() async {
+    if (_recordingVoiceover) return true;
+    try {
+      await voiceRecorder.start();
+    } on VoiceRecorderException catch (e) {
+      _setStatus(e.message);
+      notifyListeners();
+      return false;
+    }
+    _recordingVoiceover = true;
+    _setStatus(
+      'Recording voiceover via ${voiceRecorder.label} — '
+      'tap Stop to place it at the playhead.',
+    );
+    notifyListeners();
+    return true;
+  }
+
+  /// Stops recording, probes the file and places it on the audio
+  /// track at the playhead as a `voice` clip (one undoable
+  /// command), so ducking/EQ/fades apply immediately.
+  Future<bool> stopVoiceover() async {
+    if (!_recordingVoiceover) return false;
+    _recordingVoiceover = false;
+    final VoiceRecording recording;
+    try {
+      recording = await voiceRecorder.stop();
+    } on VoiceRecorderException catch (e) {
+      _setStatus(e.message);
+      notifyListeners();
+      return false;
+    }
+    notifyListeners();
+    return _placeVoiceover(recording);
+  }
+
+  /// Discards an in-progress voiceover recording.
+  Future<void> cancelVoiceover() async {
+    if (!_recordingVoiceover) return;
+    _recordingVoiceover = false;
+    await voiceRecorder.cancel();
+    _setStatus('Voiceover recording discarded.');
+    notifyListeners();
+  }
+
+  Future<bool> _placeVoiceover(VoiceRecording recording) async {
+    _busy = true;
+    notifyListeners();
+    try {
+      final json = await gateway.probeJson(recording.path);
+      final id = 'media-${++_mediaCounter}';
+      final asset = media.FfprobeParser.parseAsset(
+        json,
+        id: id,
+        uri: recording.path,
+        importedAt: _clock().toUtc(),
+      );
+      if (!asset.probe.hasAudio) {
+        _setStatus('Voiceover file has no audio stream; nothing was added.');
+        return false;
+      }
+      _bin[id] = asset;
+      final duration =
+          asset.duration ?? recording.duration ?? const Duration(seconds: 3);
+      final clipId = 'clip-${++_clipCounter}';
+      final coreAsset = core.MediaAsset.fromJson(asset.toCoreMediaJson());
+      final playhead = _playhead;
+      late Duration placedStart;
+      _session.execute(
+        core.TransformProjectCommand('Add voiceover', (p) {
+          var next = p.mediaById(asset.id) == null ? p.addMedia(coreAsset) : p;
+          var tl = next.timeline;
+          var track = tl.tracks
+              .where((t) => t.type == core.TrackType.audio)
+              .firstOrNull;
+          if (track == null) {
+            track = core.Track(
+              id: 'track-audio',
+              type: core.TrackType.audio,
+              name: 'Audio',
+            );
+            tl = tl.addTrack(track);
+          }
+          placedStart = _placementStart(track, playhead, duration);
+          tl = tl.addClip(
+            track.id,
+            core.Clip(
+              id: clipId,
+              start: placedStart,
+              duration: duration,
+              mediaId: asset.id,
+              label: 'Voiceover',
+              properties: const {'voiceover': true, 'audioRole': 'voice'},
+            ),
+          );
+          return next.copyWith(timeline: tl).touched(_clock());
+        }),
+      );
+      _selectedClipId = clipId;
+      _setStatus(
+        'Voiceover (${_formatDuration(duration)}) placed at '
+        '${_formatDuration(placedStart)} as a voice clip — '
+        'duck music under it from the Audio sheet.',
+      );
+      return true;
+    } on media.ProbeException catch (e) {
+      _setStatus('Voiceover import failed: ${e.message}');
+      return false;
+    } on MediaGatewayException catch (e) {
+      _setStatus('Voiceover import failed: ${e.message}');
+      return false;
+    } finally {
+      _busy = false;
+      notifyListeners();
+      _refreshPreview();
+    }
+  }
+
   /// Per-clip blur/denoise on the selected clip (0 clears). Both
   /// ride the shared preview/export render graph (gblur/nlmeans).
   void setSelectedEffectParams({double? blurSigma, double? denoise}) {
@@ -2211,6 +2531,7 @@ class EditorController extends ChangeNotifier {
     _previewAudioRestartTimer?.cancel();
     _previewAudioRender?.cancel();
     unawaited(previewAudioPlayer.stop());
+    if (_recordingVoiceover) unawaited(voiceRecorder.cancel());
     final file = _previewAudioFile;
     if (file != null) {
       unawaited(File(file).delete().catchError((_) => File(file)));

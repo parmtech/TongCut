@@ -51,7 +51,9 @@ only disables that feature:
   where exports are saved.
 - Camera: only if you record video/photo inside TongCut. [Remove if the
   build has no in-app capture.]
-- Microphone: only if you record voiceover. [Remove if not shipped.]
+- Microphone: only when you tap Record voiceover in the Audio sheet
+  (Android/iPhone/iPad/Mac). The take is stored in app-private storage
+  on your device and is never uploaded.
 - Notifications: only if you enable export-complete or similar alerts.
   [Remove if not shipped.]
 - Network: the editor works offline. Network is used only for actions you
