@@ -460,14 +460,18 @@ void main() {
       await tester.pump();
       await waitFor(tester, find.byKey(const Key('text-style-punjabi-title')));
       await tester.enterText(find.byKey(const Key('text-field')), 'ਪੰਜਾਬੀ');
+      // Unfocus first: pumpAndSettle never settles while the text
+      // field cursor blinks, and timed pumps missed the chip tap.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const Key('text-style-punjabi-title')),
       );
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('text-style-punjabi-title')));
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('text-add')));
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('text-add')));
       await tester.pumpAndSettle();
       final clips = controller.clipsOfType(core.TrackType.text);
