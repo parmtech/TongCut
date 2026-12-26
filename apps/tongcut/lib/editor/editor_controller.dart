@@ -4,12 +4,14 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
+import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
 import 'package:tongcut_render/tongcut_render.dart';
 
 import 'android_media.dart';
+import 'colour_grade.dart';
 import 'ios_media.dart';
 import 'native_media_bridge.dart';
 import 'export_planner.dart';
@@ -108,6 +110,9 @@ class EditorController extends ChangeNotifier {
 
   Uint8List? _previewFrame;
   ui.Image? _previewImage;
+  // N4a: CPU still-frame preview inputs for advanced colour grades.
+  RgbaImage? _previewCpuFrame;
+  colour.CubeLut? _previewLut;
   RenderGraph? _previewGraph;
   PreviewDescriptor? _previewDescriptor;
   String? _previewClipId;
@@ -167,6 +172,14 @@ class EditorController extends ChangeNotifier {
 
   /// The exact render graph export compiles for the preview clip.
   RenderGraph? get previewGraph => _previewGraph;
+
+  /// Preview frame pixels for the CPU reference (advanced colour
+  /// grade still preview, N4a).
+  RgbaImage? get previewCpuFrame => _previewCpuFrame;
+
+  /// Parsed LUT for the preview clip's grade, when it has one and
+  /// the installed file could be read.
+  colour.CubeLut? get previewLut => _previewLut;
   PreviewDescriptor? get previewDescriptor => _previewDescriptor;
   ExportJob? get activeJob => _activeJob;
   CapabilityReport? get capability => _capability;
@@ -498,6 +511,137 @@ class EditorController extends ChangeNotifier {
     );
     notifyListeners();
     _refreshPreview();
+  }
+
+  /// Colour grade saved on [clip] (N4a), identity when none or
+  /// unreadable (fail closed to ungraded in the editor; export
+  /// refuses unreadable grades instead of dropping them).
+  ColourGradeNode colourGradeFor(core.Clip? clip) {
+    try {
+      return colourGradeForClip(clip);
+    } on Object {
+      return ColourGradeNode();
+    }
+  }
+
+  ColourGradeNode get selectedColourGrade => colourGradeFor(selectedClip);
+
+  /// Saves [grade] on the selected clip as one undoable command
+  /// (identity clears it). Stored in clip properties so it
+  /// round-trips the project format and reaches the shared
+  /// preview/export render graph.
+  void setSelectedColourGrade(ColourGradeNode grade) {
+    final clip = selectedClip;
+    if (clip == null) {
+      _setStatus('Select a clip before adjusting colour.');
+      notifyListeners();
+      return;
+    }
+    _session.execute(
+      core.TransformProjectCommand('Adjust colour', (p) {
+        final located = p.timeline.locateClip(clip.id);
+        if (located == null) return p;
+        final (track, current) = located;
+        final properties = {...current.properties};
+        if (grade.isIdentity) {
+          properties.remove(colourGradeProperty);
+        } else {
+          properties[colourGradeProperty] = grade.toJson();
+        }
+        final updated = current.copyWith(properties: properties);
+        final tl = core.Timeline(
+          tracks: [
+            for (final t in p.timeline.tracks)
+              if (t.id == track.id)
+                t.copyWith(
+                  clips: [
+                    for (final c in t.clips) c.id == clip.id ? updated : c,
+                  ],
+                )
+              else
+                t,
+          ],
+          transitions: p.timeline.transitions,
+          markers: p.timeline.markers,
+        );
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _setStatus(
+      grade.isIdentity
+          ? 'Colour grade cleared on "${clip.label}".'
+          : 'Colour grade applied to "${clip.label}" '
+                '(preview and export share the render graph).',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Installs bundled LUT [bundled] and applies it to the selected
+  /// clip at [intensity]. Returns false with an honest status on
+  /// failure; the grade is untouched then.
+  Future<bool> applyBundledLut(
+    BundledLut bundled, {
+    double intensity = 1,
+  }) async {
+    try {
+      final dir = await resolveLutsDirectory();
+      final installed = await installBundledLut(bundled, lutsDirectory: dir);
+      setSelectedColourGrade(
+        selectedColourGrade.copyWith(
+          lutPath: installed.path,
+          lutName: installed.name,
+          lutIntensity: intensity,
+        ),
+      );
+      return true;
+    } on Object catch (e) {
+      _setStatus('Bundled LUT "${bundled.name}" failed to install: $e');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Validates + installs the `.cube` file at [path] and applies it
+  /// to the selected clip. Malformed files are rejected with the
+  /// parser error in [status]; nothing is stored.
+  Future<bool> importLut(String path, {double intensity = 1}) async {
+    try {
+      final dir = await resolveLutsDirectory();
+      final installed = await importLutFile(path, lutsDirectory: dir);
+      setSelectedColourGrade(
+        selectedColourGrade.copyWith(
+          lutPath: installed.path,
+          lutName: installed.name,
+          lutIntensity: intensity,
+        ),
+      );
+      _setStatus(
+        'LUT "${installed.name}" imported and applied '
+        '(size ${installed.lut.size}'
+        '${installed.lut.warnings.isEmpty ? '' : '; ${installed.lut.warnings.join('; ')}'}).',
+      );
+      notifyListeners();
+      return true;
+    } on Object catch (e) {
+      _setStatus('LUT import rejected: $e');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Picks a `.cube` file with the system picker (mobile) and
+  /// imports it. False when no picker exists on this platform.
+  Future<bool> importLutFromPicker() async {
+    final bridge = nativeBridge;
+    if (bridge == null) {
+      _setStatus('File picker is not available here; enter a .cube path.');
+      notifyListeners();
+      return false;
+    }
+    final paths = await bridge.pickMedia(gallery: false);
+    if (paths.isEmpty) return false;
+    return importLut(paths.first);
   }
 
   /// Beauty settings saved on [clip] (K3), identity when none or
@@ -1135,6 +1279,8 @@ class EditorController extends ChangeNotifier {
       _previewDescriptor = null;
       _previewFrame = null;
       _previewImage = null;
+      _previewCpuFrame = null;
+      _previewLut = null;
       _previewGraph = null;
       _previewClipId = null;
       return;
@@ -1165,14 +1311,36 @@ class EditorController extends ChangeNotifier {
     if (generation != _previewGeneration || _disposed) return;
     _previewFrame = frame;
     _previewImage = null;
+    _previewCpuFrame = null;
+    _previewLut = null;
     if (frame != null) {
       try {
         final codec = await ui.instantiateImageCodec(frame);
         final info = await codec.getNextFrame();
         if (generation != _previewGeneration || _disposed) return;
         _previewImage = info.image;
+        // N4a: pixels + parsed LUT for the CPU full-grade still
+        // preview when the grade is advanced.
+        final grade = colourGradeFor(clip);
+        if (grade.hasAdvanced) {
+          final data = await info.image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          );
+          if (generation != _previewGeneration || _disposed) return;
+          if (data != null) {
+            _previewCpuFrame = RgbaImage(
+              info.image.width,
+              info.image.height,
+              data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+            );
+          }
+          _previewLut = await loadGradeLut(grade);
+          if (generation != _previewGeneration || _disposed) return;
+        }
       } catch (_) {
         _previewImage = null; // stage falls back to the raw frame
+        _previewCpuFrame = null;
+        _previewLut = null;
       }
     }
     if (!_disposed) notifyListeners();

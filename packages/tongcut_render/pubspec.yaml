@@ -7,11 +7,18 @@ description: >-
   scale so preview = export by construction.
 version: 0.1.0
 homepage: https://github.com/parmtech/TongCut
+publish_to: 'none'
 
 environment:
   sdk: ^3.0.0
 
-# Zero dependencies by design: GPU shader preview and FFmpeg *execution*
-# are the platform layer's job; this package is the testable graph/compiler
-# logic around them and must stay offline-buildable. Tests use a plain
-# runner (test/run_tests.dart) until package:test is available in CI.
+# One internal path dependency (N4a): tongcut_colour owns the colour
+# grade model (adjustment/HSL/curves/.cube LUT) and its FFmpeg filter
+# mapping; the render graph carries it as a ColourGradeNode so preview
+# and export compile the identical grade. No external dependencies:
+# GPU shader preview and FFmpeg *execution* are the platform layer's
+# job. Tests use a plain runner (test/run_tests.dart) until
+# package:test is available in CI.
+dependencies:
+  tongcut_colour:
+    path: ../tongcut_colour

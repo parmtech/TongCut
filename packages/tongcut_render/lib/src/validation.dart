@@ -24,8 +24,8 @@ class ValidationIssue {
 /// Result of [validateGraph].
 class ValidationReport {
   ValidationReport(List<ValidationIssue> errors, List<ValidationIssue> warnings)
-    : errors = List.unmodifiable(errors),
-      warnings = List.unmodifiable(warnings);
+      : errors = List.unmodifiable(errors),
+        warnings = List.unmodifiable(warnings);
 
   final List<ValidationIssue> errors;
   final List<ValidationIssue> warnings;
@@ -215,6 +215,25 @@ ValidationReport validateGraph(RenderGraph graph) {
         range(location, 'intensity', node.intensity, 0, 1);
         if (node.intensity == 0) {
           warn(location, 'preset "${node.preset.name}" at intensity 0 (no-op)');
+        }
+      case ColourGradeNode():
+        // Slider ranges are enforced by the tongcut_colour model
+        // constructors; the node-level LUT fields are checked here.
+        range(location, 'lutIntensity', node.lutIntensity, 0, 1);
+        if (node.lutPath != null && node.lutPath!.isEmpty) {
+          error(location, 'lutPath must not be empty when given');
+        }
+        if (node.lutIntensity > 0 &&
+            (node.lutPath == null || node.lutPath!.isEmpty) &&
+            node.lutName != null) {
+          warn(
+            location,
+            'LUT "${node.lutName}" has no file path; it will not be '
+            'applied in export or preview',
+          );
+        }
+        if (node.isIdentity) {
+          warn(location, 'colour grade is identity (no-op)');
         }
       case BlurNode():
         range(location, 'sigma', node.sigma, 0, 100);

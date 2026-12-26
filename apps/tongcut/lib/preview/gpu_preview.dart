@@ -24,6 +24,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_render/tongcut_render.dart';
 
 import '../design/tokens.dart';
@@ -34,6 +35,7 @@ class TongCutGpuPreview extends StatefulWidget {
     required this.graph,
     this.sourceImage,
     this.cpuFrame,
+    this.lut,
     this.forceCpuFallback = false,
   });
 
@@ -45,6 +47,10 @@ class TongCutGpuPreview extends StatefulWidget {
 
   /// Same source frame as pixels, for the CPU fallback path.
   final RgbaImage? cpuFrame;
+
+  /// Parsed `.cube` LUT for the graph's colour grade (N4a CPU
+  /// full-grade preview), when the grade carries one.
+  final colour.CubeLut? lut;
 
   /// Test/debug hook: pretend the shader failed to load.
   final bool forceCpuFallback;
@@ -115,7 +121,11 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
         if (image == null) {
           // Shader ready but only CPU pixels supplied: fall through
           // to the CPU render rather than showing nothing.
-          return _CpuPreview(program: program, frame: widget.cpuFrame!);
+          return _CpuPreview(
+            program: program,
+            frame: widget.cpuFrame!,
+            lut: widget.lut,
+          );
         }
         return Semantics(
           label: 'GPU shader preview of the export graph',
@@ -133,7 +143,10 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
         return _CpuPreview(
           program: program,
           frame: widget.cpuFrame!,
-          note: _shaderError == null
+          lut: widget.lut,
+          note: !program.supported
+              ? decision.reason
+              : _shaderError == null
               ? 'CPU preview fallback (same export graph)'
               : 'CPU preview fallback — shader failed to load: '
                     '$_shaderError',
@@ -180,10 +193,16 @@ class _ShaderPainter extends CustomPainter {
 
 /// CPU reference render of the same graph, labelled as fallback.
 class _CpuPreview extends StatefulWidget {
-  const _CpuPreview({required this.program, required this.frame, this.note});
+  const _CpuPreview({
+    required this.program,
+    required this.frame,
+    this.lut,
+    this.note,
+  });
 
   final GpuPreviewProgram program;
   final RgbaImage frame;
+  final colour.CubeLut? lut;
   final String? note;
 
   @override
@@ -193,21 +212,38 @@ class _CpuPreview extends StatefulWidget {
 class _CpuPreviewState extends State<_CpuPreview> {
   ui.Image? _image;
   String? _renderKey;
+  String? _error;
 
   void _render(Size size) {
     // Cap the CPU render size; it is a fallback, not the GPU path.
     final scale = (480 / size.width).clamp(0.05, 1.0);
     final width = (size.width * scale).round().clamp(2, 480);
     final height = (size.height * scale).round().clamp(2, 480);
-    final key = '${widget.program.graphHash}:${width}x$height';
+    final key =
+        '${widget.program.graphHash}:${width}x$height:${widget.lut?.size}:${widget.lut?.title}';
     if (key == _renderKey) return;
     _renderKey = key;
-    final rendered = renderCpuReference(
-      widget.program,
-      widget.frame,
-      targetWidth: width,
-      targetHeight: height,
-    );
+    final RgbaImage rendered;
+    try {
+      rendered = renderCpuReference(
+        widget.program,
+        widget.frame,
+        targetWidth: width,
+        targetHeight: height,
+        lut: widget.lut,
+      );
+    } on StateError {
+      // Grade LUT data unavailable: show the honest unsupported
+      // panel, never the ungraded frame as the result.
+      _renderKey = key;
+      _image = null;
+      _error =
+          'Colour grade LUT could not be read for preview; '
+          're-import it in Filters > LUT. Export will refuse '
+          'until the LUT file is back.';
+      return;
+    }
+    _error = null;
     ui.decodeImageFromPixels(
       rendered.pixels,
       width,
@@ -229,6 +265,7 @@ class _CpuPreviewState extends State<_CpuPreview> {
           constraints.maxHeight.isFinite ? constraints.maxHeight : 240,
         );
         _render(size);
+        if (_error != null) return _UnsupportedPanel(reason: _error!);
         return Stack(
           fit: StackFit.expand,
           children: [

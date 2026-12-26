@@ -7,6 +7,7 @@ library;
 import 'dart:io';
 
 import 'harness.dart';
+import 'suites/colour_grade_suite.dart';
 import 'suites/compiler_suite.dart';
 import 'suites/ir_suite.dart';
 import 'suites/preview_suite.dart';
@@ -18,6 +19,7 @@ void main() {
   registerIrSuite(harness);
   registerValidationSuite(harness);
   registerCompilerSuite(harness);
+  registerColourGradeSuite(harness);
   registerPreviewSuite(harness);
   registerShaderSuite(harness);
   exit(harness.report());

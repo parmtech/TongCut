@@ -121,17 +121,22 @@ PreviewDescriptor buildPreviewDescriptor(
 }
 
 Map<String, Object?> _summarizeNode(EffectNode node) => switch (node) {
-  CropNode() => node.toJson(),
-  TransformNode() => node.toJson(),
-  ColourEqNode() => {'type': node.type, 'params': node.params.toJson()},
-  FilterPresetNode() => {
-    'type': node.type,
-    'preset': node.preset.name,
-    'intensity': node.intensity,
-    'params': node.resolvedParams.toJson(),
-  },
-  BlurNode() => node.toJson(),
-  DenoiseNode() => node.toJson(),
-  TextOverlayNode() => {...node.toJson(), 'placeholder': true},
-  AudioNode() => node.toJson(),
-};
+      CropNode() => node.toJson(),
+      TransformNode() => node.toJson(),
+      ColourEqNode() => {'type': node.type, 'params': node.params.toJson()},
+      FilterPresetNode() => {
+          'type': node.type,
+          'preset': node.preset.name,
+          'intensity': node.intensity,
+          'params': node.resolvedParams.toJson(),
+        },
+      ColourGradeNode() => {
+          ...node.toJson(),
+          'advanced': node.hasAdvanced,
+          'basicParams': node.basicParams.toJson(),
+        },
+      BlurNode() => node.toJson(),
+      DenoiseNode() => node.toJson(),
+      TextOverlayNode() => {...node.toJson(), 'placeholder': true},
+      AudioNode() => node.toJson(),
+    };

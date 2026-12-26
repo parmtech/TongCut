@@ -47,6 +47,8 @@ dependencies:
     path: ../../packages/tongcut_beauty
   tongcut_assets:
     path: ../../packages/tongcut_assets
+  tongcut_colour:
+    path: ../../packages/tongcut_colour
 
 dev_dependencies:
   flutter_test:
@@ -86,6 +88,10 @@ flutter:
     # copies of repo-root assets/starter/ (drift-checked by test).
     - assets/starter/templates/
     - assets/starter/filters/
+    # N4a: K4 own starter LUTs, byte-identical copies of repo-root
+    # assets/starter/luts/ (drift-checked by test). Installed to a
+    # real file before use so FFmpeg lut3d gets a path.
+    - assets/starter/luts/
 
   fonts:
     - family: Noto Sans
