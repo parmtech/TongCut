@@ -163,7 +163,6 @@ void main() {
       );
       var bundled = 0;
       for (final asset in manifest.assets) {
-        if (asset.kind == assets.AssetKind.music) continue;
         final copy = File('assets/starter/${asset.file}');
         expect(copy.existsSync(), isTrue, reason: '${asset.file} not bundled');
         expect(
@@ -173,9 +172,13 @@ void main() {
         );
         bundled++;
       }
-      // 148 total - 4 music loops (canonical pack only) = 144 bundled.
-      expect(bundled, 144);
-      expect(Directory('assets/starter/music').existsSync(), isFalse);
+      // All 148 bundled, including the 4 own music loops (music
+      // browser slice; byte-identical + licence-checked above).
+      expect(bundled, 148);
+      expect(
+        Directory('assets/starter/music').listSync().whereType<File>().length,
+        4,
+      );
       // No unrecorded bundled files in the pack directories.
       final recorded = {
         for (final a in manifest.assets) a.file,
@@ -188,6 +191,7 @@ void main() {
         'text-styles',
         'stickers',
         'luts',
+        'music',
       ]) {
         for (final entity in Directory('assets/starter/$sub').listSync()) {
           if (entity is File) {

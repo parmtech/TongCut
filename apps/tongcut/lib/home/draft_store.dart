@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 
+import 'user_template.dart';
+
 /// Real on-disk draft persistence for the home screen (L2).
 ///
 /// Layout inside [root]:
@@ -15,6 +17,8 @@ import 'package:tongcut_core/tongcut_core.dart' as core;
 ///   the debounced autosaver while the editor is open. A snapshot
 ///   newer than the explicit save (or with no explicit save) is a
 ///   crash-recovery candidate on next launch.
+/// - `templates/<id>.tongcut-template.json` — the user's own saved
+///   templates (sanitised snapshots, see user_template.dart).
 /// - `<name>.photo.json` — saved photo-mode sessions
 ///   ([beauty.PhotoEditSession.toJson]).
 ///
@@ -280,6 +284,97 @@ class DraftStore {
     );
   }
 
+  // --- user templates ---------------------------------------------------
+
+  Directory get templatesDir => Directory('${root.path}/templates');
+
+  File userTemplateFile(String templateId) => File(
+    '${templatesDir.path}/${_safeId(templateId)}${UserTemplate.fileExtension}',
+  );
+
+  /// Saves [template] as `templates/<id>.tongcut-template.json`
+  /// (atomic). Returns the written file.
+  File saveUserTemplate(UserTemplate template) {
+    if (!templatesDir.existsSync()) templatesDir.createSync(recursive: true);
+    final file = userTemplateFile(template.id);
+    final tmp = File('${file.path}.tmp-${_clock().microsecondsSinceEpoch}');
+    tmp.writeAsStringSync(template.encodeToString(), flush: true);
+    tmp.renameSync(file.path);
+    return file;
+  }
+
+  /// All saved user templates, newest first. Corrupt template files
+  /// are reported in [UserTemplateListing.corrupt], never hidden.
+  UserTemplateListing listUserTemplates() {
+    if (!templatesDir.existsSync()) {
+      return const UserTemplateListing(templates: [], corrupt: []);
+    }
+    final templates = <UserTemplate>[];
+    final corrupt = <CorruptDraftFile>[];
+    for (final entity in templatesDir.listSync()) {
+      if (entity is! File ||
+          !entity.path.endsWith(UserTemplate.fileExtension)) {
+        continue;
+      }
+      try {
+        templates.add(UserTemplate.fromJsonString(entity.readAsStringSync()));
+      } on FormatException catch (e) {
+        corrupt.add(CorruptDraftFile(file: entity, error: e.message));
+      } on FileSystemException catch (e) {
+        corrupt.add(CorruptDraftFile(file: entity, error: e.message));
+      }
+    }
+    templates.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return UserTemplateListing(
+      templates: List.unmodifiable(templates),
+      corrupt: List.unmodifiable(corrupt),
+    );
+  }
+
+  UserTemplate loadUserTemplate(String templateId) =>
+      UserTemplate.fromJsonString(
+        userTemplateFile(templateId).readAsStringSync(),
+      );
+
+  void deleteUserTemplate(String templateId) {
+    final file = userTemplateFile(templateId);
+    if (file.existsSync()) file.deleteSync();
+  }
+
+  /// Exports [template] as a shareable template file at [targetPath]
+  /// (parent directories created). The file is the sanitised
+  /// snapshot only — no user media, no local paths.
+  File exportUserTemplateFile(UserTemplate template, String targetPath) {
+    final target = File(targetPath.trim());
+    if (target.path.isEmpty) {
+      throw ArgumentError.value(targetPath, 'targetPath', 'Must not be empty');
+    }
+    target.parent.createSync(recursive: true);
+    target.writeAsStringSync(template.encodeToString(), flush: true);
+    return target;
+  }
+
+  /// Imports a shared template file at [sourcePath] into the user's
+  /// templates under [newId] (so importing never overwrites an
+  /// existing template). Throws [FormatException] for files that
+  /// are not supported TongCut templates.
+  UserTemplate importUserTemplateFile(
+    String sourcePath, {
+    required String newId,
+  }) {
+    final parsed = UserTemplate.fromJsonString(
+      File(sourcePath.trim()).readAsStringSync(),
+    );
+    final imported = UserTemplate(
+      id: newId,
+      name: parsed.name,
+      createdAt: _clock().toUtc(),
+      snapshot: parsed.snapshot,
+    );
+    saveUserTemplate(imported);
+    return imported;
+  }
+
   // --- photo sessions -------------------------------------------------
 
   File photoFile(String name) =>
@@ -383,6 +478,13 @@ class DraftListing {
   final List<RecoveryCandidate> recovery;
 
   bool get isEmpty => drafts.isEmpty && corrupt.isEmpty && recovery.isEmpty;
+}
+
+/// Result of [DraftStore.listUserTemplates].
+class UserTemplateListing {
+  const UserTemplateListing({required this.templates, required this.corrupt});
+  final List<UserTemplate> templates;
+  final List<CorruptDraftFile> corrupt;
 }
 
 /// Debounced autosaver: feed it every editor change; it writes one

@@ -12,7 +12,10 @@ import '../home/template_catalog.dart'
     show kStarterStickerIds, loadStarterTextStyles, loadStarterWordStickers;
 import '../l10n/app_locale.dart';
 import '../timeline/timeline_widget.dart' show formatTimelineTime;
+import '../preview/preview_audio.dart'
+    show PreviewAudioPlayer, defaultPreviewAudioPlayer;
 import 'audio_fx.dart';
+import 'music_library.dart';
 import 'editor_controller.dart';
 import 'svg_sticker.dart';
 import 'track_effects_sheet.dart';
@@ -30,8 +33,21 @@ import 'track_effects_sheet.dart';
 /// Stickers are TongCut's own word/symbol catalogue drawn with the
 /// bundled OFL fonts — no external sticker assets.
 
-void showAudioSheet(BuildContext context, EditorController controller) =>
-    _showSheet(context, _AudioSheet(controller: controller));
+void showAudioSheet(
+  BuildContext context,
+  EditorController controller, {
+  Future<List<BundledMusicTrack>> Function()? musicLoader,
+  PreviewAudioPlayer? musicPlayer,
+  Future<InstalledMusic> Function(BundledMusicTrack track)? musicInstaller,
+}) => _showSheet(
+  context,
+  _AudioSheet(
+    controller: controller,
+    musicLoader: musicLoader,
+    musicPlayer: musicPlayer,
+    musicInstaller: musicInstaller,
+  ),
+);
 
 void showTextSheet(BuildContext context, EditorController controller) =>
     _showSheet(context, _TextSheet(controller: controller));
@@ -284,8 +300,19 @@ double _propNum(core.Clip? clip, String key, double fallback) {
 // --- Audio ------------------------------------------------------------
 
 class _AudioSheet extends StatefulWidget {
-  const _AudioSheet({required this.controller});
+  const _AudioSheet({
+    required this.controller,
+    this.musicLoader,
+    this.musicPlayer,
+    this.musicInstaller,
+  });
   final EditorController controller;
+
+  /// Injectable for tests; defaults to the bundled own pack.
+  final Future<List<BundledMusicTrack>> Function()? musicLoader;
+  final PreviewAudioPlayer? musicPlayer;
+  final Future<InstalledMusic> Function(BundledMusicTrack track)?
+  musicInstaller;
 
   @override
   State<_AudioSheet> createState() => _AudioSheetState();
@@ -303,6 +330,74 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
   double? _eqHighDraft;
   double? _noiseDraft;
   double? _duckDraft;
+
+  late final Future<List<BundledMusicTrack>> _musicFuture =
+      (widget.musicLoader ?? loadBundledMusic)();
+  late final PreviewAudioPlayer _musicPlayer =
+      widget.musicPlayer ?? defaultPreviewAudioPlayer();
+  String? _previewingMusicId;
+  String? _musicError;
+  bool _musicBusy = false;
+
+  Future<InstalledMusic> _installMusic(BundledMusicTrack track) async {
+    final installer = widget.musicInstaller;
+    if (installer != null) return installer(track);
+    return installBundledMusic(
+      track,
+      musicDirectory: await resolveMusicDirectory(),
+    );
+  }
+
+  Future<void> _toggleMusicPreview(BundledMusicTrack track) async {
+    if (_previewingMusicId == track.id) {
+      await _musicPlayer.stop();
+      if (mounted) setState(() => _previewingMusicId = null);
+      return;
+    }
+    setState(() {
+      _musicBusy = true;
+      _musicError = null;
+    });
+    try {
+      final installed = await _installMusic(track);
+      await _musicPlayer.stop();
+      await _musicPlayer.play(installed.path);
+      if (mounted) setState(() => _previewingMusicId = track.id);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _previewingMusicId = null;
+          _musicError = 'Music preview failed: $e';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _musicBusy = false);
+    }
+  }
+
+  Future<void> _addMusic(BundledMusicTrack track) async {
+    setState(() {
+      _musicBusy = true;
+      _musicError = null;
+    });
+    try {
+      final installed = await _installMusic(track);
+      await _musicPlayer.stop();
+      if (!mounted) return;
+      setState(() => _previewingMusicId = null);
+      controller.addBundledMusic(track, installed.path);
+    } catch (e) {
+      if (mounted) setState(() => _musicError = 'Could not add music: $e');
+    } finally {
+      if (mounted) setState(() => _musicBusy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _musicPlayer.stop();
+    super.dispose();
+  }
 
   Widget _slider({
     required String keyName,
@@ -364,6 +459,66 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
           'playback (rendered mix synced to the playhead) — same '
           'filters both ways.',
         ),
+        const Text('Own music library', style: TcType.title),
+        const _Note(
+          'TongCut\'s own generated loops (MIT, licence record in '
+          'the asset pack) — no third-party music. Preview a loop, '
+          'then add it at the playhead as a music clip.',
+        ),
+        FutureBuilder<List<BundledMusicTrack>>(
+          future: _musicFuture,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const _Note('Loading bundled music…');
+            }
+            if (snapshot.hasError) {
+              return _Note('Bundled music failed to load: ${snapshot.error}');
+            }
+            final tracks = snapshot.data ?? const <BundledMusicTrack>[];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final track in tracks)
+                  ListTile(
+                    key: Key('music-track-${track.id}'),
+                    dense: true,
+                    leading: const Icon(Icons.library_music_outlined),
+                    title: Text(track.name),
+                    subtitle: Text(
+                      '${track.bpm} BPM · ${track.seconds.toStringAsFixed(0)}s loop · '
+                      '${track.licence} · ${track.creator}',
+                    ),
+                    trailing: Wrap(
+                      spacing: TcSpacing.xs,
+                      children: [
+                        IconButton(
+                          key: Key('music-preview-${track.id}'),
+                          tooltip: _previewingMusicId == track.id
+                              ? 'Stop preview'
+                              : 'Preview ${track.name}',
+                          onPressed: _musicBusy
+                              ? null
+                              : () => _toggleMusicPreview(track),
+                          icon: Icon(
+                            _previewingMusicId == track.id
+                                ? Icons.stop_circle_outlined
+                                : Icons.play_circle_outline,
+                          ),
+                        ),
+                        FilledButton(
+                          key: Key('music-add-${track.id}'),
+                          onPressed: _musicBusy ? null : () => _addMusic(track),
+                          child: const Text('Add'),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        if (_musicError != null) _Note(_musicError!),
+        const Divider(),
         const Text('Voiceover', style: TcType.title),
         _Note(
           controller.voiceRecorder.isSupported
