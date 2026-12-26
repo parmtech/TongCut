@@ -1,13 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
+import 'package:tongcut_l10n/tongcut_l10n.dart';
 
-import '../design/theme.dart';
 import '../design/tokens.dart';
 import '../editor/editor_controller.dart';
 import '../home/draft_store.dart';
 import '../home/drafts_directory.dart';
 import '../home/template_catalog.dart';
+import '../l10n/app_locale.dart';
 import 'editor_screen.dart';
 import 'photo_screen.dart';
 import 'templates_screen.dart';
@@ -19,7 +20,8 @@ import 'templates_screen.dart';
 /// crash-recovery offers on launch). Templates come from the K4 own
 /// starter pack; using one instantiates and saves a draft, then opens
 /// it. Photo entry opens the photo-mode screen wired to the
-/// tongcut_beauty model. Settings remains an honest placeholder.
+/// tongcut_beauty model. Settings opens the EN/PA/HI language
+/// switcher (N4c, tongcut_l10n catalog + bundled script fonts).
 ///
 /// Drafts root (M2): on Android/iOS this is the app-support drafts
 /// directory resolved through the platform channel
@@ -219,12 +221,12 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: Text(context.tr(L10nKey.cancel)),
           ),
           FilledButton(
             key: const Key('draft-rename-confirm'),
             onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('Rename'),
+            child: Text(context.tr(L10nKey.rename)),
           ),
         ],
       ),
@@ -274,7 +276,7 @@ class _HomeScreenState extends State<HomeScreen> {
               FilledButton(
                 key: const Key('home-drafts-retry'),
                 onPressed: _retryStore,
-                child: const Text('Retry'),
+                child: Text(context.tr(L10nKey.retry)),
               ),
             ],
           ],
@@ -338,9 +340,14 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         actions: [
           IconButton(
+            key: const Key('home-settings'),
             icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Settings',
-            onPressed: () => showComingIn(context, 'Settings', 'S17'),
+            tooltip: context.tr(L10nKey.settings),
+            onPressed: () {
+              final localeController =
+                  TongCutLocaleScope.maybeOf(context) ?? AppLocaleController();
+              showLanguageSettingsSheet(context, localeController);
+            },
           ),
         ],
       ),
@@ -365,15 +372,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (i == 1) _openTemplates();
                 if (i == 2) _openPhoto();
               },
-              destinations: const [
+              destinations: [
                 NavigationDestination(
                   icon: Icon(Icons.home_outlined),
                   selectedIcon: Icon(Icons.home),
-                  label: 'Home',
+                  label: context.tr(L10nKey.home),
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.dashboard_customize_outlined),
-                  label: 'Templates',
+                  label: context.tr(L10nKey.templates),
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.photo_outlined),
@@ -411,14 +418,14 @@ class _SideNav extends StatelessWidget {
             label: const Text('New project'),
           ),
           const SizedBox(height: TcSpacing.lg),
-          const ListTile(
-            leading: Icon(Icons.home, color: TcColors.matteLemon),
-            title: Text('Home'),
+          ListTile(
+            leading: const Icon(Icons.home, color: TcColors.matteLemon),
+            title: Text(context.tr(L10nKey.home)),
             selected: true,
           ),
           ListTile(
             leading: const Icon(Icons.dashboard_customize_outlined),
-            title: const Text('Templates'),
+            title: Text(context.tr(L10nKey.templates)),
             onTap: onTemplates,
           ),
           ListTile(
@@ -426,9 +433,9 @@ class _SideNav extends StatelessWidget {
             title: const Text('Photo editor'),
             onTap: onPhoto,
           ),
-          const ListTile(
-            leading: Icon(Icons.folder_outlined),
-            title: Text('Projects'),
+          ListTile(
+            leading: const Icon(Icons.folder_outlined),
+            title: Text(context.tr(L10nKey.projects)),
             subtitle: Text('Your drafts, below'),
           ),
         ],
@@ -498,7 +505,7 @@ class _HomeContent extends StatelessWidget {
             _EntryCard(
               key: const Key('entry-new-project'),
               icon: Icons.add_circle_outline,
-              title: 'New project',
+              title: context.tr(L10nKey.newProject),
               subtitle: 'Creates a saved draft',
               accent: true,
               onTap: onNewProject,
@@ -506,7 +513,7 @@ class _HomeContent extends StatelessWidget {
             _EntryCard(
               key: const Key('entry-templates'),
               icon: Icons.dashboard_customize_outlined,
-              title: 'Templates',
+              title: context.tr(L10nKey.templates),
               subtitle: 'Own starter pack (8)',
               onTap: onTemplates,
             ),
@@ -537,7 +544,7 @@ class _HomeContent extends StatelessWidget {
                   TextButton(
                     key: Key('recovery-discard-${candidate.project.id}'),
                     onPressed: () => onDiscardRecovery(candidate),
-                    child: const Text('Discard'),
+                    child: Text(context.tr(L10nKey.discard)),
                   ),
                   FilledButton(
                     key: Key('recovery-restore-${candidate.project.id}'),

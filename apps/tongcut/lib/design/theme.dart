@@ -3,7 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'tokens.dart';
 
 /// TongCut dark-carbon theme built from [TcColors] tokens.
-ThemeData tongCutTheme() {
+///
+/// [fontFamily]/[fontFamilyFallback] (N4c) carry the active UI
+/// language's bundled script font (EN Latin / PA Gurmukhi / HI
+/// Devanagari) into the theme typography, so every label — theme
+/// styles and TcType styles alike, which specify no family —
+/// renders with real glyphs for that script. The other bundled
+/// families stay in the fallback chain for mixed-script text.
+ThemeData tongCutTheme({String? fontFamily, List<String>? fontFamilyFallback}) {
   const scheme = ColorScheme.dark(
     primary: TcColors.matteLemon,
     onPrimary: TcColors.onMatteLemon,
@@ -20,6 +27,8 @@ ThemeData tongCutTheme() {
     outlineVariant: TcColors.carbon500,
   );
   return ThemeData(
+    fontFamily: fontFamily,
+    fontFamilyFallback: fontFamilyFallback,
     useMaterial3: true,
     brightness: Brightness.dark,
     colorScheme: scheme,
