@@ -8,6 +8,7 @@ import 'package:tongcut_media/tongcut_media.dart' as media;
 import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_render/tongcut_render.dart';
 
+import 'audio_fx.dart';
 import 'colour_grade.dart';
 import 'font_pack.dart';
 import 'motion_edit.dart';
@@ -56,6 +57,12 @@ import 'motion_edit.dart';
 /// `beauty`
 /// (BeautySettings JSON; saved per clip, NOT applied in export
 /// until a landmark model is bundled — warned, not dropped),
+/// `eqLowDb`/`eqMidDb`/`eqHighDb`, `noiseReduction`, `voiceFx`,
+/// `duckAmountDb`, `audioRole`, `fadeCurve` (N4e audio depth, see
+/// audio_fx.dart — the same compiler the preview mix uses, so
+/// EQ/noise/voice/ducking/fade-curve match preview exactly;
+/// ducking sidechains duck-marked clips under the non-ducking
+/// bus, base-track ducking applies to the whole base bus),
 /// `motionSpeedCurve` (N4b tongcut_motion speed curve + source
 /// span; video retimes through the curve, audio at the average
 /// speed — warned for variable curves). Keyframes ride core
@@ -516,6 +523,21 @@ ExportPlan planExport({
       }
     }
   }
+  // N4e: an unknown voice-effect preset refuses the export
+  // honestly instead of silently dropping the effect.
+  for (final track in project.timeline.tracks) {
+    if (track.hidden) continue;
+    for (final clip in track.clips) {
+      try {
+        audioFxFilters(clip);
+      } on FormatException catch (e) {
+        throw StateError(
+          'Audio effect on clip "${clip.label}" is unreadable ($e). '
+          'Reset it in Audio > Voice effect before exporting.',
+        );
+      }
+    }
+  }
   if (videoTrack != null && videoTrack.hidden && videoTrack.clips.isNotEmpty) {
     warnings.add('Video track is hidden; export base is black canvas.');
   }
@@ -636,26 +658,16 @@ ExportPlan planExport({
       final speedAudio = (clip.speed != 1.0 && !clip.freezeFrame)
           ? ',${_atempoChain(clip.speed)}'
           : '';
-      // L1 audio tool: per-clip fades on base-clip audio too (the
-      // mix chain already fades audio/overlay clips the same way).
-      final fadeInMs = _propNum(clip, 'fadeInMs', 0);
-      final fadeOutMs = _propNum(clip, 'fadeOutMs', 0);
-      final fades = StringBuffer();
-      if (fadeInMs > 0) {
-        fades.write(
-          ',afade=t=in:st=0:d=${formatFilterNumber(fadeInMs / 1000)}',
-        );
-      }
-      if (fadeOutMs > 0) {
-        final start = clip.duration.inMicroseconds / 1e6 - fadeOutMs / 1000;
-        fades.write(
-          ',afade=t=out:st=${formatFilterNumber(math.max(0, start))}'
-          ':d=${formatFilterNumber(fadeOutMs / 1000)}',
-        );
-      }
+      // L1/N4e audio tool: per-clip fades (with curve) and the
+      // shared EQ/noise/voice chain on base-clip audio too, in
+      // the same order the mix chain and preview apply them
+      // (volume/fades, resample, processing).
+      final fades = fadeFilters(clip).map((f) => ',$f').join();
+      final fx = audioFxFilters(clip).map((f) => ',$f').join();
       filter = filter.replaceAll(
         '[aout]',
-        '$speedAudio$fades,aresample=48000$audioFormat[a$segment]',
+        '$speedAudio$fades,aresample=48000,aformat=channel_layouts=stereo'
+            '$fx$audioFormat[a$segment]',
       );
     } else {
       chains.add(
@@ -738,6 +750,7 @@ ExportPlan planExport({
   // --- Overlay / text / audio layers in track paint order. --------
   final compositedClipIds = <String>[];
   final mixLabels = <String>[];
+  final mixSources = <AudioMixSource>[];
   var videoLabel = 'vbase';
   var layer = 0;
   int? overlayCanvasSize;
@@ -756,26 +769,19 @@ ExportPlan planExport({
     ];
     final volume = clip.baseValues[core.KeyframeProperty.volume] ?? 1.0;
     if (volume != 1.0) filters.add('volume=${formatFilterNumber(volume)}');
-    final fadeInMs = _propNum(clip, 'fadeInMs', 0);
-    final fadeOutMs = _propNum(clip, 'fadeOutMs', 0);
-    if (fadeInMs > 0) {
-      filters.add('afade=t=in:st=0:d=${formatFilterNumber(fadeInMs / 1000)}');
-    }
-    if (fadeOutMs > 0) {
-      final start = clip.duration.inMicroseconds / 1e6 - fadeOutMs / 1000;
-      filters.add(
-        'afade=t=out:st=${formatFilterNumber(math.max(0, start))}'
-        ':d=${formatFilterNumber(fadeOutMs / 1000)}',
-      );
-    }
+    filters.addAll(fadeFilters(clip));
     filters.add('aresample=48000');
     filters.add('aformat=channel_layouts=stereo');
+    // N4e: EQ / noise reduction / voice effect, same chain and
+    // position as preview (after fades+resample, before delay).
+    filters.addAll(audioFxFilters(clip));
     final delayMs = exportTime(clip.start).inMilliseconds;
     if (delayMs > 0) filters.add('adelay=$delayMs|$delayMs');
     filters.add('apad');
     filters.add('atrim=0:${_seconds(totalExport)}');
     chains.add('[$inputIndex:a]${filters.join(',')}[$label]');
     mixLabels.add(label);
+    mixSources.add(AudioMixSource(label, duckAmountDb: duckAmountDbOf(clip)));
     return label;
   }
 
@@ -1203,15 +1209,36 @@ ExportPlan planExport({
   final audioSink = preset.container == ExportContainer.gif
       ? ',anullsink'
       : '[afinal]';
-  if (mixLabels.isEmpty) {
-    chains.add('[abase]anull$audioSink');
-  } else {
-    final inputs = ['[abase]', for (final l in mixLabels) '[$l]'].join();
-    chains.add(
-      '${inputs}amix=inputs=${mixLabels.length + 1}'
-      ':duration=first:dropout_transition=0:normalize=0$audioSink',
+  // N4e ducking: duck-marked clips sidechain under the
+  // non-ducking bus (voiceover / talking base). Base-track
+  // ducking is bus-level: the strongest duck amount on an audible
+  // base clip ducks the whole concatenated base bus.
+  final baseDuckDb = baseMuted
+      ? 0.0
+      : baseClips.fold<double>(0, (m, c) => math.max(m, duckAmountDbOf(c)));
+  final mixAll = <AudioMixSource>[
+    AudioMixSource('abase', duckAmountDb: baseDuckDb),
+    ...mixSources,
+  ];
+  final duckingSources = mixAll.where((s) => s.duckAmountDb > 0).length;
+  final audibleTrigger =
+      (baseDuckDb <= 0 && !baseMuted && baseClips.isNotEmpty) ||
+      mixSources.any((s) => s.duckAmountDb <= 0);
+  if (duckingSources > 0 && !audibleTrigger) {
+    warnings.add(
+      'Audio ducking is set but there is no other audible audio '
+      '(voiceover or talking clip) to duck under; levels are '
+      'unchanged in this export.',
     );
   }
+  chains.addAll(
+    buildAudioMixChains(
+      sources: mixAll,
+      outputSuffix: audioSink,
+      prefix: 'mx',
+      amixOptions: ':duration=first:dropout_transition=0',
+    ),
+  );
 
   // Encoding tail from tongcut_export (one source for codec/
   // container rules: AAC vs Opus, hvc1, GIF, MP3/WAV, GPL refusal).

@@ -1,9 +1,12 @@
 package au.parmtech.tongcut
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +14,7 @@ import android.provider.MediaStore
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
@@ -30,6 +34,11 @@ import java.util.concurrent.Executors
  *    export to Pictures/TongCut (MediaStore Images, API 29+).
  *  - nativePaths also reports appSupportDir/draftsDir (M2):
  *    persistent internal storage, never temp.
+ *
+ * Method channel `au.parmtech.tongcut/voice_recorder` (N4e,
+ * contract in lib/editor/voice_recorder.dart): start/stop/cancel
+ * microphone capture to an app-private AAC .m4a. RECORD_AUDIO is
+ * requested only when the user taps Record.
  */
 class MainActivity : FlutterActivity() {
 
@@ -47,6 +56,78 @@ class MainActivity : FlutterActivity() {
     }
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private var pendingPick: MethodChannel.Result? = null
+
+    // N4e voiceover recorder state.
+    private var voiceRecorder: MediaRecorder? = null
+    private var voiceFile: File? = null
+    private var voiceStartedAtMs: Long = 0
+    private var pendingRecordStart: MethodChannel.Result? = null
+
+    private fun releaseVoiceRecorder(deleteFile: Boolean) {
+        voiceRecorder?.let {
+            try { it.stop() } catch (_: Exception) {}
+            it.release()
+        }
+        voiceRecorder = null
+        if (deleteFile) voiceFile?.delete()
+        if (deleteFile) voiceFile = null
+    }
+
+    private fun beginVoiceRecording(result: MethodChannel.Result) {
+        try {
+            val dir = File(filesDir, "voiceover").apply { mkdirs() }
+            val file = File(dir, "voiceover-${System.currentTimeMillis()}.m4a")
+            @Suppress("DEPRECATION")
+            val recorder = if (Build.VERSION.SDK_INT >= 31) {
+                MediaRecorder(applicationContext)
+            } else {
+                MediaRecorder()
+            }
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            recorder.setAudioSamplingRate(48000)
+            recorder.setAudioEncodingBitRate(128000)
+            recorder.setAudioChannels(1)
+            recorder.setOutputFile(file.absolutePath)
+            recorder.prepare()
+            recorder.start()
+            voiceRecorder = recorder
+            voiceFile = file
+            voiceStartedAtMs = System.currentTimeMillis()
+            result.success(null)
+        } catch (e: Exception) {
+            releaseVoiceRecorder(deleteFile = true)
+            result.error(
+                "voice_recorder",
+                "Microphone recording failed to start: ${e.message}",
+                null,
+            )
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_RECORD_AUDIO) return
+        val pending = pendingRecordStart
+        pendingRecordStart = null
+        if (pending == null) return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            beginVoiceRecording(pending)
+        } else {
+            pending.error(
+                "voice_recorder",
+                "Microphone permission was denied, so nothing was " +
+                    "recorded. Allow microphone access or import a " +
+                    "voice file instead.",
+                null,
+            )
+        }
+    }
 
     // FlutterActivity extends android.app.Activity (not
     // ComponentActivity), so the picker uses the classic
@@ -92,6 +173,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         stopPreviewAudio()
+        releaseVoiceRecorder(deleteFile = true)
         super.onDestroy()
     }
 
@@ -161,6 +243,73 @@ class MainActivity : FlutterActivity() {
             }
         }
         registerPreviewAudio(flutterEngine)
+        registerVoiceRecorder(flutterEngine)
+    }
+
+    // N4e voiceover: start/stop/cancel microphone capture.
+    private fun registerVoiceRecorder(flutterEngine: FlutterEngine) {
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            VOICE_RECORDER_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    if (voiceRecorder != null || pendingRecordStart != null) {
+                        result.error(
+                            "voice_recorder",
+                            "A voiceover recording is already in progress.",
+                            null,
+                        )
+                    } else if (
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        beginVoiceRecording(result)
+                    } else {
+                        pendingRecordStart = result
+                        requestPermissions(
+                            arrayOf(Manifest.permission.RECORD_AUDIO),
+                            REQUEST_RECORD_AUDIO,
+                        )
+                    }
+                }
+                "stop" -> {
+                    val file = voiceFile
+                    if (voiceRecorder == null || file == null) {
+                        result.error(
+                            "voice_recorder",
+                            "No voiceover recording is in progress.",
+                            null,
+                        )
+                    } else {
+                        val durationMs =
+                            System.currentTimeMillis() - voiceStartedAtMs
+                        releaseVoiceRecorder(deleteFile = false)
+                        voiceFile = null
+                        if (!file.exists() || file.length() == 0L) {
+                            result.error(
+                                "voice_recorder",
+                                "Voiceover recording produced no audio; " +
+                                    "nothing was added.",
+                                null,
+                            )
+                        } else {
+                            result.success(
+                                mapOf(
+                                    "path" to file.absolutePath,
+                                    "durationMs" to durationMs,
+                                ),
+                            )
+                        }
+                    }
+                }
+                "cancel" -> {
+                    releaseVoiceRecorder(deleteFile = true)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     // Registered from configureFlutterEngine via registerPreviewAudio.
@@ -252,5 +401,8 @@ class MainActivity : FlutterActivity() {
             "au.parmtech.tongcut/preview_audio"
         const val MAX_PICK = 20
         const val REQUEST_PICK = 4102
+        const val VOICE_RECORDER_CHANNEL =
+            "au.parmtech.tongcut/voice_recorder"
+        const val REQUEST_RECORD_AUDIO = 4103
     }
 }
