@@ -100,9 +100,11 @@ const List<String> kStarterTransitionIds = [
 ];
 
 /// Own geometric sticker shape ids (`assets/starter/stickers/*.svg`).
-/// The SVG artwork is bundled but not rendered by the photo/editor
-/// screens yet; ids are recorded in the photo session so the choice
-/// round-trips honestly. Word stickers below ARE rendered/exported.
+/// The artwork is rendered by the editor preview + Stickers sheet,
+/// composited into video export as an in-app rasterised PNG
+/// overlay, and drawn in the photo preview + PNG export (see
+/// lib/editor/svg_sticker.dart). Word stickers below are likewise
+/// rendered/exported (drawtext).
 const List<String> kStarterStickerIds = [
   'star',
   'burst',
@@ -189,8 +191,7 @@ const List<String> kStarterTextStyleIds = [
 
 String templateAssetPath(String id) => 'assets/starter/templates/$id.json';
 String filterAssetPath(String id) => 'assets/starter/filters/$id.json';
-String transitionAssetPath(String id) =>
-    'assets/starter/transitions/$id.json';
+String transitionAssetPath(String id) => 'assets/starter/transitions/$id.json';
 String textStyleAssetPath(String id) => 'assets/starter/text-styles/$id.json';
 String wordStickerAssetPath(String id) =>
     'assets/starter/stickers/word-$id.json';

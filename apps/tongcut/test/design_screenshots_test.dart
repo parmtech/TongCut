@@ -361,11 +361,7 @@ void main() {
       await tester.tap(find.byKey(const Key('templates-category-wedding')));
       await tester.pumpAndSettle();
       expect(find.text('Anand Karaj Film'), findsOneWidget);
-      await capture(
-        tester,
-        'tongcut-templates-wedding-$name-from-code',
-        ratio,
-      );
+      await capture(tester, 'tongcut-templates-wedding-$name-from-code', ratio);
     }, skip: skip != null);
 
     testWidgets('beauty $name', (tester) async {
@@ -389,6 +385,31 @@ void main() {
     testWidgets('tool sheet $label phone', (tester) async {
       await pumpEditorWithClip(tester, phone);
       await tapTool(tester, label);
+      if (label == 'Stickers') {
+        // Own SVG shape stickers render in the sheet (real artwork,
+        // loaded from the bundled pack); scroll them into view.
+        await waitFor(tester, find.byKey(const Key('shape-sticker-heart')));
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('shape-sticker-heart')),
+          120,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('svg-sticker-heart')), findsOneWidget);
+      }
+      if (label == 'Filters') {
+        // Own asset-pack filters (24) below the grade controls.
+        await waitFor(
+          tester,
+          find.byKey(const Key('pack-filter-punjabi-wedding-glow')),
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('pack-filter-punjabi-wedding-glow')),
+          120,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.pumpAndSettle();
+      }
       await capture(
         tester,
         'tongcut-tools-${label.toLowerCase()}-phone-from-code',

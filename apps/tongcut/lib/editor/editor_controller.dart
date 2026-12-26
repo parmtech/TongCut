@@ -22,6 +22,7 @@ import 'voice_recorder.dart';
 import 'export_planner.dart';
 import 'font_pack.dart';
 import 'media_gateway.dart';
+import 'svg_sticker.dart';
 import 'motion_edit.dart';
 import 'track_effects.dart';
 import '../preview/frame_source.dart';
@@ -1258,6 +1259,37 @@ class EditorController extends ChangeNotifier {
       status:
           'Sticker "$content" added at the playhead '
           '(own catalogue, bundled font; burned into export).',
+    );
+  }
+
+  /// Adds an own SVG shape sticker (bundled geometric artwork,
+  /// `assets/starter/stickers/<shapeId>.svg`) at the playhead. The
+  /// preview paints the parsed SVG; export rasterises it in-app to
+  /// a transparent PNG and composites it with FFmpeg `overlay` at
+  /// the same position/size (see svg_sticker.dart, export_planner).
+  core.Clip addShapeStickerClip({
+    required String shapeId,
+    double sizeFraction = 0.27,
+    double x = 0.35,
+    double y = 0.3,
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    return _addGeneratedClip(
+      type: core.TrackType.sticker,
+      trackName: 'Stickers',
+      idPrefix: 'sticker',
+      label: shapeId,
+      duration: duration,
+      properties: {
+        'stickerId': 'shape-$shapeId',
+        'stickerShapeId': shapeId,
+        'stickerSizeFraction': sizeFraction,
+        'textX': x,
+        'textY': y,
+      },
+      status:
+          'Shape sticker "$shapeId" added at the playhead '
+          '(own SVG artwork; shown in preview, composited into export).',
     );
   }
 
@@ -2698,6 +2730,30 @@ class EditorController extends ChangeNotifier {
           fontWarning = 'Bundled font pack install failed: $e';
         }
       }
+      // SVG shape stickers: rasterise the bundled own artwork
+      // in-app to transparent PNGs for the planner's FFmpeg
+      // `overlay` inputs. Fail closed: a shape that cannot load
+      // or parse refuses the export instead of silently dropping
+      // the sticker layer.
+      final stickerPngPaths = <String, String>{};
+      for (final track in project.timeline.tracks) {
+        if (track.type != core.TrackType.sticker || track.hidden) continue;
+        for (final clip in track.clips) {
+          final shapeId = clip.properties['stickerShapeId'];
+          if (shapeId is! String || shapeId.isEmpty) continue;
+          final bridge = nativeBridge;
+          final dir = bridge != null
+              ? '${await bridge.appFilesDir()}/stickers'
+              : '${Directory.systemTemp.path}/tongcut-stickers';
+          Directory(dir).createSync(recursive: true);
+          final path = '$dir/${clip.id}-$shapeId.png';
+          final png = await rasterizeSvgStickerPng(
+            await loadSvgSticker(shapeId),
+          );
+          await File(path).writeAsBytes(png, flush: true);
+          stickerPngPaths[clip.id] = path;
+        }
+      }
       plan = planExport(
         project: project,
         bin: _bin,
@@ -2708,9 +2764,14 @@ class EditorController extends ChangeNotifier {
             ? null
             : await gateway.pickVideoEncoder(preset.videoCodec),
         bundledFontPaths: bundledFontPaths,
+        stickerPngPaths: stickerPngPaths,
       );
     } on StateError catch (e) {
       _setStatus(e.message);
+      notifyListeners();
+      return false;
+    } on FormatException catch (e) {
+      _setStatus('Export refused: ${e.message}');
       notifyListeners();
       return false;
     } on ArgumentError catch (e) {

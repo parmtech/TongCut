@@ -8,6 +8,7 @@ import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
 
 import '../design/tokens.dart';
 import '../editor/native_media_bridge.dart';
+import '../editor/svg_sticker.dart';
 import '../home/draft_store.dart';
 import '../home/drafts_directory.dart';
 import '../home/template_catalog.dart';
@@ -19,8 +20,9 @@ import '../photo/photo_exporter.dart';
 /// What is real: loading an image file from a path (decoded for its
 /// true pixel size), crop-aspect math ([beauty.cropForAspect] via
 /// `withAspect`), quarter-turn rotation, horizontal flip, K4 own
-/// filter choices + strength, beauty strengths, text/sticker overlay
-/// records, collage layout math ([beauty.collageLayout]), saving /
+/// filter choices + strength, beauty strengths, text overlays and
+/// own SVG shape stickers (painted in preview, drawn in export),
+/// collage layout math ([beauty.collageLayout]), saving /
 /// reloading the session JSON via [DraftStore], and photo export
 /// (M2): the session renders to a PNG file (crop/rotate/flip/filter
 /// colour matrix/text overlays) in the app exports directory and,
@@ -30,9 +32,8 @@ import '../photo/photo_exporter.dart';
 ///
 /// Honest limits (labelled in the UI and in export warnings): the
 /// filter colour matrix does not model gamma/hue (preview and
-/// export share the same matrix), beauty strengths are recorded
-/// but not rendered (no landmark model chosen yet), and sticker
-/// artwork is not drawn (ids recorded). No AI features.
+/// export share the same matrix) and beauty strengths are recorded
+/// but not rendered (no landmark model chosen yet). No AI features.
 class PhotoScreen extends StatefulWidget {
   const PhotoScreen({
     super.key,
@@ -314,7 +315,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
           ),
         ],
       ),
-      'Sticker "$assetId" recorded (artwork rendering not wired yet).',
+      'Sticker "$assetId" added (shown in preview, drawn in export).',
     );
   }
 
@@ -578,6 +579,11 @@ class _PhotoScreenState extends State<PhotoScreen> {
                 for (final id in kStarterStickerIds)
                   ActionChip(
                     key: Key('photo-sticker-$id'),
+                    avatar: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: SvgStickerWidget(stickerId: id),
+                    ),
                     label: Text(id),
                     onPressed: () => _addSticker(id),
                   ),
@@ -707,6 +713,22 @@ class _PhotoScreenState extends State<PhotoScreen> {
                 children: [
                   Container(color: TcColors.carbon900),
                   image,
+                  // Own SVG shape stickers at their recorded
+                  // bounds — the same artwork/geometry photo
+                  // export draws.
+                  for (final s in session.stickers)
+                    Positioned(
+                      left: s.bounds.left * constraints.maxWidth,
+                      top: s.bounds.top * constraints.maxHeight,
+                      width: s.bounds.width * constraints.maxWidth,
+                      height: s.bounds.height * constraints.maxHeight,
+                      child: IgnorePointer(
+                        child: SvgStickerWidget(
+                          key: Key('photo-preview-sticker-${s.id}'),
+                          stickerId: s.assetId,
+                        ),
+                      ),
+                    ),
                   // Text at its recorded bounds — the same geometry
                   // photo export renders.
                   for (final t in session.texts)

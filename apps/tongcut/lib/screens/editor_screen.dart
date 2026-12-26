@@ -14,6 +14,7 @@ import '../editor/editor_controller.dart';
 import '../editor/export_dialog.dart';
 import '../editor/font_pack.dart';
 import '../editor/motion_sheet.dart';
+import '../editor/svg_sticker.dart';
 import '../editor/track_effects.dart';
 import '../editor/tool_sheets.dart';
 import '../l10n/app_locale.dart';
@@ -705,7 +706,9 @@ List<core.Clip> _overlayClipsAt(EditorController controller) => [
             track.type == core.TrackType.caption ||
             track.type == core.TrackType.sticker))
       if (track.clipAt(controller.playhead) case final clip?)
-        if ((clip.text ?? '').trim().isNotEmpty) clip,
+        if ((clip.text ?? '').trim().isNotEmpty ||
+            clip.properties['stickerShapeId'] is String)
+          clip,
 ];
 
 double _overlayNum(core.Clip clip, String key, double fallback) {
@@ -719,6 +722,26 @@ double _overlayNum(core.Clip clip, String key, double fallback) {
 /// (top/centre/bottom), box colour and stroke/shadow; clips without
 /// those properties keep the legacy top-left anchor.
 Widget _overlayPositioned(core.Clip overlay, BoxConstraints constraints) {
+  // Own SVG shape sticker: paint the bundled artwork at the same
+  // anchor/size export overlays its rasterised PNG.
+  final shapeId = overlay.properties['stickerShapeId'];
+  if (shapeId is String) {
+    final side =
+        _overlayNum(overlay, 'stickerSizeFraction', 0.27) *
+        constraints.maxHeight;
+    return Positioned(
+      left: _overlayNum(overlay, 'textX', 0.35) * constraints.maxWidth,
+      top: _overlayNum(overlay, 'textY', 0.3) * constraints.maxHeight,
+      width: side,
+      height: side,
+      child: IgnorePointer(
+        child: SvgStickerWidget(
+          key: Key('preview-shape-sticker-${overlay.id}'),
+          stickerId: shapeId,
+        ),
+      ),
+    );
+  }
   final align = overlay.properties['captionAlign'];
   final position = overlay.properties['captionPosition'];
   final marginX =

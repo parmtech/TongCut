@@ -69,6 +69,7 @@ unrecorded bundled files.
 - **Shape stickers**: all 36 SVG shapes are bundled and listed in
   the photo editor; the artwork is still not rendered there or in
   the editor (recorded in the session only, labelled as before).
+  Superseded by the SVG shape-sticker rendering slice below.
 
 ## Proven (executed, exact)
 
@@ -96,7 +97,36 @@ unrecorded bundled files.
 - Pack-filter grade mapping is a documented approximation of the
   pack's exact FFmpeg chain (hue via temperature/tint); measured
   preview/export parity for pack filters NOT RUN.
-- SVG shape-sticker rendering in editor/photo — not implemented;
-  shapes are bundled + recorded, not drawn.
+- SVG shape-sticker rendering on a real device — NOT RUN
+  (host/CI evidence only; see rendering slice below).
 - Music-loop browser/apply UI and bundling — not in this slice.
 - Save-own-template/share, user packs, store/signed builds — NOT RUN.
+
+## SVG shape-sticker rendering slice (after pack 1.1.0)
+
+Base: main `b3d7d25a` (pack 148 merged, PR #112). The 36 own SVG
+shapes now render everywhere they are offered, from one in-app
+parser/painter (`apps/tongcut/lib/editor/svg_sticker.dart`, no
+third-party SVG library/assets; external references and unknown
+elements fail closed): Stickers-sheet thumbnails, editor preview
+overlay at export geometry, photo preview at recorded bounds.
+Video export rasterises the shape in-app to a transparent PNG and
+composites it with FFmpeg `overlay` at the same
+position/size/timing (`stickerShapeId`/`stickerSizeFraction` clip
+properties; a missing rasterisation warns, never silently drops;
+a load/parse failure refuses the export). Photo PNG export draws
+the artwork at the recorded bounds and refuses an unknown sticker
+id instead of exporting without it. Word stickers unchanged
+(drawtext). AI untouched.
+
+Proven locally (exact): `flutter analyze` clean; new
+`test/svg_sticker_test.dart` 6/6 (all 36 shapes parse + rasterise
+with opaque-pixel and transparent-corner proof, heart centre
+colour #FFC53D, fail-closed parser, widget paint, planner overlay
+geometry + preview-layer parity + missing-PNG warning, real
+FFmpeg synthetic export frame pixel proof, photo export pixel
+proof + unknown-id refusal). Full app suite tally recorded in the
+PR from CI on the exact head. Design screenshots from actual code
+(templates wedding phone+desktop, stickers sheet with shapes,
+filters pack section) captured headlessly — not device
+screenshots. Real-device shape-sticker rendering/export NOT RUN.
