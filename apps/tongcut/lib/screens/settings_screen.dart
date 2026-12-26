@@ -68,10 +68,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: const Text('Clear cache?'),
         content: Text(
           'This deletes TongCut cache files only '
-          '(${formatBytes(_cacheBytes ?? 0)}): preview-audio renders, '
-          'sample clips, installed caption fonts and the proxy '
-          'cache. Drafts, imported media, exports and settings '
-          'are not touched.',
+          '(${formatBytes(_cacheBytes ?? 0)}): generated proxy '
+          'files, preview-audio renders, sample clips and '
+          'installed caption fonts. Drafts, imported media, '
+          'exports and settings are not touched. Proxies are '
+          'regenerated when needed.',
         ),
         actions: [
           TextButton(
@@ -246,11 +247,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Proxy editing'),
                       subtitle: const Text(
-                        'Preview at half resolution for smoother '
+                        'Preview at half resolution, and large or '
+                        '4K clips get a generated low-resolution '
+                        'proxy file in the cache for smoother '
                         'playback. Export always uses the original '
-                        'media at full quality. Generated proxy files '
-                        'for heavy sources are not created by the app '
-                        'yet.',
+                        'media at full quality.',
                         style: TcType.caption,
                       ),
                       value: settings.proxyEditing,
@@ -300,8 +301,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         leading: const Icon(Icons.cached_outlined),
                         title: const Text('Cache'),
                         subtitle: const Text(
-                          'Preview renders, sample clips, caption '
-                          'fonts, proxy cache. Safe to clear.',
+                          'Generated proxy files, preview renders, '
+                          'sample clips, caption fonts. Safe to '
+                          'clear; proxies regenerate when needed.',
                           style: TcType.caption,
                         ),
                         trailing: Text(formatBytes(_cacheBytes ?? 0)),

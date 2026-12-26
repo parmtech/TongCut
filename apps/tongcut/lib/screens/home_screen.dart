@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
@@ -112,7 +114,13 @@ class _HomeScreenState extends State<HomeScreen> {
   /// No editor_screen.dart change needed — the controller is injected
   /// through its existing constructor parameter.
   Future<void> _openProject(core.Project project) async {
-    final controller = EditorController(project: project, clock: widget.clock);
+    final controller = EditorController(
+      project: project,
+      clock: widget.clock,
+      // Generated proxies live in the app cache beside drafts, so
+      // Settings cache clear covers them.
+      proxyCacheDir: Directory('${_store.root.parent.path}/cache/proxies'),
+    );
     final settings = context.appSettings;
     controller.proxyEditingEnabled = settings.proxyEditing;
     // Autosave setting gates the debounced snapshots; the explicit

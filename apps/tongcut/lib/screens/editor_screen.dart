@@ -934,14 +934,39 @@ class _StatusBar extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              [controller.status, ...controller.warnings].join(' '),
-              key: const Key('editor-status'),
-              style: TcType.caption,
-              overflow: TextOverflow.ellipsis,
-              maxLines: 2,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  [controller.status, ...controller.warnings].join(' '),
+                  key: const Key('editor-status'),
+                  style: TcType.caption,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 2,
+                ),
+                if (controller.proxyStatusLine != null)
+                  Text(
+                    controller.proxyStatusLine!,
+                    key: const Key('proxy-status'),
+                    style: TcType.caption,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 2,
+                  ),
+                if (controller.proxyGenerating)
+                  LinearProgressIndicator(
+                    key: const Key('proxy-progress'),
+                    value: controller.proxyProgress,
+                  ),
+              ],
             ),
           ),
+          if (controller.proxyGenerating)
+            TextButton(
+              key: const Key('proxy-cancel'),
+              onPressed: controller.cancelProxyGeneration,
+              child: const Text('Cancel proxy'),
+            ),
           if (exporting)
             TextButton(
               key: const Key('export-cancel'),
