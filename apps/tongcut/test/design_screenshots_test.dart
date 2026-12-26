@@ -15,10 +15,13 @@ import 'package:tongcut/l10n/app_locale.dart';
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut/screens/editor_screen.dart';
 import 'package:tongcut/screens/home_screen.dart';
+import 'package:tongcut/screens/settings_screen.dart';
+import 'package:tongcut/settings/app_settings.dart';
 import 'package:tongcut/screens/templates_screen.dart';
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_motion/tongcut_motion.dart' as motion;
+import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_l10n/tongcut_l10n.dart';
 import 'package:tongcut_render/tongcut_render.dart';
 import 'package:tongcut_text/tongcut_text.dart' as text;
@@ -553,7 +556,7 @@ void main() {
     await capture(tester, 'tongcut-home-pa-phone-from-code', 3.0);
     await tester.tap(find.byKey(const Key('home-settings')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('language-settings-sheet')), findsOneWidget);
+    expect(find.byKey(const Key('settings-screen')), findsOneWidget);
     await capture(tester, 'tongcut-language-pa-phone-from-code', 3.0);
   }, skip: skip != null);
 
@@ -601,4 +604,47 @@ void main() {
     await tester.pumpAndSettle();
     await capture(tester, 'tongcut-effects-track-phone-from-code', 3.0);
   }, skip: skip != null);
+
+  // Settings slice: real Settings screen from actual code, phone
+  // + desktop, with a synthetic drafts/cache tree for storage.
+  for (final (name, size, ratio) in [
+    ('tongcut-settings-phone-from-code', phone, 3.0),
+    ('tongcut-settings-desktop-from-code', desktop, 1.5),
+  ]) {
+    testWidgets('settings $name', (tester) async {
+      final dir = Directory(
+        '${Directory.systemTemp.path}/tongcut-design-settings',
+      );
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      final drafts = Directory('${dir.path}/drafts')
+        ..createSync(recursive: true);
+      File('${drafts.path}/demo.tongcut')
+          .writeAsBytesSync(List.filled(4096, 1));
+      Directory('${dir.path}/cache').createSync();
+      File('${dir.path}/cache/proxy.bin')
+          .writeAsBytesSync(List.filled(2048, 1));
+      addTearDown(() {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      });
+      final localeController = AppLocaleController();
+      final settingsController = AppSettingsController(
+        initial: const AppSettings(exportTier: ResolutionTier.p1080),
+      );
+      addTearDown(localeController.dispose);
+      addTearDown(settingsController.dispose);
+      await pump(
+        tester,
+        size,
+        SettingsScreen(
+          localeController: localeController,
+          settingsController: settingsController,
+          draftsRoot: drafts,
+          systemTemp: Directory('${dir.path}/temp')..createSync(),
+        ),
+        localeController: localeController,
+      );
+      expect(find.byKey(const Key('settings-screen')), findsOneWidget);
+      await capture(tester, name, ratio);
+    }, skip: skip != null);
+  }
 }

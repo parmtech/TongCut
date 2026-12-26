@@ -17,6 +17,7 @@ import '../editor/motion_sheet.dart';
 import '../editor/track_effects.dart';
 import '../editor/tool_sheets.dart';
 import '../l10n/app_locale.dart';
+import '../settings/app_settings.dart';
 import '../preview/gpu_preview.dart';
 import '../timeline/timeline_widget.dart';
 
@@ -127,6 +128,14 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Settings proxy toggle reaches a directly-opened editor too
+    // (home also sets it when opening a draft).
+    _controller.proxyEditingEnabled = context.appSettings.proxyEditing;
+  }
+
+  @override
   void dispose() {
     _controller.removeListener(_onChanged);
     if (_ownsController) _controller.dispose();
@@ -208,10 +217,20 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _exportDialog() async {
     final home = Platform.environment['HOME'] ?? Directory.systemTemp.path;
+    final defaults = context.appSettings;
+    final defaultExt = exportFormatOptions
+        .firstWhere(
+          (f) => f.id == defaults.exportFormatId,
+          orElse: () => exportFormatOptions.first,
+        )
+        .container
+        .extension;
     final selection = await showDialog<ExportSelection>(
       context: context,
       builder: (context) => ExportDialog(
-        initialPath: '$home/tongcut-export.mp4',
+        initialPath: '$home/tongcut-export.$defaultExt',
+        initialFormatId: defaults.exportFormatId,
+        initialTier: defaults.exportTier,
         showPathField: !_controller.canPublishToGallery,
         initialFps: _controller.project.fps,
         duration: _controller.exportDuration,
