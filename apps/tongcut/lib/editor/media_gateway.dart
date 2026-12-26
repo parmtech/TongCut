@@ -5,12 +5,17 @@ import 'dart:typed_data';
 
 import 'package:tongcut_export/tongcut_export.dart';
 
-/// Platform media execution layer (I1 integration, J2 Android).
+/// Platform media execution layer (I1 integration, J2 Android,
+/// N2 desktop bundling).
 ///
 /// The pure-Dart packages own the models (probe parsing, validation,
 /// render graph, export presets/queue); this gateway is the only place
-/// that actually runs FFmpeg/ffprobe processes. On Linux/desktop it
-/// uses the system `ffmpeg`/`ffprobe` on PATH. On Android it runs the
+/// that actually runs FFmpeg/ffprobe processes. On desktop
+/// (Linux/Windows/macOS) it resolves the bundled pinned LGPL FFmpeg
+/// shipped inside the app bundle first (see [resolveDesktopFfmpeg]
+/// and docs/DESKTOP_FFMPEG.md); a system `ffmpeg`/`ffprobe` on PATH
+/// is only a development fallback when no bundle is present. On
+/// Android it runs the
 /// bundled LGPL FFmpeg executables shipped in jniLibs as
 /// `libffmpeg.so`/`libffprobe.so` (see android_media.dart and
 /// docs/ANDROID_FFMPEG.md) — never a system ffmpeg, which Android
@@ -94,41 +99,180 @@ class MediaGatewayException implements Exception {
   String toString() => detail == null ? message : '$message ($detail)';
 }
 
-/// [MediaGateway] backed by FFmpeg/ffprobe processes.
-///
-/// Desktop: system `ffmpeg`/`ffprobe` on PATH. Android: the bundled
-/// executables in the app's native library directory, with
-/// [environment] carrying `LD_LIBRARY_PATH` so the bundled LGPL
-/// shared libraries are the ones loaded.
-class ProcessMediaGateway implements MediaGateway {
-  ProcessMediaGateway({
-    String? ffmpeg,
-    String? ffprobe,
+/// Resolved FFmpeg/ffprobe pair: where the binaries come from and
+/// the extra child-process environment they need (bundled library
+/// path on Linux/macOS).
+class DesktopFfmpegResolution {
+  const DesktopFfmpegResolution({
+    required this.ffmpeg,
+    required this.ffprobe,
+    required this.sourceLabel,
     this.environment,
-    this.exportVideoEncoder,
-    String? sourceLabel,
-  }) : ffmpeg = ffmpeg ?? Platform.environment['TONGCUT_FFMPEG'] ?? 'ffmpeg',
-       ffprobe =
-           ffprobe ?? Platform.environment['TONGCUT_FFPROBE'] ?? 'ffprobe',
-       sourceLabel =
-           sourceLabel ??
-           (Platform.environment.containsKey('TONGCUT_FFMPEG')
-               ? 'pinned FFmpeg (TONGCUT_FFMPEG)'
-               : 'system FFmpeg');
+    this.bundledDir,
+  });
 
   final String ffmpeg;
   final String ffprobe;
 
+  /// Human-readable origin, for probe reports.
+  final String sourceLabel;
+
+  /// Extra environment for child processes, or null to inherit.
+  final Map<String, String>? environment;
+
+  /// The in-bundle `ffmpeg/` directory when the bundled build was
+  /// selected, else null.
+  final String? bundledDir;
+
+  bool get isBundled => bundledDir != null;
+}
+
+String _joinPath(List<String> parts) =>
+    parts.where((part) => part.isNotEmpty).join('/');
+
+String _dirname(String path) {
+  final trimmed = path.replaceAll('\\', '/');
+  final index = trimmed.lastIndexOf('/');
+  return index <= 0 ? trimmed : trimmed.substring(0, index);
+}
+
+/// Resolves the desktop FFmpeg/ffprobe pair (N2). Order, first hit
+/// wins:
+///
+/// 1. Explicit [ffmpeg]/[ffprobe] arguments (Android's bundled
+///    jniLibs delegate passes these; never overridden).
+/// 2. The bundled pinned LGPL build inside the app bundle, relative
+///    to the running executable: `<exeDir>/ffmpeg/` (Linux bundle,
+///    Windows install dir), `<exeDir>/../Resources/ffmpeg/` and
+///    `<exeDir>/../Helpers/ffmpeg/` (macOS .app). If either bundled
+///    binary exists the pair is taken from the bundle as-is, so a
+///    corrupt/partial bundle fails honestly instead of silently
+///    falling back to a different FFmpeg.
+/// 3. `TONGCUT_FFMPEG`/`TONGCUT_FFPROBE` environment overrides
+///    (development/CI, e.g. `flutter run` with no staged bundle).
+/// 4. `ffmpeg`/`ffprobe` on PATH (development fallback only; a
+///    shipped desktop build stages the bundle, see
+///    docs/DESKTOP_FFMPEG.md).
+///
+/// The parameters exist so unit tests can exercise every branch
+/// without touching the real filesystem or platform.
+DesktopFfmpegResolution resolveDesktopFfmpeg({
+  String? ffmpeg,
+  String? ffprobe,
+  Map<String, String>? environment,
+  Map<String, String>? platformEnvironment,
+  String? executablePath,
+  bool Function(String path)? fileExists,
+  bool? isWindows,
+  bool? isMacOS,
+}) {
+  final env = platformEnvironment ?? Platform.environment;
+  final windows = isWindows ?? Platform.isWindows;
+  final macos = isMacOS ?? Platform.isMacOS;
+  final exists = fileExists ?? ((path) => File(path).existsSync());
+  final exeName = windows ? 'ffmpeg.exe' : 'ffmpeg';
+  final probeName = windows ? 'ffprobe.exe' : 'ffprobe';
+
+  if (ffmpeg != null || ffprobe != null) {
+    return DesktopFfmpegResolution(
+      ffmpeg: ffmpeg ?? env['TONGCUT_FFMPEG'] ?? exeName,
+      ffprobe: ffprobe ?? env['TONGCUT_FFPROBE'] ?? probeName,
+      sourceLabel: 'explicit FFmpeg',
+      environment: environment,
+    );
+  }
+
+  final exeDir = _dirname(executablePath ?? Platform.resolvedExecutable);
+  final candidates = <String>[
+    _joinPath([exeDir, 'ffmpeg']),
+    if (macos) _joinPath([exeDir, '..', 'Resources', 'ffmpeg']),
+    if (macos) _joinPath([exeDir, '..', 'Helpers', 'ffmpeg']),
+  ];
+  for (final dir in candidates) {
+    final bundledFfmpeg = _joinPath([dir, exeName]);
+    final bundledFfprobe = _joinPath([dir, probeName]);
+    if (exists(bundledFfmpeg) || exists(bundledFfprobe)) {
+      // Bundled shared libraries live in ffmpeg/lib (Linux/macOS;
+      // Windows DLLs sit beside the executables). The staging
+      // script also sets rpath/@loader_path, so this environment
+      // entry is belt-and-braces, merged under any explicit env.
+      final childEnv = <String, String>{};
+      if (!windows) {
+        final libDir = _joinPath([dir, 'lib']);
+        final key = macos ? 'DYLD_LIBRARY_PATH' : 'LD_LIBRARY_PATH';
+        final existing = env[key];
+        childEnv[key] = (existing == null || existing.isEmpty)
+            ? libDir
+            : '$libDir:$existing';
+      }
+      if (environment != null) childEnv.addAll(environment);
+      return DesktopFfmpegResolution(
+        ffmpeg: bundledFfmpeg,
+        ffprobe: bundledFfprobe,
+        sourceLabel: 'bundled LGPL FFmpeg (desktop app bundle)',
+        environment: childEnv.isEmpty ? null : childEnv,
+        bundledDir: dir,
+      );
+    }
+  }
+
+  if (env.containsKey('TONGCUT_FFMPEG') ||
+      env.containsKey('TONGCUT_FFPROBE')) {
+    return DesktopFfmpegResolution(
+      ffmpeg: env['TONGCUT_FFMPEG'] ?? exeName,
+      ffprobe: env['TONGCUT_FFPROBE'] ?? probeName,
+      sourceLabel: 'pinned FFmpeg (TONGCUT_FFMPEG)',
+      environment: environment,
+    );
+  }
+  return DesktopFfmpegResolution(
+    ffmpeg: exeName,
+    ffprobe: probeName,
+    sourceLabel: 'system FFmpeg',
+    environment: environment,
+  );
+}
+
+/// [MediaGateway] backed by FFmpeg/ffprobe processes.
+///
+/// Desktop: the bundled pinned LGPL FFmpeg inside the app bundle
+/// first (see [resolveDesktopFfmpeg]). Android: the bundled
+/// executables in the app's native library directory, passed
+/// explicitly with [environment] carrying `LD_LIBRARY_PATH` so the
+/// bundled LGPL shared libraries are the ones loaded.
+class ProcessMediaGateway implements MediaGateway {
+  ProcessMediaGateway({
+    String? ffmpeg,
+    String? ffprobe,
+    Map<String, String>? environment,
+    this.exportVideoEncoder,
+    String? sourceLabel,
+  }) : _resolution = resolveDesktopFfmpeg(
+         ffmpeg: ffmpeg,
+         ffprobe: ffprobe,
+         environment: environment,
+       ),
+       _sourceLabelOverride = sourceLabel;
+
+  final DesktopFfmpegResolution _resolution;
+  final String? _sourceLabelOverride;
+
+  String get ffmpeg => _resolution.ffmpeg;
+  String get ffprobe => _resolution.ffprobe;
+
   /// Extra environment for child processes (merged over the parent
   /// environment by dart:io when [Process.run]/[Process.start] get it
   /// together with includeParentEnvironment).
-  final Map<String, String>? environment;
+  Map<String, String>? get environment => _resolution.environment;
 
   @override
   final String? exportVideoEncoder;
 
   /// Human-readable origin of the FFmpeg being run, for probe reports.
-  final String sourceLabel;
+  String get sourceLabel => _sourceLabelOverride ?? _resolution.sourceLabel;
+
+  /// True when the in-bundle desktop FFmpeg was selected.
+  bool get usesBundledFfmpeg => _resolution.isBundled;
 
   Future<ProcessResult> _run(String exe, List<String> args) async {
     try {
@@ -288,7 +432,7 @@ class ProcessMediaGateway implements MediaGateway {
           '-f',
           'null',
           '-',
-        ], stdoutEncoding: null);
+        ], stdoutEncoding: null, environment: environment);
         if (trial.exitCode == 0) {
           return _pickedEncoder = name;
         }

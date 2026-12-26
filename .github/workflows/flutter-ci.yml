@@ -41,15 +41,51 @@ jobs:
         run: |
           flutter test 2>&1 | tee /tmp/flutter-test.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E '\[E\]|Expected:|Actual:' /tmp/flutter-test.log | tail -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+  # Desktop builds bundle the pinned LGPL FFmpeg (N2): build it
+  # from the pinned source, stage it into the app bundle layout,
+  # build the app with TONGCUT_REQUIRE_BUNDLED_FFMPEG=true (fails
+  # closed if staging was skipped), then encode+ffprobe-prove the
+  # exact binaries inside the built bundle with a clean
+  # environment. Hardware-encoder probe results are recorded, not
+  # required: GPU-less runners cannot prove VAAPI/MF/NVENC/QSV/AMF.
   build-linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev nasm patchelf libopus-dev \
+            libmp3lame-dev libvpx-dev libopenh264-dev libsvtav1enc-dev \
+            libkvazaar-dev libdav1d-dev libass-dev libfreetype-dev \
+            libfribidi-dev libharfbuzz-dev libwebp-dev libva-dev libdrm-dev
+          dpkg -l | grep -E 'lib(opus|mp3lame|vpx|openh264|svtav1|kvazaar|ass|webp|va)' || true
+      - name: Build + stage bundled LGPL FFmpeg (Linux)
+        run: |
+          native/ffmpeg/scripts/fetch-verify.sh
+          native/ffmpeg/scripts/build-linux.sh --with-programs \
+            --prefix "$PWD/third_party/prefix/linux" \
+            --build-dir "$PWD/third_party/build/linux" 2>&1 | tee /tmp/ffmpeg-build.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/ffmpeg-build.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/linux
+          native/ffmpeg/scripts/stage-desktop.sh linux 2>&1 | tee /tmp/stage.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(tail -15 /tmp/stage.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
+        env:
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
         run: flutter build linux --release
+      - name: Prove bundled FFmpeg inside the Linux bundle
+        run: |
+          BUNDLE=apps/tongcut/build/linux/x64/release/bundle
+          test -x "$BUNDLE/tongcut"
+          native/ffmpeg/scripts/verify-desktop-bundle.sh \
+            "$BUNDLE/ffmpeg" libopenh264 h264 2>&1 | tee /tmp/verify.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(tail -15 /tmp/verify.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          echo "Hardware probe (recorded only; VAAPI/NVENC/QSV NOT PROVEN on a GPU-less runner):"
+          FFMPEG="$PWD/$BUNDLE/ffmpeg/ffmpeg" \
+            native/ffmpeg/scripts/probe-encoders.sh linux || true
   # UI-only Android build: bundled FFmpeg is not staged here (the
   # android-ffmpeg workflow builds/stages it and proves packaging +
   # emulator execution). Gradle warns about the missing jniLibs in
@@ -70,17 +106,96 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make curl gnupg tar xz
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-yasm
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-lame
+            mingw-w64-ucrt-x86_64-libvpx
+            mingw-w64-ucrt-x86_64-openh264
+            mingw-w64-ucrt-x86_64-svt-av1
+            mingw-w64-ucrt-x86_64-dav1d
+            mingw-w64-ucrt-x86_64-libass
+            mingw-w64-ucrt-x86_64-libwebp
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-amf-headers
+      - name: Build + stage bundled LGPL FFmpeg (Windows UCRT64)
+        shell: msys2 {0}
+        env:
+          TC_WIN_NVENC: '1'
+          TC_WIN_QSV: '1'
+          TC_WIN_AMF: '1'
+        run: |
+          set -e
+          pacman -Q | grep -E 'ucrt-x86_64-(gcc|opus|lame|libvpx|openh264|svt-av1|dav1d|libass|libwebp|zlib|amf-headers|nasm)' || true
+          native/ffmpeg/scripts/check-deps-pin.sh
+          native/ffmpeg/scripts/fetch-verify.sh
+          native/ffmpeg/scripts/build-deps-pinned.sh "$PWD/third_party/deps/windows"
+          export PKG_CONFIG_PATH="$PWD/third_party/deps/windows/lib/pkgconfig:/ucrt64/lib/pkgconfig"
+          native/ffmpeg/scripts/build-windows.sh --with-programs \
+            --deps-prefix "$PWD/third_party/deps/windows" \
+            --prefix "$PWD/third_party/prefix/windows-x64" \
+            --build-dir "$PWD/third_party/build/windows-x64"
+          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/windows-x64
+          export TC_DEPS_PREFIX="$PWD/third_party/deps/windows"
+          native/ffmpeg/scripts/stage-desktop.sh windows
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
+        env:
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
         run: flutter build windows --release
+      - name: Prove bundled FFmpeg inside the Windows build
+        shell: msys2 {0}
+        run: |
+          set -e
+          BUNDLE=apps/tongcut/build/windows/x64/runner/Release
+          test -f "$BUNDLE/tongcut.exe"
+          native/ffmpeg/scripts/verify-desktop-bundle.sh \
+            "$BUNDLE/ffmpeg" libopenh264 h264
+          echo "Hardware probe (recorded only; MF/NVENC/QSV/AMF NOT PROVEN on a GPU-less runner):"
+          FFMPEG="$PWD/$BUNDLE/ffmpeg/ffmpeg.exe" \
+            native/ffmpeg/scripts/probe-encoders.sh windows || true
   build-macos-ios:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      # macOS bundled FFmpeg is the native + VideoToolbox LGPL build
+      # (build-macos.sh default deps; no libopenh264/kvazaar/vpx/
+      # svtav1/opus/mp3/ass until pinned macOS deps land -- the
+      # capability probe reports that honestly). Staged into
+      # Contents/Resources/ffmpeg by the Runner "Bundle FFmpeg"
+      # build phase; TONGCUT_REQUIRE_BUNDLED_FFMPEG=true fails the
+      # build closed if staging was skipped.
+      - name: Build + stage bundled LGPL FFmpeg (macOS)
+        run: |
+          brew install nasm pkg-config gnupg coreutils xz || true
+          native/ffmpeg/scripts/fetch-verify.sh
+          TC_MACOS_ARCHS="$(uname -m)" \
+            native/ffmpeg/scripts/build-macos.sh --with-programs
+          native/ffmpeg/scripts/check-no-gpl.sh \
+            "third_party/build/macos/$(uname -m)"
+          native/ffmpeg/scripts/stage-desktop.sh macos
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
+        env:
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
         run: flutter build macos --release
+      - name: Prove bundled FFmpeg inside the macOS app
+        run: |
+          APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
+          test -d "$APP"
+          native/ffmpeg/scripts/verify-desktop-bundle.sh \
+            "$APP/Contents/Resources/ffmpeg" h264_videotoolbox h264
       - working-directory: apps/tongcut
         run: flutter build ios --release --no-codesign
