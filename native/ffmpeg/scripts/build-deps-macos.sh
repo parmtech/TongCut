@@ -182,6 +182,13 @@ for dep in $DEPS; do
         --disable-require-system-font-provider
       ;;
     lame)
+      # ld64 rejects lame's exported-symbols entry for
+      # lame_init_old (symbol not defined in this configuration;
+      # same issue Android's lld hit in K2); drop that one export
+      # line from the extracted source before building.
+      for sym in "$SRC"/include/*.sym; do
+        [[ -f "$sym" ]] && perl -i -ne 'print unless /^lame_init_old$/' "$sym"
+      done
       autotools_build lame --disable-frontend --disable-nasm
       ;;
     opus)
