@@ -1,0 +1,14 @@
+{
+  "id": "shop-bright",
+  "kind": "filter",
+  "name": "Shop Bright",
+  "params": {
+    "redShift": 0.04,
+    "greenShift": 0.03,
+    "blueShift": -0.02,
+    "hueDegrees": 0,
+    "saturation": 1.2,
+    "gamma": 1.08
+  },
+  "category": "business"
+}

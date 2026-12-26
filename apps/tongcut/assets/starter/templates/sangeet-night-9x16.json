@@ -1,0 +1,46 @@
+{
+  "id": "sangeet-night-9x16",
+  "kind": "template",
+  "name": "Sangeet Night",
+  "canvas": "9:16",
+  "filterId": "sangeet-pop",
+  "textSlots": [
+    "title",
+    "performer"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 1.8,
+      "transitionIn": "zoom-in",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 1.8,
+      "transitionIn": "slide-left",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 1.8,
+      "transitionIn": "pixel-pop",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 2.2,
+      "transitionIn": "squeeze-wide",
+      "media": "user-slot"
+    },
+    {
+      "index": 4,
+      "durationSeconds": 2.4,
+      "transitionIn": "dip-white",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 10.0,
+  "category": "wedding",
+  "textStyleId": "sangeet-pop-text"
+}

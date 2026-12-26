@@ -1,0 +1,9 @@
+{
+  "id": "blur-dissolve",
+  "kind": "transition",
+  "name": "Blur Dissolve",
+  "xfade": "hblur",
+  "defaultDurationSeconds": 0.65,
+  "easing": "easeInOut",
+  "category": "classic"
+}

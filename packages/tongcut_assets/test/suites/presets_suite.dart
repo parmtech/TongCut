@@ -92,6 +92,79 @@ void registerPresetsSuite(Harness h) {
     h.expectThrows<ArgumentError>(() => template.instantiate(['a', ' ']));
   });
 
+  h.test('word sticker + text style parsing and validation', () {
+    final sticker = WordSticker.fromJson(const {
+      'id': 'mubarak',
+      'name': 'Mubarak',
+      'category': 'punjabi',
+      'format': 'word',
+      'content': 'ਮੁਬਾਰਕ',
+      'fontId': 'noto-sans-gurmukhi',
+      'glyphVerifiedIn': 'NotoSansGurmukhi-Regular.ttf',
+    });
+    h.expectEq(sticker.category, 'punjabi');
+    h.expectThrows<FormatException>(
+      () => WordSticker.fromJson(const {'format': 'svg'}),
+    );
+    h.expectThrows<ArgumentError>(
+      () => WordSticker(id: 'x', name: 'X', content: ' ', fontId: 'f'),
+    );
+    final style = TextStylePreset.fromJson(const {
+      'id': 'punjabi-title',
+      'name': 'Punjabi Title',
+      'category': 'punjabi',
+      'fontId': 'noto-sans-gurmukhi',
+      'bold': true,
+      'box': true,
+      'sizeFraction': 0.075,
+      'x': 0.05,
+      'y': 0.08,
+      'color': '#E8E277',
+      'sampleText': 'ਪੰਜਾਬੀ',
+    });
+    h.expectEq(style.colorArgb, 0xFFE8E277);
+    h.expectTrue(style.bold && style.box);
+    h.expectThrows<FormatException>(
+      () => TextStylePreset.fromJson(const {
+        'id': 'x',
+        'name': 'X',
+        'fontId': 'noto-sans',
+        'color': 'lemon',
+      }),
+    );
+    h.expectThrows<ArgumentError>(
+      () => TextStylePreset(
+        id: 'x',
+        name: 'X',
+        fontId: 'noto-sans',
+        sizeFraction: 1,
+        colorArgb: 0xFFFFFFFF,
+      ),
+    );
+  });
+
+  h.test('expansion xfade primitives are allowlisted', () {
+    for (final xfade in [
+      'fadeblack',
+      'fadewhite',
+      'wipeup',
+      'slideleft',
+      'zoomin',
+      'hblur',
+      'circlecrop',
+      'squeezeh',
+    ]) {
+      final t = TransitionPreset(
+        id: 'x-$xfade',
+        name: xfade,
+        category: 'wedding',
+        xfade: xfade,
+      );
+      h.expectEq(t.category, 'wedding');
+      h.expectTrue(t.ffmpegFilter(offsetSeconds: 0).contains(xfade));
+    }
+  });
+
   h.test('template validation', () {
     h.expectThrows<ArgumentError>(
       () => TemplateDef(

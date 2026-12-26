@@ -1,0 +1,10 @@
+{
+  "id": "book-now",
+  "kind": "sticker",
+  "name": "Book Now",
+  "category": "business",
+  "format": "word",
+  "content": "BOOK NOW",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

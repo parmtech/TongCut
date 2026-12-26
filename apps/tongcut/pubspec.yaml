@@ -100,10 +100,16 @@ flutter:
   assets:
     - assets/fonts/
     - assets/fonts/licenses/
-    # L2: K4 own starter-pack template/filter JSON, byte-identical
-    # copies of repo-root assets/starter/ (drift-checked by test).
+    # L2 + asset-pack expansion: own pack template/filter/
+    # transition/text-style/sticker JSON+SVG and the licence
+    # manifest, byte-identical copies of repo-root assets/starter/
+    # (drift-checked by test/asset_pack_test.dart).
     - assets/starter/templates/
     - assets/starter/filters/
+    - assets/starter/transitions/
+    - assets/starter/text-styles/
+    - assets/starter/stickers/
+    - assets/starter/manifest.json
     # N4a: K4 own starter LUTs, byte-identical copies of repo-root
     # assets/starter/luts/ (drift-checked by test). Installed to a
     # real file before use so FFmpeg lut3d gets a path.

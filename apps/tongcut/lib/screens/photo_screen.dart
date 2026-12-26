@@ -575,7 +575,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
                   icon: const Icon(Icons.text_fields),
                   label: Text('Add text (${session.texts.length})'),
                 ),
-                for (final id in kStarterStickerIds.take(8))
+                for (final id in kStarterStickerIds)
                   ActionChip(
                     key: Key('photo-sticker-$id'),
                     label: Text(id),

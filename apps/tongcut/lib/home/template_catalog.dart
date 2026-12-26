@@ -4,17 +4,35 @@ import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 
-/// K4 own starter-pack templates/filters, bundled with the app.
+/// TongCut own asset pack (K4 starter + 1.1.0 expansion), bundled.
 ///
-/// The canonical pack lives at repo-root `assets/starter/` (K4,
-/// generated in-house, licence manifest there). The app bundles
-/// byte-identical copies of the template + filter JSON under
+/// The canonical pack lives at repo-root `assets/starter/`
+/// (generated in-house, licence manifest there). The app bundles
+/// byte-identical copies of the template/filter/transition/
+/// text-style/sticker JSON+SVG and the manifest under
 /// `apps/tongcut/assets/starter/` so they ship inside the app;
-/// `test/home_templates_photo_test.dart` asserts the copies match
-/// the canonical pack byte for byte, so the two cannot drift
-/// silently. Parsing/validation is the K4 model
-/// ([assets.TemplateDef] / [assets.FilterPreset]) — no re-definition.
+/// `test/asset_pack_test.dart` asserts the copies match the
+/// canonical pack byte for byte and that every manifest asset is
+/// accounted for, so the two cannot drift silently. Parsing/
+/// validation is the pack model ([assets.TemplateDef] /
+/// [assets.FilterPreset] / [assets.TransitionPreset] /
+/// [assets.WordSticker] / [assets.TextStylePreset]) — no
+/// re-definition. Music loops and LUTs stay canonical-pack /
+/// LUT-directory assets (LUT copies are drift-checked separately).
+/// Template ids in display order (wedding/Punjabi/business/reel first).
 const List<String> kStarterTemplateIds = [
+  'punjabi-wedding-reel-9x16',
+  'anand-karaj-16x9',
+  'haldi-mehndi-9x16',
+  'sangeet-night-9x16',
+  'punjabi-birthday-9x16',
+  'bhangra-reel-9x16',
+  'punjabi-vlog-16x9',
+  'business-promo-9x16',
+  'shop-offer-1x1',
+  'restaurant-reel-9x16',
+  'property-tour-16x9',
+  'fitness-reel-9x16',
   'reel-quick-9x16',
   'story-day-9x16',
   'before-after-9x16',
@@ -25,7 +43,20 @@ const List<String> kStarterTemplateIds = [
   'mono-memory-4x5',
 ];
 
+/// Filter preset ids in display order.
 const List<String> kStarterFilterIds = [
+  'punjabi-wedding-glow',
+  'haldi-yellow',
+  'mehndi-green',
+  'sangeet-pop',
+  'bridal-soft',
+  'punjabi-festive',
+  'business-clean',
+  'shop-bright',
+  'food-warm',
+  'property-bright',
+  'fitness-punch',
+  'night-reel',
   'matte-lemon',
   'clean-day',
   'warm-evening',
@@ -40,9 +71,38 @@ const List<String> kStarterFilterIds = [
   'rose-glow',
 ];
 
-/// Own sticker ids from the K4 pack (`assets/starter/stickers/*.svg`).
-/// The SVG artwork is not rendered by the photo screen yet; ids are
-/// recorded in the photo session so the choice round-trips honestly.
+/// Transition preset ids in display order.
+const List<String> kStarterTransitionIds = [
+  'fade-soft',
+  'dissolve-slow',
+  'dip-black',
+  'dip-white',
+  'blur-dissolve',
+  'wipe-left',
+  'wipe-right',
+  'wipe-up',
+  'wipe-down',
+  'diag-sweep',
+  'diag-sweep-tr',
+  'slide-up',
+  'slide-down',
+  'slide-left',
+  'slide-right',
+  'smooth-left',
+  'smooth-right',
+  'circle-open',
+  'circle-close',
+  'circle-crop',
+  'squeeze-wide',
+  'zoom-in',
+  'pixel-pop',
+  'radial-spin',
+];
+
+/// Own geometric sticker shape ids (`assets/starter/stickers/*.svg`).
+/// The SVG artwork is bundled but not rendered by the photo/editor
+/// screens yet; ids are recorded in the photo session so the choice
+/// round-trips honestly. Word stickers below ARE rendered/exported.
 const List<String> kStarterStickerIds = [
   'star',
   'burst',
@@ -68,10 +128,76 @@ const List<String> kStarterStickerIds = [
   'play',
   'pause',
   'lemon',
+  'crown',
+  'flower',
+  'gem',
+  'shield',
+  'ribbon',
+  'price-tag',
+  'pin',
+  'music-note',
+  'camera',
+  'gift',
+  'balloon',
+  'rainbow',
+];
+
+/// Own word-sticker ids (`stickers/word-<id>.json`), glyph-verified
+/// in the bundled OFL fonts; drawn in preview, burned in export.
+const List<String> kStarterWordStickerIds = [
+  'sat-sri-akal',
+  'mubarak',
+  'viah',
+  'shubh-pa',
+  'dhannvaad',
+  'sohna',
+  'khushi',
+  'bhangra',
+  'shubh-hi',
+  'vivah-hi',
+  'badhai',
+  'dhanyavaad',
+  'wedding',
+  'happy-birthday',
+  'thank-you',
+  'subscribe',
+  'follow',
+  'share',
+  'new-video',
+  'offer',
+  'book-now',
+  'welcome',
+  'congrats',
+  'best',
+];
+
+/// Own text-style preset ids (`text-styles/<id>.json`).
+const List<String> kStarterTextStyleIds = [
+  'punjabi-title',
+  'wedding-names',
+  'haldi-pop',
+  'sangeet-pop-text',
+  'reel-hook',
+  'business-clean-text',
+  'shop-offer-text',
+  'lower-third-name',
+  'birthday-pop',
+  'vlog-title',
+  'subtitle-clean',
+  'hindi-title',
 ];
 
 String templateAssetPath(String id) => 'assets/starter/templates/$id.json';
 String filterAssetPath(String id) => 'assets/starter/filters/$id.json';
+String transitionAssetPath(String id) =>
+    'assets/starter/transitions/$id.json';
+String textStyleAssetPath(String id) => 'assets/starter/text-styles/$id.json';
+String wordStickerAssetPath(String id) =>
+    'assets/starter/stickers/word-$id.json';
+String stickerShapeAssetPath(String id) => 'assets/starter/stickers/$id.svg';
+
+/// Bundled licence manifest (byte-identical to the canonical pack).
+const String starterManifestAssetPath = 'assets/starter/manifest.json';
 
 Map<String, Object?> _decodeObject(String text, String what) {
   final decoded = jsonDecode(text);
@@ -111,6 +237,74 @@ Future<List<assets.FilterPreset>> loadStarterFilters({
     for (final id in kStarterFilterIds)
       parseFilterJson(await assetBundle.loadString(filterAssetPath(id))),
   ];
+}
+
+/// Parses one starter transition document (pack model validation).
+assets.TransitionPreset parseTransitionJson(String text) =>
+    assets.TransitionPreset.fromJson(_decodeObject(text, 'Transition'));
+
+/// Parses one word-sticker document (pack model validation).
+assets.WordSticker parseWordStickerJson(String text) =>
+    assets.WordSticker.fromJson(_decodeObject(text, 'Word sticker'));
+
+/// Parses one text-style document (pack model validation).
+assets.TextStylePreset parseTextStyleJson(String text) =>
+    assets.TextStylePreset.fromJson(_decodeObject(text, 'Text style'));
+
+/// Loads all bundled starter transitions, in catalogue order.
+Future<List<assets.TransitionPreset>> loadStarterTransitions({
+  AssetBundle? bundle,
+}) async {
+  final assetBundle = bundle ?? rootBundle;
+  return [
+    for (final id in kStarterTransitionIds)
+      parseTransitionJson(
+        await assetBundle.loadString(transitionAssetPath(id)),
+      ),
+  ];
+}
+
+/// Loads all bundled word stickers, in catalogue order.
+Future<List<assets.WordSticker>> loadStarterWordStickers({
+  AssetBundle? bundle,
+}) async {
+  final assetBundle = bundle ?? rootBundle;
+  return [
+    for (final id in kStarterWordStickerIds)
+      parseWordStickerJson(
+        await assetBundle.loadString(wordStickerAssetPath(id)),
+      ),
+  ];
+}
+
+/// Loads all bundled text-style presets, in catalogue order.
+Future<List<assets.TextStylePreset>> loadStarterTextStyles({
+  AssetBundle? bundle,
+}) async {
+  final assetBundle = bundle ?? rootBundle;
+  return [
+    for (final id in kStarterTextStyleIds)
+      parseTextStyleJson(await assetBundle.loadString(textStyleAssetPath(id))),
+  ];
+}
+
+/// Loads + validates the bundled licence manifest. Throws with the
+/// full problem list when the pack is not shippable — callers show
+/// that error instead of a fake count.
+Future<assets.AssetPackManifest> loadStarterManifest({
+  AssetBundle? bundle,
+}) async {
+  final assetBundle = bundle ?? rootBundle;
+  final manifest = assets.AssetPackManifest.parse(
+    await assetBundle.loadString(starterManifestAssetPath),
+  );
+  final problems = manifest.validate();
+  if (problems.isNotEmpty) {
+    throw FormatException(
+      'Bundled asset pack manifest is invalid: ${problems.join('; ')}',
+    );
+  }
+  return manifest;
 }
 
 /// Canvas for a template ratio string (`9:16`, `16:9`, `1:1`, `4:5`,
@@ -194,6 +388,8 @@ core.Project projectFromTemplate(
           properties: {
             'templateId': template.id,
             'templateTextSlot': template.textSlots[i],
+            if (template.textStyleId.isNotEmpty)
+              'textStyleId': template.textStyleId,
           },
         ),
       );

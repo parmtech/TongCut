@@ -1,0 +1,10 @@
+{
+  "id": "wedding",
+  "kind": "sticker",
+  "name": "Wedding",
+  "category": "wedding",
+  "format": "word",
+  "content": "WEDDING",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "sangeet-pop",
+  "kind": "filter",
+  "name": "Sangeet Pop",
+  "params": {
+    "redShift": 0.06,
+    "greenShift": -0.02,
+    "blueShift": 0.08,
+    "hueDegrees": 4,
+    "saturation": 1.34,
+    "gamma": 0.99
+  },
+  "category": "wedding"
+}

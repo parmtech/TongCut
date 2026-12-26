@@ -1,0 +1,14 @@
+{
+  "id": "haldi-yellow",
+  "kind": "filter",
+  "name": "Haldi Yellow",
+  "params": {
+    "redShift": 0.16,
+    "greenShift": 0.1,
+    "blueShift": -0.22,
+    "hueDegrees": -6,
+    "saturation": 1.22,
+    "gamma": 1.03
+  },
+  "category": "wedding"
+}

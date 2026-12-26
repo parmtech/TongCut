@@ -1,0 +1,14 @@
+{
+  "id": "punjabi-title",
+  "kind": "textStyle",
+  "name": "Punjabi Title",
+  "category": "punjabi",
+  "fontId": "noto-sans-gurmukhi",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.075,
+  "x": 0.05,
+  "y": 0.08,
+  "color": "#E8E277",
+  "sampleText": "ਪੰਜਾਬੀ ਸਿਰਲੇਖ"
+}

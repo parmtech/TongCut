@@ -1,0 +1,14 @@
+{
+  "id": "business-clean",
+  "kind": "filter",
+  "name": "Business Clean",
+  "params": {
+    "redShift": 0.0,
+    "greenShift": 0.01,
+    "blueShift": 0.03,
+    "hueDegrees": 0,
+    "saturation": 1.02,
+    "gamma": 1.04
+  },
+  "category": "business"
+}

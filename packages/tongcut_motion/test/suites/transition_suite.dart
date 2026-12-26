@@ -302,4 +302,29 @@ void runTransitionSuite(Harness h) {
     h.expectEq(formatFfmpegSeconds(1 / 3), '0.333333');
     h.expectThrows<ArgumentError>(() => formatFfmpegSeconds(-1));
   });
+
+  h.test('xfadeOverride: allowlisted pack primitive, JSON round-trip', () {
+    final instance = TransitionInstance(
+      kind: TransitionKind.dissolve,
+      durationSeconds: 0.6,
+      presetId: 'pack-circle-open',
+      xfadeOverride: 'circleopen',
+    );
+    h.expectEq(instance.xfadeName, 'circleopen');
+    h.expectTrue(instance.hasDirectXfade);
+    final restored = TransitionInstance.fromJson(instance.toJson());
+    h.expectEq(restored, instance);
+    h.expectEq(restored.hashCode, instance.hashCode);
+    h.expectEq(
+      instance.copyWith(durationSeconds: 0.4).xfadeOverride,
+      'circleopen',
+    );
+    h.expectThrows<ArgumentError>(
+      () => TransitionInstance(
+        kind: TransitionKind.dissolve,
+        durationSeconds: 0.5,
+        xfadeOverride: 'not-a-primitive;rm',
+      ),
+    );
+  });
 }

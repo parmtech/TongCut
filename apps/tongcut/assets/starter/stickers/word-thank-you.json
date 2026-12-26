@@ -1,0 +1,10 @@
+{
+  "id": "thank-you",
+  "kind": "sticker",
+  "name": "Thank You",
+  "category": "general",
+  "format": "word",
+  "content": "THANK YOU",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

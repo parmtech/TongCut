@@ -1,0 +1,40 @@
+{
+  "id": "restaurant-reel-9x16",
+  "kind": "template",
+  "name": "Restaurant Reel",
+  "canvas": "9:16",
+  "filterId": "food-warm",
+  "textSlots": [
+    "dish",
+    "restaurant"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.2,
+      "transitionIn": "zoom-in",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.2,
+      "transitionIn": "wipe-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.6,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 2.6,
+      "transitionIn": "dip-black",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.6,
+  "category": "business",
+  "textStyleId": "reel-hook"
+}

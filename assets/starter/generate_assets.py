@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PACK_ID = "tongcut-starter"
-PACK_VERSION = "1.0.0"
+PACK_VERSION = "1.1.0"
 CREATED = "2026-12-26"
 LICENCE = {
     "creator": "TongCut (Parmtech)",
@@ -38,6 +38,11 @@ LICENCE = {
     "addedBy": "TongCut worker K4",
     "date": CREATED,
 }
+
+# Expansion assets (pack 1.1.0) carry their own addedBy/date so the
+# original K4 licence records stay byte-truthful.
+LICENCE_EXPANSION = dict(
+    LICENCE, addedBy="TongCut asset-pack expansion", date="2026-12-27")
 
 # Matte Lemon brand palette + own supporting colours (hex, no artwork).
 PALETTES = [
@@ -88,6 +93,18 @@ def sticker_svg(shape, label, bg, fg):
         "play": f'<circle cx="120" cy="110" r="84" fill="{bg}"/><polygon points="98,72 98,148 164,110" fill="{fg}"/>',
         "pause": f'<circle cx="120" cy="110" r="84" fill="{bg}"/><rect x="86" y="70" width="24" height="80" rx="8" fill="{fg}"/><rect x="130" y="70" width="24" height="80" rx="8" fill="{fg}"/>',
         "lemon": f'<ellipse cx="120" cy="118" rx="88" ry="66" fill="{bg}" transform="rotate(-24 120 118)"/><path d="M168 52 C184 30 208 26 222 34 C216 56 196 68 176 66 Z" fill="#5FB878"/>',
+        "crown": f'<polygon points="36,168 52,72 92,122 120,52 148,122 188,72 204,168" fill="{bg}"/><rect x="36" y="168" width="168" height="22" rx="8" fill="{bg}"/>',
+        "flower": "".join(f'<ellipse cx="{120+52*math.cos(math.radians(a)):.0f}" cy="{110+52*math.sin(math.radians(a)):.0f}" rx="34" ry="22" fill="{bg}" transform="rotate({a} {120+52*math.cos(math.radians(a)):.0f} {110+52*math.sin(math.radians(a)):.0f})"/>' for a in range(0,360,60)) + f'<circle cx="120" cy="110" r="26" fill="{fg}"/>',
+        "gem": f'<polygon points="62,52 178,52 214,102 120,202 26,102" fill="{bg}"/><polyline points="26,102 214,102 178,52 120,202 62,52" fill="none" stroke="{fg}" stroke-width="6" opacity="0.45"/>',
+        "shield": f'<path d="M120 24 L196 52 V112 C196 162 164 190 120 206 C76 190 44 162 44 112 V52 Z" fill="{bg}"/><polyline points="82,112 110,140 160,84" fill="none" stroke="{fg}" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>',
+        "ribbon": f'<circle cx="120" cy="92" r="58" fill="{bg}"/><polygon points="84,138 60,214 104,186 120,214 120,138" fill="{bg}" opacity="0.75"/><polygon points="156,138 180,214 136,186 120,214 120,138" fill="{bg}" opacity="0.55"/>',
+        "price-tag": f'<path d="M36 36 h92 l76 76 -92 92 -76 -76 Z" fill="{bg}"/><circle cx="76" cy="76" r="16" fill="{fg}"/>',
+        "pin": f'<path d="M120 208 C120 208 44 132 44 88 a76 76 0 1 1 152 0 C196 132 120 208 120 208 Z" fill="{bg}"/><circle cx="120" cy="88" r="30" fill="{fg}"/>',
+        "music-note": f'<ellipse cx="82" cy="176" rx="30" ry="22" fill="{bg}"/><ellipse cx="176" cy="160" rx="30" ry="22" fill="{bg}"/><path d="M110 176 V52 l94 -18 v126" fill="none" stroke="{bg}" stroke-width="16"/><polygon points="110,52 204,34 204,74 110,92" fill="{bg}"/>',
+        "camera": f'<rect x="28" y="70" width="184" height="118" rx="20" fill="{bg}"/><rect x="86" y="46" width="68" height="34" rx="10" fill="{bg}"/><circle cx="120" cy="129" r="38" fill="{fg}"/><circle cx="120" cy="129" r="20" fill="{bg}"/>',
+        "gift": f'<rect x="44" y="96" width="152" height="104" fill="{bg}"/><rect x="32" y="66" width="176" height="36" rx="8" fill="{bg}"/><rect x="108" y="66" width="24" height="134" fill="{fg}"/><circle cx="92" cy="48" r="24" fill="none" stroke="{bg}" stroke-width="14"/><circle cx="148" cy="48" r="24" fill="none" stroke="{bg}" stroke-width="14"/>',
+        "balloon": f'<ellipse cx="120" cy="92" rx="68" ry="80" fill="{bg}"/><polygon points="108,170 132,170 120,190" fill="{bg}"/><path d="M120 190 q-18 18 0 34" fill="none" stroke="{bg}" stroke-width="7" stroke-linecap="round"/>',
+        "rainbow": f'<path d="M28 188 a92 92 0 0 1 184 0" fill="none" stroke="{bg}" stroke-width="24"/><path d="M56 188 a64 64 0 0 1 128 0" fill="none" stroke="{fg}" stroke-width="20" opacity="0.65"/><path d="M84 188 a36 36 0 0 1 72 0" fill="none" stroke="{bg}" stroke-width="16" opacity="0.5"/>',
     }[shape]
     text = ""
     if label:
@@ -105,6 +122,11 @@ STICKERS = [
     ("triangle", ""), ("sun", ""), ("moon", ""), ("cloud", ""),
     ("wave", ""), ("leaf", ""), ("sparkle", ""), ("banner", "HELLO"),
     ("bubble", "HI"), ("play", ""), ("pause", ""), ("lemon", ""),
+    # Expansion shapes (pack 1.1.0), same primitive-geometry rule.
+    ("crown", ""), ("flower", ""), ("gem", ""), ("shield", "OK"),
+    ("ribbon", "NEW"), ("price-tag", "SALE"), ("pin", ""),
+    ("music-note", ""), ("camera", ""), ("gift", ""), ("balloon", ""),
+    ("rainbow", ""),
 ]
 
 # Filter presets: own numeric grades. Params map to LGPL FFmpeg filters
@@ -171,6 +193,189 @@ TEMPLATES = [
     ("mono-memory-4x5", "Mono Memory", "4:5",
      [(3.5, "dissolve-slow"), (3.5, "dissolve-slow"), (3.5, "fade-soft")],
      "mono-ink", ["title", "date"]),
+]
+
+
+# --- Pack 1.1.0 expansion (own/generated, same rules as K4) --------
+# Categories are TongCut's own groupings. Word-sticker glyphs were
+# verified against the bundled OFL font cmaps (Noto Sans Gurmukhi /
+# Devanagari / Latin, Bebas Neue) before landing: every codepoint of
+# `content` exists in the named font file, so drawtext export never
+# renders tofu. No emoji (the bundled fonts carry none).
+
+FILTERS_EXPANSION = [
+    # id, name, category, rs, gs, bs, hueDeg, saturation, gamma
+    ("punjabi-wedding-glow", "Punjabi Wedding Glow", "wedding",
+     0.10, 0.03, -0.08, -3, 1.16, 1.04),
+    ("haldi-yellow", "Haldi Yellow", "wedding",
+     0.16, 0.10, -0.22, -6, 1.22, 1.03),
+    ("mehndi-green", "Mehndi Green", "wedding",
+     -0.06, 0.12, -0.04, 5, 1.18, 1.0),
+    ("sangeet-pop", "Sangeet Pop", "wedding",
+     0.06, -0.02, 0.08, 4, 1.34, 0.99),
+    ("bridal-soft", "Bridal Soft", "wedding",
+     0.05, 0.02, 0.03, -2, 0.94, 1.09),
+    ("punjabi-festive", "Punjabi Festive", "punjabi",
+     0.12, 0.04, -0.10, -5, 1.28, 1.02),
+    ("business-clean", "Business Clean", "business",
+     0.0, 0.01, 0.03, 0, 1.02, 1.04),
+    ("shop-bright", "Shop Bright", "business",
+     0.04, 0.03, -0.02, 0, 1.20, 1.08),
+    ("food-warm", "Food Warm", "business",
+     0.15, 0.05, -0.14, -7, 1.24, 1.0),
+    ("property-bright", "Property Bright", "business",
+     -0.02, 0.02, 0.06, 2, 1.08, 1.10),
+    ("fitness-punch", "Fitness Punch", "reel",
+     0.02, 0.0, 0.04, 0, 1.30, 0.96),
+    ("night-reel", "Night Reel", "reel",
+     -0.03, -0.01, 0.12, 3, 1.14, 0.92),
+]
+
+TRANSITIONS_EXPANSION = [
+    # id, name, category, xfade, duration, easing
+    ("dip-black", "Dip to Black", "classic", "fadeblack", 0.70, "easeInOut"),
+    ("dip-white", "Dip to White", "classic", "fadewhite", 0.60, "easeInOut"),
+    ("wipe-up", "Wipe Up", "wipe", "wipeup", 0.45, "easeOut"),
+    ("wipe-down", "Wipe Down", "wipe", "wipedown", 0.45, "easeOut"),
+    ("slide-left", "Slide Left", "slide", "slideleft", 0.40, "easeInOut"),
+    ("slide-right", "Slide Right", "slide", "slideright", 0.40, "easeInOut"),
+    ("zoom-in", "Zoom In", "zoom", "zoomin", 0.55, "easeInOut"),
+    ("blur-dissolve", "Blur Dissolve", "classic", "hblur", 0.65, "easeInOut"),
+    ("smooth-right", "Smooth Right", "slide", "smoothright", 0.50, "easeInOut"),
+    ("diag-sweep-tr", "Diagonal Sweep TR", "wipe", "diagtr", 0.50, "easeOut"),
+    ("circle-crop", "Circle Crop", "shape", "circlecrop", 0.60, "easeOut"),
+    ("squeeze-wide", "Squeeze Wide", "shape", "squeezeh", 0.45, "easeInOut"),
+]
+
+TEMPLATES_EXPANSION = [
+    # id, name, category, canvas, slots, filterId, textSlots, textStyleId
+    ("punjabi-wedding-reel-9x16", "Punjabi Wedding Reel", "wedding", "9:16",
+     [(2.5, "dip-white"), (2.5, "circle-open"), (3.0, "fade-soft"),
+      (3.0, "zoom-in"), (3.5, "dip-black")],
+     "punjabi-wedding-glow", ["names", "date", "place"], "wedding-names"),
+    ("anand-karaj-16x9", "Anand Karaj Film", "wedding", "16:9",
+     [(5.0, "fade-soft"), (6.0, "dissolve-slow"), (6.0, "fade-soft"),
+      (5.0, "dip-black")],
+     "bridal-soft", ["names", "date"], "punjabi-title"),
+    ("haldi-mehndi-9x16", "Haldi & Mehndi", "wedding", "9:16",
+     [(2.0, "pixel-pop"), (2.0, "slide-up"), (2.5, "wipe-up"),
+      (2.5, "circle-crop")],
+     "haldi-yellow", ["title", "date"], "haldi-pop"),
+    ("sangeet-night-9x16", "Sangeet Night", "wedding", "9:16",
+     [(1.8, "zoom-in"), (1.8, "slide-left"), (1.8, "pixel-pop"),
+      (2.2, "squeeze-wide"), (2.4, "dip-white")],
+     "sangeet-pop", ["title", "performer"], "sangeet-pop-text"),
+    ("punjabi-birthday-9x16", "Punjabi Birthday", "punjabi", "9:16",
+     [(2.5, "circle-open"), (2.5, "slide-down"), (3.0, "fade-soft")],
+     "punjabi-festive", ["name", "age-note"], "birthday-pop"),
+    ("bhangra-reel-9x16", "Bhangra Reel", "punjabi", "9:16",
+     [(1.6, "slide-left"), (1.6, "slide-right"), (1.6, "zoom-in"),
+      (2.0, "pixel-pop")],
+     "punjabi-festive", ["title", "team"], "reel-hook"),
+    ("punjabi-vlog-16x9", "Punjabi Vlog", "punjabi", "16:9",
+     [(4.0, "fade-soft"), (5.0, "smooth-right"), (5.0, "wipe-left"),
+      (4.0, "fade-soft")],
+     "warm-evening", ["title", "chapter"], "vlog-title"),
+    ("business-promo-9x16", "Business Promo", "business", "9:16",
+     [(2.5, "slide-up"), (2.5, "wipe-right"), (3.0, "zoom-in"),
+      (3.0, "dip-white")],
+     "business-clean", ["business", "offer", "contact"], "business-clean-text"),
+    ("shop-offer-1x1", "Shop Offer", "business", "1:1",
+     [(2.5, "circle-crop"), (2.5, "slide-left"), (3.0, "fade-soft")],
+     "shop-bright", ["product", "offer", "shop"], "shop-offer-text"),
+    ("restaurant-reel-9x16", "Restaurant Reel", "business", "9:16",
+     [(2.2, "zoom-in"), (2.2, "wipe-up"), (2.6, "fade-soft"),
+      (2.6, "dip-black")],
+     "food-warm", ["dish", "restaurant"], "reel-hook"),
+    ("property-tour-16x9", "Property Tour", "business", "16:9",
+     [(4.0, "fade-soft"), (4.5, "smooth-left"), (4.5, "smooth-right"),
+      (4.0, "fade-soft")],
+     "property-bright", ["address-note", "price-note", "agent"],
+     "lower-third-name"),
+    ("fitness-reel-9x16", "Fitness Reel", "reel", "9:16",
+     [(1.8, "slide-up"), (1.8, "zoom-in"), (1.8, "slide-down"),
+      (2.2, "pixel-pop")],
+     "fitness-punch", ["workout", "count-note"], "reel-hook"),
+]
+
+WORD_STICKERS = [
+    # id, name, category, content, fontId, verified font file
+    ("sat-sri-akal", "Sat Sri Akal", "punjabi", "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ",
+     "noto-sans-gurmukhi", "NotoSansGurmukhi-Regular.ttf"),
+    ("mubarak", "Mubarak", "punjabi", "ਮੁਬਾਰਕ",
+     "noto-sans-gurmukhi", "NotoSansGurmukhi-Regular.ttf"),
+    ("viah", "Viah", "punjabi", "ਵਿਆਹ",
+     "noto-sans-gurmukhi", "NotoSansGurmukhi-Regular.ttf"),
+    ("shubh-pa", "Shubh (Punjabi)", "punjabi", "ਸ਼ੁਭ",
+     "noto-sans-gurmukhi", "NotoSansGurmukhi-Regular.ttf"),
+    ("dhannvaad", "Dhannvaad", "punjabi", "ਧੰਨਵਾਦ",
+     "noto-sans-gurmukhi", "NotoSansGurmukhi-Regular.ttf"),
+    ("sohna", "Sohna", "punjabi", "ਸੋਹਣਾ",
+     "noto-sans-gurmukhi", "NotoSansGurmukhi-Regular.ttf"),
+    ("khushi", "Khushi", "punjabi", "ਖੁਸ਼ੀ",
+     "noto-sans-gurmukhi", "NotoSansGurmukhi-Regular.ttf"),
+    ("bhangra", "Bhangra", "punjabi", "ਭੰਗੜਾ",
+     "noto-sans-gurmukhi", "NotoSansGurmukhi-Regular.ttf"),
+    ("shubh-hi", "Shubh (Hindi)", "hindi", "शुभ",
+     "noto-sans-devanagari", "NotoSansDevanagari-Regular.ttf"),
+    ("vivah-hi", "Vivah (Hindi)", "hindi", "विवाह",
+     "noto-sans-devanagari", "NotoSansDevanagari-Regular.ttf"),
+    ("badhai", "Badhai", "hindi", "बधाई",
+     "noto-sans-devanagari", "NotoSansDevanagari-Regular.ttf"),
+    ("dhanyavaad", "Dhanyavaad", "hindi", "धन्यवाद",
+     "noto-sans-devanagari", "NotoSansDevanagari-Regular.ttf"),
+    ("wedding", "Wedding", "wedding", "WEDDING",
+     "bebas-neue", "BebasNeue-Regular.ttf"),
+    ("happy-birthday", "Happy Birthday", "celebration", "HAPPY BIRTHDAY",
+     "bebas-neue", "BebasNeue-Regular.ttf"),
+    ("thank-you", "Thank You", "general", "THANK YOU",
+     "bebas-neue", "BebasNeue-Regular.ttf"),
+    ("subscribe", "Subscribe", "reel", "SUBSCRIBE",
+     "bebas-neue", "BebasNeue-Regular.ttf"),
+    ("follow", "Follow", "reel", "FOLLOW",
+     "bebas-neue", "BebasNeue-Regular.ttf"),
+    ("share", "Share", "reel", "SHARE",
+     "bebas-neue", "BebasNeue-Regular.ttf"),
+    ("new-video", "New Video", "reel", "NEW VIDEO",
+     "bebas-neue", "BebasNeue-Regular.ttf"),
+    ("offer", "50% Off", "business", "50% OFF",
+     "bebas-neue", "BebasNeue-Regular.ttf"),
+    ("book-now", "Book Now", "business", "BOOK NOW",
+     "bebas-neue", "BebasNeue-Regular.ttf"),
+    ("welcome", "Welcome", "general", "WELCOME",
+     "bebas-neue", "BebasNeue-Regular.ttf"),
+    ("congrats", "Congrats", "celebration", "CONGRATS",
+     "bebas-neue", "BebasNeue-Regular.ttf"),
+    ("best", "Best", "general", "BEST",
+     "bebas-neue", "BebasNeue-Regular.ttf"),
+]
+
+TEXT_STYLES = [
+    # id, name, category, fontId, bold, box, sizeFraction, x, y, color, sample
+    ("punjabi-title", "Punjabi Title", "punjabi", "noto-sans-gurmukhi",
+     True, True, 0.075, 0.05, 0.08, "#E8E277", "ਪੰਜਾਬੀ ਸਿਰਲੇਖ"),
+    ("wedding-names", "Wedding Names", "wedding", "noto-sans-gurmukhi",
+     True, False, 0.07, 0.05, 0.42, "#FFFFFF", "ਨਾਮ — ਨਾਮ"),
+    ("haldi-pop", "Haldi Pop", "wedding", "bebas-neue",
+     False, True, 0.085, 0.05, 0.10, "#FFC53D", "HALDI"),
+    ("sangeet-pop-text", "Sangeet Pop", "wedding", "bebas-neue",
+     False, True, 0.09, 0.05, 0.78, "#F26D9D", "SANGEET"),
+    ("reel-hook", "Reel Hook", "reel", "bebas-neue",
+     False, True, 0.095, 0.05, 0.08, "#E8E277", "WATCH THIS"),
+    ("business-clean-text", "Business Clean", "business", "noto-sans",
+     True, True, 0.055, 0.05, 0.80, "#FFFFFF", "Your business"),
+    ("shop-offer-text", "Shop Offer", "business", "bebas-neue",
+     False, True, 0.10, 0.05, 0.12, "#FF7A59", "50% OFF"),
+    ("lower-third-name", "Lower Third Name", "business", "noto-sans",
+     True, True, 0.045, 0.05, 0.82, "#FFFFFF", "Name — role"),
+    ("birthday-pop", "Birthday Pop", "celebration", "bebas-neue",
+     False, True, 0.09, 0.05, 0.14, "#4ECDC4", "HAPPY BIRTHDAY"),
+    ("vlog-title", "Vlog Title", "reel", "bebas-neue",
+     False, False, 0.08, 0.05, 0.08, "#FFFFFF", "TODAY'S VLOG"),
+    ("subtitle-clean", "Subtitle Clean", "general", "noto-sans",
+     True, True, 0.05, 0.05, 0.84, "#FFFFFF", "Subtitle text"),
+    ("hindi-title", "Hindi Title", "hindi", "noto-sans-devanagari",
+     True, True, 0.07, 0.05, 0.08, "#E8E277", "हिंदी शीर्षक"),
 ]
 
 # Music loops: own chord progressions, synthesised sine+harmonic tones.
@@ -240,43 +445,95 @@ LUTS = [
 def build_files():
     """Return {relative_path: bytes} for every asset file (no manifest)."""
     files, assets = {}, []
-    def add(kind, aid, name, rel, data, meta):
+    def add(kind, aid, name, rel, data, meta, licence=LICENCE):
         files[rel] = data
         assets.append({"id": aid, "kind": kind, "name": name, "file": rel,
                        "sha256": hashlib.sha256(data).hexdigest(),
                        "bytes": len(data), "meta": meta,
-                       "licenceRecord": dict(LICENCE)})
+                       "licenceRecord": dict(licence)})
     for i, (shape, label) in enumerate(STICKERS):
         bg, fg = PALETTES[i % len(PALETTES)]
         add("sticker", f"sticker-{shape}", f"{shape.title()} sticker",
             f"stickers/{shape}.svg", sticker_svg(shape, label, bg, fg),
             {"shape": shape, "label": label, "palette": [bg, fg],
-             "width": 240, "height": 240, "format": "svg"})
-    for fid, name, rs, gs, bs, hue, sat, gamma in FILTERS:
+             "width": 240, "height": 240, "format": "svg"},
+            licence=LICENCE_EXPANSION if i >= 24 else LICENCE)
+    filter_rows = [(f[0], f[1], None) + f[2:] for f in FILTERS] + \
+        [(f[0], f[1], f[2]) + f[3:] for f in FILTERS_EXPANSION]
+    for fid, name, category, rs, gs, bs, hue, sat, gamma in filter_rows:
         doc = {"id": fid, "kind": "filter", "name": name,
                "params": {"redShift": rs, "greenShift": gs, "blueShift": bs,
                           "hueDegrees": hue, "saturation": sat,
                           "gamma": gamma}}
+        meta = {"params": doc["params"]}
+        if category:
+            doc["category"] = category
+            meta["category"] = category
         add("filter", f"filter-{fid}", name, f"filters/{fid}.json",
-            (json.dumps(doc, indent=2) + "\n").encode(), {"params": doc["params"]})
-    for tid, name, xfade, dur, easing in TRANSITIONS:
+            (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode(),
+            meta,
+            licence=LICENCE_EXPANSION if category else LICENCE)
+    transition_rows = [(t[0], t[1], None) + t[2:] for t in TRANSITIONS] + \
+        [(t[0], t[1], t[2]) + t[3:] for t in TRANSITIONS_EXPANSION]
+    for tid, name, category, xfade, dur, easing in transition_rows:
         doc = {"id": tid, "kind": "transition", "name": name,
                "xfade": xfade, "defaultDurationSeconds": dur, "easing": easing}
+        meta = {"xfade": xfade, "defaultDurationSeconds": dur,
+                "easing": easing}
+        if category:
+            doc["category"] = category
+            meta["category"] = category
         add("transition", f"transition-{tid}", name,
             f"transitions/{tid}.json",
-            (json.dumps(doc, indent=2) + "\n").encode(),
-            {"xfade": xfade, "defaultDurationSeconds": dur, "easing": easing})
-    for tid, name, canvas, slots, fid, texts in TEMPLATES:
+            (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode(),
+            meta,
+            licence=LICENCE_EXPANSION if category else LICENCE)
+    template_rows = [(t[0], t[1], None) + t[2:] + (None,)
+                     for t in TEMPLATES] + \
+        [(t[0], t[1], t[2]) + t[3:] for t in TEMPLATES_EXPANSION]
+    for tid, name, category, canvas, slots, fid, texts, style_id in \
+            template_rows:
         doc = {"id": tid, "kind": "template", "name": name, "canvas": canvas,
                "filterId": fid, "textSlots": texts,
                "slots": [{"index": i, "durationSeconds": d,
                           "transitionIn": tr, "media": "user-slot"}
                          for i, (d, tr) in enumerate(slots)],
                "totalDurationSeconds": round(sum(d for d, _ in slots), 3)}
+        meta = {"canvas": canvas, "slotCount": len(slots), "filterId": fid,
+                "totalDurationSeconds": doc["totalDurationSeconds"]}
+        if category:
+            doc["category"] = category
+            doc["textStyleId"] = style_id
+            meta["category"] = category
+            meta["textStyleId"] = style_id
         add("template", f"template-{tid}", name, f"templates/{tid}.json",
-            (json.dumps(doc, indent=2) + "\n").encode(),
-            {"canvas": canvas, "slotCount": len(slots), "filterId": fid,
-             "totalDurationSeconds": doc["totalDurationSeconds"]})
+            (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode(),
+            meta,
+            licence=LICENCE_EXPANSION if category else LICENCE)
+    for wid, name, category, content, font_id, font_file in WORD_STICKERS:
+        doc = {"id": wid, "kind": "sticker", "name": name,
+               "category": category, "format": "word",
+               "content": content, "fontId": font_id,
+               "glyphVerifiedIn": font_file}
+        add("sticker", f"sticker-word-{wid}", name,
+            f"stickers/word-{wid}.json",
+            (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode(),
+            {"format": "word", "category": category, "content": content,
+             "fontId": font_id, "glyphVerifiedIn": font_file},
+            licence=LICENCE_EXPANSION)
+    for (sid, name, category, font_id, bold, box, size, x, y, color,
+         sample) in TEXT_STYLES:
+        doc = {"id": sid, "kind": "textStyle", "name": name,
+               "category": category, "fontId": font_id, "bold": bold,
+               "box": box, "sizeFraction": size, "x": x, "y": y,
+               "color": color, "sampleText": sample}
+        add("textStyle", f"text-style-{sid}", name,
+            f"text-styles/{sid}.json",
+            (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode(),
+            {"category": category, "fontId": font_id, "bold": bold,
+             "box": box, "sizeFraction": size, "x": x, "y": y,
+             "color": color, "sampleText": sample},
+            licence=LICENCE_EXPANSION)
     for mid, name, bpm, chords in MUSIC:
         add("music", f"music-{mid}", name, f"music/{mid}.wav",
             music_wav(chords),
@@ -316,7 +573,7 @@ def main():
             problems.append("manifest.json differs from regeneration")
         # No unrecorded asset files may hide in the pack directories.
         for sub in ("stickers", "filters", "transitions", "templates",
-                    "music", "luts"):
+                    "music", "luts", "text-styles"):
             d = ROOT / sub
             if d.exists():
                 for p in sorted(d.iterdir()):

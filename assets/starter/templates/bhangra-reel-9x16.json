@@ -1,0 +1,40 @@
+{
+  "id": "bhangra-reel-9x16",
+  "kind": "template",
+  "name": "Bhangra Reel",
+  "canvas": "9:16",
+  "filterId": "punjabi-festive",
+  "textSlots": [
+    "title",
+    "team"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 1.6,
+      "transitionIn": "slide-left",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 1.6,
+      "transitionIn": "slide-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 1.6,
+      "transitionIn": "zoom-in",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 2.0,
+      "transitionIn": "pixel-pop",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 6.8,
+  "category": "punjabi",
+  "textStyleId": "reel-hook"
+}

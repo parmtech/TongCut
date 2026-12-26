@@ -1,0 +1,10 @@
+{
+  "id": "subscribe",
+  "kind": "sticker",
+  "name": "Subscribe",
+  "category": "reel",
+  "format": "word",
+  "content": "SUBSCRIBE",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

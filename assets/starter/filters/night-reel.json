@@ -1,0 +1,14 @@
+{
+  "id": "night-reel",
+  "kind": "filter",
+  "name": "Night Reel",
+  "params": {
+    "redShift": -0.03,
+    "greenShift": -0.01,
+    "blueShift": 0.12,
+    "hueDegrees": 3,
+    "saturation": 1.14,
+    "gamma": 0.92
+  },
+  "category": "reel"
+}

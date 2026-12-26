@@ -7,6 +7,15 @@ on:
     paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', 'native/ffmpeg/**', '.github/workflows/flutter-ci.yml']
 jobs:
   analyze-test:
+    # Sharded across runners: the single-runner per-file loop
+    # repeatedly OOM-killed (exit 143, e.g. in draft_store_test
+    # on the asset-pack head) even with swap, as the suite grows.
+    # Each shard is a separate runner running every 4th file:
+    # same tests, same env, a quarter of the cumulative load.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,8 +72,17 @@ jobs:
           # (Settings and proxy PR heads), so run one fresh
           # flutter-test process per file: same tests, same env,
           # peak memory is one file's, never the suite's.
+          index=0
           for file in test/*_test.dart; do
+            index=$((index + 1))
+            if [ $((index % 4)) -ne ${{ matrix.shard }} ]; then
+              continue
+            fi
             echo "== $file"
+            # Notice annotation per file: if the runner OOM-kills
+            # (exit 143) the last notice names the file that died,
+            # which the job log alone cannot show after the kill.
+            echo "::notice::TESTFILE $file"
             flutter test --concurrency=1 "$file" 2>&1 | tee "/tmp/flutter-test.log"
             test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$file $(grep -E -A2 '\[E\]|Expected:|Actual:' /tmp/flutter-test.log | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           done

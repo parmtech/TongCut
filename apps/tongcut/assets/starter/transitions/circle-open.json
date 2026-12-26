@@ -1,0 +1,8 @@
+{
+  "id": "circle-open",
+  "kind": "transition",
+  "name": "Circle Open",
+  "xfade": "circleopen",
+  "defaultDurationSeconds": 0.6,
+  "easing": "easeOut"
+}

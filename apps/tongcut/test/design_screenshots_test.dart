@@ -354,9 +354,18 @@ void main() {
         ),
         settle: false,
       );
-      await waitFor(tester, find.text('Quick Reel'));
-      expect(find.text('Quick Reel'), findsOneWidget);
+      await waitFor(tester, find.text('Punjabi Wedding Reel'));
+      expect(find.text('Punjabi Wedding Reel'), findsOneWidget);
       await capture(tester, 'tongcut-templates-$name-from-code', ratio);
+      // Wedding category filter, same real screen/code.
+      await tester.tap(find.byKey(const Key('templates-category-wedding')));
+      await tester.pumpAndSettle();
+      expect(find.text('Anand Karaj Film'), findsOneWidget);
+      await capture(
+        tester,
+        'tongcut-templates-wedding-$name-from-code',
+        ratio,
+      );
     }, skip: skip != null);
 
     testWidgets('beauty $name', (tester) async {

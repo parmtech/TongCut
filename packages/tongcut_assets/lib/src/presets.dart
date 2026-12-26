@@ -27,6 +27,7 @@ class FilterPreset {
   FilterPreset({
     required this.id,
     required this.name,
+    this.category = 'starter',
     this.redShift = 0,
     this.greenShift = 0,
     this.blueShift = 0,
@@ -56,6 +57,10 @@ class FilterPreset {
   /// Display name.
   final String name;
 
+  /// Own pack grouping (`wedding`, `business`, `reel`, ...);
+  /// K4 starter presets predate categories and read `starter`.
+  final String category;
+
   /// Midtone red shift -1..1 (colorbalance rs).
   final double redShift;
 
@@ -83,6 +88,7 @@ class FilterPreset {
     return FilterPreset(
       id: json['id'] as String? ?? '',
       name: json['name'] as String? ?? '',
+      category: json['category'] as String? ?? 'starter',
       redShift: _num(params, 'redShift', 0),
       greenShift: _num(params, 'greenShift', 0),
       blueShift: _num(params, 'blueShift', 0),
@@ -127,6 +133,16 @@ const Set<String> kXfadePrimitives = {
   'smoothright',
   'diagtl',
   'diagtr',
+  'fadeblack',
+  'fadewhite',
+  'wipeup',
+  'wipedown',
+  'slideleft',
+  'slideright',
+  'zoomin',
+  'hblur',
+  'circlecrop',
+  'squeezeh',
 };
 
 /// One own transition preset.
@@ -135,6 +151,7 @@ class TransitionPreset {
   TransitionPreset({
     required this.id,
     required this.name,
+    this.category = 'starter',
     required this.xfade,
     this.defaultDurationSeconds = 0.5,
     this.easing = 'easeInOut',
@@ -157,6 +174,9 @@ class TransitionPreset {
   /// Display name.
   final String name;
 
+  /// Own pack grouping; K4 starter presets read `starter`.
+  final String category;
+
   /// FFmpeg xfade primitive name.
   final String xfade;
 
@@ -171,6 +191,7 @@ class TransitionPreset {
     return TransitionPreset(
       id: json['id'] as String? ?? '',
       name: json['name'] as String? ?? '',
+      category: json['category'] as String? ?? 'starter',
       xfade: json['xfade'] as String? ?? '',
       defaultDurationSeconds: _num(json, 'defaultDurationSeconds', 0.5),
       easing: json['easing'] as String? ?? 'easeInOut',
@@ -221,6 +242,8 @@ class TemplateDef {
   TemplateDef({
     required this.id,
     required this.name,
+    this.category = 'starter',
+    this.textStyleId = '',
     required this.canvas,
     required this.filterId,
     required this.textSlots,
@@ -244,6 +267,14 @@ class TemplateDef {
 
   /// Display name.
   final String name;
+
+  /// Own pack grouping (`wedding`, `punjabi`, `business`, `reel`);
+  /// K4 starter templates read `starter`.
+  final String category;
+
+  /// Pack text-style preset id for the text slots, or '' when the
+  /// template predates text styles (K4 starter templates).
+  final String textStyleId;
 
   /// Canvas ratio, e.g. `9:16`.
   final String canvas;
@@ -274,6 +305,8 @@ class TemplateDef {
     return TemplateDef(
       id: json['id'] as String? ?? '',
       name: json['name'] as String? ?? '',
+      category: json['category'] as String? ?? 'starter',
+      textStyleId: json['textStyleId'] as String? ?? '',
       canvas: json['canvas'] as String? ?? '',
       filterId: json['filterId'] as String? ?? '',
       textSlots: rawTexts is List
@@ -324,6 +357,8 @@ class TemplateDef {
     }
     return {
       'templateId': id,
+      'category': category,
+      'textStyleId': textStyleId,
       'canvas': canvas,
       'filterId': filterId,
       'textSlots': textSlots,
@@ -331,5 +366,157 @@ class TemplateDef {
           double.parse(totalDurationSeconds.toStringAsFixed(3)),
       'clips': clips,
     };
+  }
+}
+
+/// One own word sticker: text drawn with a bundled OFL font.
+///
+/// Glyphs were verified against the bundled font cmaps before the
+/// pack landed ([glyphVerifiedIn] names the font file), so export
+/// `drawtext` never renders tofu. No emoji: the bundled fonts carry
+/// none, and this model refuses empty content instead of faking it.
+class WordSticker {
+  /// Creates a word sticker; content/font must be non-empty.
+  WordSticker({
+    required this.id,
+    required this.name,
+    this.category = 'general',
+    required this.content,
+    required this.fontId,
+    this.glyphVerifiedIn = '',
+  }) {
+    if (id.trim().isEmpty || content.trim().isEmpty) {
+      throw ArgumentError('Word sticker id/content must not be empty');
+    }
+    if (fontId.trim().isEmpty) {
+      throw ArgumentError('Word sticker $id needs a bundled fontId');
+    }
+  }
+
+  /// Sticker id, e.g. `sat-sri-akal` (file `stickers/word-<id>.json`).
+  final String id;
+
+  /// Display name.
+  final String name;
+
+  /// Own pack grouping (`punjabi`, `hindi`, `wedding`, `reel`, ...).
+  final String category;
+
+  /// The drawn text, in its own script.
+  final String content;
+
+  /// Bundled font id carrying the glyphs (see font pack).
+  final String fontId;
+
+  /// Bundled font file the glyphs were verified in.
+  final String glyphVerifiedIn;
+
+  /// Parses a `stickers/word-<id>.json` document.
+  factory WordSticker.fromJson(Map<String, Object?> json) {
+    if (json['format'] != 'word') {
+      throw FormatException(
+        'Word sticker format must be "word", got ${json['format']}',
+      );
+    }
+    return WordSticker(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      category: json['category'] as String? ?? 'general',
+      content: json['content'] as String? ?? '',
+      fontId: json['fontId'] as String? ?? '',
+      glyphVerifiedIn: json['glyphVerifiedIn'] as String? ?? '',
+    );
+  }
+}
+
+/// One own text-style preset: font/box/size/position/colour for a
+/// text clip, applied through the same clip properties preview and
+/// export `drawtext` already read.
+class TextStylePreset {
+  /// Creates a style; ranges are validated.
+  TextStylePreset({
+    required this.id,
+    required this.name,
+    this.category = 'general',
+    required this.fontId,
+    this.bold = false,
+    this.box = false,
+    this.sizeFraction = 0.06,
+    this.x = 0.05,
+    this.y = 0.08,
+    required this.colorArgb,
+    this.sampleText = '',
+  }) {
+    if (id.trim().isEmpty || fontId.trim().isEmpty) {
+      throw ArgumentError('Text style id/fontId must not be empty');
+    }
+    if (sizeFraction <= 0 || sizeFraction > 0.25) {
+      throw ArgumentError.value(
+        sizeFraction,
+        'sizeFraction',
+        'Within (0, 0.25]',
+      );
+    }
+    for (final (label, value) in [('x', x), ('y', y)]) {
+      if (value < 0 || value > 1 || !value.isFinite) {
+        throw ArgumentError.value(value, label, 'Within 0..1');
+      }
+    }
+  }
+
+  /// Style id, e.g. `punjabi-title` (file `text-styles/<id>.json`).
+  final String id;
+
+  /// Display name.
+  final String name;
+
+  /// Own pack grouping.
+  final String category;
+
+  /// Bundled font id.
+  final String fontId;
+
+  /// Bold cut where the family has one.
+  final bool bold;
+
+  /// Background box behind the text.
+  final bool box;
+
+  /// Font size as a fraction of canvas height.
+  final double sizeFraction;
+
+  /// Anchor position fractions (0..1).
+  final double x;
+  final double y;
+
+  /// Text colour, ARGB.
+  final int colorArgb;
+
+  /// Sample line in the style's script (glyph-verified in its font).
+  final String sampleText;
+
+  /// Parses a `text-styles/<id>.json` document. Colour is `#RRGGBB`
+  /// (alpha FF) or `#AARRGGBB`; anything else is rejected.
+  factory TextStylePreset.fromJson(Map<String, Object?> json) {
+    final color = json['color'] as String? ?? '';
+    final match = RegExp(r'^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$')
+        .firstMatch(color);
+    if (match == null) {
+      throw FormatException('Text style colour must be #RRGGBB: "$color"');
+    }
+    final hex = match.group(1)!;
+    return TextStylePreset(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      category: json['category'] as String? ?? 'general',
+      fontId: json['fontId'] as String? ?? '',
+      bold: json['bold'] == true,
+      box: json['box'] == true,
+      sizeFraction: _num(json, 'sizeFraction', 0.06),
+      x: _num(json, 'x', 0.05),
+      y: _num(json, 'y', 0.08),
+      colorArgb: int.parse(hex.length == 6 ? 'FF$hex' : hex, radix: 16),
+      sampleText: json['sampleText'] as String? ?? '',
+    );
   }
 }

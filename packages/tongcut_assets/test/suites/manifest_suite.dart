@@ -35,14 +35,15 @@ void registerManifestSuite(Harness h) {
 
   h.test('manifest identity and exact counts', () {
     h.expectEq(manifest.packId, 'tongcut-starter');
-    h.expectEq(manifest.version, '1.0.0');
-    h.expectEq(manifest.assets.length, 64);
-    h.expectEq(manifest.ofKind(AssetKind.template).length, 8);
-    h.expectEq(manifest.ofKind(AssetKind.transition).length, 12);
-    h.expectEq(manifest.ofKind(AssetKind.filter).length, 12);
-    h.expectEq(manifest.ofKind(AssetKind.sticker).length, 24);
+    h.expectEq(manifest.version, '1.1.0');
+    h.expectEq(manifest.assets.length, 148);
+    h.expectEq(manifest.ofKind(AssetKind.template).length, 20);
+    h.expectEq(manifest.ofKind(AssetKind.transition).length, 24);
+    h.expectEq(manifest.ofKind(AssetKind.filter).length, 24);
+    h.expectEq(manifest.ofKind(AssetKind.sticker).length, 60);
     h.expectEq(manifest.ofKind(AssetKind.music).length, 4);
     h.expectEq(manifest.ofKind(AssetKind.lut).length, 4);
+    h.expectEq(manifest.ofKind(AssetKind.textStyle).length, 12);
   });
 
   h.test('manifest validates with zero problems', () {
@@ -79,6 +80,7 @@ void registerManifestSuite(Harness h) {
       'templates',
       'music',
       'luts',
+      'text-styles',
     ]) {
       for (final entity in Directory('${pack.path}/$sub').listSync()) {
         if (entity is File) {
@@ -91,6 +93,7 @@ void registerManifestSuite(Harness h) {
 
   h.test('stickers are self-contained SVG (no external refs)', () {
     for (final asset in manifest.ofKind(AssetKind.sticker)) {
+      if (!asset.file.endsWith('.svg')) continue;
       final svg = File('${pack.path}/${asset.file}').readAsStringSync();
       h.expectTrue(svg.startsWith('<svg '), asset.id);
       h.expectTrue(svg.contains('viewBox="0 0 240 240"'), asset.id);
@@ -136,12 +139,19 @@ void registerManifestSuite(Harness h) {
       for (final a in manifest.ofKind(AssetKind.transition))
         a.id.replaceFirst('transition-', ''),
     };
+    final textStyleIds = {
+      for (final a in manifest.ofKind(AssetKind.textStyle))
+        a.id.replaceFirst('text-style-', ''),
+    };
     for (final asset in manifest.ofKind(AssetKind.template)) {
       final doc = jsonDecode(
         File('${pack.path}/${asset.file}').readAsStringSync(),
       ) as Map<String, Object?>;
       final template = TemplateDef.fromJson(doc);
       h.expectTrue(filterIds.contains(template.filterId), asset.id);
+      if (template.textStyleId.isNotEmpty) {
+        h.expectTrue(textStyleIds.contains(template.textStyleId), asset.id);
+      }
       for (final slot in template.slots) {
         h.expectTrue(transitionIds.contains(slot.transitionIn), asset.id);
       }
@@ -174,6 +184,42 @@ void registerManifestSuite(Harness h) {
         asset.id,
       );
     }
+  });
+
+  h.test('expansion word stickers and text styles parse + categories', () {
+    var wordCount = 0;
+    var punjabiWords = 0;
+    for (final asset in manifest.ofKind(AssetKind.sticker)) {
+      if (asset.meta['format'] != 'word') continue;
+      wordCount++;
+      final doc = jsonDecode(
+        File('${pack.path}/${asset.file}').readAsStringSync(),
+      ) as Map<String, Object?>;
+      final sticker = WordSticker.fromJson(doc);
+      h.expectEq('sticker-word-${sticker.id}', asset.id);
+      h.expectTrue(sticker.content.isNotEmpty, asset.id);
+      h.expectTrue(sticker.glyphVerifiedIn.endsWith('.ttf'), asset.id);
+      if (sticker.category == 'punjabi') {
+        punjabiWords++;
+        h.expectEq(sticker.fontId, 'noto-sans-gurmukhi', asset.id);
+      }
+    }
+    h.expectEq(wordCount, 24);
+    h.expectEq(punjabiWords, 8);
+    for (final asset in manifest.ofKind(AssetKind.textStyle)) {
+      final doc = jsonDecode(
+        File('${pack.path}/${asset.file}').readAsStringSync(),
+      ) as Map<String, Object?>;
+      final style = TextStylePreset.fromJson(doc);
+      h.expectEq('text-style-${style.id}', asset.id);
+      h.expectTrue(style.sampleText.isNotEmpty, asset.id);
+    }
+    // Expansion licence records name the expansion, K4 records stay.
+    final expansion = manifest.byId('template-punjabi-wedding-reel-9x16')!;
+    h.expectEq(expansion.licenceRecord.addedBy, 'TongCut asset-pack expansion');
+    h.expectEq(expansion.licenceRecord.date, '2026-12-27');
+    final k4 = manifest.byId('template-reel-quick-9x16')!;
+    h.expectEq(k4.licenceRecord.addedBy, 'TongCut worker K4');
   });
 
   h.test('validator catches licence and identity problems', () {

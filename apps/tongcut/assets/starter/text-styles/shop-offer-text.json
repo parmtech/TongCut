@@ -1,0 +1,14 @@
+{
+  "id": "shop-offer-text",
+  "kind": "textStyle",
+  "name": "Shop Offer",
+  "category": "business",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.1,
+  "x": 0.05,
+  "y": 0.12,
+  "color": "#FF7A59",
+  "sampleText": "50% OFF"
+}

@@ -9,7 +9,7 @@ library;
 import 'dart:convert';
 
 /// Asset kinds in the starter pack.
-enum AssetKind { template, transition, filter, sticker, music, lut }
+enum AssetKind { template, transition, filter, sticker, music, lut, textStyle }
 
 AssetKind? _kindOf(String name) {
   for (final kind in AssetKind.values) {

@@ -1,0 +1,14 @@
+{
+  "id": "haldi-pop",
+  "kind": "textStyle",
+  "name": "Haldi Pop",
+  "category": "wedding",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.085,
+  "x": 0.05,
+  "y": 0.1,
+  "color": "#FFC53D",
+  "sampleText": "HALDI"
+}

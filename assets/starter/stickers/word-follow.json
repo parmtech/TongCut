@@ -1,0 +1,10 @@
+{
+  "id": "follow",
+  "kind": "sticker",
+  "name": "Follow",
+  "category": "reel",
+  "format": "word",
+  "content": "FOLLOW",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

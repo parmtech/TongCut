@@ -510,6 +510,18 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // Pack sections load async from the bundled assets; wait for
+    // them so layout does not shift under ensureVisible/tap.
+    Future<void> waitForKey(WidgetTester tester, String key) async {
+      for (var i = 0; i < 50 && find.byKey(Key(key)).evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump();
+      }
+      expect(find.byKey(Key(key)), findsOneWidget);
+    }
+
     Future<void> openTool(WidgetTester tester, String label) async {
       final tile = find.descendant(
         of: find.byKey(const Key('side-inspector')),
@@ -526,16 +538,19 @@ void main() {
       await pumpEditor(tester);
       await openTool(tester, 'Text');
       expect(find.byKey(const Key('text-sheet')), findsOneWidget);
+      await waitForKey(tester, 'text-style-punjabi-title');
       await tester.enterText(
         find.byKey(const Key('text-field')),
         'Sheet Title',
       );
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('text-add')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('text-add')));
       await tester.pumpAndSettle();
       final clips = controller.clipsOfType(core.TrackType.text);
-      expect(clips, hasLength(1));
+      expect(clips, hasLength(1), reason: 'TEXTSHEET');
       expect(clips.single.text, 'Sheet Title');
       expect(
         find.byKey(Key('preview-overlay-${clips.single.id}')),
@@ -560,7 +575,7 @@ void main() {
       await tester.tap(find.byKey(const Key('caption-add')));
       await tester.pumpAndSettle();
       final clips = controller.clipsOfType(core.TrackType.caption);
-      expect(clips, hasLength(1));
+      expect(clips, hasLength(1), reason: 'CAPTIONSHEET');
       expect(clips.single.text, 'Hello captions');
       expect(
         find.byKey(Key('preview-overlay-${clips.single.id}')),
@@ -572,10 +587,11 @@ void main() {
       await pumpEditor(tester);
       await openTool(tester, 'Stickers');
       expect(find.byKey(const Key('stickers-sheet')), findsOneWidget);
+      await waitForKey(tester, 'pack-sticker-mubarak');
       await tester.tap(find.byKey(const Key('sticker-wow')));
       await tester.pumpAndSettle();
       final clips = controller.clipsOfType(core.TrackType.sticker);
-      expect(clips, hasLength(1));
+      expect(clips, hasLength(1), reason: 'STICKERSHEET');
       expect(clips.single.text, 'WOW!');
       expect(clips.single.properties['fontId'], 'bebas-neue');
     });

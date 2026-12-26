@@ -1,0 +1,14 @@
+{
+  "id": "fitness-punch",
+  "kind": "filter",
+  "name": "Fitness Punch",
+  "params": {
+    "redShift": 0.02,
+    "greenShift": 0.0,
+    "blueShift": 0.04,
+    "hueDegrees": 0,
+    "saturation": 1.3,
+    "gamma": 0.96
+  },
+  "category": "reel"
+}

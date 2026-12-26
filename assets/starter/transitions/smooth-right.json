@@ -1,0 +1,9 @@
+{
+  "id": "smooth-right",
+  "kind": "transition",
+  "name": "Smooth Right",
+  "xfade": "smoothright",
+  "defaultDurationSeconds": 0.5,
+  "easing": "easeInOut",
+  "category": "slide"
+}

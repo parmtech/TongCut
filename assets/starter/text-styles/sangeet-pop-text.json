@@ -1,0 +1,14 @@
+{
+  "id": "sangeet-pop-text",
+  "kind": "textStyle",
+  "name": "Sangeet Pop",
+  "category": "wedding",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.09,
+  "x": 0.05,
+  "y": 0.78,
+  "color": "#F26D9D",
+  "sampleText": "SANGEET"
+}

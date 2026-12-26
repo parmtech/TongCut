@@ -1,0 +1,102 @@
+# Own asset pack — expansion to 148 (pack 1.1.0)
+
+Base: main `0f1279b7` (K4 starter pack, 64 assets). This slice
+expands TongCut's own/generated pack and wires the new assets into
+the app UI. Own generated assets only; no CapCut or third-party
+code, templates, stickers, fonts, music or artwork. AI untouched.
+
+## What was added (+84, 64 → 148)
+
+All generated deterministically by
+`assets/starter/generate_assets.py` (geometric/numeric/word
+definitions in that script); the original 64 K4 asset files are
+byte-unchanged, and their licence records keep the K4
+`addedBy`/date. Expansion assets carry their own licence record
+(`addedBy: TongCut asset-pack expansion`, `date: 2026-12-27`,
+creator TongCut (Parmtech), created in-house, MIT, redistribution
+in app + use in user exports allowed, attribution none, commercial
+use allowed, perpetual) in `assets/starter/manifest.json` with
+SHA-256 + size per asset. Pack version `1.1.0`; asset files total
+829,697 bytes (manifest excluded).
+
+| Kind | K4 | Now | Expansion |
+|---|---:|---:|---|
+| Templates | 8 | 20 | Punjabi Wedding Reel, Anand Karaj Film, Haldi & Mehndi, Sangeet Night, Punjabi Birthday, Bhangra Reel, Punjabi Vlog, Business Promo, Shop Offer, Restaurant Reel, Property Tour, Fitness Reel (categories wedding/punjabi/business/reel; each names its filter, slot transitions and text style) |
+| Filters | 12 | 24 | Punjabi Wedding Glow, Haldi Yellow, Mehndi Green, Sangeet Pop, Bridal Soft, Punjabi Festive, Business Clean, Shop Bright, Food Warm, Property Bright, Fitness Punch, Night Reel (own numeric grades) |
+| Transitions | 12 | 24 | Dip to Black/White, Wipe Up/Down, Slide Left/Right, Zoom In, Blur Dissolve, Smooth Right, Diagonal Sweep TR, Circle Crop, Squeeze Wide (own timing/easing over generic FFmpeg `xfade` primitives) |
+| Stickers | 24 | 60 | 12 geometric SVG shapes (crown, flower, gem, shield, ribbon, price-tag, pin, music-note, camera, gift, balloon, rainbow) + 24 word stickers (8 Punjabi, 4 Hindi, 12 English wedding/reel/business) |
+| Text styles | 0 | 12 | Punjabi Title, Wedding Names, Haldi Pop, Sangeet Pop, Reel Hook, Business Clean, Shop Offer, Lower Third Name, Birthday Pop, Vlog Title, Subtitle Clean, Hindi Title |
+| Music loops | 4 | 4 | unchanged (canonical pack only, not bundled) |
+| LUTs | 4 | 4 | unchanged |
+
+Word-sticker and text-style sample glyphs were verified against
+the bundled OFL font cmaps before landing (Noto Sans Gurmukhi /
+Devanagari / Latin, Bebas Neue; the named font file is recorded
+per word sticker as `glyphVerifiedIn`). No emoji: the bundled
+fonts carry none, so none is offered.
+
+## Wired in the app
+
+Bundled byte-identical copies (144 of 148; music stays
+canonical-only) under `apps/tongcut/assets/starter/` including
+the licence manifest; `test/asset_pack_test.dart` drift-checks
+every bundled copy against the canonical pack and rejects
+unrecorded bundled files.
+
+- **Templates**: screen lists all 20 with category filter chips
+  (all/wedding/punjabi/business/reel/starter); using one creates
+  the real saved draft as before, now recording the template's
+  text-style id on its text clips.
+- **Filters**: Filters sheet gains "Own asset pack filters" (all
+  24). A pack filter applies through the shared colour grade
+  (`gradeForPackFilter`: saturation/gamma/RGB shifts mapped to
+  grade sliders, hue approximated by temperature/tint — labelled
+  in the sheet) in preview and export, recording `packFilterId`
+  on the clip; a manual grade edit clears that id. Photo editor
+  already listed pack filters and now shows all 24.
+- **Transitions**: Edit sheet gains "Own asset pack transitions"
+  (all 24). Export uses the preset's exact FFmpeg `xfade`
+  primitive via the new allowlisted
+  `TransitionInstance.xfadeOverride` in `tongcut_motion`;
+  preview blends the same window generically (labelled in the
+  sheet — shaped transitions are not pixel-identical in preview).
+- **Word stickers**: Stickers sheet gains the 24 pack word
+  stickers, drawn in their bundled font and burned into export
+  via the existing media-less sticker `drawtext` path.
+- **Text styles**: Text sheet gains the 12 pack styles; applying
+  one sets font/bold/box/size/position/colour and records
+  `textStyleId` on the added/edited text clip.
+- **Shape stickers**: all 36 SVG shapes are bundled and listed in
+  the photo editor; the artwork is still not rendered there or in
+  the editor (recorded in the session only, labelled as before).
+
+## Proven (executed, exact)
+
+- Generator: `generated 148 assets {filter 24, lut 4, music 4,
+  sticker 60, template 20, textStyle 12, transition 24}
+  totalBytes=829697`; `--check` PASS (148 assets byte-identical
+  to regeneration, no unrecorded files).
+- Original 64 K4 asset files byte-unchanged against base main
+  (only `generate_assets.py` + `manifest.json` changed in the
+  canonical pack).
+- Glyph verification: every codepoint of all 24 word stickers
+  and 12 text-style samples exists in its named bundled font
+  file (checked against the TTF cmaps on the build host; one
+  sample bullet that failed was replaced before landing).
+- Package/app test tallies: recorded in the PR from CI on the
+  exact head (this doc does not quote a run for another commit).
+
+## NOT RUN / not claimed
+
+- Real-device rendering/export of the new presets, templates,
+  word stickers and text styles — NOT RUN (host/CI evidence only).
+- Shaped-transition preview parity (circle/squeeze/diagonal):
+  preview blends generically; export shape is exact `xfade`.
+  Pixel parity NOT RUN.
+- Pack-filter grade mapping is a documented approximation of the
+  pack's exact FFmpeg chain (hue via temperature/tint); measured
+  preview/export parity for pack filters NOT RUN.
+- SVG shape-sticker rendering in editor/photo — not implemented;
+  shapes are bundled + recorded, not drawn.
+- Music-loop browser/apply UI and bundling — not in this slice.
+- Save-own-template/share, user packs, store/signed builds — NOT RUN.

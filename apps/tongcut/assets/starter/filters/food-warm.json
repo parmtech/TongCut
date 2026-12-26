@@ -1,0 +1,14 @@
+{
+  "id": "food-warm",
+  "kind": "filter",
+  "name": "Food Warm",
+  "params": {
+    "redShift": 0.15,
+    "greenShift": 0.05,
+    "blueShift": -0.14,
+    "hueDegrees": -7,
+    "saturation": 1.24,
+    "gamma": 1.0
+  },
+  "category": "business"
+}

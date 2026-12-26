@@ -1,0 +1,41 @@
+{
+  "id": "property-tour-16x9",
+  "kind": "template",
+  "name": "Property Tour",
+  "canvas": "16:9",
+  "filterId": "property-bright",
+  "textSlots": [
+    "address-note",
+    "price-note",
+    "agent"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.5,
+      "transitionIn": "smooth-left",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.5,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 4.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 17.0,
+  "category": "business",
+  "textStyleId": "lower-third-name"
+}
