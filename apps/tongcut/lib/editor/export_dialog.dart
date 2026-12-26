@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_export/tongcut_export.dart';
+import 'package:tongcut_l10n/tongcut_l10n.dart';
 
 import '../design/tokens.dart';
+import '../l10n/app_locale.dart';
 
 /// One selectable export format (codec + container pair). Only
 /// combinations the preset model and the FFmpeg engine actually
@@ -237,7 +239,7 @@ class _ExportDialogState extends State<ExportDialog> {
     final refused = capability != null && !capability.canExport;
     final estimateMb = preset.estimateBytes(widget.duration) / 1048576;
     return AlertDialog(
-      title: const Text('Export'),
+      title: Text(context.tr(L10nKey.export)),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -269,8 +271,9 @@ class _ExportDialogState extends State<ExportDialog> {
               ),
               _chips<ResolutionTier>(
                 label: _format.isAudioOnly
-                    ? 'Resolution (not used for audio-only)'
-                    : 'Resolution',
+                    ? '${context.tr(L10nKey.resolution)} '
+                          '(not used for audio-only)'
+                    : context.tr(L10nKey.resolution),
                 values: ResolutionTier.values,
                 selected: _tier,
                 text: (t) => t.label,
@@ -280,8 +283,9 @@ class _ExportDialogState extends State<ExportDialog> {
               ),
               _chips<int>(
                 label: _format.isAudioOnly
-                    ? 'Frame rate (not used for audio-only)'
-                    : 'Frame rate',
+                    ? '${context.tr(L10nKey.frameRate)} '
+                          '(not used for audio-only)'
+                    : context.tr(L10nKey.frameRate),
                 values: kOfferedFps,
                 selected: _fps,
                 text: (f) => '$f fps',
@@ -336,7 +340,7 @@ class _ExportDialogState extends State<ExportDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.tr(L10nKey.cancel)),
         ),
         FilledButton(
           key: const Key('export-confirm'),
@@ -346,7 +350,7 @@ class _ExportDialogState extends State<ExportDialog> {
           onPressed: capability == null || refused
               ? null
               : () => Navigator.of(context).pop(_selection),
-          child: const Text('Export'),
+          child: Text(context.tr(L10nKey.export)),
         ),
       ],
     );
