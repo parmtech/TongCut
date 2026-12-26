@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tongcut/editor/editor_controller.dart';
@@ -64,7 +66,7 @@ Future<void> _runFfmpeg(List<String> args) async {
   );
 }
 
-/// One decoded RGB frame of the exported file at [atSeconds].
+/// One decoded RGBA frame of the exported file at [atSeconds].
 class _Frame {
   _Frame(this.bytes, this.width, this.height);
 
@@ -77,7 +79,7 @@ class _Frame {
     var r = 0.0, g = 0.0, b = 0.0, n = 0;
     for (var y = (y0 * height).floor(); y < (y1 * height).floor(); y++) {
       for (var x = (x0 * width).floor(); x < (x1 * width).floor(); x++) {
-        final i = (y * width + x) * 3;
+        final i = (y * width + x) * 4;
         r += bytes[i];
         g += bytes[i + 1];
         b += bytes[i + 2];
@@ -93,7 +95,7 @@ class _Frame {
     var white = 0, n = 0;
     for (var y = (y0 * height).floor(); y < (y1 * height).floor(); y++) {
       for (var x = (x0 * width).floor(); x < (x1 * width).floor(); x++) {
-        final i = (y * width + x) * 3;
+        final i = (y * width + x) * 4;
         if (bytes[i] > 200 && bytes[i + 1] > 200 && bytes[i + 2] > 200) {
           white++;
         }
@@ -105,6 +107,8 @@ class _Frame {
 }
 
 Future<_Frame> _frameAt(String path, double atSeconds) async {
+  // PNG via image2 + dart:ui decode: the pinned LGPL FFmpeg has
+  // no rawvideo muxer (same constraint as compositing_test.dart).
   final result = await Process.run(_ffmpeg, [
     '-v',
     'error',
@@ -115,21 +119,28 @@ Future<_Frame> _frameAt(String path, double atSeconds) async {
     '-frames:v',
     '1',
     '-f',
-    'rawvideo',
-    '-pix_fmt',
-    'rgb24',
+    'image2',
+    '-vcodec',
+    'png',
     '-',
   ], stdoutEncoding: null);
   expect(result.exitCode, 0, reason: 'frame @$atSeconds: ${result.stderr}');
-  final bytes = result.stdout as List<int>;
+  final codec = await ui.instantiateImageCodec(
+    Uint8List.fromList(result.stdout as List<int>),
+  );
+  final frame = await codec.getNextFrame();
   // Export tier is p720 on a 16:9 canvas: 1280x720 (asserted via
   // ffprobe before any frame is read).
-  expect(bytes.length, greaterThanOrEqualTo(1280 * 720 * 3));
-  return _Frame(bytes, 1280, 720);
+  expect(frame.image.width, 1280);
+  expect(frame.image.height, 720);
+  final data = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  return _Frame(data!.buffer.asUint8List(), 1280, 720);
 }
 
 /// Decoded mono PCM (s16le, 48 kHz) of the exported audio.
 Future<List<double>> _pcm(String path) async {
+  // WAV muxer, not raw s16le: the pinned LGPL FFmpeg's muxer
+  // allowlist has wav only (same constraint as audio_depth_test).
   final result = await Process.run(_ffmpeg, [
     '-v',
     'error',
@@ -141,19 +152,31 @@ Future<List<double>> _pcm(String path) async {
     '1',
     '-ar',
     '48000',
+    '-c:a',
+    'pcm_s16le',
     '-f',
-    's16le',
+    'wav',
     '-',
   ], stdoutEncoding: null);
   expect(result.exitCode, 0, reason: 'pcm decode: ${result.stderr}');
   final bytes = result.stdout as List<int>;
+  var offset = 44;
+  for (var i = 0; i + 8 < bytes.length; i++) {
+    if (bytes[i] == 0x64 && // d
+        bytes[i + 1] == 0x61 && // a
+        bytes[i + 2] == 0x74 && // t
+        bytes[i + 3] == 0x61) {
+      offset = i + 8;
+      break;
+    }
+  }
   double sample(int i) {
     var value = bytes[i] | (bytes[i + 1] << 8);
     if (value >= 32768) value -= 65536;
     return value / 32768.0;
   }
 
-  return [for (var i = 0; i + 1 < bytes.length; i += 2) sample(i)];
+  return [for (var i = offset; i + 1 < bytes.length; i += 2) sample(i)];
 }
 
 double _rms(List<double> pcm, double fromSec, double toSec) {
