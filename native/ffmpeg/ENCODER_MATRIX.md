@@ -68,7 +68,7 @@ silently substitute. See `ENCODER_PROBE.md` for the native probe design
 and `packages/tongcut_export/tool/integration_export.dart` for the CI
 analogue (synthetic media -> real encode -> ffprobe verify -> full decode).
 
-## Proven vs NOT RUN (I3 2026-12-25, J3 2026-12-26)
+## Proven vs NOT RUN (I3 2026-12-25; J3/K1/K2 2026-12-26)
 
 - **Linux x86_64: LGPL build proven locally** — pinned 9.1 source
   (PGP + SHA-256 verified), `build-linux.sh --with-programs`, deps
@@ -84,9 +84,20 @@ analogue (synthetic media -> real encode -> ffprobe verify -> full decode).
   OFL font, MP3 and software-encoder trial encodes on x86_64.
   Real-device arm64 execution + MediaCodec HW proof NOT RUN
   (emulator does not count as HW/device evidence).
-- **macOS / iOS: scripts implemented, NOT RUN** (no Xcode on prep host);
-  CI macos job builds macOS arm64 + iOS device-arm64 (native+VT) and
-  trial-encodes VideoToolbox on the runner. Real-device proof NOT RUN.
+- **iOS (K1, PR #87, merged): LGPL FFmpeg 9.1 device-arm64 +
+  sim-arm64 CI-built**, staged as dynamic XCFrameworks, run
+  in-process (serialised fftools, SIGINT cancel) with
+  `h264_videotoolbox` export, PHPicker/Files import and Photos
+  add-only save. ios-ffmpeg CI verifies unsigned device packaging
+  contents and runs simulator XCTest (generate/probe/frame/export
+  transcode+progress/Photos save). Real iPhone/iPad install,
+  picker-by-hand, VideoToolbox on device silicon and thermal:
+  NOT RUN. `hevc_videotoolbox` is compiled and probe-recognised
+  only; HEVC end-to-end NOT RUN.
+- **macOS: app bundling NOT DONE.** CI builds the unsigned macOS
+  app (build evidence only); FFmpeg is not bundled into the macOS
+  app and the gateway uses the system PATH. No macOS run/export
+  recorded; real-device proof NOT RUN.
 - **Windows (J3): real MSYS2 UCRT64 build in CI**
   (`windows-lgpl-build` job): MSYS2 packages for
   opus/lame/vpx/openh264/svtav1/dav1d/ass/webp/zlib/amf-headers
@@ -120,5 +131,5 @@ SHA-256, no TODO rows; `check-deps-pin.sh` gates CI). Distro/MSYS2
 packages in CI are a bootstrap: exact versions recorded in the build
 artifact, and they may differ from the pins — shipping builds must
 source-build at the pins (or a matching vcpkg baseline), which is
-still a release gate. Android/iOS/macOS default to native+hardware
-only until per-platform deps cross-builds land.
+still a release gate. Android (K2) and iOS (K1) per-platform deps
+cross-builds have landed as recorded above; macOS bundling has not.
