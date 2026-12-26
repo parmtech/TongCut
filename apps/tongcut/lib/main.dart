@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_l10n/tongcut_l10n.dart';
 
@@ -34,6 +37,20 @@ Future<void> main() async {
     );
   }
   runApp(TongCutApp(localeController: controller));
+  // N6 headless launch smoke (CI desktop bundle proof,
+  // docs/E2E_PROOF.md): with TONGCUT_HEADLESS_SMOKE=1 the app
+  // prints a marker once the first frame has drawn, then exits 0.
+  // Unset in every normal launch; no behaviour change otherwise.
+  // This proves the built binary starts and renders its first
+  // frame under a virtual display — not device behaviour.
+  if (Platform.environment['TONGCUT_HEADLESS_SMOKE'] == '1') {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Future<void>.delayed(const Duration(milliseconds: 750));
+      stdout.writeln('TONGCUT_SMOKE_READY');
+      await stdout.flush();
+      exit(0);
+    });
+  }
 }
 
 /// TongCut app shell (S4 design system + home/editor shell).
