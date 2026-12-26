@@ -128,6 +128,7 @@ class EditorController extends ChangeNotifier {
   ExportJob? _activeJob;
   ExportRun? _activeRun;
   CapabilityReport? _capability;
+  EncoderProbeResult? _encoderProbe;
 
   static core.Project _newProject(DateTime Function()? clock) {
     final now = (clock ?? DateTime.now)().toUtc();
@@ -1549,13 +1550,37 @@ class EditorController extends ChangeNotifier {
   // --- export ------------------------------------------------------------
 
   /// Checks [preset] against the real encoder probe. Unknown probe
-  /// stays a warning (tongcut_export rule), never an OK.
+  /// stays a warning (tongcut_export rule), never an OK. The probe
+  /// itself is cached: the export dialog re-checks on every
+  /// selection change and must not spawn FFmpeg per tap.
   Future<CapabilityReport> checkCapability(ExportPreset preset) async {
-    final probe = await gateway.probeEncoders();
+    final probe = _encoderProbe ??= await gateway.probeEncoders();
     _capability = const CapabilityChecker().check(preset, probe);
     notifyListeners();
     return _capability!;
   }
+
+  /// Preset for the export dialog's selection, shaped to the
+  /// project canvas (N5a: resolution/fps/codec/container).
+  ExportPreset presetForExport({
+    ResolutionTier tier = ResolutionTier.p720,
+    int? fps,
+    VideoCodec videoCodec = VideoCodec.h264,
+    ExportContainer container = ExportContainer.mp4,
+    int audioBitrateKbps = 192,
+  }) {
+    return presetForCanvas(
+      project.canvas,
+      tier: tier,
+      fps: fps ?? project.fps,
+      videoCodec: videoCodec,
+      container: container,
+      audioBitrateKbps: audioBitrateKbps,
+    );
+  }
+
+  /// Timeline duration, for export size estimates.
+  Duration get exportDuration => timeline.duration;
 
   /// Exports the timeline to [finalOutputPath] via the export queue:
   /// encode to the job's temp path, promote only on success, delete
@@ -1563,6 +1588,10 @@ class EditorController extends ChangeNotifier {
   Future<bool> exportTo({
     required String finalOutputPath,
     ResolutionTier tier = ResolutionTier.p720,
+
+    /// Full preset from the export dialog (N5a). When null, the
+    /// canvas-shaped H.264 MP4 at [tier] is used, as before.
+    ExportPreset? preset,
   }) async {
     if (_playing) pause();
     if (_activeJob != null && _activeJob!.state == ExportJobState.running) {
@@ -1570,10 +1599,14 @@ class EditorController extends ChangeNotifier {
       notifyListeners();
       return false;
     }
-    final preset = presetForCanvas(
-      project.canvas,
-      tier: tier,
-      fps: project.fps,
+    preset ??= presetForCanvas(project.canvas, tier: tier, fps: project.fps);
+    // The file extension must name the container actually written
+    // (a .mp4 path for a GIF/MP3 export would lie to every player
+    // and gallery). Replace a mismatched extension honestly; the
+    // status line reports the real final path.
+    finalOutputPath = _pathWithContainerExtension(
+      finalOutputPath,
+      preset.container,
     );
     final capability = await checkCapability(preset);
     if (!capability.canExport) {
@@ -1623,7 +1656,9 @@ class EditorController extends ChangeNotifier {
         preset: preset,
         tempOutputPath: job.tempOutputPath,
         videoEncoder:
-            gateway.exportVideoEncoder ?? await gateway.pickH264Encoder(),
+            preset.isAudioOnly || preset.container == ExportContainer.gif
+            ? null
+            : await gateway.pickVideoEncoder(preset.videoCodec),
         bundledFontPaths: bundledFontPaths,
       );
     } on StateError catch (e) {
@@ -1714,6 +1749,7 @@ class EditorController extends ChangeNotifier {
   /// storage permission and no user-typed path.
   Future<bool> exportToGallery({
     ResolutionTier tier = ResolutionTier.p720,
+    ExportPreset? preset,
   }) async {
     final bridge = nativeBridge;
     if (bridge == null) {
@@ -1728,9 +1764,23 @@ class EditorController extends ChangeNotifier {
       '-',
     );
     return exportTo(
-      finalOutputPath: '$exportsDir/tongcut-$stamp.mp4',
+      finalOutputPath:
+          '$exportsDir/tongcut-$stamp.${preset?.container.extension ?? 'mp4'}',
       tier: tier,
+      preset: preset,
     );
+  }
+
+  static String _pathWithContainerExtension(
+    String path,
+    ExportContainer container,
+  ) {
+    final ext = '.${container.extension}';
+    if (path.toLowerCase().endsWith(ext)) return path;
+    final slash = path.lastIndexOf('/');
+    final dot = path.lastIndexOf('.');
+    if (dot > slash && dot > 0) return '${path.substring(0, dot)}$ext';
+    return '$path$ext';
   }
 
   void cancelExport() {

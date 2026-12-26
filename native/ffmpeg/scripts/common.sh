@@ -119,7 +119,11 @@ tc_common_flags() {
     # compositing integration test): asetpts/adelay/apad (audio mix
     # timing), color/anullsrc (gap + background segments),
     # colorchannelmixer (overlay/transform opacity).
-    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,asetpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,fade,hue,curves,lut3d,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,volume,amix,amerge,afade,adelay,apad,aresample,aformat,anull,null,color,anullsrc,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse
+    # N5a export additions: nullsink/anullsink sink the unused
+    # stream in GIF (no audio) and audio-only (no video) exports —
+    # an unconnected filtergraph output is an FFmpeg error. Covered
+    # by the synthetic per-format export test.
+    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,asetpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,fade,hue,curves,lut3d,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,volume,amix,amerge,afade,adelay,apad,aresample,aformat,anull,null,color,anullsrc,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse,nullsink,anullsink
     --enable-swscale --enable-swresample --enable-avfilter
     --enable-avcodec --enable-avformat --enable-avutil
   )

@@ -110,6 +110,34 @@ for forbidden in ["fastlane supply", "upload_to_play_store",
           forbidden not in wf)
 check("workflow labels unsigned artefacts", "UNSIGNED" in wf)
 
+# Desktop release jobs stage + verify the bundled LGPL FFmpeg and
+# fail closed without it (N5a): each desktop job section must carry
+# the staging script, the require flag and the bundle verifier, so
+# a desktop release artefact can never silently ship without its
+# FFmpeg. (The workflow itself is manual-only; this static check is
+# what PR CI can prove. Running it is owner-dispatched.)
+def job_section(name):
+    marker = f"\n  {name}:\n"
+    start = wf.find(marker)
+    if start < 0:
+        return ""
+    rest = wf[start + len(marker):]
+    nxt = re.search(r"\n  [a-z]+:\n", rest)
+    return rest[:nxt.start()] if nxt else rest
+
+
+for platform in ["macos", "windows", "linux"]:
+    section = job_section(platform)
+    check(f"release {platform} job exists", bool(section))
+    check(f"release {platform} stages desktop FFmpeg",
+          f"stage-desktop.sh {platform}" in section)
+    check(f"release {platform} requires bundled FFmpeg (fail closed)",
+          "TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'" in section)
+    check(f"release {platform} verifies in-bundle FFmpeg",
+          "verify-desktop-bundle.sh" in section)
+    check(f"release {platform} licence-gates FFmpeg build",
+          "check-no-gpl.sh" in section)
+
 # Honesty gates.
 matrix = read("docs/DEVICE_MATRIX.md")
 check("device matrix has NOT RUN cells", matrix.count("NOT RUN") >= 10)

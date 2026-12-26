@@ -58,6 +58,24 @@ class FfmpegArgsBuilder {
     AudioChain? audioChain,
     Duration clipDuration = Duration.zero,
     String? videoEncoder,
+
+    /// False when the caller already sized the frame (the app export
+    /// planner's filtergraph composites at the preset size): no
+    /// scale/pad `-vf` is emitted, because `-vf` cannot combine with
+    /// the planner's `-filter_complex` + `-map` output.
+    bool fitToFrame = true,
+
+    /// Explicit muxer (`-f`), required when [outputPath] is a temp
+    /// `.part` path whose extension names no format. Null lets
+    /// FFmpeg infer the muxer from the output extension.
+    String? muxerFormat,
+
+    /// Permit a GPL encoder (libx264/libx265) ONLY when it comes
+    /// from the user's own system FFmpeg on a development desktop.
+    /// TongCut's bundled FFmpeg is LGPL-clean and never contains
+    /// these encoders, so a shipped build can never select one;
+    /// the default stays refuse.
+    bool allowSystemGplEncoder = false,
   }) {
     final args = <String>[];
     final chain = audioChain?.toFfmpegFilterChain(clipDuration) ?? '';
@@ -81,6 +99,7 @@ class FfmpegArgsBuilder {
         '${preset.audioSampleRate}',
         '-ac',
         '${preset.audioChannels}',
+        if (muxerFormat != null) ...['-f', muxerFormat],
         outputPath,
       ]);
       return args;
@@ -92,24 +111,40 @@ class FfmpegArgsBuilder {
     // Fit inside the target frame preserving aspect, pad to exact size,
     // square pixels, constant fps. (Crop-to-fill is a render-layer
     // decision; export must not silently crop the user's framing.)
-    final vf = 'scale=$w:$h:force_original_aspect_ratio=decrease'
-        ',pad=$w:$h:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${preset.fps}';
-    args.addAll(['-vf', vf]);
+    if (fitToFrame) {
+      final vf = 'scale=$w:$h:force_original_aspect_ratio=decrease'
+          ',pad=$w:$h:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${preset.fps}';
+      args.addAll(['-vf', vf]);
+    }
 
     if (preset.container == ExportContainer.gif) {
-      args.addAll(['-an', '-c:v', 'gif', '-loop', '0', outputPath]);
+      args.addAll([
+        '-an',
+        '-c:v',
+        'gif',
+        '-loop',
+        '0',
+        if (muxerFormat != null) ...['-f', muxerFormat],
+        outputPath,
+      ]);
       return args;
     }
 
     final encoder = videoEncoder ?? preset.videoCodec.softwareEncoder;
-    if (isForbiddenEncoder(encoder)) {
+    // Distro-system fallback only (see allowSystemGplEncoder): the
+    // encoder must still encode the preset's codec.
+    final systemGplMatch = allowSystemGplEncoder &&
+        ((encoder == 'libx264' && preset.videoCodec == VideoCodec.h264) ||
+            (encoder == 'libx265' && preset.videoCodec == VideoCodec.h265));
+    if (isForbiddenEncoder(encoder) && !systemGplMatch) {
       throw ArgumentError('$encoder is GPL/nonfree and forbidden in TongCut\'s '
           'LGPL-clean FFmpeg build; pick a hardware encoder or the '
           '${preset.videoCodec.label} software fallback '
           '(${preset.videoCodec.softwareEncoder}) via EncoderMatrix');
     }
-    final known = kEncoderCatalogue
-        .any((c) => c.codec == preset.videoCodec && c.ffmpegName == encoder);
+    final known = systemGplMatch ||
+        kEncoderCatalogue.any(
+            (c) => c.codec == preset.videoCodec && c.ffmpegName == encoder);
     if (!known) {
       throw ArgumentError(
           '$encoder does not encode ${preset.videoCodec.label} in the '
@@ -156,6 +191,7 @@ class FfmpegArgsBuilder {
       // faststart: moov atom first, so shares stream before full
       // download. MP4/MOV only — the flag is meaningless for WebM.
       if (!isWebm) ...['-movflags', '+faststart'],
+      if (muxerFormat != null) ...['-f', muxerFormat],
       outputPath,
     ]);
     return args;

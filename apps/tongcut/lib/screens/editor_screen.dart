@@ -10,6 +10,7 @@ import '../design/theme.dart';
 import '../design/tokens.dart';
 import '../editor/colour_sheet.dart';
 import '../editor/editor_controller.dart';
+import '../editor/export_dialog.dart';
 import '../editor/font_pack.dart';
 import '../editor/tool_sheets.dart';
 import '../l10n/app_locale.dart';
@@ -204,79 +205,38 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _exportDialog() async {
     final home = Platform.environment['HOME'] ?? Directory.systemTemp.path;
-    final pathController = TextEditingController(
-      text: '$home/tongcut-export.mp4',
-    );
-    var tier = ResolutionTier.p720;
-    final confirmed = await showDialog<bool>(
+    final selection = await showDialog<ExportSelection>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: Text(context.tr(L10nKey.export)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (_controller.canPublishToGallery)
-                const Text(
-                  'Saved to your gallery/Photos when the '
-                  'export completes.',
-                  key: Key('export-gallery-note'),
-                  style: TcType.body,
-                )
-              else
-                TextField(
-                  key: const Key('export-path-field'),
-                  controller: pathController,
-                  decoration: const InputDecoration(
-                    labelText: 'Output file (.mp4)',
-                  ),
-                ),
-              const SizedBox(height: TcSpacing.md),
-              Text(context.tr(L10nKey.resolution), style: TcType.label),
-              Wrap(
-                spacing: TcSpacing.xs,
-                children: [
-                  for (final t in ResolutionTier.values)
-                    ChoiceChip(
-                      label: Text(t.label),
-                      selected: tier == t,
-                      onSelected: (_) => setLocal(() => tier = t),
-                    ),
-                ],
-              ),
-              const SizedBox(height: TcSpacing.sm),
-              const Text(
-                'H.264/AAC MP4 via FFmpeg. Capability is checked '
-                'against the real encoder probe before encoding; '
-                'the file appears only when export completes.',
-                style: TcType.caption,
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(context.tr(L10nKey.cancel)),
-            ),
-            FilledButton(
-              key: const Key('export-confirm'),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(context.tr(L10nKey.export)),
-            ),
-          ],
+      builder: (context) => ExportDialog(
+        initialPath: '$home/tongcut-export.mp4',
+        showPathField: !_controller.canPublishToGallery,
+        initialFps: _controller.project.fps,
+        duration: _controller.exportDuration,
+        presetFor: (sel) => _controller.presetForExport(
+          tier: sel.tier,
+          fps: sel.fps,
+          videoCodec: sel.format.codec,
+          container: sel.format.container,
+          audioBitrateKbps: sel.audioBitrateKbps,
         ),
+        checkCapability: _controller.checkCapability,
       ),
     );
-    if (confirmed == true) {
-      if (_controller.canPublishToGallery) {
-        await _controller.exportToGallery(tier: tier);
-      } else {
-        await _controller.exportTo(
-          finalOutputPath: pathController.text.trim(),
-          tier: tier,
-        );
-      }
+    if (selection == null) return;
+    final preset = _controller.presetForExport(
+      tier: selection.tier,
+      fps: selection.fps,
+      videoCodec: selection.format.codec,
+      container: selection.format.container,
+      audioBitrateKbps: selection.audioBitrateKbps,
+    );
+    if (_controller.canPublishToGallery) {
+      await _controller.exportToGallery(preset: preset);
+    } else if (selection.outputPath.isNotEmpty) {
+      await _controller.exportTo(
+        finalOutputPath: selection.outputPath,
+        preset: preset,
+      );
     }
   }
 

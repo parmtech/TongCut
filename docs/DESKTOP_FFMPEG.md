@@ -85,12 +85,19 @@ duration.
   and probe; it does not prove the GUI spawning them on a user
   machine. On macOS the app is sandboxed; spawning the bundled
   helper from the signed/sandboxed app is NOT RUN.
-- **Signed release builds are not wired yet**: the manual
-  `release-builds.yml` desktop jobs do not stage FFmpeg or set
-  `TONGCUT_REQUIRE_BUNDLED_FFMPEG=true`, and nested-binary
-  signing (Authenticode / Developer ID + notarization) is part of
-  the release slice. Do not ship a desktop release built without
-  the staged bundle.
+- **Release staging is wired, signing is not**: the manual
+  `release-builds.yml` desktop jobs (macOS/Windows/Linux, N5a)
+  now build + stage the pinned LGPL FFmpeg with the same recipe
+  as `flutter-ci.yml`, build with
+  `TONGCUT_REQUIRE_BUNDLED_FFMPEG=true` (fail closed if staging
+  was skipped) and run `verify-desktop-bundle.sh` on the
+  in-bundle binaries before packaging; `release/
+  validate_release_configs.py` statically gates those steps in
+  PR CI. The workflow is dispatch-only and has **NOT RUN** as a
+  release build yet. Artefacts stay labelled UNSIGNED: nested
+  signing (Authenticode incl. bundled DLLs / Developer ID +
+  notarization) and any store submission remain owner-gated.
+  Do not ship a desktop release built without the staged bundle.
 - Linux dependency libraries come from the CI runner's distro
   packages (versions recorded in the log), not yet from pinned
   source builds; see the release gate in `DEPS_PIN.txt`.

@@ -151,4 +151,70 @@ void runFfmpegArgsSuite(Harness h) {
       h.expectTrue(args.length > 5, preset.id);
     }
   });
+
+  h.test('N5a planner tail: no -vf, explicit muxer for .part temp path', () {
+    for (final preset in builtInPresets()) {
+      final tail = builder.encodingArgs(
+        preset: preset,
+        outputPath: 'out.${preset.container.extension}.part',
+        fitToFrame: false,
+        muxerFormat: preset.container.extension,
+      );
+      h.expectFalse(tail.contains('-vf'), preset.id);
+      h.expectArgPair(tail, '-f', preset.container.extension);
+      h.expectEq(
+          tail.last, 'out.${preset.container.extension}.part', preset.id);
+    }
+  });
+
+  h.test('N5a webm vp9: libvpx-vp9 + opus, no faststart', () {
+    final preset =
+        builtInPresets().firstWhere((p) => p.id == 'vp9_webm1080_30');
+    final args = builder.build(
+        preset: preset, inputPath: 'in.mp4', outputPath: 'out.webm.part');
+    h.expectArgPair(args, '-c:v', 'libvpx-vp9');
+    h.expectArgPair(args, '-c:a', 'libopus');
+    h.expectFalse(args.contains('-movflags'));
+  });
+
+  h.test('N5a av1 mp4: libsvtav1 without maxrate/bufsize', () {
+    final preset = builtInPresets().firstWhere((p) => p.id == 'av1_1080_30');
+    final args = builder.build(
+        preset: preset, inputPath: 'in.mp4', outputPath: 'out.mp4.part');
+    h.expectArgPair(args, '-c:v', 'libsvtav1');
+    h.expectFalse(args.contains('-maxrate'));
+    h.expectFalse(args.contains('-bufsize'));
+  });
+
+  h.test('N5a GPL encoders refused unless distro-system fallback allowed', () {
+    final h264 = ExportPreset(id: 'x', label: 'x');
+    var threw = false;
+    try {
+      builder.encodingArgs(
+          preset: h264, outputPath: 'o.mp4', videoEncoder: 'libx264');
+    } on ArgumentError {
+      threw = true;
+    }
+    h.expectTrue(threw, 'libx264 refused by default');
+    final allowed = builder.encodingArgs(
+      preset: h264,
+      outputPath: 'o.mp4',
+      videoEncoder: 'libx264',
+      allowSystemGplEncoder: true,
+    );
+    h.expectArgPair(allowed, '-c:v', 'libx264');
+    // Wrong-codec GPL name stays refused even with the allowance.
+    threw = false;
+    try {
+      builder.encodingArgs(
+        preset: h264,
+        outputPath: 'o.mp4',
+        videoEncoder: 'libx265',
+        allowSystemGplEncoder: true,
+      );
+    } on ArgumentError {
+      threw = true;
+    }
+    h.expectTrue(threw, 'libx265 for an H.264 preset refused');
+  });
 }
