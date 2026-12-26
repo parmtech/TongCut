@@ -1,4 +1,4 @@
-# TongCut status — 2026-12-26 (main `7148c22e`: S0–S18 + I1–I4 + J1–J4 + K1–K4 + L1/L2/L3 + M1 preview audio (#92) + M3 design screenshots (#93) merged; M2 mobile drafts + photo export in PR #94, hand-merged onto main)
+# TongCut status — 2026-12-26 (main `55974f38`: S0–S18 + I1–I4 + J1–J4 + K1–K4 + L1/L2/L3 + M1 preview audio (#92) + M3 design screenshots (#93) + M2 mobile drafts/photo export (#94) merged)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4). Own code/assets, CapCut-inspired UX only. AI skipped,
@@ -48,16 +48,26 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | L3 beauty landmark adapter (fail-closed) | #89 | MediaPipe Face Landmarker licence record (Apache-2.0 code+weights, 478 pts, SHA-256 pinned, not bundled), gate refusing inference until owner approval/bundling/hash/notices/platform floors, documented topology (image-left), strict 478->468 conversion + iris centres, provider over injected detector; synthetic 478 fixture -> CPU retouch/reshape/makeup proof. Local: beauty analyze clean, adapter 67/67, existing 189/189 + pipeline 128/128. Real model/face/device NOT RUN; blocker in docs/BEAUTY_MODEL_LICENCES.md |
 
 | L1 editor tools UI (Audio/Text/Stickers/Effects/Captions) | #90 | All five remaining editor tools wired to real undoable timeline state: audio bin add + selected-clip volume/fades + track mute/solo (export mix; preview audio since wired by M1 (#92)), text clips (font/bold/box/size/position/colour/duration, script-detected bundled OFL fonts), own word/symbol sticker catalogue drawn with bundled fonts (glyphs verified in TTF cmaps, no external assets), per-clip blur/denoise sliders on the shared render graph + timed effect-range clips composited in export via timeline-enabled gblur/nlmeans/colour-preset filters (preview lists the layer; shader frame does not apply range effects yet, labelled), manual captions (auto captions AI, skipped). Preview stage draws text/caption/sticker clips at the playhead at export position/size/font. Planner: media-less sticker drawtext, effect-track compositing (unknown effects warn per clip), base-clip audio fades. Local: flutter analyze clean, flutter test 78/78 (65 baseline + 13 new editor_tools incl. real-FFmpeg synthetic export with sticker+caption+range-effect, ffprobe-verified). Device runs NOT RUN |
-| M2 mobile drafts + photo export | #94 | Mobile drafts in app-support via the native_media channel (Android filesDir/drafts, iOS Library/Application Support/drafts), no temp fallback on mobile (resolution failure = honest error + retry; DraftStore.defaultRoot throws on mobile); photo export renders the session to PNG (crop/rotate/flip/shared filter colour matrix/text overlays, temp+rename, 4096px cap) and publishes to gallery (Android Pictures/TongCut, iOS Photos image asset; desktop <drafts>/exports), beauty/sticker/gamma-hue warnings surfaced. Local: flutter analyze clean, flutter test 124/124 (18 new M2); Kotlin/XCTest additions CI-only. Real device NOT RUN; detail docs/M2_MOBILE_DRAFTS_PHOTO_EXPORT.md |
+| M1 preview audio | #92 | Play renders the audible mix from the playhead with the export FFmpeg rules (mute/solo/hidden, clip volume + volume keyframes, fades, trim/speed/reverse, delay + amix normalize=0) and plays it synced to the playhead; pause/seek/edit stop and re-render. Local: flutter analyze clean, flutter test 117/117 (11 new preview_audio incl. real-FFmpeg mix RMS: half-volume ratio 0.5, muted silent). Native players (Android MediaPlayer, iOS/macOS AVAudioPlayer) compile-checked by CI only; device playback NOT RUN — docs/PREVIEW_AUDIO.md |
+| M2 mobile drafts + photo export | #94 | Mobile drafts in app-support via the native_media channel (Android filesDir/drafts, iOS Library/Application Support/drafts), no temp fallback on mobile (resolution failure = honest error + retry; DraftStore.defaultRoot throws on mobile); photo export renders the session to PNG (crop/rotate/flip/shared filter colour matrix/text overlays, temp+rename, 4096px cap) and publishes to gallery (Android Pictures/TongCut, iOS Photos image asset; desktop <drafts>/exports), beauty/sticker/gamma-hue warnings surfaced. Local on the M2 branch: flutter analyze clean, flutter test 124/124 (18 new M2); Kotlin/XCTest additions CI-only. Hand-merged onto main `7148c22e` at head `46ac4a8d`: CI 12/12 success on that exact head, local flutter 135 pass / 0 fail / 15 skip (the 15 opt-in design-screenshot captures skipped without their env var); merged as main `55974f38`. Real device NOT RUN; detail docs/M2_MOBILE_DRAFTS_PHOTO_EXPORT.md |
 | M3 design screenshots from code + STATUS refresh | #93 | Opt-in capture harness `apps/tongcut/test/design_screenshots_test.dart` (skipped unless `TONGCUT_SCREENSHOT_DIR` is set, so CI never pixel-compares across hosts): 15 headless renders of the real screens — home/editor/templates/beauty at phone 390x844 and desktop 1440x900, Filters/Audio/Text/Stickers/Effects/Captions tool sheets at phone, Text sheet at desktop. Editor shot is the honest empty state; tool/beauty sheets sit over a synthetic selected clip; beauty preview is the panel's labelled synthetic CPU face; templates are the real bundled K4 pack; home shows an empty draft store. Harness loads the app's declared fonts and points theme text at bundled Noto Sans (platform font unavailable headless). Local: capture run 15/15, `flutter analyze` clean, full `flutter test` 106 pass / 0 fail / 15 skip (the 15 screenshot captures skipped without the env var). Headless renders are not device screenshots and prove no device behaviour. Observed in the renders, not fixed here: selected-chip labels are light-grey on Matte Lemon (low contrast), and template cards wrap the `9:16` canvas label at phone width |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
-Main now: `7148c22e` (PR #92 M1 preview audio and PR #93 M3 design
-screenshots merged 2026-12-26); PR #94 (M2) is the only open PR,
-hand-merged onto this main. CI on `7148c22e` is **not all green**:
-7 of 9 check-runs succeeded, analyze-test failed and iOS bundled
-FFmpeg was cancelled on the merge commit. Do not claim main CI
-green until a run is green on the exact head.
+Main now: `55974f38` (merge of PR #94 M2, 2026-12-26; M1 #92 and
+M3 #93 merged before it). The M2 hand-merge head `46ac4a8d` was
+CI-green on the exact head (12/12 check-runs success) with local
+flutter 135 pass / 0 fail / 15 skip. The earlier red/cancelled CI
+on `7148c22e` is superseded by that exact-head run; do not quote
+either run for any other commit — CI claims always name the head.
+
+Honest overall completion is **~44%** (audit 2026-12-26, range
+42–46%) against the blueprint premium scope plus device/store
+gates: code ~65% of its layer, app integration ~45%, device/
+store/release ~8%. "19/19 slices merged" is slice-count complete,
+not product complete: premium depth, real beauty, desktop FFmpeg
+bundling, and the entire real-device/store half remain. Feature
+truth per area: docs/FEATURE_MATRIX.md; release gates:
+docs/RELEASE_CHECKLIST.md.
 
 ## Proven (only this)
 
@@ -87,7 +97,7 @@ green until a run is green on the exact head.
   incl. real-FFmpeg synthetic sticker+caption+range-effect
   export). Shader range effects are not implemented and are
   labelled as such in the UI.
-- Preview audio playback (M1, this branch): play renders the
+- Preview audio playback (M1, #92, merged): play renders the
   audible mix from the playhead with the export FFmpeg rules
   (mute/solo/hidden, clip volume + volume keyframes, fades,
   trim/speed/reverse, delay + amix normalize=0) and plays it
@@ -97,6 +107,15 @@ green until a run is green on the exact head.
   0.5, muted silent). Native players (Android MediaPlayer,
   iOS/macOS AVAudioPlayer) compile-checked by CI only;
   device playback NOT RUN — docs/PREVIEW_AUDIO.md.
+- Mobile drafts + photo export (M2, #94, merged): mobile drafts
+  resolve to app-support storage (no temp fallback; failure is an
+  honest error), photo sessions render to PNG and publish to the
+  gallery/Photos/desktop exports path, with beauty/sticker/
+  gamma-hue warnings surfaced. Proven by local tests + exact-head
+  CI as recorded in the M2 row; real-device behaviour NOT RUN.
+- Design screenshots from code (M3, #93, merged): 15 headless
+  renders of the real screens (see M3 row). Headless renders are
+  not device screenshots and prove no device behaviour.
 - Device smoke harness mechanics (J4): synthetic media generation
   and checklist record/validate/summarize, self-tested in CI.
 
@@ -115,9 +134,14 @@ green until a run is green on the exact head.
 4. Native FFmpeg device proof: Android arm64 bundled in-app (J2,
    emulator x86_64 proof), iOS device-arm64 bundled in-app (K1,
    simulator execution proof, unsigned device packaging only),
-   macOS not bundled into the app yet; H.265 software path (Kvazaar) and
-   hardware encode on devices NOT PROVEN; external deps not all
-   version-pinned (`native/ffmpeg/DEPS_PIN.txt` TODO rows).
+   desktop FFmpeg not bundled into the macOS/Windows/Linux apps
+   yet (system PATH / `TONGCUT_FFMPEG` on desktop); H.265 software
+   path (Kvazaar) on devices and hardware encode on devices NOT
+   PROVEN. External deps **are** pinned: `native/ffmpeg/DEPS_PIN.txt`
+   has 17 deps with version + URL + SHA-256 and zero TODO rows
+   since J3, gated by check-deps-pin in CI (the pre-J3 TODO line
+   here was stale); shipping builds source-building at those pins
+   is still a release gate.
 5. Beauty: real landmark model not bundled (K3 recommends
    MediaPipe Face Landmarker, Apache-2.0 code+weights; L3 landed
    the fail-closed adapter + synthetic proof, owner approval to
@@ -136,6 +160,18 @@ green until a run is green on the exact head.
    review; Settings screen is still an honest placeholder.
 9. Performance gates: preview fps, 1080p/4K export time, peak
    memory, low-end proxy smoothness — unmeasured everywhere.
+
+10. Model-only packages not wired into the app (zero imports from
+    `apps/tongcut/lib`): `tongcut_colour` (adjustment/HSL/curves/
+    wheels/LUT/masks/chroma/blend), `tongcut_motion` (keyframe
+    graphs/speed curves/transitions/animation), `tongcut_text`
+    (SRT/WebVTT/styles), `tongcut_track` (stabilization/tracking/
+    optical flow/reverse-freeze), `tongcut_l10n` (EN/PA/HI UI).
+    Their package tests prove model logic only, not app features.
+    Export-dialog breadth is likewise unwired: the dialog exposes
+    resolution tiers + H.264/AAC MP4 only (2K/4K, fps, MOV/GIF/
+    MP3/WAV, H.265, bitrate, batch/background/cover export are
+    preset-model only; audio-only export is not wired).
 
 Slice issues stay open until their device/CI gate is proven, even
 where model+tests merged.
