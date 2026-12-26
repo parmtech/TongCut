@@ -216,8 +216,7 @@ DesktopFfmpegResolution resolveDesktopFfmpeg({
     }
   }
 
-  if (env.containsKey('TONGCUT_FFMPEG') ||
-      env.containsKey('TONGCUT_FFPROBE')) {
+  if (env.containsKey('TONGCUT_FFMPEG') || env.containsKey('TONGCUT_FFPROBE')) {
     return DesktopFfmpegResolution(
       ffmpeg: env['TONGCUT_FFMPEG'] ?? exeName,
       ffprobe: env['TONGCUT_FFPROBE'] ?? probeName,
@@ -416,23 +415,28 @@ class ProcessMediaGateway implements MediaGateway {
         // one tiny frame. Hardware encoders listed on a host with
         // no GPU (e.g. h264_vaapi in CI) fail here and fall through
         // to the next candidate instead of failing the export.
-        final trial = await Process.run(ffmpeg, [
-          '-v',
-          'error',
-          '-f',
-          'lavfi',
-          '-i',
-          'color=c=black:s=64x64:r=1:d=1',
-          '-frames:v',
-          '1',
-          '-c:v',
-          name,
-          '-pix_fmt',
-          'yuv420p',
-          '-f',
-          'null',
-          '-',
-        ], stdoutEncoding: null, environment: environment);
+        final trial = await Process.run(
+          ffmpeg,
+          [
+            '-v',
+            'error',
+            '-f',
+            'lavfi',
+            '-i',
+            'color=c=black:s=64x64:r=1:d=1',
+            '-frames:v',
+            '1',
+            '-c:v',
+            name,
+            '-pix_fmt',
+            'yuv420p',
+            '-f',
+            'null',
+            '-',
+          ],
+          stdoutEncoding: null,
+          environment: environment,
+        );
         if (trial.exitCode == 0) {
           return _pickedEncoder = name;
         }
@@ -443,6 +447,91 @@ class ProcessMediaGateway implements MediaGateway {
       // Same honest fallthrough.
     }
     return _pickedEncoder = 'libopenh264';
+  }
+
+  final _pickedByCodec = <VideoCodec, String>{};
+
+  /// Best available encoder for [codec] in this FFmpeg, LGPL /
+  /// hardware first, trial-encoded like [pickH264Encoder] (listed
+  /// != working: VAAPI/MF/NVENC names on a GPU-less host fail the
+  /// trial and fall through). GPL libx265 is a distro-system last
+  /// resort only; the bundled LGPL build never contains it.
+  /// Returns the codec's software fallback name when nothing
+  /// trials clean, so the export fails honestly at encode time
+  /// (the capability check should have refused it first).
+  Future<String> pickVideoEncoderForCodec(VideoCodec codec) async {
+    if (codec == VideoCodec.h264) {
+      return exportVideoEncoder ?? pickH264Encoder();
+    }
+    final cached = _pickedByCodec[codec];
+    if (cached != null) return cached;
+    final candidates = switch (codec) {
+      VideoCodec.h265 => const [
+        'libkvazaar',
+        'hevc_videotoolbox',
+        'hevc_mediacodec',
+        'hevc_vaapi',
+        'hevc_mf',
+        'libx265',
+      ],
+      VideoCodec.vp9 => const [
+        'libvpx-vp9',
+        'vp9_mediacodec',
+        'vp9_vaapi',
+        'vp9_qsv',
+      ],
+      VideoCodec.av1 => const [
+        'libsvtav1',
+        'av1_mediacodec',
+        'av1_vaapi',
+        'av1_qsv',
+        'av1_mf',
+        'libaom-av1',
+      ],
+      _ => const <String>[],
+    };
+    try {
+      final result = await _run(ffmpeg, ['-hide_banner', '-encoders']);
+      final out = result.stdout as String;
+      for (final name in candidates) {
+        if (!RegExp(
+          '^\\s*[A-Z.]{6}\\s+$name\\s',
+          multiLine: true,
+        ).hasMatch(out)) {
+          continue;
+        }
+        final trial = await Process.run(
+          ffmpeg,
+          [
+            '-v',
+            'error',
+            '-f',
+            'lavfi',
+            '-i',
+            'color=c=black:s=64x64:r=1:d=1',
+            '-frames:v',
+            '1',
+            '-c:v',
+            name,
+            '-pix_fmt',
+            'yuv420p',
+            '-f',
+            'null',
+            '-',
+          ],
+          stdoutEncoding: null,
+          environment: environment,
+        );
+        if (trial.exitCode == 0) {
+          return _pickedByCodec[codec] = name;
+        }
+      }
+    } on MediaGatewayException {
+      // Fall through to the LGPL name; export will fail honestly.
+    } on ProcessException {
+      // Same honest fallthrough.
+    }
+    return _pickedByCodec[codec] = codec.softwareEncoder;
   }
 
   @override
@@ -572,4 +661,33 @@ EncoderProbeResult parseEncoderProbe(String out, {required String source}) {
     hardwareAccelerated: hardware,
     source: source,
   );
+}
+
+/// Per-codec export encoder pick for every gateway (N5a), without
+/// widening the [MediaGateway] interface every platform/fake
+/// implements. Process gateways trial-encode candidates; the
+/// mobile in-process/bundled gateways are identified by their
+/// H.264 encoder name and map to the same platform family
+/// (MediaCodec on Android, VideoToolbox on iOS — HEVC there is
+/// compiled in, see docs/IOS_FFMPEG.md; VP9/AV1 fall back to the
+/// LGPL software names, which the capability probe refuses where
+/// the bundled build lacks them).
+extension MediaGatewayExportEncoder on MediaGateway {
+  Future<String> pickVideoEncoder(VideoCodec codec) async {
+    if (codec == VideoCodec.none) return '';
+    final self = this;
+    if (self is ProcessMediaGateway) {
+      return self.pickVideoEncoderForCodec(codec);
+    }
+    if (codec == VideoCodec.h264) {
+      return exportVideoEncoder ?? pickH264Encoder();
+    }
+    return switch ((exportVideoEncoder, codec)) {
+      ('h264_mediacodec', VideoCodec.h265) => 'hevc_mediacodec',
+      ('h264_mediacodec', VideoCodec.vp9) => 'vp9_mediacodec',
+      ('h264_mediacodec', VideoCodec.av1) => 'av1_mediacodec',
+      ('h264_videotoolbox', VideoCodec.h265) => 'hevc_videotoolbox',
+      _ => codec.softwareEncoder,
+    };
+  }
 }

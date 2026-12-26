@@ -5,6 +5,14 @@ name: release-builds
 # Secret NAMES only in this file — values live in GitHub Actions secrets
 # (see release/SIGNING.md). If a platform's secrets are absent, that job
 # fails closed instead of producing a debug-signed "release".
+# Desktop jobs (macos/windows/linux, N5a) stage the pinned LGPL
+# FFmpeg exactly like flutter-ci.yml and build with
+# TONGCUT_REQUIRE_BUNDLED_FFMPEG=true, then verify the in-bundle
+# binaries (verify-desktop-bundle.sh) before packaging: a desktop
+# release artefact without the bundled FFmpeg fails the job instead
+# of shipping. Staging is not signing: macOS/Windows artefacts stay
+# labelled UNSIGNED until the owner adds signing secrets, and
+# nested-binary signing/notarization remains owner-gated.
 on:
   workflow_dispatch:
     inputs:
@@ -122,17 +130,40 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      # Bundled LGPL FFmpeg (N5a, same recipe as flutter-ci
+      # build-macos-ios): native + VideoToolbox build, staged into
+      # Contents/Resources/ffmpeg by the Runner build phase. The
+      # build fails closed if staging was skipped.
+      - name: Build + stage bundled LGPL FFmpeg (macOS)
+        run: |
+          brew install nasm pkg-config gnupg coreutils xz || true
+          native/ffmpeg/scripts/fetch-verify.sh
+          TC_MACOS_ARCHS="$(uname -m)" \
+            native/ffmpeg/scripts/build-macos.sh --with-programs
+          native/ffmpeg/scripts/check-no-gpl.sh \
+            "third_party/build/macos/$(uname -m)"
+          native/ffmpeg/scripts/stage-desktop.sh macos
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       # Unsigned CI build for inspection. Signed + notarized DMG is made
       # on the owner's Mac (release/macos/package-dmg.sh) until Developer
       # ID secrets are deliberately added — see release/SIGNING.md.
       - working-directory: apps/tongcut
+        env:
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
         run: >-
           flutter build macos --release
           --build-name=${{ inputs.build_name }}
           --build-number=${{ inputs.build_number }}
-      - run: ditto -c -k --keepParent apps/tongcut/build/macos/Build/Products/Release/tongcut.app "$RUNNER_TEMP/tongcut-macos-UNSIGNED.zip"
+      - name: Prove bundled FFmpeg inside the macOS app
+        run: |
+          APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
+          test -d "$APP"
+          native/ffmpeg/scripts/verify-desktop-bundle.sh \
+            "$APP/Contents/Resources/ffmpeg" h264_videotoolbox h264
+      - run: |
+          ditto -c -k --keepParent apps/tongcut/build/macos/Build/Products/Release/tongcut.app "$RUNNER_TEMP/tongcut-macos-UNSIGNED.zip"
+          shasum -a 256 "$RUNNER_TEMP/tongcut-macos-UNSIGNED.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: tongcut-macos-UNSIGNED-${{ inputs.build_name }}+${{ inputs.build_number }}
@@ -143,13 +174,68 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # Bundled LGPL FFmpeg (N5a, same recipe as flutter-ci
+      # build-windows): MSYS2 UCRT64 build + pinned deps, staged
+      # beside tongcut.exe. The build fails closed if staging was
+      # skipped (TONGCUT_REQUIRE_BUNDLED_FFMPEG=true).
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make curl gnupg tar xz
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-yasm
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-lame
+            mingw-w64-ucrt-x86_64-libvpx
+            mingw-w64-ucrt-x86_64-openh264
+            mingw-w64-ucrt-x86_64-svt-av1
+            mingw-w64-ucrt-x86_64-dav1d
+            mingw-w64-ucrt-x86_64-libass
+            mingw-w64-ucrt-x86_64-libwebp
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-amf-headers
+      - name: Build + stage bundled LGPL FFmpeg (Windows UCRT64)
+        shell: msys2 {0}
+        env:
+          TC_WIN_NVENC: '1'
+          TC_WIN_QSV: '1'
+          TC_WIN_AMF: '1'
+        run: |
+          set -e
+          native/ffmpeg/scripts/check-deps-pin.sh
+          native/ffmpeg/scripts/fetch-verify.sh
+          native/ffmpeg/scripts/build-deps-pinned.sh "$PWD/third_party/deps/windows"
+          export PKG_CONFIG_PATH="$PWD/third_party/deps/windows/lib/pkgconfig:/ucrt64/lib/pkgconfig"
+          native/ffmpeg/scripts/build-windows.sh --with-programs \
+            --deps-prefix "$PWD/third_party/deps/windows" \
+            --prefix "$PWD/third_party/prefix/windows-x64" \
+            --build-dir "$PWD/third_party/build/windows-x64"
+          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/windows-x64
+          export TC_DEPS_PREFIX="$PWD/third_party/deps/windows"
+          native/ffmpeg/scripts/stage-desktop.sh windows
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
+        env:
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
         run: >-
           flutter build windows --release
           --build-name=${{ inputs.build_name }}
           --build-number=${{ inputs.build_number }}
+      - name: Prove bundled FFmpeg inside the Windows build
+        shell: msys2 {0}
+        run: |
+          set -e
+          BUNDLE=apps/tongcut/build/windows/x64/runner/Release
+          test -f "$BUNDLE/tongcut.exe"
+          native/ffmpeg/scripts/verify-desktop-bundle.sh \
+            "$BUNDLE/ffmpeg" libopenh264 h264
       # Code signing runs only if the owner has added a certificate
       # secret; otherwise the artefact is explicitly labelled UNSIGNED.
       - name: Sign if certificate secret present
@@ -161,8 +247,18 @@ jobs:
           if ($env:WINDOWS_CERT_BASE64) {
             [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", [Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
             $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1).FullName
-            & $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f "$env:RUNNER_TEMP\cert.pfx" /p $env:WINDOWS_CERT_PASSWORD apps\tongcut\build\windows\x64\runner\Release\tongcut.exe
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            # Sign the app and the nested bundled FFmpeg binaries.
+            # (Bundled DLLs are not signed here; that stays part of
+            # the owner's signing setup — see release/SIGNING.md.)
+            $targets = @(
+              "apps\tongcut\build\windows\x64\runner\Release\tongcut.exe",
+              "apps\tongcut\build\windows\x64\runner\Release\ffmpeg\ffmpeg.exe",
+              "apps\tongcut\build\windows\x64\runner\Release\ffmpeg\ffprobe.exe"
+            )
+            foreach ($target in $targets) {
+              & $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f "$env:RUNNER_TEMP\cert.pfx" /p $env:WINDOWS_CERT_PASSWORD $target
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
             "SIGNED" | Out-File "$env:RUNNER_TEMP\signing-status.txt"
           } else {
             "UNSIGNED - no WINDOWS_CERT_BASE64 secret; do not distribute as release" | Out-File "$env:RUNNER_TEMP\signing-status.txt"
@@ -180,14 +276,40 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+      # Bundled LGPL FFmpeg (N5a, same recipe as flutter-ci
+      # build-linux): pinned build staged into the bundle's
+      # ffmpeg/ dir. The build fails closed if staging was skipped
+      # (TONGCUT_REQUIRE_BUNDLED_FFMPEG=true).
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev nasm patchelf libopus-dev \
+            libmp3lame-dev libvpx-dev libopenh264-dev libsvtav1enc-dev \
+            libkvazaar-dev libdav1d-dev libass-dev libfreetype-dev \
+            libfribidi-dev libharfbuzz-dev libwebp-dev libva-dev libdrm-dev
+      - name: Build + stage bundled LGPL FFmpeg (Linux)
+        run: |
+          native/ffmpeg/scripts/fetch-verify.sh
+          native/ffmpeg/scripts/build-linux.sh --with-programs \
+            --prefix "$PWD/third_party/prefix/linux" \
+            --build-dir "$PWD/third_party/build/linux"
+          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/linux
+          native/ffmpeg/scripts/stage-desktop.sh linux
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
+        env:
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
         run: >-
           flutter build linux --release
           --build-name=${{ inputs.build_name }}
           --build-number=${{ inputs.build_number }}
+      - name: Prove bundled FFmpeg inside the Linux bundle
+        run: |
+          BUNDLE=apps/tongcut/build/linux/x64/release/bundle
+          test -x "$BUNDLE/tongcut"
+          native/ffmpeg/scripts/verify-desktop-bundle.sh \
+            "$BUNDLE/ffmpeg" libopenh264 h264
       - name: Tarball + checksum
         run: |
           tar -C apps/tongcut/build/linux/x64/release/bundle -czf "$RUNNER_TEMP/tongcut-linux-${{ inputs.build_name }}.tar.gz" .

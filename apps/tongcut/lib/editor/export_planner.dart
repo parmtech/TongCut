@@ -304,10 +304,12 @@ ExportPlan planExport({
   required ExportPreset preset,
   required String tempOutputPath,
 
-  /// Probed H.264 encoder name (see MediaGateway.pickH264Encoder).
-  /// Defaults to the preset's LGPL software encoder; callers on a
-  /// distro system FFmpeg without libopenh264 pass the probed name
-  /// instead of failing the export (J1).
+  /// Probed encoder name for the preset's codec (see
+  /// MediaGatewayExportEncoder.pickVideoEncoder). Defaults to the
+  /// preset's LGPL software encoder; callers on a distro system
+  /// FFmpeg without libopenh264/libkvazaar pass the probed name
+  /// (libx264/libx265 there only — the bundled build never contains
+  /// them) instead of failing the export (J1/N5a).
   String? videoEncoder,
 
   /// Installed bundled-font paths by pack id (K2, see
@@ -318,11 +320,14 @@ ExportPlan planExport({
   /// on Android, whose FFmpeg build has no fontconfig/system fonts.
   Map<String, String> bundledFontPaths = const {},
 }) {
-  final width = preset.width;
-  final height = preset.height;
-  if (width == null || height == null) {
-    throw StateError('Audio-only export is not wired yet.');
-  }
+  // N5a: every preset container is planned, not just MP4/MOV.
+  // Audio-only presets have no output frame; the graph still
+  // composites at canvas size (so an audio-only timeline with no
+  // video track plans over black+silence) and only the audio
+  // stream is mapped out.
+  final audioOnly = preset.isAudioOnly;
+  final width = preset.width ?? project.canvas.width;
+  final height = preset.height ?? project.canvas.height;
   core.Track? videoTrack;
   for (final track in project.timeline.tracks) {
     if (track.type == core.TrackType.video) {
@@ -423,6 +428,15 @@ ExportPlan planExport({
   }
   if (videoTrack != null && videoTrack.hidden && videoTrack.clips.isNotEmpty) {
     warnings.add('Video track is hidden; export base is black canvas.');
+  }
+  if (audioOnly) {
+    warnings.add(
+      'Audio-only ${preset.container.extension.toUpperCase()} export: '
+      'video, text and sticker layers are not included.',
+    );
+  }
+  if (preset.container == ExportContainer.gif) {
+    warnings.add('GIF export has no audio track.');
   }
   final baseMuted =
       videoTrack != null && (videoTrack.muted || (solo && !videoTrack.solo));
@@ -845,42 +859,59 @@ ExportPlan planExport({
     }
   }
 
-  if (videoLabel == 'vbase') {
-    chains.add('[vbase]null[vfinal]');
+  // Convert to the preset frame rate here (base/overlay chains run
+  // at project fps): the exported file's fps is the preset's.
+  if (audioOnly) {
+    // Sink the composited video: an unconnected filtergraph output
+    // is an FFmpeg error, and audio-only maps no video stream.
+    chains.add('[$videoLabel]fps=${preset.fps},nullsink');
+  } else if (preset.container == ExportContainer.gif) {
+    // Two-pass palette in one graph: far better colour than the
+    // single-pass GIF encoder's fixed palette.
+    chains.add('[$videoLabel]fps=${preset.fps},split[gifsrc][gifpalin]');
+    chains.add('[gifpalin]palettegen=stats_mode=diff[gifpal]');
+    chains.add('[gifsrc][gifpal]paletteuse=dither=bayer[vfinal]');
   } else {
-    chains.add('[$videoLabel]null[vfinal]');
+    chains.add('[$videoLabel]fps=${preset.fps}[vfinal]');
   }
+  // GIF maps no audio stream: sink the mix instead of labelling it.
+  final audioSink = preset.container == ExportContainer.gif
+      ? ',anullsink'
+      : '[afinal]';
   if (mixLabels.isEmpty) {
-    chains.add('[abase]anull[afinal]');
+    chains.add('[abase]anull$audioSink');
   } else {
     final inputs = ['[abase]', for (final l in mixLabels) '[$l]'].join();
     chains.add(
       '${inputs}amix=inputs=${mixLabels.length + 1}'
-      ':duration=first:dropout_transition=0:normalize=0[afinal]',
+      ':duration=first:dropout_transition=0:normalize=0$audioSink',
     );
   }
 
+  // Encoding tail from tongcut_export (one source for codec/
+  // container rules: AAC vs Opus, hvc1, GIF, MP3/WAV, GPL refusal).
+  // The graph already sized the frame, so no fit-to-frame -vf;
+  // temp path ends in .part, so name the muxer explicitly.
+  final encoder = videoEncoder ?? preset.videoCodec.softwareEncoder;
   final args = <String>[
     '-y',
     ...inputArgs,
-    '-filter_complex', chains.join(';'),
-    '-map', '[vfinal]',
-    '-map', '[afinal]',
-    '-c:v', videoEncoder ?? preset.videoCodec.softwareEncoder,
-    '-b:v', '${preset.videoBitrateKbps}k',
-    '-maxrate', '${preset.videoBitrateKbps}k',
-    '-bufsize', '${preset.videoBitrateKbps * 2}k',
-    '-pix_fmt', 'yuv420p',
-    '-r', '${preset.fps}',
-    if (preset.videoCodec == VideoCodec.h265) ...['-tag:v', 'hvc1'],
-    '-c:a', 'aac',
-    '-b:a', '${preset.audioBitrateKbps}k',
-    '-ar', '${preset.audioSampleRate}',
-    '-ac', '${preset.audioChannels}',
-    '-movflags', '+faststart',
-    // Temp path ends in .part (job queue rule), so name the muxer.
-    '-f', preset.container.extension == 'mov' ? 'mov' : 'mp4',
-    tempOutputPath,
+    '-filter_complex',
+    chains.join(';'),
+    if (!audioOnly) ...['-map', '[vfinal]'],
+    if (preset.container != ExportContainer.gif) ...['-map', '[afinal]'],
+    ...const FfmpegArgsBuilder().encodingArgs(
+      preset: preset,
+      outputPath: tempOutputPath,
+      videoEncoder: audioOnly || preset.container == ExportContainer.gif
+          ? null
+          : encoder,
+      fitToFrame: false,
+      muxerFormat: preset.container.extension,
+      // Only a probed distro-system encoder can be GPL here; the
+      // bundled LGPL build never contains libx264/libx265.
+      allowSystemGplEncoder: encoder == 'libx264' || encoder == 'libx265',
+    ),
   ];
 
   return ExportPlan(
@@ -892,11 +923,18 @@ ExportPlan planExport({
   );
 }
 
-/// Export preset matching the project canvas shape at [tier].
+/// Export preset matching the project canvas shape at [tier], in
+/// the chosen [container]/[videoCodec] (N5a export dialog). The
+/// preset model refuses invalid combinations (VP9-in-MP4, GIF with
+/// a non-H.264 nominal codec, audio container with a video codec);
+/// audio-only containers ignore tier/fps dimensions.
 ExportPreset presetForCanvas(
   core.CanvasSettings canvas, {
   ResolutionTier tier = ResolutionTier.p720,
   int fps = 30,
+  VideoCodec videoCodec = VideoCodec.h264,
+  ExportContainer container = ExportContainer.mp4,
+  int audioBitrateKbps = 192,
 }) {
   final size = canvas.aspectRatio < 0.8
       ? PlatformSize.vertical916
@@ -916,13 +954,20 @@ ExportPreset presetForCanvas(
     height = shortSide;
     width = even(shortSide * canvas.width / canvas.height);
   }
+  final audioOnly = container.isAudioOnly;
   return ExportPreset(
-    id: 'canvas-${tier.label}',
-    label: '${tier.label} ${width}x$height',
+    id: 'canvas-${tier.label}-${container.extension}-${videoCodec.name}',
+    label: audioOnly
+        ? 'Audio only ${container.extension.toUpperCase()}'
+        : '${tier.label} ${width}x$height ${fps.clamp(kMinFps, kMaxFps)}fps '
+              '${videoCodec.label} ${container.extension.toUpperCase()}',
     tier: tier,
     size: size,
     fps: fps.clamp(kMinFps, kMaxFps),
-    widthOverride: width,
-    heightOverride: height,
+    videoCodec: audioOnly ? VideoCodec.none : videoCodec,
+    container: container,
+    audioBitrateKbps: audioBitrateKbps,
+    widthOverride: audioOnly ? null : width,
+    heightOverride: audioOnly ? null : height,
   );
 }
