@@ -1,0 +1,14 @@
+{
+  "id": "punjabi-wedding-glow",
+  "kind": "filter",
+  "name": "Punjabi Wedding Glow",
+  "params": {
+    "redShift": 0.1,
+    "greenShift": 0.03,
+    "blueShift": -0.08,
+    "hueDegrees": -3,
+    "saturation": 1.16,
+    "gamma": 1.04
+  },
+  "category": "wedding"
+}

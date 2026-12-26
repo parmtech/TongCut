@@ -21,6 +21,7 @@
 ///   carry [transitionParam] = `TransitionInstance.toJson()`.
 library;
 
+import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_render/tongcut_render.dart';
@@ -292,3 +293,18 @@ List<motion.TransitionPreset> get offeredTransitionPresets => [
   for (final preset in motion.transitionPresets)
     if (preset.instantiate().hasDirectXfade) preset,
 ];
+
+/// Placed instance for an own-pack transition preset: the pack's
+/// exact FFmpeg `xfade` primitive rides in `xfadeOverride` (export
+/// uses it verbatim), kind stays dissolve for the generic preview
+/// blend, and easing normalises to linear because xfade progress
+/// is linear — preview must not show a curve export cannot do.
+motion.TransitionInstance packTransitionInstance(
+  assets.TransitionPreset preset, {
+  double? durationSeconds,
+}) => motion.TransitionInstance(
+  kind: motion.TransitionKind.dissolve,
+  durationSeconds: durationSeconds ?? preset.defaultDurationSeconds,
+  presetId: 'pack-${preset.id}',
+  xfadeOverride: preset.xfade,
+);

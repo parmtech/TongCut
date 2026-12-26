@@ -1,0 +1,9 @@
+{
+  "id": "slide-left",
+  "kind": "transition",
+  "name": "Slide Left",
+  "xfade": "slideleft",
+  "defaultDurationSeconds": 0.4,
+  "easing": "easeInOut",
+  "category": "slide"
+}

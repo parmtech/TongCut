@@ -14,10 +14,13 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
+import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_render/tongcut_render.dart';
 
 import '../design/tokens.dart';
+import '../home/template_catalog.dart' show loadStarterFilters;
 import 'colour_grade.dart';
 import 'editor_controller.dart';
 
@@ -55,6 +58,8 @@ class _ColourSheetState extends State<ColourSheet> {
   final _lutPathController = TextEditingController();
   String? _lutMessage;
   bool _lutBusy = false;
+  List<assets.FilterPreset> _packFilters = const [];
+  String? _packFilterError;
 
   EditorController get controller => widget.controller;
 
@@ -64,6 +69,13 @@ class _ColourSheetState extends State<ColourSheet> {
     _grade = controller.selectedColourGrade;
     _clipId = controller.selectedClipId;
     controller.addListener(_onController);
+    loadStarterFilters()
+        .then((filters) {
+          if (mounted) setState(() => _packFilters = filters);
+        })
+        .catchError((Object e) {
+          if (mounted) setState(() => _packFilterError = '$e');
+        });
   }
 
   void _onController() {
@@ -153,7 +165,7 @@ class _ColourSheetState extends State<ColourSheet> {
                     ? const NeverScrollableScrollPhysics()
                     : null,
                 child: switch (_tab) {
-                  _Tab.presets => _presets(clip?.properties['filter']),
+                  _Tab.presets => _presets(clip),
                   _Tab.adjust => _adjust(),
                   _Tab.hsl => _hsl(),
                   _Tab.curves => _curves(),
@@ -167,25 +179,77 @@ class _ColourSheetState extends State<ColourSheet> {
     );
   }
 
-  Widget _presets(Object? current) => Wrap(
-    spacing: TcSpacing.sm,
-    runSpacing: TcSpacing.sm,
-    children: [
-      ChoiceChip(
-        key: const Key('filter-none'),
-        label: const Text('None'),
-        selected: current == null,
-        onSelected: (_) => controller.setSelectedFilter(null),
-      ),
-      for (final preset in FilterPreset.values)
-        ChoiceChip(
-          key: Key('filter-${preset.name}'),
-          label: Text(preset.name),
-          selected: current == preset.name,
-          onSelected: (_) => controller.setSelectedFilter(preset.name),
+  Widget _presets(core.Clip? clip) {
+    final current = clip?.properties['filter'];
+    final packId = clip?.properties['packFilterId'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: TcSpacing.sm,
+          runSpacing: TcSpacing.sm,
+          children: [
+            ChoiceChip(
+              key: const Key('filter-none'),
+              label: const Text('None'),
+              selected: current == null && packId == null,
+              onSelected: (_) {
+                controller.setSelectedFilter(null);
+                _commit(ColourGradeNode());
+              },
+            ),
+            for (final preset in FilterPreset.values)
+              ChoiceChip(
+                key: Key('filter-${preset.name}'),
+                label: Text(preset.name),
+                selected: current == preset.name,
+                onSelected: (_) => controller.setSelectedFilter(preset.name),
+              ),
+          ],
         ),
-    ],
-  );
+        const SizedBox(height: TcSpacing.md),
+        const Text('Own asset pack filters', style: TcType.label),
+        const Text(
+          'Wedding/Punjabi/business/reel grades generated in-house. '
+          'Applied through the shared colour grade (saturation, '
+          'gamma and RGB shifts mapped to grade sliders; hue is '
+          'approximated by temperature/tint) in preview and export.',
+          key: Key('pack-filter-note'),
+          style: TcType.caption,
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        if (_packFilterError != null)
+          Text(
+            'Pack filters failed to load: $_packFilterError',
+            key: const Key('pack-filter-error'),
+            style: TcType.caption,
+          )
+        else if (_packFilters.isEmpty)
+          const Text('Loading pack filters…', style: TcType.caption)
+        else
+          Wrap(
+            spacing: TcSpacing.sm,
+            runSpacing: TcSpacing.sm,
+            children: [
+              for (final preset in _packFilters)
+                ChoiceChip(
+                  key: Key('pack-filter-${preset.id}'),
+                  label: Text(preset.name),
+                  selected: packId == preset.id,
+                  onSelected: (_) {
+                    final grade = gradeForPackFilter(preset);
+                    setState(() => _grade = grade);
+                    controller.setSelectedColourGrade(
+                      grade,
+                      packFilterId: preset.id,
+                    );
+                  },
+                ),
+            ],
+          ),
+      ],
+    );
+  }
 
   Widget _sliderRow({
     required String keyName,

@@ -1,0 +1,40 @@
+{
+  "id": "haldi-mehndi-9x16",
+  "kind": "template",
+  "name": "Haldi & Mehndi",
+  "canvas": "9:16",
+  "filterId": "haldi-yellow",
+  "textSlots": [
+    "title",
+    "date"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.0,
+      "transitionIn": "pixel-pop",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.0,
+      "transitionIn": "slide-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.5,
+      "transitionIn": "wipe-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 2.5,
+      "transitionIn": "circle-crop",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.0,
+  "category": "wedding",
+  "textStyleId": "haldi-pop"
+}

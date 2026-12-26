@@ -54,7 +54,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  group('K4 starter pack catalog', () {
+  group('own asset pack catalog', () {
     test('bundled copies are byte-identical to canonical pack', () {
       // flutter test runs with cwd = apps/tongcut.
       for (final id in kStarterTemplateIds) {
@@ -72,7 +72,7 @@ void main() {
     });
 
     test(
-      'all 8 templates + 12 filters load via rootBundle and parse',
+      'all 20 templates + 24 filters load via rootBundle and parse',
       () async {
         TestWidgetsFlutterBinding.ensureInitialized();
         final templates = await loadStarterTemplates();
@@ -209,23 +209,35 @@ void main() {
   });
 
   group('templates UI', () {
-    testWidgets('templates entry lists K4 pack; use creates draft+editor', (
+    testWidgets('templates entry lists own pack; use creates draft+editor', (
       tester,
     ) async {
       await pumpHome(tester);
       await tester.tap(find.byKey(const Key('entry-templates')));
       await waitFor(tester, find.byKey(const Key('templates-grid')));
       expect(find.byType(TemplatesScreen), findsOneWidget);
-      expect(find.byKey(const Key('template-reel-quick-9x16')), findsOneWidget);
-      expect(find.text('Quick Reel'), findsOneWidget);
+      expect(
+        find.byKey(const Key('template-punjabi-wedding-reel-9x16')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('templates-category-wedding')), findsOneWidget);
+      // Category filter narrows to wedding templates only.
+      await tester.tap(find.byKey(const Key('templates-category-wedding')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('template-business-promo-9x16')),
+        findsNothing,
+      );
 
-      await tester.tap(find.byKey(const Key('use-template-reel-quick-9x16')));
+      await tester.tap(
+        find.byKey(const Key('use-template-punjabi-wedding-reel-9x16')),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(EditorScreen), findsOneWidget);
-      expect(find.text('Quick Reel project'), findsOneWidget);
+      expect(find.text('Punjabi Wedding Reel project'), findsOneWidget);
       final drafts = store.list().drafts;
       expect(drafts, hasLength(1));
-      expect(drafts.single.project.duration.inMilliseconds, 8500);
+      expect(drafts.single.project.duration.inMilliseconds, 14500);
 
       await tester.tap(find.byTooltip('Back to home'));
       await tester.pumpAndSettle();

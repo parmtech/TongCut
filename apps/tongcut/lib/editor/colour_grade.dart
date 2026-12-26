@@ -20,6 +20,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_render/tongcut_render.dart';
@@ -170,4 +171,28 @@ Future<colour.CubeLut?> loadGradeLut(ColourGradeNode grade) async {
   } on Object {
     return null;
   }
+}
+
+/// Maps an own-pack filter preset onto the shared colour grade so
+/// it applies in preview and export from the one render graph.
+///
+/// Documented approximation, not a second filter engine: saturation
+/// and gamma map directly (gamma via exposure stops), the RGB
+/// midtone shifts map to temperature (red-vs-blue) and tint
+/// (magenta-vs-green); the preset's hue rotation has no grade
+/// slider and is approximated by that temperature/tint pair, which
+/// the Filters sheet labels. The exact pack chain remains
+/// [assets.FilterPreset.ffmpegFilter] for pack tooling/photo use.
+ColourGradeNode gradeForPackFilter(assets.FilterPreset preset) {
+  double clampSlider(double v) => v.clamp(-100, 100).toDouble();
+  return ColourGradeNode(
+    adjustment: colour.ColourAdjustment(
+      saturation: clampSlider((preset.saturation - 1) * 100),
+      exposure: clampSlider((1 - preset.gamma) * 50),
+      temperature: clampSlider((preset.redShift - preset.blueShift) * 220),
+      tint: clampSlider(
+        ((preset.redShift + preset.blueShift) / 2 - preset.greenShift) * 220,
+      ),
+    ),
+  );
 }

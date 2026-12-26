@@ -1,12 +1,15 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_l10n/tongcut_l10n.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
 import 'package:tongcut_text/tongcut_text.dart' as text;
 
 import '../design/tokens.dart';
+import '../home/template_catalog.dart'
+    show loadStarterTextStyles, loadStarterWordStickers;
 import '../l10n/app_locale.dart';
 import '../timeline/timeline_widget.dart' show formatTimelineTime;
 import 'audio_fx.dart';
@@ -76,6 +79,15 @@ const stickerCatalogue = <StickerChoice>[
   StickerChoice('burst', '※', 'noto-sans'),
   StickerChoice('bang', '‼', 'noto-sans'),
 ];
+
+/// Flutter font family for a bundled font id (pack word stickers /
+/// text styles), so chips render in the font export will burn.
+String packFontFamily(String fontId) => switch (fontId) {
+  'bebas-neue' => 'Bebas Neue',
+  'noto-sans-gurmukhi' => 'Noto Sans Gurmukhi',
+  'noto-sans-devanagari' => 'Noto Sans Devanagari',
+  _ => 'Noto Sans',
+};
 
 const _colorChoices = <String, int>{
   'white': 0xFFFFFFFF,
@@ -661,9 +673,13 @@ class _TextSheetState extends _SheetState<_TextSheet> {
   bool _bold = false;
   bool _box = false;
   double _size = 0.06;
+  double _textX = 0.05;
   double _textY = 0.08;
   int _colorArgb = 0xFFFFFFFF;
   int _seconds = 3;
+  String? _textStyleId;
+  List<assets.TextStylePreset> _textStyles = const [];
+  String? _textStyleError;
 
   core.Clip? get _editing {
     final clip = controller.selectedClip;
@@ -683,9 +699,18 @@ class _TextSheetState extends _SheetState<_TextSheet> {
       _bold = editing.properties['fontBold'] == true;
       _box = editing.properties['textBox'] == true;
       _size = _propNum(editing, 'fontSizeFraction', 0.06);
+      _textX = _propNum(editing, 'textX', 0.05);
       _textY = _propNum(editing, 'textY', 0.08);
+      _textStyleId = editing.properties['textStyleId'] as String?;
       _colorArgb = _propNum(editing, 'textColorArgb', 0xFFFFFFFF).toInt();
     }
+    loadStarterTextStyles()
+        .then((styles) {
+          if (mounted) setState(() => _textStyles = styles);
+        })
+        .catchError((Object e) {
+          if (mounted) setState(() => _textStyleError = '$e');
+        });
   }
 
   @override
@@ -696,13 +721,27 @@ class _TextSheetState extends _SheetState<_TextSheet> {
 
   Map<String, Object?> get _styleProperties => {
     'fontSizeFraction': _size,
-    'textX': 0.05,
+    'textX': _textX,
     'textY': _textY,
     'textColorArgb': _colorArgb,
     'fontId': _fontId,
     'fontBold': _bold,
     'textBox': _box,
+    'textStyleId': _textStyleId,
   };
+
+  void _applyTextStyle(assets.TextStylePreset style) {
+    setState(() {
+      _textStyleId = style.id;
+      _fontId = style.fontId;
+      _bold = style.bold;
+      _box = style.box;
+      _size = style.sizeFraction.clamp(0.03, 0.12).toDouble();
+      _textX = style.x;
+      _textY = style.y;
+      _colorArgb = style.colorArgb;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -724,6 +763,40 @@ class _TextSheetState extends _SheetState<_TextSheet> {
           decoration: const InputDecoration(labelText: 'Text'),
         ),
         const SizedBox(height: TcSpacing.sm),
+        const Text('Own pack text styles', style: TcType.label),
+        if (_textStyleError != null)
+          Text(
+            'Text styles failed to load: $_textStyleError',
+            key: const Key('text-style-error'),
+            style: TcType.caption,
+          )
+        else if (_textStyles.isEmpty)
+          const Text('Loading text styles…', style: TcType.caption)
+        else
+          Wrap(
+            spacing: TcSpacing.xs,
+            runSpacing: TcSpacing.xs,
+            children: [
+              for (final style in _textStyles)
+                ChoiceChip(
+                  key: Key('text-style-${style.id}'),
+                  label: Text(
+                    style.sampleText.isEmpty
+                        ? style.name
+                        : '${style.name} · ${style.sampleText}',
+                    style: TextStyle(
+                      fontFamily: packFontFamily(style.fontId),
+                      fontWeight: style.bold
+                          ? FontWeight.w700
+                          : FontWeight.w400,
+                    ),
+                  ),
+                  selected: _textStyleId == style.id,
+                  onSelected: (_) => _applyTextStyle(style),
+                ),
+            ],
+          ),
+        const SizedBox(height: TcSpacing.sm),
         const Text('Font', style: TcType.label),
         Wrap(
           spacing: TcSpacing.xs,
@@ -739,7 +812,10 @@ class _TextSheetState extends _SheetState<_TextSheet> {
                 key: Key('text-font-${id ?? 'auto'}'),
                 label: Text(label),
                 selected: _fontId == id,
-                onSelected: (_) => setState(() => _fontId = id),
+                onSelected: (_) => setState(() {
+                    _fontId = id;
+                    _textStyleId = null;
+                  }),
               ),
           ],
         ),
@@ -824,11 +900,13 @@ class _TextSheetState extends _SheetState<_TextSheet> {
               _field.text,
               duration: Duration(seconds: _seconds),
               fontSizeFraction: _size,
+              textX: _textX,
               textY: _textY,
               colorArgb: _colorArgb,
               fontId: _fontId,
               bold: _bold,
               box: _box,
+              textStyleId: _textStyleId,
             );
             if (added != null) Navigator.of(context).pop();
           },
@@ -864,6 +942,20 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
   int _colorArgb = 0xFFE8E277;
   double _size = 0.09;
   int _seconds = 3;
+  List<assets.WordSticker> _wordStickers = const [];
+  String? _wordStickerError;
+
+  @override
+  void initState() {
+    super.initState();
+    loadStarterWordStickers()
+        .then((stickers) {
+          if (mounted) setState(() => _wordStickers = stickers);
+        })
+        .catchError((Object e) {
+          if (mounted) setState(() => _wordStickerError = '$e');
+        });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -930,6 +1022,56 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
               ),
           ],
         ),
+        const SizedBox(height: TcSpacing.md),
+        const Text('Own pack word stickers', style: TcType.label),
+        const Text(
+          'Punjabi/Hindi/English words generated in-house; glyphs '
+          'verified in the bundled OFL fonts, so preview and '
+          'export drawtext show the same text — no emoji, no '
+          'third-party stickers.',
+          key: Key('pack-sticker-note'),
+          style: TcType.caption,
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        if (_wordStickerError != null)
+          Text(
+            'Word stickers failed to load: $_wordStickerError',
+            key: const Key('pack-sticker-error'),
+            style: TcType.caption,
+          )
+        else if (_wordStickers.isEmpty)
+          const Text('Loading word stickers…', style: TcType.caption)
+        else
+          Wrap(
+            spacing: TcSpacing.sm,
+            runSpacing: TcSpacing.sm,
+            children: [
+              for (final sticker in _wordStickers)
+                ActionChip(
+                  key: Key('pack-sticker-${sticker.id}'),
+                  label: Text(
+                    sticker.content,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: Color(_colorArgb),
+                      fontFamily: packFontFamily(sticker.fontId),
+                    ),
+                  ),
+                  onPressed: () {
+                    controller.addStickerClip(
+                      stickerId: 'pack-${sticker.id}',
+                      content: sticker.content,
+                      fontId: sticker.fontId,
+                      colorArgb: _colorArgb,
+                      fontSizeFraction: _size,
+                      duration: Duration(seconds: _seconds),
+                    );
+                    Navigator.of(context).pop();
+                  },
+                ),
+            ],
+          ),
         const Divider(),
         const Text('Sticker clips', style: TcType.title),
         _ClipList(

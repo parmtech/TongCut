@@ -1,0 +1,14 @@
+{
+  "id": "vlog-title",
+  "kind": "textStyle",
+  "name": "Vlog Title",
+  "category": "reel",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": false,
+  "sizeFraction": 0.08,
+  "x": 0.05,
+  "y": 0.08,
+  "color": "#FFFFFF",
+  "sampleText": "TODAY'S VLOG"
+}

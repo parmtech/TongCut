@@ -1,0 +1,10 @@
+{
+  "id": "congrats",
+  "kind": "sticker",
+  "name": "Congrats",
+  "category": "celebration",
+  "format": "word",
+  "content": "CONGRATS",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

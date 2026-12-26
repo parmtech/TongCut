@@ -1,0 +1,14 @@
+{
+  "id": "bridal-soft",
+  "kind": "filter",
+  "name": "Bridal Soft",
+  "params": {
+    "redShift": 0.05,
+    "greenShift": 0.02,
+    "blueShift": 0.03,
+    "hueDegrees": -2,
+    "saturation": 0.94,
+    "gamma": 1.09
+  },
+  "category": "wedding"
+}

@@ -1,0 +1,40 @@
+{
+  "id": "anand-karaj-16x9",
+  "kind": "template",
+  "name": "Anand Karaj Film",
+  "canvas": "16:9",
+  "filterId": "bridal-soft",
+  "textSlots": [
+    "names",
+    "date"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 5.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 6.0,
+      "transitionIn": "dissolve-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 6.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 5.0,
+      "transitionIn": "dip-black",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 22.0,
+  "category": "wedding",
+  "textStyleId": "punjabi-title"
+}

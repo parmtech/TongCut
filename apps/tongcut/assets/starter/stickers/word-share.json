@@ -1,0 +1,10 @@
+{
+  "id": "share",
+  "kind": "sticker",
+  "name": "Share",
+  "category": "reel",
+  "format": "word",
+  "content": "SHARE",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

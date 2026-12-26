@@ -1,0 +1,9 @@
+{
+  "id": "squeeze-wide",
+  "kind": "transition",
+  "name": "Squeeze Wide",
+  "xfade": "squeezeh",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "shape"
+}

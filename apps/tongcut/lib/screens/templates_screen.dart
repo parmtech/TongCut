@@ -4,10 +4,12 @@ import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import '../design/tokens.dart';
 import '../home/template_catalog.dart';
 
-/// Templates screen (L2): the K4 own starter pack, for real.
+/// Templates screen (L2 + asset-pack expansion): the own pack.
 ///
-/// Lists the 8 bundled starter templates parsed through the K4 model
-/// ([assets.TemplateDef]). "Use template" hands the definition to
+/// Lists the bundled templates (wedding/Punjabi/business/reel plus
+/// the K4 starters) parsed through the pack model
+/// ([assets.TemplateDef]), filterable by own category. "Use
+/// template" hands the definition to
 /// [onUseTemplate], which instantiates + saves a draft project and
 /// opens it in the editor. No sample media is bundled — slots are
 /// user-filled placeholders, and the screen says so.
@@ -30,6 +32,7 @@ class TemplatesScreen extends StatefulWidget {
 
 class _TemplatesScreenState extends State<TemplatesScreen> {
   late Future<List<assets.TemplateDef>> _future;
+  String _category = 'all';
 
   @override
   void initState() {
@@ -64,13 +67,37 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
               ),
             );
           }
+          final categories = <String>[
+            'all',
+            for (final c in templates.map((t) => t.category).toSet()) c,
+          ];
+          final shown = _category == 'all'
+              ? templates
+              : templates.where((t) => t.category == _category).toList();
           return ListView(
             padding: EdgeInsets.all(layout.pagePadding),
             children: [
-              const Text(
-                'Own starter pack — generated in-house, no third-party '
-                'templates. Slots are placeholders for your own media.',
+              Text(
+                'Own asset pack — ${templates.length} templates '
+                'generated in-house, no third-party templates. '
+                'Slots are placeholders for your own media.',
+                key: const Key('templates-pack-note'),
                 style: TcType.bodySecondary,
+              ),
+              const SizedBox(height: TcSpacing.sm),
+              Wrap(
+                spacing: TcSpacing.xs,
+                runSpacing: TcSpacing.xs,
+                children: [
+                  for (final category in categories)
+                    ChoiceChip(
+                      key: Key('templates-category-$category'),
+                      label: Text(category),
+                      selected: _category == category,
+                      onSelected: (_) =>
+                          setState(() => _category = category),
+                    ),
+                ],
               ),
               const SizedBox(height: TcSpacing.md),
               GridView.builder(
@@ -83,10 +110,10 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                   mainAxisSpacing: TcSpacing.md,
                   childAspectRatio: 0.8,
                 ),
-                itemCount: templates.length,
+                itemCount: shown.length,
                 itemBuilder: (context, i) => _TemplateCard(
-                  template: templates[i],
-                  onUse: () => widget.onUseTemplate(templates[i]),
+                  template: shown[i],
+                  onUse: () => widget.onUseTemplate(shown[i]),
                 ),
               ),
             ],
@@ -136,7 +163,7 @@ class _TemplateCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
             Text(
-              '${template.slots.length} slots · '
+              '${template.category} · ${template.slots.length} slots · '
               '${template.totalDurationSeconds.toStringAsFixed(1)}s · '
               'filter ${template.filterId}',
               style: TcType.caption,

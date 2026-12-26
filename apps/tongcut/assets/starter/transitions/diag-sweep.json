@@ -1,0 +1,8 @@
+{
+  "id": "diag-sweep",
+  "kind": "transition",
+  "name": "Diagonal Sweep",
+  "xfade": "diagtl",
+  "defaultDurationSeconds": 0.5,
+  "easing": "easeOut"
+}

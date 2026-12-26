@@ -67,6 +67,7 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 
 | Real Settings screen | #110 | Full Settings screen replaces language-only sheet: EN/PA/HI language, export defaults (format+tier preselected in export dialog, initial path extension follows), proxy-editing toggle (preview proxy scale half/full, export always original), autosave toggle (gates debounced snapshots, explicit save on exit always), storage sizes + confirmed cache clear (cache artefacts only, never drafts/imports/exports/settings), large-text respect toggle (default follows OS scale), privacy (offline/no upload), about/version (test-asserted vs pubspec) + licence notices (MIT/LGPL/OFL/BSD). Persisted merged with languageTag in one tongcut-settings.json (neither writer erases the other; corrupt values fall back per field). Local: flutter analyze clean; settings 12/12; settings+captions+export-presets+widget+home/templates 61 pass / 0 fail / 1 skip; phone+desktop screenshots from actual code. Generated proxy files in-app were not done at #110 (superseded by the proxy slice below); device persistence/large-text/screen-reader NOT RUN — docs/SETTINGS.md |
 | Generated proxy files | this PR | Settings proxy toggle now generates real proxy files in-app for large/4K sources (long side >1920, >60 fps, or >50 Mbit/s) via the bundled-FFmpeg gateway into `<drafts-parent>/cache/proxies` (hash-keyed sampled-content SHA-256, sidecar + ffprobe-validated reuse, corrupt cache regenerated, `.part`→rename only after validation, progress/cancel in editor status bar, GPL encoders never selected); preview frame/transition/decoder-texture read the ready proxy, export always original with a fail-closed guard, Settings cache clear covers proxies (+ temp fallback). Local: proxy_media_test 8/8 (synthetic 2560x1440 real-FFmpeg → 1280x720 proxy ffprobe-verified; cancel/fail/guard/cache-clear/controller/settings-text). On-device generation + low-end smoothness NOT RUN — docs/PROXY.md |
+| Own asset pack expansion | this PR | Pack 1.1.0: 64 → 148 own/generated assets (+12 templates wedding/Punjabi/business/reel, +12 filters, +12 transitions, +36 stickers (12 SVG shapes + 24 glyph-verified word stickers), +12 text styles; original 64 files byte-unchanged, expansion licence records in manifest, generator `--check` PASS 148, totalBytes=829697). 144 bundled byte-identical (music canonical-only) and drift-tested; templates category filter, pack filters via shared grade (`packFilterId`), pack transitions via allowlisted `xfadeOverride` (export exact, preview generic blend labelled), word stickers + text styles in tool sheets. Exact test tallies in the PR from CI on the exact head; device rendering/export of new presets NOT RUN — docs/ASSET_PACK.md |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 Main now: `730044cbf4d9c099b25e2421ea878c34016767a5` (merge of
@@ -216,11 +217,12 @@ release gates: docs/RELEASE_CHECKLIST.md.
    only (docs/SCREEN_READER_TRAVERSAL.md, docs/ACCESSIBILITY.md).
 7. Signed production builds, notarization, store submission
    (configs/drafts only; owner accounts ready, secrets never in repo).
-8. Larger asset packs beyond the K4 starter pack (64 assets with
-   licence manifest) and the bundled OFL font pack (Noto Sans /
-   Gurmukhi / Devanagari + Bebas Neue, K2): transitions/music/
-   sticker artwork still have no app browser/apply UI (LUTs are
-   wired since N4a); native-speaker l10n review NOT RUN.
+8. Larger asset packs beyond the own pack 1.1.0 (148 assets with
+   licence manifest, docs/ASSET_PACK.md) and the bundled OFL font
+   pack (Noto Sans / Gurmukhi / Devanagari + Bebas Neue, K2):
+   music loops still have no app browser/apply UI and are not
+   bundled; shape-sticker SVG artwork is bundled/listed but not
+   rendered; native-speaker l10n review NOT RUN.
    (Settings is a real screen since this PR — docs/SETTINGS.md.)
 9. Performance gates: preview fps, 1080p/4K export time, peak
    memory, low-end proxy smoothness — unmeasured everywhere.

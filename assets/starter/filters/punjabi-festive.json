@@ -1,0 +1,14 @@
+{
+  "id": "punjabi-festive",
+  "kind": "filter",
+  "name": "Punjabi Festive",
+  "params": {
+    "redShift": 0.12,
+    "greenShift": 0.04,
+    "blueShift": -0.1,
+    "hueDegrees": -5,
+    "saturation": 1.28,
+    "gamma": 1.02
+  },
+  "category": "punjabi"
+}

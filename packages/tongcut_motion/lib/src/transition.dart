@@ -43,6 +43,38 @@ enum AudioFadeCurve {
   iqsin,
 }
 
+/// FFmpeg `xfade` primitive names a pack transition may name
+/// directly via [TransitionInstance.xfadeOverride]. Generic FFmpeg
+/// vocabulary only; the pack's own timing/easing choices ride on
+/// top. Anything outside this set is refused, never passed through
+/// to the filtergraph.
+const Set<String> kXfadePrimitiveNames = {
+  'fade',
+  'fadeblack',
+  'fadewhite',
+  'dissolve',
+  'wipeleft',
+  'wiperight',
+  'wipeup',
+  'wipedown',
+  'slideleft',
+  'slideright',
+  'slideup',
+  'slidedown',
+  'circleopen',
+  'circleclose',
+  'circlecrop',
+  'pixelize',
+  'radial',
+  'smoothleft',
+  'smoothright',
+  'diagtl',
+  'diagtr',
+  'zoomin',
+  'hblur',
+  'squeezeh',
+};
+
 /// One placed transition between two clips, with user-tuned parameters.
 ///
 /// [softness] is edge feathering `[0, 1]` and [intensity] is effect
@@ -61,6 +93,7 @@ class TransitionInstance {
     this.audioCrossfade = true,
     this.audioCurve = AudioFadeCurve.tri,
     this.presetId,
+    this.xfadeOverride,
   }) {
     if (!durationSeconds.isFinite || durationSeconds <= 0) {
       throw ArgumentError.value(
@@ -86,6 +119,14 @@ class TransitionInstance {
     _validateDirection();
     if (fadeThrough != FadeThrough.none && kind != TransitionKind.fade) {
       throw ArgumentError('fadeThrough only applies to fade transitions');
+    }
+    if (xfadeOverride != null &&
+        !kXfadePrimitiveNames.contains(xfadeOverride)) {
+      throw ArgumentError.value(
+        xfadeOverride,
+        'xfadeOverride',
+        'unknown FFmpeg xfade primitive',
+      );
     }
   }
 
@@ -150,6 +191,9 @@ class TransitionInstance {
         AudioFadeCurve.tri,
       ),
       presetId: json['presetId'] is String ? json['presetId'] as String : null,
+      xfadeOverride: json['xfadeOverride'] is String
+          ? json['xfadeOverride'] as String
+          : null,
     );
   }
 
@@ -168,6 +212,13 @@ class TransitionInstance {
 
   /// Preset this instance came from, if any (for UI highlighting only).
   final String? presetId;
+
+  /// Exact FFmpeg `xfade` primitive for pack transitions whose
+  /// shape the [kind] families do not model (circle-open, diagonal
+  /// sweep, squeeze...). Export uses it verbatim (allowlisted);
+  /// preview blends the same window generically, which the sheet
+  /// labels instead of pretending pixel parity.
+  final String? xfadeOverride;
 
   void _validateDirection() {
     final valid = switch (kind) {
@@ -201,7 +252,7 @@ class TransitionInstance {
   /// xfade has no equivalent (spin either way, zoom outward — xfade only
   /// ships `zoomin`). The filter builder decides how to handle `null`;
   /// it never guesses silently.
-  String? get xfadeName => switch (kind) {
+  String? get xfadeName => xfadeOverride ?? switch (kind) {
     TransitionKind.fade => switch (fadeThrough) {
       FadeThrough.none => 'fade',
       FadeThrough.black => 'fadeblack',
@@ -243,6 +294,7 @@ class TransitionInstance {
     bool? audioCrossfade,
     AudioFadeCurve? audioCurve,
     String? presetId,
+    String? xfadeOverride,
   }) => TransitionInstance(
     kind: kind ?? this.kind,
     durationSeconds: durationSeconds ?? this.durationSeconds,
@@ -254,6 +306,7 @@ class TransitionInstance {
     audioCrossfade: audioCrossfade ?? this.audioCrossfade,
     audioCurve: audioCurve ?? this.audioCurve,
     presetId: presetId ?? this.presetId,
+    xfadeOverride: xfadeOverride ?? this.xfadeOverride,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -267,6 +320,7 @@ class TransitionInstance {
     'audioCrossfade': audioCrossfade,
     'audioCurve': audioCurve.name,
     if (presetId != null) 'presetId': presetId,
+    if (xfadeOverride != null) 'xfadeOverride': xfadeOverride,
   };
 
   @override
@@ -281,7 +335,8 @@ class TransitionInstance {
       other.easing == easing &&
       other.audioCrossfade == audioCrossfade &&
       other.audioCurve == audioCurve &&
-      other.presetId == presetId;
+      other.presetId == presetId &&
+      other.xfadeOverride == xfadeOverride;
 
   @override
   int get hashCode => Object.hash(
@@ -295,6 +350,7 @@ class TransitionInstance {
     audioCrossfade,
     audioCurve,
     presetId,
+    xfadeOverride,
   );
 
   @override

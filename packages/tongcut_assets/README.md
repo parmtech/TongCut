@@ -5,9 +5,11 @@ TongCut's own starter asset pack model + proxy-media editing logic
 
 ## Starter pack (`assets/starter/`)
 
-64 own/generated assets — 8 templates, 12 transitions, 12 filter
-presets, 24 stickers (programmatic SVG), 4 music loops (synthesised
-WAV), 4 LUTs (`.cube`) — all generated deterministically by
+148 own/generated assets (pack 1.1.0) — 20 templates, 24
+transitions, 24 filter presets, 60 stickers (36 programmatic SVG
++ 24 glyph-verified word stickers), 12 text styles, 4 music
+loops (synthesised WAV), 4 LUTs (`.cube`) — all generated
+deterministically by
 `assets/starter/generate_assets.py` from geometric/numeric
 definitions in that script. No third-party or other-editor asset,
 template, sticker, music or artwork is used.

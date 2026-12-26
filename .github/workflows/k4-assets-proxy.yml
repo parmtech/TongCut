@@ -3,13 +3,17 @@ on:
   pull_request:
     paths:
       - 'packages/tongcut_assets/**'
+      - 'packages/tongcut_motion/**'
       - 'assets/starter/**'
+      - 'apps/tongcut/assets/starter/**'
       - '.github/workflows/k4-assets-proxy.yml'
   push:
     branches: [main]
     paths:
       - 'packages/tongcut_assets/**'
+      - 'packages/tongcut_motion/**'
       - 'assets/starter/**'
+      - 'apps/tongcut/assets/starter/**'
       - '.github/workflows/k4-assets-proxy.yml'
 jobs:
   assets-proxy:
@@ -24,6 +28,14 @@ jobs:
       - working-directory: packages/tongcut_assets
         run: dart analyze
       - working-directory: packages/tongcut_assets
+        run: dart test/run_tests.dart
+      # Pack transitions ride tongcut_motion's allowlisted
+      # xfadeOverride; its suite gates that model change.
+      - working-directory: packages/tongcut_motion
+        run: dart pub get
+      - working-directory: packages/tongcut_motion
+        run: dart analyze
+      - working-directory: packages/tongcut_motion
         run: dart test/run_tests.dart
       - name: Install FFmpeg for synthetic 4K proxy proof
         run: sudo apt-get update && sudo apt-get install -y ffmpeg

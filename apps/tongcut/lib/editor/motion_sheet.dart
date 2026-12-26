@@ -13,10 +13,12 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 
 import '../design/tokens.dart';
+import '../home/template_catalog.dart' show loadStarterTransitions;
 import 'editor_controller.dart';
 import 'motion_edit.dart';
 
@@ -68,6 +70,8 @@ class _MotionSheetState extends State<MotionSheet> {
   double _constantSpeed = 1;
   List<double> _curveSpeeds = [1, 1, 0.5, 1, 1];
   double? _transitionDuration;
+  List<assets.TransitionPreset> _packTransitions = const [];
+  String? _packTransitionError;
 
   EditorController get controller => widget.controller;
 
@@ -84,6 +88,13 @@ class _MotionSheetState extends State<MotionSheet> {
       ];
     }
     _transitionDuration = controller.selectedTransition?.durationSeconds;
+    loadStarterTransitions()
+        .then((transitions) {
+          if (mounted) setState(() => _packTransitions = transitions);
+        })
+        .catchError((Object e) {
+          if (mounted) setState(() => _packTransitionError = '$e');
+        });
   }
 
   void _rebuild() {
@@ -554,6 +565,52 @@ class _MotionSheetState extends State<MotionSheet> {
             ),
           ],
         ),
+        const SizedBox(height: TcSpacing.md),
+        const Text('Own asset pack transitions', style: TcType.label),
+        const Text(
+          'Generated in-house; export uses the exact FFmpeg xfade '
+          'primitive named by each preset. Preview blends the same '
+          'window generically, so shaped transitions (circle, '
+          'squeeze) preview as a blend, not pixel-identical.',
+          key: Key('pack-transition-note'),
+          style: TcType.caption,
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        if (_packTransitionError != null)
+          Text(
+            'Pack transitions failed to load: $_packTransitionError',
+            key: const Key('pack-transition-error'),
+            style: TcType.caption,
+          )
+        else if (_packTransitions.isEmpty)
+          const Text('Loading pack transitions…', style: TcType.caption)
+        else
+          Wrap(
+            spacing: TcSpacing.xs,
+            runSpacing: TcSpacing.xs,
+            children: [
+              for (final preset in _packTransitions)
+                ChoiceChip(
+                  key: Key('pack-transition-${preset.id}'),
+                  label: Text(preset.name),
+                  selected: current?.presetId == 'pack-${preset.id}',
+                  onSelected: (_) {
+                    setState(
+                      () => _transitionDuration =
+                          preset.defaultDurationSeconds,
+                    );
+                    controller.setSelectedTransition(
+                      packTransitionInstance(
+                        preset,
+                        durationSeconds: preset.defaultDurationSeconds
+                            .clamp(0.1, maxDuration)
+                            .toDouble(),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
         const SizedBox(height: TcSpacing.sm),
         const Text(
           'Spin and zoom-out are not offered: FFmpeg xfade has no '

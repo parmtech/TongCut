@@ -1,0 +1,8 @@
+{
+  "id": "slide-down",
+  "kind": "transition",
+  "name": "Slide Down",
+  "xfade": "slidedown",
+  "defaultDurationSeconds": 0.4,
+  "easing": "easeInOut"
+}

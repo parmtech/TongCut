@@ -1,0 +1,14 @@
+{
+  "id": "birthday-pop",
+  "kind": "textStyle",
+  "name": "Birthday Pop",
+  "category": "celebration",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.09,
+  "x": 0.05,
+  "y": 0.14,
+  "color": "#4ECDC4",
+  "sampleText": "HAPPY BIRTHDAY"
+}

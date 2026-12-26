@@ -1,0 +1,10 @@
+{
+  "id": "offer",
+  "kind": "sticker",
+  "name": "50% Off",
+  "category": "business",
+  "format": "word",
+  "content": "50% OFF",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

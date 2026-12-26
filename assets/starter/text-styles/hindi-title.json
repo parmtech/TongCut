@@ -1,0 +1,14 @@
+{
+  "id": "hindi-title",
+  "kind": "textStyle",
+  "name": "Hindi Title",
+  "category": "hindi",
+  "fontId": "noto-sans-devanagari",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.07,
+  "x": 0.05,
+  "y": 0.08,
+  "color": "#E8E277",
+  "sampleText": "हिंदी शीर्षक"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "wedding-names",
+  "kind": "textStyle",
+  "name": "Wedding Names",
+  "category": "wedding",
+  "fontId": "noto-sans-gurmukhi",
+  "bold": true,
+  "box": false,
+  "sizeFraction": 0.07,
+  "x": 0.05,
+  "y": 0.42,
+  "color": "#FFFFFF",
+  "sampleText": "ਨਾਮ — ਨਾਮ"
+}

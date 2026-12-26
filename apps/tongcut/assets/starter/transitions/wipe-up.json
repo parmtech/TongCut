@@ -1,0 +1,9 @@
+{
+  "id": "wipe-up",
+  "kind": "transition",
+  "name": "Wipe Up",
+  "xfade": "wipeup",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeOut",
+  "category": "wipe"
+}

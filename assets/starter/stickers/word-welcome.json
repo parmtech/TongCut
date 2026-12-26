@@ -1,0 +1,10 @@
+{
+  "id": "welcome",
+  "kind": "sticker",
+  "name": "Welcome",
+  "category": "general",
+  "format": "word",
+  "content": "WELCOME",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

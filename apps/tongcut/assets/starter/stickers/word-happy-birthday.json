@@ -1,0 +1,10 @@
+{
+  "id": "happy-birthday",
+  "kind": "sticker",
+  "name": "Happy Birthday",
+  "category": "celebration",
+  "format": "word",
+  "content": "HAPPY BIRTHDAY",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

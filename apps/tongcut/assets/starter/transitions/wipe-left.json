@@ -1,0 +1,8 @@
+{
+  "id": "wipe-left",
+  "kind": "transition",
+  "name": "Wipe Left",
+  "xfade": "wipeleft",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeOut"
+}

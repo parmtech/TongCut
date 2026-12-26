@@ -1,0 +1,9 @@
+{
+  "id": "dip-black",
+  "kind": "transition",
+  "name": "Dip to Black",
+  "xfade": "fadeblack",
+  "defaultDurationSeconds": 0.7,
+  "easing": "easeInOut",
+  "category": "classic"
+}

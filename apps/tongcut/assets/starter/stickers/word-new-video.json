@@ -1,0 +1,10 @@
+{
+  "id": "new-video",
+  "kind": "sticker",
+  "name": "New Video",
+  "category": "reel",
+  "format": "word",
+  "content": "NEW VIDEO",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

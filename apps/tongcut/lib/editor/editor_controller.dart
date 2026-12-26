@@ -668,7 +668,7 @@ class EditorController extends ChangeNotifier {
   /// (identity clears it). Stored in clip properties so it
   /// round-trips the project format and reaches the shared
   /// preview/export render graph.
-  void setSelectedColourGrade(ColourGradeNode grade) {
+  void setSelectedColourGrade(ColourGradeNode grade, {String? packFilterId}) {
     final clip = selectedClip;
     if (clip == null) {
       _setStatus('Select a clip before adjusting colour.');
@@ -685,6 +685,14 @@ class EditorController extends ChangeNotifier {
           properties.remove(colourGradeProperty);
         } else {
           properties[colourGradeProperty] = grade.toJson();
+        }
+        // The pack-filter id only survives while the grade is the
+        // one that preset produced; any manual grade edit clears it.
+        if (packFilterId == null) {
+          properties.remove('packFilterId');
+        } else {
+          properties['packFilterId'] = packFilterId;
+          properties.remove('filter');
         }
         final updated = current.copyWith(properties: properties);
         final tl = core.Timeline(
@@ -966,6 +974,7 @@ class EditorController extends ChangeNotifier {
     String? fontId,
     bool bold = false,
     bool box = false,
+    String? textStyleId,
   }) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) {
@@ -988,6 +997,7 @@ class EditorController extends ChangeNotifier {
         'fontId': ?fontId,
         'fontBold': bold,
         'textBox': box,
+        'textStyleId': ?textStyleId,
       },
       status:
           'Text added at the playhead (undoable; '
