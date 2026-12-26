@@ -25,6 +25,7 @@ import 'media_gateway.dart';
 import 'motion_edit.dart';
 import 'track_effects.dart';
 import '../preview/frame_source.dart';
+import '../preview/proxy_media.dart';
 import '../preview/preview_audio.dart';
 
 /// Editor state + operations for the I1 end-to-end flow:
@@ -54,6 +55,8 @@ class EditorController extends ChangeNotifier {
     VoiceRecorder? voiceRecorder,
     DecoderTextureSession? decoderTextureSession,
     PreviewPlatform? previewPlatform,
+    this.proxyCacheDir,
+    this.injectedProxyManager,
   }) : decoderTextureSession =
            decoderTextureSession ?? MethodChannelDecoderTextureSession(),
        previewPlatform = previewPlatform ?? currentPreviewPlatform(),
@@ -94,6 +97,68 @@ class EditorController extends ChangeNotifier {
 
   /// Platform frame-source selection runs for; injected in tests.
   final PreviewPlatform previewPlatform;
+
+  /// Proxy cache directory provided by the shell, if any.
+  final Directory? proxyCacheDir;
+
+  /// Injected proxy manager (tests), if any.
+  final ProxyManager? injectedProxyManager;
+  ProxyManager? _proxyManager;
+
+  /// Generated-proxy manager (proxy slice). Cache lives in
+  /// [proxyCacheDir] when the shell provides it
+  /// (`<drafts-parent>/cache/proxies`, inside Settings cache-clear
+  /// scope), else the temp `tongcut-proxy-cache` (also in scope).
+  ProxyManager get proxyManager => _proxyManager ??=
+      injectedProxyManager ??
+      ProxyManager(
+        gateway: gateway,
+        cacheDir:
+            proxyCacheDir ??
+            Directory('${Directory.systemTemp.path}/tongcut-proxy-cache'),
+        onChanged: _onProxyChanged,
+      );
+
+  Set<String> _readyProxyPaths = {};
+
+  void _onProxyChanged() {
+    if (_disposed) return;
+    notifyListeners();
+    // Only a change in the ready set changes which file preview
+    // reads; progress ticks must not re-extract preview frames.
+    final ready = {
+      for (final entry in proxyManager.entries.values)
+        if (entry.isReady) entry.proxyPath!,
+    };
+    if (ready.length != _readyProxyPaths.length ||
+        !ready.containsAll(_readyProxyPaths)) {
+      _readyProxyPaths = ready;
+      _refreshPreview();
+    }
+  }
+
+  /// Honest one-line proxy status for the editor, or null.
+  String? get proxyStatusLine => _proxyManager?.statusLine;
+
+  /// True while any proxy is generating.
+  bool get proxyGenerating => _proxyManager?.generatingEntry != null;
+
+  /// Generation progress 0..1 for the active proxy, if any.
+  double? get proxyProgress => _proxyManager?.generatingEntry?.progress;
+
+  /// Completes when background proxy generation settles (tests).
+  Future<void> get proxyIdle => _proxyManager?.idle ?? Future<void>.value();
+
+  /// Cancels in-flight proxy generation (partial files deleted;
+  /// preview keeps using the originals).
+  void cancelProxyGeneration() => _proxyManager?.cancelAll();
+
+  /// Starts background proxy generation for [asset] when the
+  /// toggle is on and the source is large enough to earn one.
+  void _maybeGenerateProxy(media.ProbedMediaAsset asset) {
+    if (!_proxyEditingEnabled || !proxyEligible(asset)) return;
+    unawaited(proxyManager.ensureProxy(asset));
+  }
 
   bool _recordingVoiceover = false;
 
@@ -224,13 +289,23 @@ class EditorController extends ChangeNotifier {
 
   bool _proxyEditingEnabled = true;
 
-  /// Settings proxy-editing toggle: preview descriptor compiles
-  /// at half scale when on, full canvas when off. Export never
-  /// uses the proxy scale either way.
+  /// Settings proxy-editing toggle. On: preview descriptor
+  /// compiles at half scale AND large/4K sources get a generated
+  /// proxy file (bundled FFmpeg, hash-keyed cache) that preview
+  /// reads once ready. Off: full-canvas preview from the
+  /// originals, in-flight generation cancelled. Export always
+  /// uses the original media either way.
   bool get proxyEditingEnabled => _proxyEditingEnabled;
   set proxyEditingEnabled(bool value) {
     if (value == _proxyEditingEnabled) return;
     _proxyEditingEnabled = value;
+    if (value) {
+      for (final asset in _bin.values) {
+        _maybeGenerateProxy(asset);
+      }
+    } else {
+      _proxyManager?.cancelAll();
+    }
     _refreshPreview();
   }
 
@@ -295,6 +370,7 @@ class EditorController extends ChangeNotifier {
         return false;
       }
       _bin[id] = asset;
+      _maybeGenerateProxy(asset);
       _warnings = [
         for (final issue in validation.issues)
           if (!issue.isError) issue.message,
@@ -2331,18 +2407,24 @@ class EditorController extends ChangeNotifier {
         'clips\' frames, not one decoder texture.',
       );
     }
+    // Preview reads the generated proxy when the toggle is on and
+    // one is ready; otherwise the original. Export never does.
+    final previewPath = proxyManager.previewPathFor(
+      asset,
+      proxyEnabled: _proxyEditingEnabled,
+    );
     if (decision.usesDecoderTexture) {
       try {
-        if (_previewTextureId != null && _previewTexturePath == asset.uri) {
+        if (_previewTextureId != null && _previewTexturePath == previewPath) {
           await decoderTextureSession.seek(sourceTime);
         } else {
           final handle = await decoderTextureSession.open(
-            asset.uri,
+            previewPath,
             sourceTime,
           );
           if (generation != _previewGeneration || _disposed) return;
           _previewTextureId = handle.textureId;
-          _previewTexturePath = asset.uri;
+          _previewTexturePath = previewPath;
         }
         if (generation != _previewGeneration || _disposed) return;
         _previewFrameSource = decision;
@@ -2369,7 +2451,7 @@ class EditorController extends ChangeNotifier {
       unawaited(decoderTextureSession.dispose());
     }
     _previewFrameSource = decision;
-    final frame = await gateway.extractFrame(asset.uri, at: sourceTime);
+    final frame = await gateway.extractFrame(previewPath, at: sourceTime);
     if (generation != _previewGeneration || _disposed) return;
     _previewFrame = frame;
     // N4b transition blend: incoming clip's frame at the same
@@ -2389,7 +2471,10 @@ class EditorController extends ChangeNotifier {
                       (activeTransition.instance.durationSeconds * 1e6).round(),
                 ));
         final toFrame = await gateway.extractFrame(
-          toAsset.uri,
+          proxyManager.previewPathFor(
+            toAsset,
+            proxyEnabled: _proxyEditingEnabled,
+          ),
           at: activeTransition.to.sourceIn + elapsed,
         );
         if (generation != _previewGeneration || _disposed) return;
@@ -2552,6 +2637,15 @@ class EditorController extends ChangeNotifier {
       finalOutputPath,
       preset.container,
     );
+    // Fail closed: export inputs must be originals, never a
+    // generated proxy / proxy-cache file.
+    try {
+      proxyManager.assertExportUsesOriginals(_bin.values);
+    } on StateError catch (e) {
+      _setStatus(e.message);
+      notifyListeners();
+      return false;
+    }
     final capability = await checkCapability(preset);
     if (!capability.canExport) {
       _setStatus(
@@ -2758,6 +2852,7 @@ class EditorController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _proxyManager?.dispose();
     _playing = false;
     _previewAudioGeneration++;
     _playTimer?.cancel();

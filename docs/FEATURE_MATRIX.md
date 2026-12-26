@@ -82,7 +82,7 @@ docs/DEVICE_MATRIX.md.
 | Preview/export parity | Measured on host only | CPU-reference vs FFmpeg: colour-only mean abs diff ~1.0/255, full graph ~6.3–6.6/255; N6 asserts preview graph hash = export graph hash and pixel/audio content of the export. No device GPU frame vs export parity anywhere |
 | Export dialog | Wired (broad) | MP4·H.264/H.265, MOV·H.264/H.265, WebM·VP9, MP4·AV1, GIF, MP3/WAV audio-only; 720p/1080p/2K/4K, fps 24–60, MP3 bitrate, size estimate, live encoder-probe capability verdict with refused presets disabled + reason; progress/cancel, temp→final, gallery/Photos publish on mobile (N5a). No batch, background, or cover export; audio-only still composites then sinks the video graph |
 | E2E proof | Wired in CI | N6 host proof (pixel/audio asserts, fails instead of skipping in CI) + Android-emulator app-binary edit→export + Linux headless launch smoke. iOS simulator/macOS/Windows app-binary e2e NOT RUN; emulator/Xvfb are not device evidence |
-| Proxy editing | Partially wired | Settings toggle now controls preview proxy scale (half vs full canvas; export always original). Policy/args/guard + synthetic 4K host proof done; generated proxy files in-app, on-device generation and low-end smoothness NOT RUN |
+| Proxy editing | Wired (host-proven) | Toggle on: half-scale preview + generated hash-keyed proxy files for large/4K sources via bundled FFmpeg into cache (progress/cancel, validated reuse, corrupt-cache regeneration), preview reads proxy, export always original with guard; cache clear covers proxies. Synthetic real-FFmpeg host proof 8/8; on-device generation + low-end smoothness NOT RUN — docs/PROXY.md |
 
 ## Beauty
 
