@@ -439,6 +439,7 @@ class GpuColourStage {
     required this.beforeTransform,
     this.grade,
     this.gradeShaderCarried = false,
+    this.gradeOpacity = 1,
   });
 
   /// Index into [RenderGraph.nodes] this stage came from.
@@ -459,6 +460,12 @@ class GpuColourStage {
   /// The CPU reference then applies basic params + the same
   /// spatial math instead of the full grade.
   final bool gradeShaderCarried;
+
+  /// Adjustment-layer opacity 0..1 for a post-transform grade
+  /// stage: the CPU reference mixes the graded pixel over the
+  /// ungraded composite by this amount, exactly the split/blend
+  /// export compiles. 1 for ordinary clip grades.
+  final double gradeOpacity;
 
   /// Resolved parameters (presets already scaled by intensity, the
   /// same values the export compiler feeds to eq/hue).
@@ -492,6 +499,21 @@ class GpuColourStage {
 /// chroma per pixel, range preset as a post-transform stage and
 /// range blur over the clip (background/overlay layers are not
 /// range-blurred in preview — labelled in the UI/docs).
+/// One adjustment layer active at the playhead: the full grade
+/// it carries plus its opacity. Export composites it over every
+/// track below it in track order with a split/blend fragment
+/// gated to the layer's range; preview applies it as a
+/// post-transform CPU grade stage over the base composite
+/// (overlay/text layers above the base are not adjustment-graded
+/// in the still preview — labelled in the UI/docs, same limit as
+/// range effects).
+class AdjustmentLayerPreview {
+  const AdjustmentLayerPreview({required this.grade, this.opacity = 1});
+
+  final ColourGradeNode grade;
+  final double opacity;
+}
+
 class ShaderPreviewEffects {
   const ShaderPreviewEffects({
     this.mask,
@@ -499,6 +521,8 @@ class ShaderPreviewEffects {
     this.rangeBlurSigma = 0,
     this.rangePreset,
     this.rangeDenoise = false,
+    this.adjustmentLayers = const [],
+    this.adjustmentUnreadable = false,
   });
 
   final colour.Mask? mask;
@@ -514,12 +538,24 @@ class ShaderPreviewEffects {
   /// app routes to the labelled FFmpeg graph still.
   final bool rangeDenoise;
 
+  /// Adjustment layers active at the playhead, in track order
+  /// (bottom first). Disabled / identity / zero-opacity layers
+  /// are omitted by the caller, matching export.
+  final List<AdjustmentLayerPreview> adjustmentLayers;
+
+  /// An active adjustment layer's stored data is unreadable:
+  /// preview must not show the ungraded frame as the result and
+  /// export refuses (fail closed, like unreadable grades).
+  final bool adjustmentUnreadable;
+
   bool get isIdentity =>
       mask == null &&
       chromaKey == null &&
       rangeBlurSigma <= 0 &&
       rangePreset == null &&
-      !rangeDenoise;
+      !rangeDenoise &&
+      adjustmentLayers.isEmpty &&
+      !adjustmentUnreadable;
 }
 
 /// A graph resolved for GPU preview: uniform values for the fixed
@@ -940,6 +976,7 @@ GpuPreviewProgram buildGpuPreviewProgram(
             adj.fade != 0 ||
             !node.hsl.isIdentity ||
             !node.curves.isIdentity ||
+            !node.wheels.isIdentity ||
             node.hasLut;
         final shaderCarried =
             !otherAdvanced && adj.grain == 0 && node.hasAdvanced;
@@ -969,7 +1006,7 @@ GpuPreviewProgram buildGpuPreviewProgram(
           unsupported.add(
             'colour grade (nodes[$i]) has advanced parts '
             '(exposure/highlights/shadows/temperature/tint/fade/'
-            'HSL/curves/LUT) the fixed GPU shader cannot carry; '
+            'HSL/curves/wheels/LUT) the fixed GPU shader cannot carry; '
             'it previews brightness/contrast/saturation only, so '
             'the CPU reference applies the full grade to the '
             'still frame instead',
@@ -1043,6 +1080,71 @@ GpuPreviewProgram buildGpuPreviewProgram(
       ),
     );
   }
+  // Adjustment layers: post-transform grade stages in track
+  // order, after the range preset (the adjustment track sits
+  // above the effects track in the usual layout; export applies
+  // strict track order — labelled approximation when a user
+  // stacks them the other way). The fixed shader cannot carry a
+  // full grade, so these route to the CPU reference like an
+  // advanced clip grade; grain and a second, different LUT
+  // cannot be honoured there and route to the FFmpeg graph
+  // still, which compiles the identical split/blend fragment.
+  if (effects.adjustmentUnreadable) {
+    unsupported.add(
+      'adjustment layer data is unreadable; export refuses it '
+      'and preview cannot show the ungraded frame as the result',
+    );
+  }
+  final baseGradeLutPaths = <String>{
+    for (final stage in stages)
+      if (stage.grade != null && stage.grade!.hasLut) stage.grade!.lutPath!,
+  };
+  final adjustmentLutPaths = <String>{
+    for (final layer in effects.adjustmentLayers)
+      if (layer.grade.hasLut) layer.grade.lutPath!,
+  };
+  final lutConflict = adjustmentLutPaths.length > 1 ||
+      (adjustmentLutPaths.isNotEmpty &&
+          baseGradeLutPaths.isNotEmpty &&
+          !baseGradeLutPaths.containsAll(adjustmentLutPaths));
+  for (var i = 0; i < effects.adjustmentLayers.length; i++) {
+    final layer = effects.adjustmentLayers[i];
+    stages.add(
+      GpuColourStage(
+        nodeIndex: -2 - i,
+        nodeType: 'adjustmentLayer',
+        params: layer.grade.basicParams,
+        beforeTransform: false,
+        grade: layer.grade,
+        gradeOpacity: layer.opacity.clamp(0.0, 1.0).toDouble(),
+      ),
+    );
+    if (layer.grade.adjustment.grain != 0) {
+      grainPresent = true;
+      unsupported.add(
+        'adjustment layer grain is temporal FFmpeg noise; the '
+        'FFmpeg graph still renders the identical export '
+        'fragment instead',
+      );
+    }
+  }
+  if (effects.adjustmentLayers.isNotEmpty) {
+    gradeUnsupported = true;
+    unsupported.add(
+      'colour grade (adjustment layer) applies over the tracks '
+      'below it; the fixed GPU shader cannot carry a full '
+      'grade, so the CPU reference applies it to the still '
+      'frame instead',
+    );
+    if (lutConflict) {
+      unsupported.add(
+        'adjustment layer LUT differs from the clip grade LUT; '
+        'the CPU still carries one parsed LUT, so the FFmpeg '
+        'graph still renders the identical export fragment '
+        'instead',
+      );
+    }
+  }
   if (effects.rangeDenoise) {
     unsupported.add(
       'range-effect denoise (nlmeans) cannot be reproduced by '
@@ -1097,8 +1199,10 @@ GpuPreviewProgram buildGpuPreviewProgram(
     final bboxH =
         frameWPx * math.sin(radians).abs() + frameHPx * math.cos(radians).abs();
     final exportFit = math.min(canvas.width / bboxW, canvas.height / bboxH);
-    final shaderFit =
-        math.min(canvas.width / frameWPx, canvas.height / frameHPx);
+    final shaderFit = math.min(
+      canvas.width / frameWPx,
+      canvas.height / frameHPx,
+    );
     canvasScale *= exportFit / shaderFit;
   }
   final argb = graph.canvas.backgroundColorArgb;
@@ -1162,6 +1266,7 @@ GpuPreviewProgram buildGpuPreviewProgram(
     // with the identical math, so they do not block it).
     cpuCanHonour: gradeUnsupported &&
         !grainPresent &&
+        !effects.adjustmentUnreadable &&
         unsupported.every((r) => r.startsWith('colour grade (')),
   );
 }
@@ -1215,7 +1320,8 @@ GpuFallbackDecision decideGpuFallback({
       return const GpuFallbackDecision(
         GpuPreviewPath.cpuReference,
         'advanced colour grade: CPU preview applies the full grade '
-        '(adjustment/HSL/curves/LUT) to the still frame; export '
+        '(adjustment/HSL/curves/wheels/LUT, adjustment layers) '
+        'to the still frame; export '
         'applies the same grade via FFmpeg filters (close, not '
         'pixel-identical; device GPU parity NOT RUN)',
       );
@@ -1340,12 +1446,7 @@ double vignetteFactorAt(
 /// Applies a vignette [factor] to an RGB triple in limited-range
 /// YUV (luma toward 0, chroma toward 128), identical to the
 /// shader and to FFmpeg `vignette` on yuv420p export frames.
-List<double> applyVignetteRgb(
-  double r,
-  double g,
-  double b,
-  double factor,
-) {
+List<double> applyVignetteRgb(double r, double g, double b, double factor) {
   if (factor == 1) return [r, g, b];
   double clamp01(double x) => x.clamp(0.0, 1.0);
   var y = 16.0 / 255.0 + (219.0 / 255.0) * (0.299 * r + 0.587 * g + 0.114 * b);
@@ -1366,9 +1467,60 @@ List<double> applyVignetteRgb(
   ];
 }
 
+/// CPU model of FFmpeg `colorbalance` for the lift/gamma/gain
+/// wheels: each band's per-channel offsets (the package's
+/// [colour.ColourWheel.rgbOffsets]) weighted by how much the
+/// pixel's lightness belongs to that band — shadows fade out by
+/// mid-grey, highlights fade in from mid-grey, midtones peak at
+/// mid-grey — scaled like the filter's additive shift. With
+/// preserve-lightness the mean shift is removed so the wheel
+/// recolours without brightening. Documented approximation of
+/// the filter's internal weighting, not pixel-identical; the
+/// direction and band selectivity match (measured in tests
+/// against real FFmpeg pixels, device parity NOT RUN).
+List<double> applyColourWheelsRgb(
+  double r,
+  double g,
+  double b,
+  colour.ColourWheels wheels,
+) {
+  if (wheels.isIdentity) return [r, g, b];
+  double clamp01(double x) => x < 0 ? 0 : (x > 1 ? 1 : x);
+  final lightness =
+      (math.max(r, math.max(g, b)) + math.min(r, math.min(g, b))) / 2;
+  // Band weights measured against real FFmpeg `colorbalance`
+  // on a grey ramp: shadows act below lightness ~0.25, midtones
+  // peak near 0.25 and fade by ~0.44, highlights rise from
+  // ~0.25 to a plateau by ~0.44. (The filter's exact internal
+  // weighting differs in detail; direction/selectivity match.)
+  double clamp01w(double x) => x < 0 ? 0 : (x > 1 ? 1 : x);
+  final shadowWeight = clamp01w(1 - lightness / 0.25);
+  final midWeight = clamp01w(1 - (lightness - 0.25).abs() / 0.25);
+  final highlightWeight = clamp01w((lightness - 0.25) / 0.19);
+  final lift = wheels.lift.rgbOffsets;
+  final gamma = wheels.gamma.rgbOffsets;
+  final gain = wheels.gain.rgbOffsets;
+  var shifts = [
+    lift.r * shadowWeight + gamma.r * midWeight + gain.r * highlightWeight,
+    lift.g * shadowWeight + gamma.g * midWeight + gain.g * highlightWeight,
+    lift.b * shadowWeight + gamma.b * midWeight + gain.b * highlightWeight,
+  ];
+  if (wheels.preserveLightness) {
+    final mean = (shifts[0] + shifts[1] + shifts[2]) / 3;
+    shifts = [for (final shift in shifts) shift - mean];
+  }
+  // colorbalance offsets are additive in 0..1; measured throw
+  // is ~0.7x the offset at full band weight.
+  return [
+    clamp01(r + shifts[0] * 0.7),
+    clamp01(g + shifts[1] * 0.7),
+    clamp01(b + shifts[2] * 0.7),
+  ];
+}
+
 /// Applies a full colour grade to an RGB triple (0..1), in the same
 /// order the export compiler emits the FFmpeg chain: adjustment,
-/// HSL, curves, LUT. This is the CPU still-preview model for the
+/// HSL, curves, wheels, LUT. This is the CPU still-preview model for the
 /// advanced grade parts the GPU shader cannot carry.
 ///
 /// Honest approximations vs the FFmpeg filters (preview is close,
@@ -1485,6 +1637,10 @@ List<double> applyColourGradeRgb(
         rgb[i] = curve.evaluate(rgb[i]);
       }
     }
+  }
+  // Colour wheels (export `colorbalance`) after curves.
+  if (!grade.wheels.isIdentity) {
+    rgb = applyColourWheelsRgb(rgb[0], rgb[1], rgb[2], grade.wheels);
   }
   // LUT last, blended by intensity (export split/blend).
   if (grade.hasLut) {
@@ -1755,9 +1911,7 @@ RgbaImage renderCpuReference(
           );
           final delta =
               program.sharpnessAmount * (lumaOf(centre) - lumaOf(blurred));
-          fg = [
-            for (var c = 0; c < 3; c++) (fg[c] + delta).clamp(0.0, 1.0),
-          ];
+          fg = [for (var c = 0; c < 3; c++) (fg[c] + delta).clamp(0.0, 1.0)];
         }
         if (program.vignetteAngle != 0) {
           final factor = vignetteFactorAt(
@@ -1790,7 +1944,7 @@ RgbaImage renderCpuReference(
           seenPre++;
           continue;
         }
-        colour = stage.grade != null && !stage.gradeShaderCarried
+        final graded = stage.grade != null && !stage.gradeShaderCarried
             ? applyColourGradeRgb(
                 colour[0],
                 colour[1],
@@ -1810,6 +1964,15 @@ RgbaImage renderCpuReference(
                 colour[2],
                 stage.params,
               );
+        // Adjustment-layer opacity: mix the graded composite over
+        // the ungraded one, the split/blend export compiles.
+        final opacity = stage.gradeOpacity.clamp(0.0, 1.0).toDouble();
+        colour = opacity >= 1
+            ? graded
+            : [
+                for (var c = 0; c < 3; c++)
+                  colour[c] + (graded[c] - colour[c]) * opacity,
+              ];
       }
       assert(seenPre == program.preStageCount);
       // Canvas frame border over the composited picture (the
