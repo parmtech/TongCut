@@ -86,7 +86,7 @@ cover/thumbnail export. This slice wires all three into the app.
 
 - `packages/tongcut_export` suite: cover preset/capability/args
   + held-queued pause/cancel (82/82 tests, 590 assertions; 5 new).
-- `apps/tongcut/test/export_queue_test.dart`: batch sequential +
+- `apps/tongcut/test/queue_export_test.dart`: batch sequential +
   snapshot isolation (clip deleted after enqueue, jobs still
   export), per-item refusals, hold/resume/cancel queued,
   pause/resume running, unsupported-pause refusal, cancel
