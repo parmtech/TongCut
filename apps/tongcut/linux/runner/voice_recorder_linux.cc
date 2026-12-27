@@ -1,6 +1,7 @@
 #include "voice_recorder_linux.h"
 
 #include <dlfcn.h>
+#include <gio/gio.h>
 #include <glib.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -194,9 +195,9 @@ static char* start_recording(void) {
   return NULL;
 }
 
-static void method_call_handler(FlMethodChannel* channel,
+static void method_call_handler(FlMethodChannel* /*channel*/,
                                 FlMethodCall* method_call,
-                                gpointer user_data) {
+                                gpointer /*user_data*/) {
   const char* method = fl_method_call_get_name(method_call);
   g_autoptr(FlMethodResponse) response = NULL;
   if (strcmp(method, "start") == 0) {

@@ -56,9 +56,10 @@ struct Session {
 std::unique_ptr<Session> g_session;
 
 void WriteWavHeader(FILE* file, uint32_t data_bytes) {
-  const uint32_t byte_rate =
-      kSampleRate * kChannels * kBitsPerSample / 8;
-  const uint16_t block_align = kChannels * kBitsPerSample / 8;
+  const uint32_t byte_rate = static_cast<uint32_t>(
+      kSampleRate * kChannels * kBitsPerSample / 8);
+  const uint16_t block_align =
+      static_cast<uint16_t>(kChannels * kBitsPerSample / 8);
   auto u32 = [&](uint32_t v) { fwrite(&v, 4, 1, file); };
   auto u16 = [&](uint16_t v) { fwrite(&v, 2, 1, file); };
   fwrite("RIFF", 1, 4, file);
@@ -67,11 +68,11 @@ void WriteWavHeader(FILE* file, uint32_t data_bytes) {
   fwrite("fmt ", 1, 4, file);
   u32(16);
   u16(1);  // PCM
-  u16(kChannels);
-  u32(kSampleRate);
+  u16(static_cast<uint16_t>(kChannels));
+  u32(static_cast<uint32_t>(kSampleRate));
   u32(byte_rate);
   u16(block_align);
-  u16(kBitsPerSample);
+  u16(static_cast<uint16_t>(kBitsPerSample));
   fwrite("data", 1, 4, file);
   u32(data_bytes);
 }
@@ -122,7 +123,9 @@ std::string StartRecording() {
   }
   auto session = std::make_unique<Session>();
   session->path = TempVoicePath();
-  session->file = fopen(session->path.c_str(), "wb");
+  if (fopen_s(&session->file, session->path.c_str(), "wb") != 0) {
+    session->file = nullptr;
+  }
   if (!session->file) {
     return "Could not create the voiceover file in the temp "
            "directory.";
@@ -131,11 +134,13 @@ std::string StartRecording() {
 
   WAVEFORMATEX format{};
   format.wFormatTag = WAVE_FORMAT_PCM;
-  format.nChannels = kChannels;
-  format.nSamplesPerSec = kSampleRate;
-  format.wBitsPerSample = kBitsPerSample;
-  format.nBlockAlign = kChannels * kBitsPerSample / 8;
-  format.nAvgBytesPerSec = kSampleRate * format.nBlockAlign;
+  format.nChannels = static_cast<WORD>(kChannels);
+  format.nSamplesPerSec = static_cast<DWORD>(kSampleRate);
+  format.wBitsPerSample = static_cast<WORD>(kBitsPerSample);
+  format.nBlockAlign =
+      static_cast<WORD>(kChannels * kBitsPerSample / 8);
+  format.nAvgBytesPerSec =
+      static_cast<DWORD>(kSampleRate) * format.nBlockAlign;
   MMRESULT result = waveInOpen(
       &session->wave_in, WAVE_MAPPER, &format,
       reinterpret_cast<DWORD_PTR>(&WaveInProc),
@@ -156,7 +161,7 @@ std::string StartRecording() {
     session->buffers[i].assign(kBufferBytes, 0);
     WAVEHDR& header = session->headers[i];
     header.lpData = session->buffers[i].data();
-    header.dwBufferLength = kBufferBytes;
+    header.dwBufferLength = static_cast<DWORD>(kBufferBytes);
     waveInPrepareHeader(session->wave_in, &header, sizeof(WAVEHDR));
     waveInAddBuffer(session->wave_in, &header, sizeof(WAVEHDR));
   }
@@ -217,7 +222,8 @@ StopResult StopRecording(bool discard) {
             "", 0};
   }
   const int64_t duration_ms = static_cast<int64_t>(
-      data_bytes * 1000 / (kSampleRate * kChannels * kBitsPerSample / 8));
+      data_bytes * 1000 /
+      static_cast<uint64_t>(kSampleRate * kChannels * kBitsPerSample / 8));
   return {"", session->path, duration_ms};
 }
 
