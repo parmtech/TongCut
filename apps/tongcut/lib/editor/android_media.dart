@@ -184,7 +184,7 @@ class AndroidNativePaths {
 /// break the licence/provenance story. If the bundled files are
 /// missing (e.g. a debug build made without staging them), calls
 /// fail honestly with [MediaGatewayException].
-class AndroidMediaGateway implements MediaGateway {
+class AndroidMediaGateway extends MediaGateway {
   AndroidMediaGateway({AndroidNativeBridge? bridge})
     : _bridge = bridge ?? AndroidNativeBridge();
 
@@ -225,6 +225,10 @@ class AndroidMediaGateway implements MediaGateway {
     int maxWidth = 480,
   }) async =>
       (await _delegate()).extractFrame(path, at: at, maxWidth: maxWidth);
+
+  @override
+  Future<Uint8List?> extractGraphFrame(List<String> args) async =>
+      (await _delegate()).extractGraphFrame(args);
 
   @override
   Future<String> generateSampleClip(

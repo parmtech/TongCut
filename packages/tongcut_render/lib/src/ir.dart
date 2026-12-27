@@ -85,12 +85,42 @@ class SourceClip {
       );
 }
 
-/// Output canvas the clip is composited onto (export pixel size).
+/// What fills the canvas where the base clip does not cover it.
+/// Mirrors tongcut_core's CanvasBackgroundKind (render stays
+/// core-free; the app maps between them in graphForClip).
+enum CanvasBackgroundKind { colour, blur, image }
+
+/// Frame border style. Mirrors tongcut_core's CanvasFrameStyle.
+enum CanvasFrameStyle { none, solid, double }
+
+/// Output canvas the clip is composited onto (export pixel size),
+/// plus the canvas-depth state (crop/flip/rotate/zoom/pan,
+/// background, frame) the compiler applies to the base clip before
+/// the effect nodes. Defaults are the pre-slice identity, so old
+/// graphs compile byte-identically.
 class RenderCanvas {
   const RenderCanvas({
     required this.width,
     required this.height,
     this.backgroundColorArgb = 0xFF000000,
+    this.cropLeft = 0,
+    this.cropTop = 0,
+    this.cropRight = 0,
+    this.cropBottom = 0,
+    this.rotationQuarterTurns = 0,
+    this.rotationDegrees = 0,
+    this.flipHorizontal = false,
+    this.flipVertical = false,
+    this.zoom = 1,
+    this.panX = 0,
+    this.panY = 0,
+    this.backgroundKind = CanvasBackgroundKind.colour,
+    this.backgroundBlurSigma = 24,
+    this.backgroundImagePath,
+    this.backgroundDim = 0,
+    this.frameStyle = CanvasFrameStyle.none,
+    this.frameWidthFraction = 0,
+    this.frameColorArgb = 0xFFFFFFFF,
   });
 
   final int width;
@@ -99,17 +129,133 @@ class RenderCanvas {
   /// ARGB background shown around a scaled/rotated/transparent clip.
   final int backgroundColorArgb;
 
+  /// Crop insets as fractions of the source frame.
+  final double cropLeft;
+  final double cropTop;
+  final double cropRight;
+  final double cropBottom;
+
+  /// Clockwise quarter turns (0-3) and fine rotation (-45..45 deg).
+  final int rotationQuarterTurns;
+  final double rotationDegrees;
+
+  final bool flipHorizontal;
+  final bool flipVertical;
+
+  /// Foreground scale relative to fit-to-canvas; pan offsets are
+  /// fractions of canvas width/height.
+  final double zoom;
+  final double panX;
+  final double panY;
+
+  final CanvasBackgroundKind backgroundKind;
+
+  /// gblur sigma at canvas size (compiler scales with target).
+  final double backgroundBlurSigma;
+
+  /// Still-image background path. The compiler emits a
+  /// `[canvasbg]` input pad for it; the caller (export planner /
+  /// preview frame extraction) supplies that input cover-scaled
+  /// to the target — the graph itself stays single-source.
+  final String? backgroundImagePath;
+
+  /// Darkening of a blur/image background, 0..0.9.
+  final double backgroundDim;
+
+  final CanvasFrameStyle frameStyle;
+
+  /// Border thickness as a fraction of the canvas short side.
+  final double frameWidthFraction;
+  final int frameColorArgb;
+
+  bool get transformIsIdentity =>
+      cropLeft == 0 &&
+      cropTop == 0 &&
+      cropRight == 0 &&
+      cropBottom == 0 &&
+      rotationQuarterTurns == 0 &&
+      rotationDegrees == 0 &&
+      !flipHorizontal &&
+      !flipVertical &&
+      zoom == 1 &&
+      panX == 0 &&
+      panY == 0;
+
+  bool get hasFrame =>
+      frameStyle != CanvasFrameStyle.none && frameWidthFraction > 0;
+
+  /// Pre-slice default state (identity, colour bg, no frame).
+  bool get isPlain =>
+      transformIsIdentity &&
+      backgroundKind == CanvasBackgroundKind.colour &&
+      !hasFrame;
+
   Map<String, Object?> toJson() => {
         'width': width,
         'height': height,
         'backgroundColorArgb': backgroundColorArgb,
+        'cropLeft': cropLeft,
+        'cropTop': cropTop,
+        'cropRight': cropRight,
+        'cropBottom': cropBottom,
+        'rotationQuarterTurns': rotationQuarterTurns,
+        'rotationDegrees': rotationDegrees,
+        'flipHorizontal': flipHorizontal,
+        'flipVertical': flipVertical,
+        'zoom': zoom,
+        'panX': panX,
+        'panY': panY,
+        'backgroundKind': backgroundKind.name,
+        'backgroundBlurSigma': backgroundBlurSigma,
+        'backgroundImagePath': backgroundImagePath,
+        'backgroundDim': backgroundDim,
+        'frameStyle': frameStyle.name,
+        'frameWidthFraction': frameWidthFraction,
+        'frameColorArgb': frameColorArgb,
       };
 
-  factory RenderCanvas.fromJson(Map<String, Object?> json) => RenderCanvas(
-        width: _reqInt(json, 'width'),
-        height: _reqInt(json, 'height'),
-        backgroundColorArgb: _optInt(json, 'backgroundColorArgb', 0xFF000000),
-      );
+  factory RenderCanvas.fromJson(Map<String, Object?> json) {
+    T enumOr<T extends Enum>(List<T> values, String key, T fallback) {
+      final raw = json[key];
+      if (raw == null) return fallback;
+      for (final v in values) {
+        if (v.name == raw) return v;
+      }
+      throw FormatException('Field "$key" has unknown value: $raw');
+    }
+
+    return RenderCanvas(
+      width: _reqInt(json, 'width'),
+      height: _reqInt(json, 'height'),
+      backgroundColorArgb: _optInt(json, 'backgroundColorArgb', 0xFF000000),
+      cropLeft: _optDouble(json, 'cropLeft', 0),
+      cropTop: _optDouble(json, 'cropTop', 0),
+      cropRight: _optDouble(json, 'cropRight', 0),
+      cropBottom: _optDouble(json, 'cropBottom', 0),
+      rotationQuarterTurns: _optInt(json, 'rotationQuarterTurns', 0),
+      rotationDegrees: _optDouble(json, 'rotationDegrees', 0),
+      flipHorizontal: _optBool(json, 'flipHorizontal', false),
+      flipVertical: _optBool(json, 'flipVertical', false),
+      zoom: _optDouble(json, 'zoom', 1),
+      panX: _optDouble(json, 'panX', 0),
+      panY: _optDouble(json, 'panY', 0),
+      backgroundKind: enumOr(
+        CanvasBackgroundKind.values,
+        'backgroundKind',
+        CanvasBackgroundKind.colour,
+      ),
+      backgroundBlurSigma: _optDouble(json, 'backgroundBlurSigma', 24),
+      backgroundImagePath: _optString(json, 'backgroundImagePath'),
+      backgroundDim: _optDouble(json, 'backgroundDim', 0),
+      frameStyle: enumOr(
+        CanvasFrameStyle.values,
+        'frameStyle',
+        CanvasFrameStyle.none,
+      ),
+      frameWidthFraction: _optDouble(json, 'frameWidthFraction', 0),
+      frameColorArgb: _optInt(json, 'frameColorArgb', 0xFFFFFFFF),
+    );
+  }
 }
 
 /// Base type for every effect node. Sealed so the compiler and the

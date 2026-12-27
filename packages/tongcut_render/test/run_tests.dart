@@ -7,6 +7,7 @@ library;
 import 'dart:io';
 
 import 'harness.dart';
+import 'suites/canvas_suite.dart';
 import 'suites/colour_grade_suite.dart';
 import 'suites/compiler_suite.dart';
 import 'suites/ir_suite.dart';
@@ -18,6 +19,7 @@ import 'suites/validation_suite.dart';
 void main() {
   final harness = Harness();
   registerIrSuite(harness);
+  registerCanvasSuite(harness);
   registerValidationSuite(harness);
   registerCompilerSuite(harness);
   registerColourGradeSuite(harness);

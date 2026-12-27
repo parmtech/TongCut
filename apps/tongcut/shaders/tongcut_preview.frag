@@ -8,6 +8,7 @@ uniform vec4 uCrop;
 uniform vec4 uGeometry;
 uniform vec4 uControl;
 uniform vec2 uOffset;
+uniform vec4 uFrame;
 uniform vec4 uStage0A;
 uniform vec4 uStage0B;
 uniform vec4 uStage1A;
@@ -115,6 +116,17 @@ void main() {
   vec2 q = vec2(p.x * cosR + p.y * sinR, -p.x * sinR + p.y * cosR);
   vec2 frameUv = q / uGeometry.xy + 0.5;
 
+  // Canvas flips (uControl.w packs flip code + frame style x4):
+  // export crops, flips, then rotates; inverse-map unrotates
+  // first (above), then unflips in frame space.
+  float flipCode = mod(uControl.w, 4.0);
+  if (flipCode == 1.0 || flipCode == 3.0) {
+    frameUv.x = 1.0 - frameUv.x;
+  }
+  if (flipCode >= 2.0) {
+    frameUv.y = 1.0 - frameUv.y;
+  }
+
   vec3 colour = background;
   if (frameUv.x >= 0.0 && frameUv.x <= 1.0 && frameUv.y >= 0.0 &&
       frameUv.y <= 1.0) {
@@ -131,5 +143,29 @@ void main() {
     colour = mix(background, fg, alpha);
   }
   colour = applyStages(colour, preStages, totalStages);
+
+  // Canvas frame border over the composited picture: the same
+  // drawbox export applies last (thickness = fraction of the
+  // short side; double adds a thinner inner border).
+  float frameStyle = floor(uControl.w / 4.0);
+  if (frameStyle > 0.5 && uFrame.w > 0.0) {
+    vec2 px = FlutterFragCoord().xy;
+    float t = max(1.0, floor(uFrame.w * min(uSize.x, uSize.y) + 0.5));
+    bool outer = px.x < t || px.y < t || px.x >= uSize.x - t ||
+        px.y >= uSize.y - t;
+    bool inner = false;
+    if (frameStyle > 1.5) {
+      float inset = t * 2.0;
+      float innerT = max(1.0, floor(t / 2.0));
+      inner = px.x >= inset && px.y >= inset &&
+          px.x < uSize.x - inset && px.y < uSize.y - inset &&
+          (px.x < inset + innerT || px.y < inset + innerT ||
+              px.x >= uSize.x - inset - innerT ||
+              px.y >= uSize.y - inset - innerT);
+    }
+    if (outer || inner) {
+      colour = uFrame.rgb;
+    }
+  }
   fragColor = vec4(colour, 1.0);
 }

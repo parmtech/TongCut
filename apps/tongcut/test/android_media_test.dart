@@ -37,7 +37,7 @@ class FakeBridge extends AndroidNativeBridge {
   }
 }
 
-class FakeGateway implements MediaGateway {
+class FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => 'h264_mediacodec';
 

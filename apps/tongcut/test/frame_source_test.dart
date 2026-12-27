@@ -317,7 +317,7 @@ class _FakeSession implements DecoderTextureSession {
   Future<void> dispose() async => disposes++;
 }
 
-class _FakeGateway implements MediaGateway {
+class _FakeGateway extends MediaGateway {
   int extractCalls = 0;
 
   @override

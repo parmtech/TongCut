@@ -23,7 +23,7 @@ import 'package:tongcut_track/tongcut_track.dart' as track;
 /// round-trip -> preview layer detail/outline -> export
 /// filtergraph, with real-FFmpeg synthetic pixel checks.
 /// Motion tracking has no engine and must stay labelled NOT RUN.
-class _FakeGateway implements MediaGateway {
+class _FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
 

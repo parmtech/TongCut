@@ -26,7 +26,7 @@ import 'package:tongcut_media/tongcut_media.dart' as media;
 /// levels + ffprobe) when ffmpeg is present. Real microphone /
 /// device capture is NOT RUN here: the recorder is faked, and the
 /// unsupported-platform refusal is asserted instead.
-class FakeGateway implements MediaGateway {
+class FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
 

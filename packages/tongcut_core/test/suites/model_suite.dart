@@ -28,6 +28,84 @@ void registerModelSuite(Harness h) {
     h.expectThrows<ArgumentError>(() => CanvasSettings(width: 10, height: -5));
   });
 
+  h.test('canvas depth defaults are plain; depth round-trips', () {
+    final plain = CanvasSettings.vertical9x16();
+    h.expectTrue(plain.isPlain);
+    h.expectTrue(plain.transformIsIdentity);
+    h.expectFalse(plain.hasFrame);
+    final depth = plain.copyWith(
+      cropLeft: 0.1,
+      cropBottom: 0.2,
+      rotationQuarterTurns: 1,
+      rotationDegrees: -12.5,
+      flipHorizontal: true,
+      zoom: 1.5,
+      panX: 0.1,
+      backgroundKind: CanvasBackgroundKind.blur,
+      backgroundBlurSigma: 40,
+      backgroundDim: 0.3,
+      frameStyle: CanvasFrameStyle.double,
+      frameWidthFraction: 0.02,
+      frameColorArgb: 0xFFE8E277,
+    );
+    h.expectFalse(depth.isPlain);
+    h.expectTrue(depth.hasFrame);
+    h.expectEq(CanvasSettings.fromJson(depth.toJson()), depth);
+    final image = depth.copyWith(
+      backgroundKind: CanvasBackgroundKind.image,
+      backgroundImagePath: '/media/bg.png',
+    );
+    h.expectEq(CanvasSettings.fromJson(image.toJson()), image);
+    h.expectEq(
+      image
+          .copyWith(
+            backgroundKind: CanvasBackgroundKind.colour,
+            clearBackgroundImagePath: true,
+          )
+          .backgroundImagePath,
+      null,
+    );
+  });
+
+  h.test('canvas depth: pre-slice JSON loads with defaults', () {
+    final old = CanvasSettings.fromJson({
+      'width': 1080,
+      'height': 1920,
+      'ratio': 'vertical9x16',
+      'backgroundColorArgb': 0xFF000000,
+    });
+    h.expectTrue(old.isPlain);
+    h.expectEq(old.zoom, 1.0);
+    h.expectEq(old.backgroundKind, CanvasBackgroundKind.colour);
+  });
+
+  h.test('canvas depth rejects invalid combinations', () {
+    h.expectThrows<ArgumentError>(
+      () => CanvasSettings(
+          width: 100, height: 100, cropLeft: 0.6, cropRight: 0.4),
+    );
+    h.expectThrows<ArgumentError>(
+      () => CanvasSettings(width: 100, height: 100, rotationQuarterTurns: 4),
+    );
+    h.expectThrows<ArgumentError>(
+      () => CanvasSettings(width: 100, height: 100, zoom: 0),
+    );
+    h.expectThrows<ArgumentError>(
+      () => CanvasSettings(
+        width: 100,
+        height: 100,
+        backgroundKind: CanvasBackgroundKind.image,
+      ),
+    );
+    h.expectThrows<FormatException>(
+      () => CanvasSettings.fromJson({
+        'width': 100,
+        'height': 100,
+        'backgroundKind': 'sparkles',
+      }),
+    );
+  });
+
   h.test('clip derived values: end, source range, containsTime', () {
     final clip = vclip('x', 2, 4, sourceInSec: 10, speed: 2);
     h.expectEq(clip.end, sec(6));

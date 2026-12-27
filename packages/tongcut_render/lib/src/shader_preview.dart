@@ -89,6 +89,7 @@ uniform vec4 uCrop;
 uniform vec4 uGeometry;
 uniform vec4 uControl;
 uniform vec2 uOffset;
+uniform vec4 uFrame;
 uniform vec4 uStage0A;
 uniform vec4 uStage0B;
 uniform vec4 uStage1A;
@@ -196,6 +197,17 @@ void main() {
   vec2 q = vec2(p.x * cosR + p.y * sinR, -p.x * sinR + p.y * cosR);
   vec2 frameUv = q / uGeometry.xy + 0.5;
 
+  // Canvas flips (uControl.w packs flip code + frame style x4):
+  // export crops, flips, then rotates; inverse-map unrotates
+  // first (above), then unflips in frame space.
+  float flipCode = mod(uControl.w, 4.0);
+  if (flipCode == 1.0 || flipCode == 3.0) {
+    frameUv.x = 1.0 - frameUv.x;
+  }
+  if (flipCode >= 2.0) {
+    frameUv.y = 1.0 - frameUv.y;
+  }
+
   vec3 colour = background;
   if (frameUv.x >= 0.0 && frameUv.x <= 1.0 && frameUv.y >= 0.0 &&
       frameUv.y <= 1.0) {
@@ -212,6 +224,30 @@ void main() {
     colour = mix(background, fg, alpha);
   }
   colour = applyStages(colour, preStages, totalStages);
+
+  // Canvas frame border over the composited picture: the same
+  // drawbox export applies last (thickness = fraction of the
+  // short side; double adds a thinner inner border).
+  float frameStyle = floor(uControl.w / 4.0);
+  if (frameStyle > 0.5 && uFrame.w > 0.0) {
+    vec2 px = FlutterFragCoord().xy;
+    float t = max(1.0, floor(uFrame.w * min(uSize.x, uSize.y) + 0.5));
+    bool outer = px.x < t || px.y < t || px.x >= uSize.x - t ||
+        px.y >= uSize.y - t;
+    bool inner = false;
+    if (frameStyle > 1.5) {
+      float inset = t * 2.0;
+      float innerT = max(1.0, floor(t / 2.0));
+      inner = px.x >= inset && px.y >= inset &&
+          px.x < uSize.x - inset && px.y < uSize.y - inset &&
+          (px.x < inset + innerT || px.y < inset + innerT ||
+              px.x >= uSize.x - inset - innerT ||
+              px.y >= uSize.y - inset - innerT);
+    }
+    if (outer || inner) {
+      colour = uFrame.rgb;
+    }
+  }
   fragColor = vec4(colour, 1.0);
 }
 ''';
@@ -278,6 +314,11 @@ class GpuPreviewProgram {
     required this.opacity,
     this.offsetX = 0,
     this.offsetY = 0,
+    this.flipHorizontal = false,
+    this.flipVertical = false,
+    this.frameWidthFraction = 0,
+    this.frameStyle = CanvasFrameStyle.none,
+    this.frameRgb = const [1, 1, 1],
     required this.backgroundRgb,
     required this.sourceWidth,
     required this.sourceHeight,
@@ -321,6 +362,17 @@ class GpuPreviewProgram {
   final double offsetX;
   final double offsetY;
 
+  /// Canvas flips, applied in frame space before crop sampling
+  /// (export: crop -> flip -> rotate; preview inverse-maps).
+  final bool flipHorizontal;
+  final bool flipVertical;
+
+  /// Canvas frame border (drawn over the composited picture, the
+  /// same drawbox export applies last).
+  final double frameWidthFraction;
+  final CanvasFrameStyle frameStyle;
+  final List<double> frameRgb;
+
   /// Canvas background as [r, g, b] in 0..1. Alpha is dropped, as
   /// the export compiler's `color` source drops it.
   final List<double> backgroundRgb;
@@ -357,8 +409,9 @@ class GpuPreviewProgram {
   /// separately (`setImageSampler(0, image)`).
   ///
   /// Layout: uSize(2) uTextureSize(2) uBackground(4) uCrop(4)
-  /// uGeometry(4) uControl(4) uOffset(2) then 8 stages x (A:4 + B:4)
-  /// = 86 floats.
+  /// uGeometry(4) uControl(4) uOffset(2) uFrame(4) then 8 stages
+  /// x (A:4 + B:4) = 90 floats. uControl.w packs flip code
+  /// (1=h, 2=v, 3=both) + frame style index x4.
   List<double> uniformFloatsForSize({
     required double targetWidth,
     required double targetHeight,
@@ -397,9 +450,15 @@ class GpuPreviewProgram {
       opacity,
       preStageCount.toDouble(),
       stages.length.toDouble(),
-      0.0,
+      (flipHorizontal ? 1.0 : 0.0) +
+          (flipVertical ? 2.0 : 0.0) +
+          frameStyle.index * 4.0,
       offsetX,
       offsetY,
+      frameRgb[0],
+      frameRgb[1],
+      frameRgb[2],
+      frameStyle == CanvasFrameStyle.none ? 0.0 : frameWidthFraction,
     ];
     for (var i = 0; i < maxGpuColourStages; i++) {
       if (i < stages.length) {
@@ -425,7 +484,7 @@ class GpuPreviewProgram {
 }
 
 /// Total float uniforms the shader declares (see layout above).
-const int gpuUniformFloatCount = 22 + maxGpuColourStages * 8;
+const int gpuUniformFloatCount = 26 + maxGpuColourStages * 8;
 
 /// Resolves [graph] for GPU preview.
 ///
@@ -450,6 +509,29 @@ GpuPreviewProgram buildGpuPreviewProgram(
   final transformIndex = graph.nodes.indexWhere(
     (node) => node is TransformNode || node is MotionTransformNode,
   );
+  // Canvas depth: crop/flip/quarter+fine rotation/zoom/pan and a
+  // colour background map onto the shader geometry exactly; blur /
+  // image backgrounds and canvas+transform combinations do not
+  // (the app routes those to an FFmpeg graph still — same graph,
+  // labelled — never the raw clip).
+  final canvas = graph.canvas;
+  final needsCanvasStage = !canvas.transformIsIdentity ||
+      canvas.backgroundKind != CanvasBackgroundKind.colour;
+  if (canvas.backgroundKind != CanvasBackgroundKind.colour) {
+    unsupported.add(
+      'canvas ${canvas.backgroundKind.name} background is not '
+      'drawn by the GPU shader; the FFmpeg graph still preview '
+      'renders the identical graph instead',
+    );
+  }
+  if (needsCanvasStage && transformIndex >= 0) {
+    unsupported.add(
+      'canvas transform combined with a transform/motion node is '
+      'not reproduced by the GPU sampling model; the FFmpeg graph '
+      'still preview renders the identical graph instead',
+    );
+  }
+
   var gradeUnsupported = false;
   final stages = <GpuColourStage>[];
   CropNode? crop;
@@ -479,7 +561,8 @@ GpuPreviewProgram buildGpuPreviewProgram(
             nodeIndex: i,
             nodeType: node.type,
             params: node.params,
-            beforeTransform: transformIndex < 0 || i < transformIndex,
+            beforeTransform:
+                !needsCanvasStage && (transformIndex < 0 || i < transformIndex),
           ),
         );
       case FilterPresetNode():
@@ -488,7 +571,8 @@ GpuPreviewProgram buildGpuPreviewProgram(
             nodeIndex: i,
             nodeType: node.type,
             params: node.resolvedParams,
-            beforeTransform: transformIndex < 0 || i < transformIndex,
+            beforeTransform:
+                !needsCanvasStage && (transformIndex < 0 || i < transformIndex),
           ),
         );
       case ColourGradeNode():
@@ -497,7 +581,8 @@ GpuPreviewProgram buildGpuPreviewProgram(
             nodeIndex: i,
             nodeType: node.type,
             params: node.basicParams,
-            beforeTransform: transformIndex < 0 || i < transformIndex,
+            beforeTransform:
+                !needsCanvasStage && (transformIndex < 0 || i < transformIndex),
             grade: node,
           ),
         );
@@ -558,31 +643,75 @@ GpuPreviewProgram buildGpuPreviewProgram(
     );
   }
 
-  final cropWidthPx = (crop?.width ?? 1.0) * graph.source.width;
-  final cropHeightPx = (crop?.height ?? 1.0) * graph.source.height;
+  // Combined crop rect: canvas crop first, CropNode fractions of
+  // the canvas-cropped frame (compiler order).
+  final canvasCropW = 1 - canvas.cropLeft - canvas.cropRight;
+  final canvasCropH = 1 - canvas.cropTop - canvas.cropBottom;
+  final cropLeft = canvas.cropLeft + (crop?.left ?? 0) * canvasCropW;
+  final cropTop = canvas.cropTop + (crop?.top ?? 0) * canvasCropH;
+  final cropWidth = (crop?.width ?? 1.0) * canvasCropW;
+  final cropHeight = (crop?.height ?? 1.0) * canvasCropH;
+  var frameWPx = cropWidth * graph.source.width;
+  var frameHPx = cropHeight * graph.source.height;
+  if (canvas.rotationQuarterTurns.isOdd) {
+    final tmp = frameWPx;
+    frameWPx = frameHPx;
+    frameHPx = tmp;
+  }
+  // Export fits the fine-rotated bounding box, then zooms; the
+  // shader fits the unrotated rect. Fold the ratio into scale so
+  // both display the identical size (aspect-only, target-free).
+  var canvasScale = canvas.zoom;
+  if (canvas.rotationDegrees != 0) {
+    final radians = canvas.rotationDegrees * math.pi / 180.0;
+    final bboxW =
+        frameWPx * math.cos(radians).abs() + frameHPx * math.sin(radians).abs();
+    final bboxH =
+        frameWPx * math.sin(radians).abs() + frameHPx * math.cos(radians).abs();
+    final exportFit = math.min(canvas.width / bboxW, canvas.height / bboxH);
+    final shaderFit =
+        math.min(canvas.width / frameWPx, canvas.height / frameHPx);
+    canvasScale *= exportFit / shaderFit;
+  }
   final argb = graph.canvas.backgroundColorArgb;
+  final frameArgb = canvas.frameColorArgb;
 
   return GpuPreviewProgram(
     graphHash: graph.graphHash,
     unsupportedReasons: List.unmodifiable(unsupported),
     warnings: List.unmodifiable(warnings),
     stages: List.unmodifiable(stages),
-    cropLeft: crop?.left ?? 0.0,
-    cropTop: crop?.top ?? 0.0,
-    cropWidth: crop?.width ?? 1.0,
-    cropHeight: crop?.height ?? 1.0,
-    frameAspect: cropWidthPx / cropHeightPx,
-    scale: motionTransform?.evaluateAt(timeSeconds).scale ??
-        transform?.scale ??
-        1.0,
-    rotationDegrees: motionTransform?.evaluateAt(timeSeconds).rotationDegrees ??
-        transform?.rotationDegrees ??
-        0.0,
+    cropLeft: cropLeft,
+    cropTop: cropTop,
+    cropWidth: cropWidth,
+    cropHeight: cropHeight,
+    frameAspect: frameWPx / frameHPx,
+    scale: (motionTransform?.evaluateAt(timeSeconds).scale ??
+            transform?.scale ??
+            1.0) *
+        canvasScale,
+    rotationDegrees:
+        (motionTransform?.evaluateAt(timeSeconds).rotationDegrees ??
+                transform?.rotationDegrees ??
+                0.0) +
+            canvas.rotationQuarterTurns * 90 +
+            canvas.rotationDegrees,
     opacity: motionTransform?.evaluateAt(timeSeconds).opacity ??
         transform?.opacity ??
         1.0,
-    offsetX: motionTransform?.evaluateAt(timeSeconds).offsetX ?? 0,
-    offsetY: motionTransform?.evaluateAt(timeSeconds).offsetY ?? 0,
+    offsetX:
+        (motionTransform?.evaluateAt(timeSeconds).offsetX ?? 0) + canvas.panX,
+    offsetY:
+        (motionTransform?.evaluateAt(timeSeconds).offsetY ?? 0) + canvas.panY,
+    flipHorizontal: canvas.flipHorizontal,
+    flipVertical: canvas.flipVertical,
+    frameWidthFraction: canvas.frameWidthFraction,
+    frameStyle: canvas.frameStyle,
+    frameRgb: [
+      ((frameArgb >> 16) & 0xFF) / 255.0,
+      ((frameArgb >> 8) & 0xFF) / 255.0,
+      (frameArgb & 0xFF) / 255.0,
+    ],
     backgroundRgb: [
       ((argb >> 16) & 0xFF) / 255.0,
       ((argb >> 8) & 0xFF) / 255.0,
@@ -1002,8 +1131,10 @@ RgbaImage renderCpuReference(
       final dy = py + 0.5 - targetHeight / 2 - program.offsetY * targetHeight;
       final qx = dx * cosR + dy * sinR;
       final qy = -dx * sinR + dy * cosR;
-      final frameU = qx / display.width + 0.5;
-      final frameV = qy / display.height + 0.5;
+      var frameU = qx / display.width + 0.5;
+      var frameV = qy / display.height + 0.5;
+      if (program.flipHorizontal) frameU = 1 - frameU;
+      if (program.flipVertical) frameV = 1 - frameV;
       var colour = List<double>.of(program.backgroundRgb);
       if (frameU >= 0 && frameU <= 1 && frameV >= 0 && frameV <= 1) {
         final texel = sampleBilinear(
@@ -1058,6 +1189,30 @@ RgbaImage renderCpuReference(
               );
       }
       assert(seenPre == program.preStageCount);
+      // Canvas frame border over the composited picture (the
+      // export drawbox, same thickness rule).
+      if (program.frameStyle != CanvasFrameStyle.none &&
+          program.frameWidthFraction > 0) {
+        final t = math.max(
+          1,
+          (program.frameWidthFraction * math.min(targetWidth, targetHeight))
+              .round(),
+        );
+        bool onBorder(int inset, int thickness) =>
+            px >= inset &&
+            py >= inset &&
+            px < targetWidth - inset &&
+            py < targetHeight - inset &&
+            (px < inset + thickness ||
+                py < inset + thickness ||
+                px >= targetWidth - inset - thickness ||
+                py >= targetHeight - inset - thickness);
+        if (onBorder(0, t) ||
+            (program.frameStyle == CanvasFrameStyle.double &&
+                onBorder(t * 2, math.max(1, t ~/ 2)))) {
+          colour = List<double>.of(program.frameRgb);
+        }
+      }
       final i = (py * targetWidth + px) * 4;
       out[i] = (colour[0].clamp(0.0, 1.0) * 255).round();
       out[i + 1] = (colour[1].clamp(0.0, 1.0) * 255).round();
@@ -1084,6 +1239,7 @@ List<String> validateShaderSource(String source) {
     'uniform vec4 uGeometry;',
     'uniform vec4 uControl;',
     'uniform vec2 uOffset;',
+    'uniform vec4 uFrame;',
     'uniform vec4 uStage0A;',
     'uniform vec4 uStage0B;',
     'uniform vec4 uStage1A;',

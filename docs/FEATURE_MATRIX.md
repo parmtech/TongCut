@@ -71,7 +71,7 @@ docs/DEVICE_MATRIX.md.
 | Effects | Per-clip blur/denoise + timed effect-range clips composited in export; masks (circle/rect/linear, feather), chroma key, blend modes, PiP, stabilization (`deshake`), optical-flow slow-mo (`minterpolate`) per-clip in export (N4d) | Video/body/photo effect libraries, animation in/out/combo — none; range effects and mask/chroma not applied in shader preview (labelled; preview layers list the state) |
 | Captions | Manual caption clips; SRT import (path/picker/paste, strict rejection) + canonical SRT export; 7 style presets in preview + drawtext export (N4c) | WebVTT import not wired (package export only); per-cue styling absent. Auto captions are AI: skipped |
 | Beauty | Panel: presets, 28 sliders, swatches, before/after hold+split, per-clip settings saved undoable | Preview is a labelled synthetic CPU face, not the user's clip; export warns "saved but not applied"; no landmark model bundled (see Beauty below) |
-| Canvas | 9:16 / 16:9 / 1:1 / 4:5 ratio chips | Original + custom ratio, crop/rotate/flip/zoom-pan UI, background blur/colour/image, frame/border — absent |
+| Canvas | Wired | Ratio incl. original/custom, crop/rotate (quarter+fine)/flip/zoom-pan, background colour/blur-fill/image, frame border (solid/double) — undoable, preview=export graph, host pixel proof; blur/image preview is a labelled FFmpeg graph still; device NOT RUN — docs/CANVAS.md |
 
 ## Preview and export
 

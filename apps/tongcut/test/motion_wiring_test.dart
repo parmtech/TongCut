@@ -21,7 +21,7 @@ import 'package:tongcut_render/tongcut_render.dart';
 /// `.tongcut`, compiled into the shared preview/export graph and
 /// the export filtergraph (xfade/acrossfade), plus a real-FFmpeg
 /// synthetic export when an encoder is present.
-class _FakeGateway implements MediaGateway {
+class _FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
 

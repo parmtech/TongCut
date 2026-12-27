@@ -92,6 +92,10 @@ bool graphIsVisualIdentity(RenderGraph graph) {
   final sourceAspect = source.width / source.height;
   final canvasAspect = canvas.width / canvas.height;
   if ((sourceAspect - canvasAspect).abs() > 0.01) return false;
+  // Canvas depth (crop/flip/rotate/zoom/pan, blur/image
+  // background, frame border) changes the picture; a raw texture
+  // would show the untransformed clip as if it were the result.
+  if (!canvas.isPlain) return false;
   for (final node in graph.nodes) {
     final identity = switch (node) {
       AudioNode() => true,

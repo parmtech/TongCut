@@ -39,7 +39,7 @@ class FakeIosBridge extends IosNativeBridge {
   }
 }
 
-class FakeGateway implements MediaGateway {
+class FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => 'h264_videotoolbox';
 

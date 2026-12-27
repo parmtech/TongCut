@@ -83,6 +83,15 @@ import 'track_effects.dart';
 /// LGPL; unreadable effect data or an HSL blend mode refuses the
 /// export honestly, blend/PiP stored on a base clip warns).
 ///
+/// Canvas depth: the project canvas transform (crop/flip/rotate/
+/// zoom/pan), background (colour / blurred fill / image) and frame
+/// border ride the shared render graph (see renderCanvasFor), so
+/// preview and export compile the identical canvas stage. An image
+/// background is one extra looped input split per base segment
+/// into the compiler's [canvasbg] pads; a missing image file
+/// refuses the export. The frame drawbox is applied again after
+/// overlay/text compositing so it borders the finished picture.
+///
 /// All emitted filters are LGPL-clean (J1): colour compiles to
 /// colorbalance/curves/hue, blur to gblur, denoise to nlmeans —
 /// never the GPL eq/boxblur/hqdn3d absent from the pinned build.
@@ -183,7 +192,10 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
         clipId: baseClip.id,
         label: baseClip.label,
         kind: 'base',
-        detail: _effectDetail(baseClip),
+        detail: [
+          if (!project.canvas.isPlain) 'canvas',
+          if (_effectDetail(baseClip).isNotEmpty) _effectDetail(baseClip),
+        ].join('+'),
       ),
     );
   }
@@ -269,6 +281,41 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
   return layers;
 }
 
+/// Maps the project canvas (core model) onto the render graph's
+/// canvas at [width]x[height] (export preset size, or preview
+/// proxy size). One mapping for preview and export, so the canvas
+/// transform/background/frame can never drift between them.
+RenderCanvas renderCanvasFor(
+  core.Project project, {
+  required int width,
+  required int height,
+}) {
+  final c = project.canvas;
+  return RenderCanvas(
+    width: width,
+    height: height,
+    backgroundColorArgb: c.backgroundColorArgb,
+    cropLeft: c.cropLeft,
+    cropTop: c.cropTop,
+    cropRight: c.cropRight,
+    cropBottom: c.cropBottom,
+    rotationQuarterTurns: c.rotationQuarterTurns,
+    rotationDegrees: c.rotationDegrees,
+    flipHorizontal: c.flipHorizontal,
+    flipVertical: c.flipVertical,
+    zoom: c.zoom,
+    panX: c.panX,
+    panY: c.panY,
+    backgroundKind: CanvasBackgroundKind.values.byName(c.backgroundKind.name),
+    backgroundBlurSigma: c.backgroundBlurSigma,
+    backgroundImagePath: c.backgroundImagePath,
+    backgroundDim: c.backgroundDim,
+    frameStyle: CanvasFrameStyle.values.byName(c.frameStyle.name),
+    frameWidthFraction: c.frameWidthFraction,
+    frameColorArgb: c.frameColorArgb,
+  );
+}
+
 /// Builds the render graph for one clip. Shared by preview and export
 /// so both compile the identical graph.
 RenderGraph graphForClip({
@@ -325,11 +372,7 @@ RenderGraph graphForClip({
       hasAudio: asset.probe.hasAudio,
       fps: asset.probe.video?.fps ?? project.fps.toDouble(),
     ),
-    canvas: RenderCanvas(
-      width: canvasWidth,
-      height: canvasHeight,
-      backgroundColorArgb: project.canvas.backgroundColorArgb,
-    ),
+    canvas: renderCanvasFor(project, width: canvasWidth, height: canvasHeight),
     nodes: nodes,
   );
 }
@@ -662,6 +705,25 @@ ExportPlan planExport({
       }
     }
   }
+  if (project.canvas.backgroundKind == core.CanvasBackgroundKind.image) {
+    final path = project.canvas.backgroundImagePath!;
+    if (!File(path).existsSync()) {
+      throw StateError(
+        'Canvas background image is missing ($path). '
+        'Pick it again in Canvas > Background before exporting.',
+      );
+    }
+  }
+  if (project.canvas.backgroundKind != core.CanvasBackgroundKind.colour &&
+      baseClips.any((clip) {
+        final fx = _effectsFor(clip);
+        return fx.mask != null || fx.chromaKey != null;
+      })) {
+    warnings.add(
+      'Mask/chroma reveal uses the canvas background colour, not '
+      'the ${project.canvas.backgroundKind.name} background.',
+    );
+  }
   if (videoTrack != null && videoTrack.hidden && videoTrack.clips.isNotEmpty) {
     warnings.add('Video track is hidden; export base is black canvas.');
   }
@@ -684,6 +746,22 @@ ExportPlan planExport({
 
   final inputArgs = <String>[];
   var inputCount = 0;
+  // Canvas image background: one looped input, split per base
+  // segment into the compiler's [canvasbg] pads (chain inserted
+  // once the segment count is known, below).
+  int? canvasBgInputIndex;
+  if (project.canvas.backgroundKind == core.CanvasBackgroundKind.image) {
+    inputArgs.addAll([
+      '-loop',
+      '1',
+      '-framerate',
+      '${project.fps}',
+      '-i',
+      project.canvas.backgroundImagePath!,
+    ]);
+    canvasBgInputIndex = inputCount++;
+  }
+
   int addInput(media.ProbedMediaAsset asset, core.Clip clip) {
     if (asset.kind == media.MediaKind.image) {
       inputArgs.addAll([
@@ -724,11 +802,22 @@ ExportPlan planExport({
 
   void addGap(Duration gap) {
     if (gap <= Duration.zero) return;
-    chains.add(
-      'color=c=black:s=${width}x$height:r=${project.fps}'
-      ':d=${_seconds(gap)},setsar=1,format=yuv420p,fps=${project.fps}'
-      '[v$segment]',
-    );
+    if (canvasBgInputIndex != null) {
+      // Gap over the canvas background image (blur gaps fall back
+      // to the background colour: there is no clip to blur).
+      chains.add(
+        '[canvasbg$segment]trim=0:${_seconds(gap)},setpts=PTS-STARTPTS,'
+        'setsar=1,format=yuv420p,fps=${project.fps}[v$segment]',
+      );
+    } else {
+      final bg = project.canvas.backgroundColorArgb & 0xFFFFFF;
+      chains.add(
+        'color=c=0x${bg.toRadixString(16).padLeft(6, '0')}'
+        ':s=${width}x$height:r=${project.fps}'
+        ':d=${_seconds(gap)},setsar=1,format=yuv420p,fps=${project.fps}'
+        '[v$segment]',
+      );
+    }
     chains.add(
       'anullsrc=channel_layout=stereo:sample_rate=48000'
       ',atrim=0:${_seconds(gap)},asetpts=PTS-STARTPTS$audioFormat[a$segment]',
@@ -758,7 +847,14 @@ ExportPlan planExport({
         .replaceAll('[fg]', '[fg$segment]')
         .replaceAll('[bg]', '[bg$segment]')
         .replaceAll('[mfg]', '[mfg$segment]')
-        .replaceAll('[mtc]', '[mtc$segment]');
+        .replaceAll('[mtc]', '[mtc$segment]')
+        .replaceAll('[canvasfgin]', '[canvasfgin$segment]')
+        .replaceAll('[canvasbgin]', '[canvasbgin$segment]')
+        .replaceAll('[canvasfg]', '[canvasfg$segment]')
+        .replaceAll('[canvasbg]', '[canvasbg$segment]')
+        .replaceAll('[canvasout]', '[canvasout$segment]')
+        .replaceAll('[canvasmfg]', '[canvasmfg$segment]')
+        .replaceAll('[canvasmbg]', '[canvasmbg$segment]');
     final storedCurve = speedCurveForClip(clip);
     if (storedCurve != null && !clip.freezeFrame) {
       filter = filter.replaceFirst(
@@ -840,6 +936,17 @@ ExportPlan planExport({
     cursor = clip.end;
   }
   if (cursor < total) addGap(total - cursor);
+  if (canvasBgInputIndex != null && segment > 0) {
+    final renderCanvas = renderCanvasFor(project, width: width, height: height);
+    final splitLabels = [for (var i = 0; i < segment; i++) '[canvasbg$i]']
+        .join();
+    chains.insert(
+      0,
+      '[$canvasBgInputIndex:v]'
+      '${canvasImageBackgroundFilter(renderCanvas, RenderTarget(width, height))},'
+      'split=$segment$splitLabels',
+    );
+  }
   if (!hasTransitions) {
     final concatInputs = [for (var i = 0; i < segment; i++) '[v$i][a$i]']
         .join();
@@ -1576,6 +1683,18 @@ ExportPlan planExport({
           compositeEffect(track, clip);
         }
     }
+  }
+
+  // Canvas frame border over the finished picture (the compiler
+  // already drew it on the base graph; drawing the identical
+  // solid drawbox again puts it over overlays/text too).
+  final frameFilters = canvasFrameFilters(
+    renderCanvasFor(project, width: width, height: height),
+    RenderTarget(width, height),
+  );
+  if (frameFilters.isNotEmpty) {
+    chains.add('[$videoLabel]${frameFilters.join(',')}[vframe]');
+    videoLabel = 'vframe';
   }
 
   // Convert to the preset frame rate here (base/overlay chains run

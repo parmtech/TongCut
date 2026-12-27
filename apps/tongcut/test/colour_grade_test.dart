@@ -21,7 +21,7 @@ import 'package:tongcut_render/tongcut_render.dart';
 /// LUT) stored on the clip, compiled into the shared preview/export
 /// graph, Filters/Adjust sheet UI, bundled + imported LUT handling,
 /// and a real-FFmpeg synthetic export when an encoder is present.
-class _FakeGateway implements MediaGateway {
+class _FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
 

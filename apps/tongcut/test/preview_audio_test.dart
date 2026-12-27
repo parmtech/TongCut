@@ -15,7 +15,7 @@ import 'package:tongcut_media/tongcut_media.dart' as media;
 /// keyframes, fades, trim/speed/reverse, delay+amix), controller
 /// play/pause/seek/edit sync with a fake player + fake FFmpeg, and
 /// a real-FFmpeg rendered-mix check (RMS) when ffmpeg is present.
-class FakeGateway implements MediaGateway {
+class FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
   final List<List<String>> runs = [];

@@ -42,6 +42,15 @@ abstract class MediaGateway {
     int maxWidth = 480,
   });
 
+  /// One preview frame (PNG bytes) rendered by FFmpeg from a full
+  /// argument list (inputs + `-filter_complex` + map + image2 pipe
+  /// tail) built by the caller from the export render graph.
+  /// Used when the GPU shader cannot honour the graph (canvas
+  /// blur/image background, canvas+transform) so preview still
+  /// shows the identical graph export encodes, labelled as an
+  /// FFmpeg graph still. Null when no frame could be read.
+  Future<Uint8List?> extractGraphFrame(List<String> args) async => null;
+
   /// Generates a synthetic sample clip (test pattern + tone) at
   /// [outputPath] so the full import→edit→export flow can be tried
   /// and tested without user media. Returns the path written.
@@ -239,7 +248,7 @@ DesktopFfmpegResolution resolveDesktopFfmpeg({
 /// executables in the app's native library directory, passed
 /// explicitly with [environment] carrying `LD_LIBRARY_PATH` so the
 /// bundled LGPL shared libraries are the ones loaded.
-class ProcessMediaGateway implements MediaGateway {
+class ProcessMediaGateway extends MediaGateway {
   ProcessMediaGateway({
     String? ffmpeg,
     String? ffprobe,
@@ -335,6 +344,23 @@ class ProcessMediaGateway implements MediaGateway {
           'png',
           '-',
         ],
+        stdoutEncoding: null,
+        environment: environment,
+      );
+      if (result.exitCode != 0) return null;
+      final bytes = result.stdout as List<int>;
+      return bytes.isEmpty ? null : Uint8List.fromList(bytes);
+    } on ProcessException {
+      return null;
+    }
+  }
+
+  @override
+  Future<Uint8List?> extractGraphFrame(List<String> args) async {
+    try {
+      final result = await Process.run(
+        ffmpeg,
+        args,
         stdoutEncoding: null,
         environment: environment,
       );

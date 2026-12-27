@@ -25,7 +25,7 @@ import 'package:tongcut_text/tongcut_text.dart' as text;
 /// app (tongcut_text was model-only), and the EN/PA/HI language
 /// switcher (tongcut_l10n was unwired). Manual captions only —
 /// auto captions are AI, skipped; the AiProvider hook is untouched.
-class _FakeGateway implements MediaGateway {
+class _FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
 
