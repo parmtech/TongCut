@@ -18,7 +18,7 @@ import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 
-/// Own asset-pack expansion (pack 1.1.0, 148 assets): bundled copies
+/// Own asset pack (pack 1.2.0, 172 assets incl. 24 own SFX): bundled copies
 /// drift-checked against the canonical pack + licence manifest,
 /// every catalogue loads/parses, cross-references resolve, and the
 /// new templates/filters/transitions/word stickers/text styles are
@@ -153,8 +153,8 @@ void main() {
       final manifest = assets.AssetPackManifest.parse(
         File('../../assets/starter/manifest.json').readAsStringSync(),
       );
-      expect(manifest.version, '1.1.0');
-      expect(manifest.assets, hasLength(148));
+      expect(manifest.version, '1.2.0');
+      expect(manifest.assets, hasLength(172));
       expect(manifest.validate(), isEmpty);
       expect(
         File(starterManifestAssetPath).readAsBytesSync(),
@@ -172,9 +172,14 @@ void main() {
         );
         bundled++;
       }
-      // All 148 bundled, including the 4 own music loops (music
-      // browser slice; byte-identical + licence-checked above).
-      expect(bundled, 148);
+      // All 172 bundled, including the 4 own music loops and the
+      // 24 own sound effects (audio slice 3; byte-identical +
+      // licence-checked above).
+      expect(bundled, 172);
+      expect(
+        Directory('assets/starter/sfx').listSync().whereType<File>().length,
+        24,
+      );
       expect(
         Directory('assets/starter/music').listSync().whereType<File>().length,
         4,
@@ -192,6 +197,7 @@ void main() {
         'stickers',
         'luts',
         'music',
+        'sfx',
       ]) {
         for (final entity in Directory('assets/starter/$sub').listSync()) {
           if (entity is File) {
@@ -215,7 +221,7 @@ void main() {
       expect(words.map((w) => w.id), kStarterWordStickerIds);
       expect(styles.map((s) => s.id), kStarterTextStyleIds);
       expect(kStarterStickerIds, hasLength(36));
-      expect(manifest.assets, hasLength(148));
+      expect(manifest.assets, hasLength(172));
       expect(
         manifest.ofKind(assets.AssetKind.textStyle),
         hasLength(styles.length),

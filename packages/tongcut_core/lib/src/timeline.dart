@@ -13,12 +13,25 @@ class TimelineMarker {
     required this.time,
     this.label = '',
     this.colorArgb = 0xFFE8E277,
+    this.kind = kindMarker,
   }) {
     if (id.isEmpty) throw ArgumentError.value(id, 'id', 'Must not be empty');
     if (time.isNegative) {
       throw ArgumentError.value(time, 'time', 'Must be >= 0');
     }
+    if (kind != kindMarker && kind != kindBeat) {
+      throw ArgumentError.value(kind, 'kind', 'Must be marker or beat');
+    }
   }
+
+  /// Ordinary named marker.
+  static const String kindMarker = 'marker';
+
+  /// Beat marker (placed manually or by classic-DSP beat
+  /// detection, audio slice 3); rendered distinctly and used for
+  /// snap-to-beat. Additive format field: old projects without it
+  /// parse as [kindMarker].
+  static const String kindBeat = 'beat';
 
   /// Unique within the timeline.
   final String id;
@@ -32,38 +45,56 @@ class TimelineMarker {
   /// ARGB marker colour (default: Matte Lemon, TongCut's brand colour).
   final int colorArgb;
 
+  /// [kindMarker] or [kindBeat].
+  final String kind;
+
+  /// True for beat markers.
+  bool get isBeat => kind == kindBeat;
+
   /// Returns a copy with the given fields replaced.
   TimelineMarker copyWith({
     String? id,
     Duration? time,
     String? label,
     int? colorArgb,
+    String? kind,
   }) {
     return TimelineMarker(
       id: id ?? this.id,
       time: time ?? this.time,
       label: label ?? this.label,
       colorArgb: colorArgb ?? this.colorArgb,
+      kind: kind ?? this.kind,
     );
   }
 
   /// Serializes to the `.tongcut` JSON shape (schema v1).
   Map<String, Object?> toJson() => {
-        'id': id,
-        'timeUs': time.inMicroseconds,
-        'label': label,
-        'colorArgb': colorArgb,
-      };
+    'id': id,
+    'timeUs': time.inMicroseconds,
+    'label': label,
+    'colorArgb': colorArgb,
+    // Omitted for ordinary markers so pre-beat-marker projects
+    // round-trip byte-identically.
+    if (kind != kindMarker) 'kind': kind,
+  };
 
   /// Parses [toJson] output. Throws [FormatException] on bad input.
   factory TimelineMarker.fromJson(Map<String, Object?> json) {
     return TimelineMarker(
       id: asString(json['id'], 'marker.id'),
       time: asDuration(json['timeUs'], 'marker.timeUs'),
-      label:
-          json['label'] == null ? '' : asString(json['label'], 'marker.label'),
-      colorArgb:
-          asInt(json['colorArgb'], 'marker.colorArgb', fallback: 0xFFE8E277),
+      label: json['label'] == null
+          ? ''
+          : asString(json['label'], 'marker.label'),
+      colorArgb: asInt(
+        json['colorArgb'],
+        'marker.colorArgb',
+        fallback: 0xFFE8E277,
+      ),
+      kind: json['kind'] == null
+          ? kindMarker
+          : asString(json['kind'], 'marker.kind'),
     );
   }
 
@@ -73,10 +104,11 @@ class TimelineMarker {
       other.id == id &&
       other.time == time &&
       other.label == label &&
-      other.colorArgb == colorArgb;
+      other.colorArgb == colorArgb &&
+      other.kind == kind;
 
   @override
-  int get hashCode => Object.hash(id, time, label, colorArgb);
+  int get hashCode => Object.hash(id, time, label, colorArgb, kind);
 
   @override
   String toString() => 'TimelineMarker($id, ${time.inMilliseconds}ms)';
@@ -101,11 +133,11 @@ class Timeline {
     Iterable<Track> tracks = const [],
     Iterable<Transition> transitions = const [],
     Iterable<TimelineMarker> markers = const [],
-  })  : tracks = List.unmodifiable(tracks),
-        transitions = List.unmodifiable(transitions),
-        markers = List.unmodifiable(
-          markers.toList()..sort((a, b) => a.time.compareTo(b.time)),
-        ) {
+  }) : tracks = List.unmodifiable(tracks),
+       transitions = List.unmodifiable(transitions),
+       markers = List.unmodifiable(
+         markers.toList()..sort((a, b) => a.time.compareTo(b.time)),
+       ) {
     final trackIds = <String>{};
     final clipIds = <String>{};
     for (final track in this.tracks) {
@@ -190,8 +222,7 @@ class Timeline {
       for (final track in tracks)
         for (final clip in track.clips) ...[clip.start, clip.end],
       for (final marker in markers) marker.time,
-    }.toList()
-      ..sort();
+    }.toList()..sort();
     return points;
   }
 
@@ -305,8 +336,9 @@ class Timeline {
     for (final candidate in track.clips) {
       if (candidate.id == clipId) continue;
       if (ripple && candidate.start >= clip.end) {
-        remaining
-            .add(candidate.copyWith(start: candidate.start - clip.duration));
+        remaining.add(
+          candidate.copyWith(start: candidate.start - clip.duration),
+        );
       } else {
         remaining.add(candidate);
       }
@@ -332,10 +364,12 @@ class Timeline {
         if (t.fromClipId == clipId) t.copyWith(fromClipId: newClipId) else t,
     ];
     return _replaceTrack(
-      track.copyWith(clips: [
-        for (final c in track.clips)
-          if (c.id == clipId) ...[left, right] else c,
-      ]),
+      track.copyWith(
+        clips: [
+          for (final c in track.clips)
+            if (c.id == clipId) ...[left, right] else c,
+        ],
+      ),
       transitions: remapped,
     );
   }
@@ -357,15 +391,19 @@ class Timeline {
       return _replaceClip(track, trimmed);
     }
     final anchored = trimmed.copyWith(start: clip.start);
-    return _replaceTrack(track.copyWith(clips: [
-      for (final c in track.clips)
-        if (c.id == clipId)
-          anchored
-        else if (c.start >= clip.end)
-          c.copyWith(start: c.start - delta)
-        else
-          c,
-    ]));
+    return _replaceTrack(
+      track.copyWith(
+        clips: [
+          for (final c in track.clips)
+            if (c.id == clipId)
+              anchored
+            else if (c.start >= clip.end)
+              c.copyWith(start: c.start - delta)
+            else
+              c,
+        ],
+      ),
+    );
   }
 
   /// Trims a clip's tail by [delta] (see [Clip.trimEnd]).
@@ -381,15 +419,19 @@ class Timeline {
       _requireNoOverlap(track, trimmed);
       return _replaceClip(track, trimmed);
     }
-    return _replaceTrack(track.copyWith(clips: [
-      for (final c in track.clips)
-        if (c.id == clipId)
-          trimmed
-        else if (c.start >= clip.end)
-          c.copyWith(start: c.start + delta)
-        else
-          c,
-    ]));
+    return _replaceTrack(
+      track.copyWith(
+        clips: [
+          for (final c in track.clips)
+            if (c.id == clipId)
+              trimmed
+            else if (c.start >= clip.end)
+              c.copyWith(start: c.start + delta)
+            else
+              c,
+        ],
+      ),
+    );
   }
 
   /// Moves a clip to [newStart], optionally onto another track of the
@@ -419,20 +461,24 @@ class Timeline {
     if (target.id == track.id) {
       return _replaceClip(track, moved);
     }
-    final withoutSource = track.copyWith(clips: [
-      for (final c in track.clips)
-        if (c.id != clipId) c,
-    ]);
+    final withoutSource = track.copyWith(
+      clips: [
+        for (final c in track.clips)
+          if (c.id != clipId) c,
+      ],
+    );
     final withTarget = target.copyWith(clips: [...target.clips, moved]);
-    return _rebuild(tracks: [
-      for (final t in tracks)
-        if (t.id == track.id)
-          withoutSource
-        else if (t.id == target.id)
-          withTarget
-        else
-          t,
-    ]);
+    return _rebuild(
+      tracks: [
+        for (final t in tracks)
+          if (t.id == track.id)
+            withoutSource
+          else if (t.id == target.id)
+            withTarget
+          else
+            t,
+      ],
+    );
   }
 
   /// Reorders a clip within its track to position [newIndex], then
@@ -470,8 +516,12 @@ class Timeline {
   /// on the track shifts right by the copy's duration, so a packed
   /// track duplicates without overlap. [ripple] and [atStart] are
   /// mutually exclusive.
-  Timeline duplicateClip(String clipId, String newClipId,
-      {Duration? atStart, bool ripple = false}) {
+  Timeline duplicateClip(
+    String clipId,
+    String newClipId, {
+    Duration? atStart,
+    bool ripple = false,
+  }) {
     final (track, clip) = _requireClip(clipId);
     _requireUnlocked(track, 'duplicate clip');
     if (clipById(newClipId) != null) {
@@ -490,14 +540,18 @@ class Timeline {
       }
       return _replaceTrack(track.copyWith(clips: [...track.clips, copy]));
     }
-    return _replaceTrack(track.copyWith(clips: [
-      for (final c in track.clips)
-        if (c.start >= clip.end)
-          c.copyWith(start: c.start + clip.duration)
-        else
-          c,
-      copy,
-    ]));
+    return _replaceTrack(
+      track.copyWith(
+        clips: [
+          for (final c in track.clips)
+            if (c.start >= clip.end)
+              c.copyWith(start: c.start + clip.duration)
+            else
+              c,
+          copy,
+        ],
+      ),
+    );
   }
 
   /// Replaces a clip's media reference, keeping timing, speed,
@@ -531,9 +585,7 @@ class Timeline {
     final (track, clip) = _requireClip(clipId);
     _requireUnlocked(track, 'reverse clip');
     if (clip.mediaId == null) {
-      throw StateError(
-        'Clip "${clip.label}" has no media to reverse.',
-      );
+      throw StateError('Clip "${clip.label}" has no media to reverse.');
     }
     if (reversed && clip.freezeFrame) {
       throw StateError(
@@ -557,9 +609,7 @@ class Timeline {
     final (track, clip) = _requireClip(clipId);
     _requireUnlocked(track, 'freeze clip');
     if (clip.mediaId == null) {
-      throw StateError(
-        'Clip "${clip.label}" has no media to freeze.',
-      );
+      throw StateError('Clip "${clip.label}" has no media to freeze.');
     }
     if (!freeze) {
       return _replaceClip(track, clip.copyWith(freezeFrame: false));
@@ -583,8 +633,10 @@ class Timeline {
   }) {
     final (track, clip) = _requireClip(clipId);
     _requireUnlocked(track, 'change clip speed');
-    final resized =
-        clip.withSpeed(speed, keepTimelineDuration: keepTimelineDuration);
+    final resized = clip.withSpeed(
+      speed,
+      keepTimelineDuration: keepTimelineDuration,
+    );
     _requireNoOverlap(track, resized);
     return _replaceClip(track, resized);
   }
@@ -654,8 +706,9 @@ class Timeline {
         '${to.$2.start})',
       );
     }
-    final shorter =
-        from.$2.duration < to.$2.duration ? from.$2.duration : to.$2.duration;
+    final shorter = from.$2.duration < to.$2.duration
+        ? from.$2.duration
+        : to.$2.duration;
     if (transition.duration > shorter) {
       throw ArgumentError(
         'Transition duration ${transition.duration} exceeds the shorter '
@@ -665,9 +718,11 @@ class Timeline {
     if (transitions.any((t) => t.id == transition.id)) {
       throw ArgumentError('Transition id "${transition.id}" already exists');
     }
-    if (transitions.any((t) =>
-        t.fromClipId == transition.fromClipId &&
-        t.toClipId == transition.toClipId)) {
+    if (transitions.any(
+      (t) =>
+          t.fromClipId == transition.fromClipId &&
+          t.toClipId == transition.toClipId,
+    )) {
       throw ArgumentError(
         'A transition already exists between ${transition.fromClipId} '
         'and ${transition.toClipId}',
@@ -795,10 +850,14 @@ class Timeline {
   }
 
   Timeline _replaceClip(Track track, Clip clip) {
-    return _replaceTrack(track.copyWith(clips: [
-      for (final c in track.clips)
-        if (c.id == clip.id) clip else c,
-    ]));
+    return _replaceTrack(
+      track.copyWith(
+        clips: [
+          for (final c in track.clips)
+            if (c.id == clip.id) clip else c,
+        ],
+      ),
+    );
   }
 
   Timeline _replaceTrack(
@@ -852,17 +911,18 @@ class Timeline {
     if (from == null || to == null) return false;
     if (from.$1 != to.$1) return false;
     if (from.$2.end != to.$2.start) return false;
-    final shorter =
-        from.$2.duration < to.$2.duration ? from.$2.duration : to.$2.duration;
+    final shorter = from.$2.duration < to.$2.duration
+        ? from.$2.duration
+        : to.$2.duration;
     return transition.duration <= shorter;
   }
 
   /// Serializes to the `.tongcut` JSON shape (schema v1).
   Map<String, Object?> toJson() => {
-        'tracks': [for (final track in tracks) track.toJson()],
-        'transitions': [for (final t in transitions) t.toJson()],
-        'markers': [for (final m in markers) m.toJson()],
-      };
+    'tracks': [for (final track in tracks) track.toJson()],
+    'transitions': [for (final t in transitions) t.toJson()],
+    'markers': [for (final m in markers) m.toJson()],
+  };
 
   /// Parses [toJson] output. Throws [FormatException] on bad input.
   factory Timeline.fromJson(Map<String, Object?> json) {
@@ -872,13 +932,17 @@ class Timeline {
           Track.fromJson(asMap(raw, 'timeline.tracks[]')),
       ],
       transitions: [
-        for (final raw
-            in asList(json['transitions'] ?? const [], 'timeline.transitions'))
+        for (final raw in asList(
+          json['transitions'] ?? const [],
+          'timeline.transitions',
+        ))
           Transition.fromJson(asMap(raw, 'timeline.transitions[]')),
       ],
       markers: [
-        for (final raw
-            in asList(json['markers'] ?? const [], 'timeline.markers'))
+        for (final raw in asList(
+          json['markers'] ?? const [],
+          'timeline.markers',
+        ))
           TimelineMarker.fromJson(asMap(raw, 'timeline.markers[]')),
       ],
     );
@@ -893,12 +957,13 @@ class Timeline {
 
   @override
   int get hashCode => Object.hash(
-        Object.hashAll(tracks),
-        Object.hashAll(transitions),
-        Object.hashAll(markers),
-      );
+    Object.hashAll(tracks),
+    Object.hashAll(transitions),
+    Object.hashAll(markers),
+  );
 
   @override
-  String toString() => 'Timeline(${tracks.length} tracks, $clipCount clips, '
+  String toString() =>
+      'Timeline(${tracks.length} tracks, $clipCount clips, '
       '${duration.inMilliseconds}ms)';
 }

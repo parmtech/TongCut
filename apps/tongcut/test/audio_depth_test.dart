@@ -586,8 +586,9 @@ void main() {
     expect(controller.voiceRecorder.isSupported, isFalse);
     expect(await controller.startVoiceover(), isFalse);
     expect(controller.recordingVoiceover, isFalse);
-    expect(controller.status, contains('not wired on Linux'));
-    expect(controller.status, contains('import a voice file'));
+    expect(controller.status, contains('not available in this'));
+    expect(controller.status, contains('Linux'));
+    expect(controller.status, contains('Import a voice file'));
   });
 
   testWidgets('audio sheet shows depth controls and refusal', (tester) async {

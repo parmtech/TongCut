@@ -14,6 +14,7 @@ import 'package:tongcut/editor/export_planner.dart' show coverPresetForCanvas;
 import 'package:tongcut/editor/export_queue_panel.dart';
 import 'package:tongcut/editor/media_gateway.dart';
 import 'package:tongcut/editor/music_library.dart';
+import 'package:tongcut/editor/sfx_library.dart';
 import 'package:tongcut/editor/tool_sheets.dart';
 import 'package:tongcut/editor/track_effects.dart';
 import 'package:tongcut/home/draft_store.dart';
@@ -65,6 +66,7 @@ void main() {
 
   late final List<assets.TemplateDef> starterTemplates;
   late final List<BundledMusicTrack> musicTracks;
+  late final List<BundledSfx> sfxEffects;
 
   setUpAll(() async {
     if (skip != null) return;
@@ -112,6 +114,7 @@ void main() {
     // zone can hang when reused by the next test.
     starterTemplates = await loadStarterTemplates();
     musicTracks = await loadBundledMusic();
+    sfxEffects = await loadBundledSfx();
   });
 
   Future<void> capture(
@@ -1021,6 +1024,56 @@ void main() {
     expect(find.byKey(const Key('audio-loop-to-end')), findsOneWidget);
     expect(find.byKey(const Key('audio-beat-trim')), findsOneWidget);
     await capture(tester, 'tongcut-audio-music-loop-phone-from-code', 3.0);
+  }, skip: skip != null);
+
+  // Audio slice 3: own SFX library + beat markers in the Audio
+  // sheet (real bundled catalogue, beat markers placed), from
+  // actual code.
+  testWidgets('audio sfx beats phone', (tester) async {
+    final controller = EditorController(project: syntheticProject());
+    addTearDown(controller.dispose);
+    controller.selectClip('sample1');
+    controller.setPlayhead(const Duration(milliseconds: 500));
+    controller.addBeatMarkerAtPlayhead();
+    controller.setPlayhead(const Duration(seconds: 1));
+    controller.addBeatMarkerAtPlayhead();
+    await pump(
+      tester,
+      phone,
+      Scaffold(
+        body: Builder(
+          builder: (context) => FilledButton(
+            onPressed: () => showAudioSheet(
+              context,
+              controller,
+              musicLoader: () async => musicTracks,
+              sfxLoader: () async => sfxEffects,
+            ),
+            child: const Text('open audio'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open audio'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('sfx-category-all')),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Own sound effects'), findsOneWidget);
+    expect(find.text('Whoosh Up'), findsOneWidget);
+    await capture(tester, 'tongcut-audio-sfx-phone-from-code', 3.0);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('audio-beat-detect')),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Beat markers'), findsOneWidget);
+    expect(find.byKey(const Key('audio-beat-add')), findsOneWidget);
+    await capture(tester, 'tongcut-audio-beats-phone-from-code', 3.0);
   }, skip: skip != null);
 
   for (final (name, size, ratio) in [

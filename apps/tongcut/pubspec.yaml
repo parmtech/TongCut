@@ -113,6 +113,10 @@ flutter:
     # records in the manifest), byte-identical copies of repo-root
     # assets/starter/music/ (drift-checked by test).
     - assets/starter/music/
+    # Audio slice 3: own synthesised sound effects (MIT licence
+    # records in the manifest), byte-identical copies of
+    # repo-root assets/starter/sfx/ (drift-checked by test).
+    - assets/starter/sfx/
     - assets/starter/manifest.json
     # N4a: K4 own starter LUTs, byte-identical copies of repo-root
     # assets/starter/luts/ (drift-checked by test). Installed to a

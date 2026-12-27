@@ -915,7 +915,11 @@ class _TimelineWidgetState extends State<TimelineWidget> {
               padding: const EdgeInsets.only(right: TcSpacing.xs),
               child: InputChip(
                 key: Key('marker-${marker.id}'),
-                avatar: const Icon(Icons.bookmark, size: 14),
+                avatar: Icon(
+                  marker.isBeat ? Icons.music_note : Icons.bookmark,
+                  size: 14,
+                  color: marker.isBeat ? const Color(0xFF4ECDC4) : null,
+                ),
                 label: Text(
                   '${marker.label} ${formatTimelineTime(marker.time)}',
                 ),
@@ -1015,7 +1019,8 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                 top: 0,
                 child: Semantics(
                   label:
-                      'Marker ${marker.label} at '
+                      '${marker.isBeat ? 'Beat marker' : 'Marker'} '
+                      '${marker.label} at '
                       '${formatTimelineTime(marker.time)}',
                   child: Container(
                     key: Key('marker-tick-${marker.id}'),
