@@ -29,7 +29,9 @@ import 'font_pack.dart';
 import 'media_gateway.dart';
 import 'svg_sticker.dart';
 import 'motion_edit.dart';
+import 'beat_detection.dart';
 import 'music_library.dart';
+import 'sfx_library.dart';
 import 'music_loop.dart';
 import 'text_animation.dart';
 import 'track_effects.dart';
@@ -654,7 +656,7 @@ class EditorController extends ChangeNotifier {
   /// number of beats at the track's BPM (or, without looping, snaps
   /// the single clip's duration to the nearest beat, never past
   /// the loop's own length). Grid maths from the recorded BPM —
-  /// no beat detection is claimed.
+  /// beat detection is the separate classic-DSP action in the Audio sheet.
   void addBundledMusic(
     BundledMusicTrack track,
     String installedPath, {
@@ -815,6 +817,87 @@ class EditorController extends ChangeNotifier {
     _refreshPreview();
   }
 
+  /// Adds a bundled own sound effect (installed + verified by
+  /// installBundledSfx) to the audio track at the playhead as an
+  /// ordinary audio clip (audio slice 3). One undoable command;
+  /// the clip records `bundledSfxId` + category + licence so the
+  /// origin stays auditable in the project file. Preview mix and
+  /// export read the same installed file (preview = export).
+  /// Re-adding the same effect reuses its bin asset.
+  void addBundledSfx(BundledSfx sfx, String installedPath) {
+    final existing = _bin.values
+        .where((a) => a.uri == installedPath)
+        .firstOrNull;
+    var freshId = 'media-${++_mediaCounter}';
+    while (_bin.containsKey(freshId) || project.mediaById(freshId) != null) {
+      freshId = 'media-${++_mediaCounter}';
+    }
+    final asset =
+        existing ??
+        probedSfxAsset(
+          sfx,
+          id: freshId,
+          path: installedPath,
+          importedAt: _clock().toUtc(),
+        );
+    _bin[asset.id] = asset;
+    _ensureWaveform(asset);
+    final audioTrack = timeline.tracks
+        .where((t) => t.type == core.TrackType.audio)
+        .firstOrNull;
+    final placedStart = _placementStart(audioTrack, _playhead, sfx.duration);
+    final clipId = 'clip-${++_clipCounter}';
+    final coreAsset = core.MediaAsset.fromJson(asset.toCoreMediaJson());
+    try {
+      _session.execute(
+        core.TransformProjectCommand('Add sound effect ${sfx.name}', (p) {
+          var next = p.mediaById(asset.id) == null ? p.addMedia(coreAsset) : p;
+          var tl = next.timeline;
+          var trackOnTimeline = tl.tracks
+              .where((t) => t.type == core.TrackType.audio)
+              .firstOrNull;
+          if (trackOnTimeline == null) {
+            trackOnTimeline = core.Track(
+              id: 'track-audio',
+              type: core.TrackType.audio,
+              name: 'Audio',
+            );
+            tl = tl.addTrack(trackOnTimeline);
+          }
+          tl = tl.addClip(
+            trackOnTimeline.id,
+            core.Clip(
+              id: clipId,
+              start: placedStart,
+              duration: sfx.duration,
+              mediaId: asset.id,
+              label: sfx.name,
+              properties: {
+                'bundledSfxId': sfx.id,
+                'sfxCategory': sfx.category,
+                'sfxLicence': sfx.licence,
+                'audioRole': 'sfx',
+              },
+            ),
+          );
+          return next.copyWith(timeline: tl).touched(_clock());
+        }),
+      );
+    } on ArgumentError catch (e) {
+      _setStatus('Could not add "${sfx.name}": ${e.message}');
+      notifyListeners();
+      return;
+    }
+    _selectedClipId = clipId;
+    _setStatus(
+      'Added own sound effect "${sfx.name}" (${sfx.category}, '
+      '${sfx.seconds.toStringAsFixed(2)}s, ${sfx.licence}) at '
+      '${_formatDuration(placedStart)} — undoable.',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
   /// BPM recorded on [clip] (`musicBpm`), or null when none/usable.
   double? musicBpmOf(core.Clip clip) {
     final bpm = clip.properties['musicBpm'];
@@ -822,8 +905,9 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Sets (or clears, with null) the BPM used for beat-grid trim
-  /// on the selected clip — for imported music, whose BPM TongCut
-  /// does not detect. Marking a BPM also marks the clip as music.
+  /// on the selected clip — set by hand, or recorded by classic-
+  /// DSP beat detection. Marking a BPM also marks the clip as
+  /// music.
   void setSelectedMusicBpm(double? bpm) {
     final clip = selectedClip;
     if (clip == null) return;
@@ -842,8 +926,7 @@ class EditorController extends ChangeNotifier {
       status: bpm == null
           ? 'BPM cleared on "${clip.label}".'
           : '"${clip.label}" set to ${bpm.round()} BPM for '
-                'beat-grid trim (grid anchored at the clip start; '
-                'no beat detection).',
+                'beat-grid trim (grid anchored at the clip start).',
     );
   }
 
@@ -881,7 +964,7 @@ class EditorController extends ChangeNotifier {
     if (beatTrim && bpm == null) {
       _setStatus(
         'Beat trim needs a BPM on "${clip.label}" — set one in '
-        'the Audio sheet first (TongCut does not detect beats).',
+        'the Audio sheet first, or run Detect beats there.',
       );
       notifyListeners();
       return;
@@ -971,7 +1054,7 @@ class EditorController extends ChangeNotifier {
     if (bpm == null) {
       _setStatus(
         'Beat trim needs a BPM on "${clip.label}" — set one in '
-        'the Audio sheet first (TongCut does not detect beats).',
+        'the Audio sheet first, or run Detect beats there.',
       );
       notifyListeners();
       return;
@@ -4109,6 +4192,257 @@ class EditorController extends ChangeNotifier {
     }
     final prev = timeline.previousMarker(_playhead) ?? timeline.markers.last;
     jumpToMarker(prev.id);
+  }
+
+  // --- beat markers (audio slice 3) --------------------------------
+  //
+  // Manual beat markers at the playhead plus classic-DSP beat
+  // detection on the selected clip (spectral-flux onset +
+  // autocorrelation tempo, beat_detection.dart — no AI). Detected
+  // beats land as `kind: beat` markers in one undoable command
+  // and record the tempo on the clip for beat-grid trim.
+
+  /// Beat markers currently on the timeline, in time order.
+  List<core.TimelineMarker> get beatMarkers => [
+    for (final m in timeline.markers)
+      if (m.isBeat) m,
+  ];
+
+  bool _detectingBeats = false;
+
+  /// True while a beat-detection decode/analysis is running.
+  bool get detectingBeats => _detectingBeats;
+
+  /// Adds a beat marker at the playhead (undoable). For tapping
+  /// along to music by ear; detected beats use the same marker
+  /// kind with `beat-detected-` ids.
+  void addBeatMarkerAtPlayhead() {
+    var n = beatMarkers.length + 1;
+    while (timeline.markers.any((m) => m.id == 'beat-$n')) {
+      n++;
+    }
+    final marker = core.TimelineMarker(
+      id: 'beat-$n',
+      time: _playhead,
+      label: 'Beat $n',
+      colorArgb: 0xFF4ECDC4,
+      kind: core.TimelineMarker.kindBeat,
+    );
+    _session.execute(
+      core.TransformProjectCommand(
+        'Add beat marker',
+        (p) => p
+            .copyWith(timeline: p.timeline.addMarker(marker))
+            .touched(_clock()),
+      ),
+    );
+    _setStatus(
+      'Beat marker at '
+      '${(_playhead.inMicroseconds / 1e6).toStringAsFixed(2)}s '
+      '(undoable).',
+    );
+    notifyListeners();
+  }
+
+  /// Removes every beat marker (manual + detected) in one
+  /// undoable command; ordinary markers stay.
+  void clearBeatMarkers() {
+    if (beatMarkers.isEmpty) {
+      _setStatus('No beat markers to clear.');
+      notifyListeners();
+      return;
+    }
+    final count = beatMarkers.length;
+    _session.execute(
+      core.TransformProjectCommand('Clear beat markers', (p) {
+        var tl = p.timeline;
+        for (final m in p.timeline.markers.where((m) => m.isBeat)) {
+          tl = tl.removeMarker(m.id);
+        }
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _setStatus('Cleared $count beat markers (undoable).');
+    notifyListeners();
+  }
+
+  /// Moves the playhead to the nearest beat marker.
+  void snapPlayheadToBeat() {
+    final beats = beatMarkers;
+    if (beats.isEmpty) {
+      _setStatus(
+        'No beat markers yet — add one at the playhead or detect '
+        'beats on a music clip.',
+      );
+      notifyListeners();
+      return;
+    }
+    var nearest = beats.first;
+    for (final m in beats) {
+      if ((m.time - _playhead).abs() < (nearest.time - _playhead).abs()) {
+        nearest = m;
+      }
+    }
+    setPlayhead(nearest.time);
+    _setStatus(
+      'Playhead snapped to beat at '
+      '${(nearest.time.inMicroseconds / 1e6).toStringAsFixed(2)}s.',
+    );
+    notifyListeners();
+  }
+
+  /// Detects beats on the selected clip with classic DSP and
+  /// places them as beat markers (one undoable command; previous
+  /// *detected* markers are replaced, manual markers and manual
+  /// beat markers stay). The clip's source window is decoded by
+  /// the bundled FFmpeg; beat times map through trim/speed/
+  /// reverse onto the timeline, and the detected tempo is
+  /// recorded as the clip BPM for beat-grid trim. Silence, a
+  /// steady pad or a low-confidence pulse is refused honestly —
+  /// no markers are placed.
+  Future<bool> detectBeatsOnSelectedClip() async {
+    final clip = selectedClip;
+    if (clip == null || clip.mediaId == null) {
+      _setStatus('Select a music/audio clip first, then detect beats.');
+      notifyListeners();
+      return false;
+    }
+    final asset = _bin[clip.mediaId];
+    if (asset == null || !asset.probe.hasAudio) {
+      _setStatus('"${clip.label}" has no audio to analyse for beats.');
+      notifyListeners();
+      return false;
+    }
+    if (clip.freezeFrame || clip.sourceDuration <= Duration.zero) {
+      _setStatus('"${clip.label}" plays no source audio window.');
+      notifyListeners();
+      return false;
+    }
+    _detectingBeats = true;
+    _setStatus('Detecting beats on "${clip.label}" (classic DSP)…');
+    notifyListeners();
+    final dir = waveformCacheDir ?? Directory.systemTemp;
+    final pcmPath = '${dir.path}/tongcut-beats-${clip.id}.pcm.part';
+    try {
+      await dir.create(recursive: true);
+      final code = await gateway
+          .runExport(
+            beatDecodeArgs(
+              asset.uri,
+              pcmPath,
+              start: clip.sourceIn,
+              duration: clip.sourceDuration,
+            ),
+            totalDuration: Duration.zero,
+          )
+          .done;
+      final pcmFile = File(pcmPath);
+      if (code != 0 || !await pcmFile.exists()) {
+        _setStatus(
+          'Beat detection failed: FFmpeg could not decode '
+          '"${clip.label}" (exit $code). No markers placed.',
+        );
+        return false;
+      }
+      final pcm = await pcmFile.readAsBytes();
+      final result = detectBeats(pcm);
+      if (result == null || result.confidence < beatConfidenceFloor) {
+        _setStatus(
+          'No steady beat found in "${clip.label}"'
+          '${result == null ? '' : ' (confidence ${(result.confidence * 100).round()}%)'}'
+          ' — nothing placed. Add beat markers manually at the '
+          'playhead instead.',
+        );
+        return false;
+      }
+      // Map window-relative source beats onto the timeline.
+      final sourceSeconds = clip.sourceDuration.inMicroseconds / 1e6;
+      final placed = <Duration>[];
+      for (final beat in result.beats) {
+        final t = beat.inMicroseconds / 1e6;
+        final offsetSeconds = clip.reversed
+            ? (sourceSeconds - t) / clip.speed
+            : t / clip.speed;
+        final at =
+            clip.start + Duration(microseconds: (offsetSeconds * 1e6).round());
+        if (at >= clip.start && at <= clip.end) placed.add(at);
+      }
+      placed.sort();
+      if (placed.length < 4) {
+        _setStatus(
+          'Detected tempo ${result.bpm.toStringAsFixed(1)} BPM but '
+          'fewer than 4 beats land inside "${clip.label}" — '
+          'nothing placed.',
+        );
+        return false;
+      }
+      final bpm = result.bpm;
+      _session.execute(
+        core.TransformProjectCommand('Detect beats', (p) {
+          var tl = p.timeline;
+          for (final m in p.timeline.markers.where(
+            (m) => m.isBeat && m.id.startsWith('beat-detected-'),
+          )) {
+            tl = tl.removeMarker(m.id);
+          }
+          for (var i = 0; i < placed.length; i++) {
+            tl = tl.addMarker(
+              core.TimelineMarker(
+                id: 'beat-detected-${i + 1}',
+                time: placed[i],
+                label: 'Beat ${i + 1}',
+                colorArgb: 0xFF4ECDC4,
+                kind: core.TimelineMarker.kindBeat,
+              ),
+            );
+          }
+          // Record the tempo on the clip for beat-grid trim.
+          final located = tl.locateClip(clip.id);
+          if (located != null) {
+            final (track, current) = located;
+            final updated = current.copyWith(
+              properties: {
+                ...current.properties,
+                'musicBpm': bpm,
+                'beatConfidence': result.confidence,
+              },
+            );
+            tl = core.Timeline(
+              tracks: [
+                for (final t in tl.tracks)
+                  if (t.id == track.id)
+                    t.copyWith(
+                      clips: [
+                        for (final c in t.clips) c.id == clip.id ? updated : c,
+                      ],
+                    )
+                  else
+                    t,
+              ],
+              transitions: tl.transitions,
+              markers: tl.markers,
+            );
+          }
+          return p.copyWith(timeline: tl).touched(_clock());
+        }),
+      );
+      _setStatus(
+        'Detected ${placed.length} beats at '
+        '${bpm.toStringAsFixed(1)} BPM on "${clip.label}" '
+        '(confidence ${(result.confidence * 100).round()}%, '
+        'classic DSP) — beat markers placed, BPM recorded, '
+        'undoable.',
+      );
+      return true;
+    } on Object catch (e) {
+      _setStatus('Beat detection failed: $e. No markers placed.');
+      return false;
+    } finally {
+      _detectingBeats = false;
+      final pcmFile = File(pcmPath);
+      if (await pcmFile.exists()) await pcmFile.delete();
+      notifyListeners();
+    }
   }
 
   /// Mute/solo/hidden flags on one track (undoable). Export and

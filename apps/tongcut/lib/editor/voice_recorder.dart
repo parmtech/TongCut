@@ -4,20 +4,25 @@ import 'package:flutter/services.dart';
 
 /// Voiceover recording (N4e).
 ///
-/// Real microphone capture where the platform build carries it:
-/// Android (MediaRecorder, RECORD_AUDIO requested only when the
-/// user taps Record), iOS and macOS (AVAudioRecorder, mic usage
-/// description in Info.plist / audio-input entitlement on macOS)
+/// Real microphone capture on every platform build (audio
+/// slice 3 completed desktop): Android (MediaRecorder,
+/// RECORD_AUDIO requested only when the user taps Record), iOS
+/// and macOS (AVAudioRecorder, mic usage description in
+/// Info.plist / audio-input entitlement on macOS), Windows
+/// (waveIn/WASAPI-era WinMM capture in the runner, WAV) and
+/// Linux (ALSA capture via libasound in the runner, WAV), all
 /// over the `au.parmtech.tongcut/voice_recorder` channel. The
-/// native side records AAC .m4a into app-private storage and
-/// returns the file path; the controller probes it and places it
-/// on the audio track at the playhead as a `voice` clip, so
-/// ducking and every other audio tool apply to it like any clip.
+/// native side records into app-private/temp storage and returns
+/// the file path; the controller probes it and places it on the
+/// audio track at the playhead as a `voice` clip, so ducking and
+/// every other audio tool apply to it like any clip.
 ///
-/// Honest refusal elsewhere: Linux/Windows desktop builds have no
-/// recorder wired yet, so [UnsupportedVoiceRecorder] throws with
-/// the reason and the import-a-voice-file alternative instead of
-/// pretending to record. No AI: this is plain microphone capture.
+/// Honest refusal where capture genuinely cannot run (no
+/// microphone, permission denied, missing ALSA library):
+/// [UnsupportedVoiceRecorder] / native errors carry the reason
+/// and the import-a-voice-file alternative instead of pretending
+/// to record. Real-microphone proof on Windows/Linux hardware:
+/// NOT RUN (device layer). No AI: plain microphone capture.
 class VoiceRecording {
   const VoiceRecording({required this.path, this.duration});
   final String path;
@@ -50,9 +55,11 @@ abstract class VoiceRecorder {
   Future<void> cancel();
 }
 
-/// Android/iOS/macOS recorder over the native channel. Native
-/// implementations: MainActivity.kt (Android), IosMediaBridge.swift
-/// (iOS), MainFlutterWindow.swift (macOS). Contract:
+/// Recorder over the native channel on all five platforms.
+/// Native implementations: MainActivity.kt (Android),
+/// IosMediaBridge.swift (iOS), MainFlutterWindow.swift (macOS),
+/// voice_recorder_windows.cpp (Windows waveIn -> WAV),
+/// voice_recorder_linux.cc (Linux ALSA -> WAV). Contract:
 /// start -> null, stop -> {path, durationMs}, cancel -> null;
 /// errors carry a user-readable message.
 class MethodChannelVoiceRecorder implements VoiceRecorder {
@@ -70,6 +77,10 @@ class MethodChannelVoiceRecorder implements VoiceRecorder {
       ? 'Android microphone (MediaRecorder)'
       : Platform.isIOS
       ? 'iPhone/iPad microphone (AVAudioRecorder)'
+      : Platform.isWindows
+      ? 'Windows microphone (waveIn)'
+      : Platform.isLinux
+      ? 'Linux microphone (ALSA)'
       : 'Mac microphone (AVAudioRecorder)';
 
   Future<T?> _call<T>(String method) async {
@@ -118,8 +129,8 @@ class MethodChannelVoiceRecorder implements VoiceRecorder {
   }
 }
 
-/// Desktop builds without a wired recorder (Linux/Windows today):
-/// refuses honestly with the working alternative.
+/// Builds/environments without a wired recorder (tests, unknown
+/// platforms): refuses honestly with the working alternative.
 class UnsupportedVoiceRecorder implements VoiceRecorder {
   UnsupportedVoiceRecorder([String? platformName])
     : _platformName = platformName ?? Platform.operatingSystem;
@@ -133,10 +144,10 @@ class UnsupportedVoiceRecorder implements VoiceRecorder {
   String get label => 'not available on $_platformName yet';
 
   String get _reason =>
-      'Voiceover recording is not wired on $_platformName desktop '
-      'yet, so TongCut will not pretend to record. Record on '
-      'Android, iPhone/iPad or Mac, or import a voice file with '
-      'the Import button and add it from the media bin.';
+      'Voiceover recording is not available in this '
+      '$_platformName build, so TongCut will not pretend to '
+      'record. Import a voice file with the Import button and '
+      'add it from the media bin instead.';
 
   @override
   Future<void> start() async => throw VoiceRecorderException(_reason);
@@ -153,7 +164,11 @@ VoiceRecorder defaultVoiceRecorder() {
     // Tests inject a fake; the default must never open a real mic.
     return UnsupportedVoiceRecorder('test environment');
   }
-  if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
+  if (Platform.isAndroid ||
+      Platform.isIOS ||
+      Platform.isMacOS ||
+      Platform.isWindows ||
+      Platform.isLinux) {
     return MethodChannelVoiceRecorder();
   }
   return UnsupportedVoiceRecorder();

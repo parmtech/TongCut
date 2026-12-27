@@ -3,6 +3,7 @@
 #include <flutter_linux/flutter_linux.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "voice_recorder_linux.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -55,6 +56,13 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  // Voiceover microphone channel (audio slice 3, ALSA capture).
+  // Kept alive for the process lifetime.
+  static FlMethodChannel* voice_recorder_channel =
+      voice_recorder_linux_register(
+          fl_engine_get_binary_messenger(fl_view_get_engine(view)));
+  (void)voice_recorder_channel;
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

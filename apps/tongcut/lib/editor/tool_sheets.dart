@@ -17,6 +17,7 @@ import '../preview/preview_audio.dart'
 import 'audio_depth2.dart';
 import 'audio_fx.dart';
 import 'music_library.dart';
+import 'sfx_library.dart';
 import 'editor_controller.dart';
 import 'layer_anim_effects_sheet.dart';
 import 'text_animation.dart';
@@ -42,6 +43,8 @@ void showAudioSheet(
   Future<List<BundledMusicTrack>> Function()? musicLoader,
   PreviewAudioPlayer? musicPlayer,
   Future<InstalledMusic> Function(BundledMusicTrack track)? musicInstaller,
+  Future<List<BundledSfx>> Function()? sfxLoader,
+  Future<InstalledSfx> Function(BundledSfx sfx)? sfxInstaller,
 }) => _showSheet(
   context,
   _AudioSheet(
@@ -49,6 +52,8 @@ void showAudioSheet(
     musicLoader: musicLoader,
     musicPlayer: musicPlayer,
     musicInstaller: musicInstaller,
+    sfxLoader: sfxLoader,
+    sfxInstaller: sfxInstaller,
   ),
 );
 
@@ -308,6 +313,8 @@ class _AudioSheet extends StatefulWidget {
     this.musicLoader,
     this.musicPlayer,
     this.musicInstaller,
+    this.sfxLoader,
+    this.sfxInstaller,
   });
   final EditorController controller;
 
@@ -316,6 +323,10 @@ class _AudioSheet extends StatefulWidget {
   final PreviewAudioPlayer? musicPlayer;
   final Future<InstalledMusic> Function(BundledMusicTrack track)?
   musicInstaller;
+
+  /// Injectable for tests; defaults to the bundled own pack.
+  final Future<List<BundledSfx>> Function()? sfxLoader;
+  final Future<InstalledSfx> Function(BundledSfx sfx)? sfxInstaller;
 
   @override
   State<_AudioSheet> createState() => _AudioSheetState();
@@ -341,6 +352,12 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
   String? _previewingMusicId;
   String? _musicError;
   bool _musicBusy = false;
+  late final Future<List<BundledSfx>> _sfxFuture =
+      (widget.sfxLoader ?? loadBundledSfx)();
+  String? _previewingSfxId;
+  String? _sfxError;
+  bool _sfxBusy = false;
+  String _sfxCategory = 'all';
   bool _loopMusicToEnd = true;
   bool _beatTrimMusic = false;
   double? _bpmDraft;
@@ -406,6 +423,64 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
       if (mounted) setState(() => _musicError = 'Could not add music: $e');
     } finally {
       if (mounted) setState(() => _musicBusy = false);
+    }
+  }
+
+  Future<InstalledSfx> _installSfx(BundledSfx sfx) async {
+    final installer = widget.sfxInstaller;
+    if (installer != null) return installer(sfx);
+    return installBundledSfx(sfx, sfxDirectory: await resolveSfxDirectory());
+  }
+
+  Future<void> _toggleSfxPreview(BundledSfx sfx) async {
+    if (_previewingSfxId == sfx.id) {
+      await _musicPlayer.stop();
+      if (mounted) setState(() => _previewingSfxId = null);
+      return;
+    }
+    setState(() {
+      _sfxBusy = true;
+      _sfxError = null;
+    });
+    try {
+      final installed = await _installSfx(sfx);
+      await _musicPlayer.stop();
+      await _musicPlayer.play(installed.path);
+      if (mounted) {
+        setState(() {
+          _previewingSfxId = sfx.id;
+          _previewingMusicId = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _previewingSfxId = null;
+          _sfxError = 'Sound effect preview failed: $e';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _sfxBusy = false);
+    }
+  }
+
+  Future<void> _addSfx(BundledSfx sfx) async {
+    setState(() {
+      _sfxBusy = true;
+      _sfxError = null;
+    });
+    try {
+      final installed = await _installSfx(sfx);
+      await _musicPlayer.stop();
+      if (!mounted) return;
+      setState(() => _previewingSfxId = null);
+      controller.addBundledSfx(sfx, installed.path);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _sfxError = 'Could not add sound effect: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _sfxBusy = false);
     }
   }
 
@@ -499,7 +574,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
           title: const Text('Trim to beat grid'),
           subtitle: const Text(
             'Snap the music end to whole beats at the track BPM '
-            '(grid from the clip start; no beat detection).',
+            '(grid from the clip start; or detect beats below).',
           ),
           value: _beatTrimMusic,
           onChanged: (v) => setState(() => _beatTrimMusic = v),
@@ -558,6 +633,132 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
         ),
         if (_musicError != null) _Note(_musicError!),
         const Divider(),
+        const Text('Own sound effects', style: TcType.title),
+        const _Note(
+          'TongCut\'s own synthesised effects (MIT, licence record '
+          'per effect in the asset pack) — no third-party samples. '
+          'Preview an effect, then add it at the playhead.',
+        ),
+        Wrap(
+          spacing: TcSpacing.xs,
+          children: [
+            for (final category in ['all', ...sfxCategories])
+              ChoiceChip(
+                key: Key('sfx-category-$category'),
+                label: Text(category),
+                selected: _sfxCategory == category,
+                onSelected: (_) => setState(() => _sfxCategory = category),
+              ),
+          ],
+        ),
+        FutureBuilder<List<BundledSfx>>(
+          future: _sfxFuture,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const _Note('Loading bundled sound effects…');
+            }
+            if (snapshot.hasError) {
+              return _Note(
+                'Bundled sound effects failed to load: ${snapshot.error}',
+              );
+            }
+            final effects = [
+              for (final e in snapshot.data ?? const <BundledSfx>[])
+                if (_sfxCategory == 'all' || e.category == _sfxCategory) e,
+            ];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final sfx in effects)
+                  ListTile(
+                    key: Key('sfx-effect-${sfx.id}'),
+                    dense: true,
+                    leading: const Icon(Icons.graphic_eq_outlined),
+                    title: Text(sfx.name),
+                    subtitle: Text(
+                      '${sfx.category} · ${sfx.seconds.toStringAsFixed(2)}s · '
+                      '${sfx.licence} · ${sfx.creator}',
+                    ),
+                    trailing: Wrap(
+                      spacing: TcSpacing.xs,
+                      children: [
+                        IconButton(
+                          key: Key('sfx-preview-${sfx.id}'),
+                          tooltip: _previewingSfxId == sfx.id
+                              ? 'Stop preview'
+                              : 'Preview ${sfx.name}',
+                          onPressed: _sfxBusy
+                              ? null
+                              : () => _toggleSfxPreview(sfx),
+                          icon: Icon(
+                            _previewingSfxId == sfx.id
+                                ? Icons.stop_circle_outlined
+                                : Icons.play_circle_outline,
+                          ),
+                        ),
+                        FilledButton(
+                          key: Key('sfx-add-${sfx.id}'),
+                          onPressed: _sfxBusy ? null : () => _addSfx(sfx),
+                          child: const Text('Add'),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        if (_sfxError != null) _Note(_sfxError!),
+        const Divider(),
+        const Text('Beat markers', style: TcType.title),
+        _Note(
+          controller.beatMarkers.isEmpty
+              ? 'No beat markers yet. Tap Add beat at the playhead '
+                    'while listening, or select a music clip and '
+                    'detect beats (classic DSP onset + tempo '
+                    'analysis, no AI).'
+              : '${controller.beatMarkers.length} beat markers on '
+                    'the timeline. Snap moves the playhead to the '
+                    'nearest beat; detected tempo is recorded on '
+                    'the clip for beat-grid trim.',
+        ),
+        Wrap(
+          spacing: TcSpacing.xs,
+          runSpacing: TcSpacing.xs,
+          children: [
+            FilledButton.icon(
+              key: const Key('audio-beat-add'),
+              onPressed: controller.addBeatMarkerAtPlayhead,
+              icon: const Icon(Icons.music_note_outlined, size: 18),
+              label: const Text('Add beat at playhead'),
+            ),
+            FilledButton.icon(
+              key: const Key('audio-beat-detect'),
+              onPressed: controller.detectingBeats
+                  ? null
+                  : () => controller.detectBeatsOnSelectedClip(),
+              icon: const Icon(Icons.graphic_eq_outlined, size: 18),
+              label: Text(
+                controller.detectingBeats
+                    ? 'Detecting…'
+                    : 'Detect beats on selected clip',
+              ),
+            ),
+            OutlinedButton.icon(
+              key: const Key('audio-beat-snap'),
+              onPressed: controller.snapPlayheadToBeat,
+              icon: const Icon(Icons.my_location_outlined, size: 18),
+              label: const Text('Snap to nearest beat'),
+            ),
+            OutlinedButton.icon(
+              key: const Key('audio-beat-clear'),
+              onPressed: controller.clearBeatMarkers,
+              icon: const Icon(Icons.clear_all_outlined, size: 18),
+              label: const Text('Clear beat markers'),
+            ),
+          ],
+        ),
+        const Divider(),
         const Text('Voiceover', style: TcType.title),
         _Note(
           controller.voiceRecorder.isSupported
@@ -566,8 +767,8 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                     'Microphone permission is asked only when you '
                     'tap Record.'
               : 'Voiceover recording is ${controller.voiceRecorder.label}. '
-                    'Record on Android, iPhone/iPad or Mac, or import '
-                    'a voice file and add it from the media bin.',
+                    'Import a voice file and add it from the media '
+                    'bin instead.',
         ),
         Wrap(
           spacing: TcSpacing.xs,
@@ -960,7 +1161,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
             _Note(
               controller.musicBpmOf(clip) == null
                   ? 'No BPM recorded on this clip. Set one to '
-                        'beat-trim (TongCut does not detect beats); '
+                        'beat-trim, or run Detect beats above; '
                         'looping works without it.'
                   : 'BPM ${controller.musicBpmOf(clip)!.round()} '
                         'recorded. Beat grid is anchored at the '

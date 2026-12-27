@@ -9,7 +9,16 @@ library;
 import 'dart:convert';
 
 /// Asset kinds in the starter pack.
-enum AssetKind { template, transition, filter, sticker, music, lut, textStyle }
+enum AssetKind {
+  template,
+  transition,
+  filter,
+  sticker,
+  music,
+  lut,
+  textStyle,
+  sfx,
+}
 
 AssetKind? _kindOf(String name) {
   for (final kind in AssetKind.values) {
@@ -262,12 +271,11 @@ class AssetPackManifest {
       generator: s('generator'),
       origin: s('origin'),
       declaredCounts: rawCounts is Map
-          ? rawCounts.map(
-              (k, v) => MapEntry(k.toString(), v is int ? v : -1),
-            )
+          ? rawCounts.map((k, v) => MapEntry(k.toString(), v is int ? v : -1))
           : const {},
-      declaredTotal:
-          json['totalAssets'] is int ? json['totalAssets'] as int : -1,
+      declaredTotal: json['totalAssets'] is int
+          ? json['totalAssets'] as int
+          : -1,
       assets: [
         for (final raw in rawAssets)
           if (raw is Map)

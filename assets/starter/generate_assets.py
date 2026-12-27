@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PACK_ID = "tongcut-starter"
-PACK_VERSION = "1.1.0"
+PACK_VERSION = "1.2.0"
 CREATED = "2026-12-26"
 LICENCE = {
     "creator": "TongCut (Parmtech)",
@@ -43,6 +43,12 @@ LICENCE = {
 # original K4 licence records stay byte-truthful.
 LICENCE_EXPANSION = dict(
     LICENCE, addedBy="TongCut asset-pack expansion", date="2026-12-27")
+
+# SFX library (pack 1.2.0, audio slice 3): own synthesised effects,
+# same MIT terms, own addedBy/date licence record per effect.
+LICENCE_SFX = dict(
+    LICENCE, addedBy="TongCut audio slice 3 (own SFX library)",
+    date="2026-12-28")
 
 # Matte Lemon brand palette + own supporting colours (hex, no artwork).
 PALETTES = [
@@ -421,6 +427,162 @@ def music_wav(chords):
         w.writeframes(bytes(out))
     return buf.getvalue()
 
+# --- Sound effects library (pack 1.2.0) ---------------------------------
+# Own synthesised SFX: deterministic seeded noise + sine sweeps +
+# one-pole filters, generated here sample by sample. No recorded,
+# sampled or third-party audio. (id, name, category, seconds, synth)
+SFX = [
+    ("whoosh-up", "Whoosh Up", "transition", 0.7, "whoosh_up"),
+    ("whoosh-down", "Whoosh Down", "transition", 0.7, "whoosh_down"),
+    ("swoosh-soft", "Soft Swoosh", "transition", 0.5, "swoosh_soft"),
+    ("riser-sweep", "Riser Sweep", "transition", 1.6, "riser"),
+    ("fall-sweep", "Fall Sweep", "transition", 1.2, "fall"),
+    ("swell-hit", "Swell Hit", "transition", 1.4, "swell_hit"),
+    ("click", "Click", "ui", 0.12, "click"),
+    ("pop", "Pop", "ui", 0.18, "pop"),
+    ("ding", "Ding", "ui", 0.8, "ding"),
+    ("success-chime", "Success Chime", "ui", 1.0, "success"),
+    ("error-buzz", "Error Buzz", "ui", 0.45, "error"),
+    ("notification", "Notification", "ui", 0.6, "notification"),
+    ("boom", "Boom", "impact", 1.6, "boom"),
+    ("thud", "Thud", "impact", 0.5, "thud"),
+    ("crash", "Crash", "impact", 1.4, "crash"),
+    ("punch", "Punch", "impact", 0.35, "punch"),
+    ("drum-hit", "Drum Hit", "impact", 0.6, "drum"),
+    ("bass-drop", "Bass Drop", "impact", 1.8, "bass_drop"),
+    ("wind-gust", "Wind Gust", "nature", 2.4, "wind"),
+    ("rain-burst", "Rain Burst", "nature", 2.4, "rain"),
+    ("thunder-rumble", "Thunder Rumble", "nature", 2.6, "thunder"),
+    ("boing", "Boing", "fun", 0.7, "boing"),
+    ("slide-whistle", "Slide Whistle", "fun", 0.9, "whistle"),
+    ("sparkle", "Sparkle", "fun", 1.2, "sparkle"),
+]
+
+def _lcg_noise(seed):
+    """Deterministic white noise in -1..1 (Numerical Recipes LCG)."""
+    state = seed & 0xFFFFFFFF
+    while True:
+        state = (1664525 * state + 1013904223) & 0xFFFFFFFF
+        yield state / 2147483648.0 - 1.0
+
+def sfx_wav(synth, seconds, seed):
+    frames = int(seconds * SAMPLE_RATE)
+    noise = _lcg_noise(seed)
+    out = bytearray()
+    lp = 0.0          # one-pole low-pass state
+    lp2 = 0.0         # second low-pass stage
+    phase = 0.0
+    for i in range(frames):
+        t = i / SAMPLE_RATE
+        x = i / max(frames - 1, 1)          # 0..1 through the effect
+        n = next(noise)
+        # Filter coefficients swept per synth (classic one-pole DSP).
+        if synth in ("whoosh_up", "riser", "swell_hit"):
+            a = 0.02 + 0.55 * x * x
+        elif synth in ("whoosh_down", "fall"):
+            a = 0.57 - 0.55 * x * x
+        elif synth in ("boom", "thunder", "bass_drop", "thud"):
+            a = 0.045
+        elif synth in ("rain", "crash"):
+            a = 0.85
+        elif synth == "wind":
+            a = 0.10 + 0.06 * math.sin(2 * math.pi * 0.7 * t)
+        else:
+            a = 0.35
+        lp += a * (n - lp)
+        lp2 += a * (lp - lp2)
+        hp = n - lp                          # crude high-pass
+        # Sine voice with per-synth frequency glide.
+        if synth == "riser":
+            f = 220 * (4.0 ** x)
+        elif synth == "fall":
+            f = 880 * (0.25 ** x)
+        elif synth in ("boom", "bass_drop"):
+            f = 110 * (0.35 ** x)
+        elif synth == "thud":
+            f = 90 * (0.6 ** x)
+        elif synth == "punch":
+            f = 160 * (0.4 ** x)
+        elif synth == "drum":
+            f = 150 * (0.55 ** x)
+        elif synth == "pop":
+            f = 500 * (0.35 ** x)
+        elif synth == "boing":
+            f = 180 + 260 * abs(math.sin(math.pi * 3 * x)) * (1 - x)
+        elif synth == "whistle":
+            f = 700 + 900 * x if x < 0.6 else 1600 - 1000 * (x - 0.6) / 0.4
+        elif synth == "error":
+            f = 165.0
+        elif synth == "ding":
+            f = 1568.0
+        elif synth == "success":
+            f = [784.0, 988.0, 1175.0][min(int(x * 3), 2)]
+        elif synth == "notification":
+            f = 1047.0 if x < 0.45 else 1319.0
+        elif synth == "sparkle":
+            f = [1568.0, 2093.0, 2637.0, 3136.0][min(int(x * 4), 3)]
+        elif synth == "click":
+            f = 2400.0
+        else:
+            f = 440.0
+        phase += 2 * math.pi * f / SAMPLE_RATE
+        tone = math.sin(phase)
+        # Envelopes: fast attack, shaped decay; swells peak late.
+        decay = math.exp(-3.2 * x)
+        if synth in ("whoosh_up", "whoosh_down", "swoosh_soft", "wind"):
+            env = math.sin(math.pi * x) ** 1.5
+        elif synth in ("riser", "swell_hit"):
+            env = x * x
+        elif synth in ("rain",):
+            env = min(x / 0.08, 1.0) * min((1 - x) / 0.12, 1.0)
+        elif synth == "thunder":
+            env = min(x / 0.03, 1.0) * math.exp(-1.6 * x)
+        else:
+            env = min(x / 0.01, 1.0) * decay
+        if synth in ("whoosh_up", "whoosh_down"):
+            v = (lp2 * 2.6 + hp * 0.25) * env
+        elif synth == "swoosh_soft":
+            v = lp2 * 2.0 * env
+        elif synth == "riser":
+            v = (tone * 0.35 + lp * 0.9) * env
+        elif synth == "fall":
+            v = (tone * 0.4 + lp * 0.7) * env
+        elif synth == "swell_hit":
+            hit = math.exp(-9 * max(x - 0.82, 0.0)) if x > 0.82 else 0.0
+            v = lp2 * 2.2 * env + tone * 0.0 + hit * lp * 1.4
+        elif synth == "click":
+            v = (tone * 0.5 + hp * 0.8) * env
+        elif synth == "pop":
+            v = tone * 0.85 * env
+        elif synth in ("ding", "notification", "sparkle", "success"):
+            v = (tone + 0.3 * math.sin(2 * phase)) * 0.55 * env
+        elif synth == "error":
+            v = (1.0 if tone >= 0 else -1.0) * 0.28 * env
+        elif synth in ("boom", "bass_drop", "thud", "punch", "drum"):
+            v = (tone * 0.95 + lp2 * 1.6) * env
+        elif synth == "crash":
+            v = (hp * 0.9 + lp * 0.4) * env
+        elif synth == "wind":
+            v = lp2 * 2.4 * env
+        elif synth == "rain":
+            v = (hp * 0.5 + lp * 0.25) * env
+        elif synth == "thunder":
+            v = (lp2 * 3.0 + tone * 0.12) * env
+        elif synth in ("boing", "whistle"):
+            v = tone * 0.6 * env
+        else:
+            v = tone * 0.5 * env
+        # Soft-clip (tanh) so loud transients never hard-clip.
+        sample = int(math.tanh(v * 0.85) * 0.92 * 32767)
+        out += struct.pack("<h", sample)
+    import io
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SAMPLE_RATE)
+        w.writeframes(bytes(out))
+    return buf.getvalue()
+
+
 def lut_cube(name, fn, size=9):
     lines = [f'TITLE "{name}"', f"LUT_3D_SIZE {size}",
              "DOMAIN_MIN 0.0 0.0 0.0", "DOMAIN_MAX 1.0 1.0 1.0"]
@@ -540,6 +702,15 @@ def build_files():
             {"bpm": bpm, "seconds": MUSIC_SECONDS,
              "sampleRate": SAMPLE_RATE, "channels": 1, "format": "wav",
              "chordsMidi": chords})
+    for idx, (sid, name, category, seconds, synth) in enumerate(SFX):
+        add("sfx", f"sfx-{sid}", name, f"sfx/{sid}.wav",
+            sfx_wav(synth, seconds, seed=0x7C0FFEE + idx * 7919),
+            {"category": category, "seconds": seconds,
+             "sampleRate": SAMPLE_RATE, "channels": 1, "format": "wav",
+             "synth": synth,
+             "origin": "own synthesised DSP (seeded noise + sine "
+                       "glides + one-pole filters); no samples"},
+            licence=LICENCE_SFX)
     for lid, name, fn in LUTS:
         add("lut", lid, name, f"luts/{lid}.cube", lut_cube(name, fn),
             {"size": 9, "format": "cube"})
@@ -573,7 +744,7 @@ def main():
             problems.append("manifest.json differs from regeneration")
         # No unrecorded asset files may hide in the pack directories.
         for sub in ("stickers", "filters", "transitions", "templates",
-                    "music", "luts", "text-styles"):
+                    "music", "luts", "text-styles", "sfx"):
             d = ROOT / sub
             if d.exists():
                 for p in sorted(d.iterdir()):
