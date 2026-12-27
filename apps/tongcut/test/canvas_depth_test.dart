@@ -346,7 +346,7 @@ void main() {
         '-map',
         '[v]',
         '-c:v',
-        encoder ?? 'libopenh264',
+        encoder,
         source,
       ]);
       expect(r.exitCode, 0, reason: '${r.stderr}');
