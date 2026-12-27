@@ -117,6 +117,25 @@ class FfmpegArgsBuilder {
       args.addAll(['-vf', vf]);
     }
 
+    if (preset.isImage) {
+      // Cover/thumbnail still: exactly one frame, no audio. The
+      // caller seeks (-ss on the output side, accurate) before
+      // this tail or takes the first frame; image2 muxer named
+      // explicitly because the temp path ends in .part.
+      args.addAll([
+        '-frames:v',
+        '1',
+        '-an',
+        if (preset.container == ExportContainer.jpg) ...['-q:v', '2'],
+        '-c:v',
+        preset.container == ExportContainer.png ? 'png' : 'mjpeg',
+        '-f',
+        'image2',
+        outputPath,
+      ]);
+      return args;
+    }
+
     if (preset.container == ExportContainer.gif) {
       args.addAll([
         '-an',

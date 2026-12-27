@@ -185,6 +185,9 @@ class AndroidNativePaths {
 /// missing (e.g. a debug build made without staging them), calls
 /// fail honestly with [MediaGatewayException].
 class AndroidMediaGateway extends MediaGateway {
+  @override
+  bool get exportPauseSupported => true; // child process, SIGSTOP
+
   AndroidMediaGateway({AndroidNativeBridge? bridge})
     : _bridge = bridge ?? AndroidNativeBridge();
 
@@ -266,6 +269,7 @@ class AndroidMediaGateway extends MediaGateway {
     final completer = Completer<int>();
     ExportRun? inner;
     var cancelled = false;
+    var pausePending = false;
     () async {
       try {
         final delegate = await _delegate();
@@ -278,14 +282,31 @@ class AndroidMediaGateway extends MediaGateway {
           totalDuration: totalDuration,
           onProgress: onProgress,
         );
+        if (pausePending) inner!.pause();
         completer.complete(await inner!.done);
       } catch (e, stack) {
         if (!completer.isCompleted) completer.completeError(e, stack);
       }
     }();
-    return ExportRun(completer.future, () {
-      cancelled = true;
-      inner?.cancel();
-    });
+    return ExportRun(
+      completer.future,
+      () {
+        cancelled = true;
+        inner?.cancel();
+      },
+      // Android FFmpeg is a child process: SIGSTOP/SIGCONT pause
+      // is real (delegate is ProcessMediaGateway).
+      pause: () {
+        if (inner == null) {
+          pausePending = true;
+          return true;
+        }
+        return inner!.pause();
+      },
+      resume: () {
+        pausePending = false;
+        return inner?.resume() ?? true;
+      },
+    );
   }
 }

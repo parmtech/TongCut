@@ -8,6 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/editor/editor_controller.dart';
+import 'package:tongcut/editor/export_dialog.dart';
+import 'package:tongcut/editor/export_planner.dart' show coverPresetForCanvas;
+import 'package:tongcut/editor/export_queue_panel.dart';
 import 'package:tongcut/editor/media_gateway.dart';
 import 'package:tongcut/editor/music_library.dart';
 import 'package:tongcut/editor/tool_sheets.dart';
@@ -1104,6 +1107,61 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('clip-sheet')), findsOneWidget);
     await capture(tester, 'tongcut-clip-sheet-phone-from-code', 3.0);
+  }, skip: skip != null);
+  testWidgets('export sheet batch + cover phone', (tester) async {
+    final controller = await pumpEditorWithClip(tester, phone);
+    await tester.tap(find.byKey(const Key('export-button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ExportDialog), findsOneWidget);
+    await capture(tester, 'tongcut-export-sheet-phone-from-code', 3.0);
+    // Scroll the sheet to the batch + cover sections.
+    await tester.ensureVisible(find.byKey(const Key('export-cover-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('Batch export'), findsOneWidget);
+    expect(find.text('Cover / thumbnail'), findsOneWidget);
+    await capture(tester, 'tongcut-export-batch-cover-phone-from-code', 3.0);
+    expect(controller.exportQueue.jobs, isEmpty);
+  }, skip: skip != null);
+
+  testWidgets('export queue panel phone', (tester) async {
+    final controller = EditorController(project: syntheticProject());
+    addTearDown(controller.dispose);
+    // Synthetic queued jobs (labelled sample project; no encode
+    // runs in the capture — jobs are enqueued directly).
+    controller.exportQueue.enqueue(
+      ExportJob(
+        id: 'shot-1',
+        preset: controller.presetForExport(tier: ResolutionTier.p1080),
+        inputPath: 'sample-media',
+        finalOutputPath: '/Movies/TongCut/sample-1080p.mp4',
+      ),
+    );
+    controller.exportQueue.enqueue(
+      ExportJob(
+        id: 'shot-2',
+        preset: controller.presetForExport(tier: ResolutionTier.p720),
+        inputPath: 'sample-media',
+        finalOutputPath: '/Movies/TongCut/sample-720p.mp4',
+      ),
+    );
+    controller.exportQueue.enqueue(
+      ExportJob(
+        id: 'shot-3',
+        preset: coverPresetForCanvas(controller.project.canvas),
+        inputPath: 'sample-media',
+        finalOutputPath: '/Pictures/TongCut/sample-cover.png',
+      ),
+    );
+    controller.exportQueue.startNext();
+    controller.exportQueue.updateProgress('shot-1', 0.42);
+    controller.exportQueue.pause('shot-3');
+    await pump(
+      tester,
+      phone,
+      Scaffold(body: ExportQueuePanel(controller: controller)),
+    );
+    expect(find.text('Export queue'), findsOneWidget);
+    await capture(tester, 'tongcut-export-queue-phone-from-code', 3.0);
   }, skip: skip != null);
 }
 

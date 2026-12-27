@@ -2,6 +2,12 @@
     <!-- N4e voiceover: microphone only, requested at runtime when
          the user taps Record voiceover; never at launch. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Export-completion: background export foreground service
+         (progress notification while the export queue runs).
+         Started only while exporting; no other background work. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- extractNativeLibs: bundled FFmpeg ships as libffmpeg.so /
          libffprobe.so executables + LGPL libraries in jniLibs and
          must be extracted to the native library directory to run.
@@ -34,6 +40,14 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Background export keeper (export-completion slice):
+             foreground service + progress notification while the
+             export queue is active; encoding stays in the Dart
+             queue + bundled FFmpeg child process. -->
+        <service
+            android:name=".ExportForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- Share sheet: finished export/template files are shared
              as FileProvider content URIs (grant read to the chosen
              app only); see res/xml/file_paths.xml. -->

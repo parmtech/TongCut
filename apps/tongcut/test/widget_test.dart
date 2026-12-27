@@ -136,7 +136,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('export-path-field')), findsOneWidget);
       expect(find.byKey(const Key('export-confirm')), findsOneWidget);
-      expect(find.text('720p'), findsOneWidget);
+      // 720p appears in the resolution chips and again in the
+      // cover-size chips (export-completion slice).
+      expect(find.byKey(const Key('export-tier-720p')), findsOneWidget);
+      expect(find.text('720p'), findsWidgets);
     });
 
     testWidgets('editor starts empty and honest, import/sample present', (

@@ -92,7 +92,14 @@ enum ExportContainer {
   webm('webm', 'video/webm'),
   gif('gif', 'image/gif'),
   mp3('mp3', 'audio/mpeg'),
-  wav('wav', 'audio/wav');
+  wav('wav', 'audio/wav'),
+
+  /// Cover/thumbnail stills (export-completion slice): one frame
+  /// from the same render graph as the video export. The nominal
+  /// preset codec is H.264 (as with GIF); the png/mjpeg image
+  /// encoder is what actually runs, and there is no audio.
+  png('png', 'image/png'),
+  jpg('jpg', 'image/jpeg');
 
   const ExportContainer(this.extension, this.mimeType);
 
@@ -101,8 +108,12 @@ enum ExportContainer {
 
   bool get isAudioOnly =>
       this == ExportContainer.mp3 || this == ExportContainer.wav;
-  bool get hasAudio => !isAudioOnly && this != ExportContainer.gif;
+  bool get hasAudio => !isAudioOnly && this != ExportContainer.gif && !isImage;
   bool get hasVideo => !isAudioOnly;
+
+  /// Single-frame cover/thumbnail still (PNG/JPEG).
+  bool get isImage =>
+      this == ExportContainer.png || this == ExportContainer.jpg;
 }
 
 /// Frame rates the UI offers. Custom rates inside 24..60 are also accepted
@@ -183,6 +194,12 @@ class ExportPreset {
       throw ArgumentError('GIF cannot carry ${videoCodec.label}; use h264 '
           'as the nominal codec (the gif encoder is used at build time)');
     }
+    if (container.isImage && videoCodec != VideoCodec.h264) {
+      throw ArgumentError(
+          '${container.extension.toUpperCase()} cover stills cannot carry '
+          '${videoCodec.label}; use h264 as the nominal codec (the '
+          'png/mjpeg image encoder is used at build time)');
+    }
     // Container/codec honesty: only combinations players actually accept.
     // WebM = VP9/AV1 + Opus; MP4/MOV = H.264/H.265/AV1 + AAC (VP9-in-MP4
     // exists on paper but Apple/share targets reject it, so we refuse it
@@ -225,6 +242,9 @@ class ExportPreset {
   bool get isAudioOnly => container.isAudioOnly;
   bool get hasAudio => container.hasAudio;
 
+  /// True for a cover/thumbnail still preset (PNG/JPEG).
+  bool get isImage => container.isImage;
+
   /// Output width, or null for audio-only presets.
   int? get width =>
       isAudioOnly ? null : (widthOverride ?? size.dimensionsFor(tier).width);
@@ -262,6 +282,12 @@ class ExportPreset {
   /// PCM (16-bit), so its estimate ignores [audioBitrateKbps]; GIF is
   /// notoriously content-dependent, so treat that estimate as rough.
   int estimateBytes(Duration duration) {
+    // A cover still is one frame: rough per-pixel estimate
+    // (PNG ~1.5 bytes/px, JPEG ~0.35 bytes/px), duration-free.
+    if (container.isImage) {
+      final bpp = container == ExportContainer.png ? 1.5 : 0.35;
+      return (pixelCount * bpp).round() + 1024;
+    }
     final seconds = duration.inMicroseconds / Duration.microsecondsPerSecond;
     if (container == ExportContainer.wav) {
       final bytesPerSecond = audioSampleRate * audioChannels * 2;
