@@ -159,9 +159,11 @@ ExportPlan _plan(
   videoEncoder: encoder,
 );
 
+String get _ffmpeg => Platform.environment['TONGCUT_FFMPEG'] ?? 'ffmpeg';
+
 String? _h264Encoder() {
   try {
-    final enc = Process.runSync('ffmpeg', ['-hide_banner', '-encoders']);
+    final enc = Process.runSync(_ffmpeg, ['-hide_banner', '-encoders']);
     if (enc.exitCode != 0) return null;
     final out = enc.stdout.toString();
     for (final name in ['libopenh264', 'libx264']) {
@@ -316,9 +318,10 @@ void main() {
 
     setUpAll(() async {
       dir = await Directory.systemTemp.createTemp('tongcut-canvas-');
+      if (encoder == null) return; // pixel tests skip below
       source = '${dir.path}/quadrants.mp4';
       // 320x240 quadrants: TL red, TR green, BL blue, BR yellow.
-      var r = await Process.run('ffmpeg', [
+      var r = await Process.run(_ffmpeg, [
         '-v',
         'error',
         '-y',
@@ -348,7 +351,7 @@ void main() {
       ]);
       expect(r.exitCode, 0, reason: '${r.stderr}');
       bgImage = '${dir.path}/bg.png';
-      r = await Process.run('ffmpeg', [
+      r = await Process.run(_ffmpeg, [
         '-v',
         'error',
         '-y',
@@ -373,9 +376,9 @@ void main() {
     ) async {
       final out = '${dir.path}/$name.mp4';
       final plan = _plan(canvas, source, out, encoder: encoder);
-      final run = await Process.run('ffmpeg', plan.args);
+      final run = await Process.run(_ffmpeg, plan.args);
       expect(run.exitCode, 0, reason: '${run.stderr}');
-      final frame = await Process.run('ffmpeg', [
+      final frame = await Process.run(_ffmpeg, [
         '-v',
         'error',
         '-ss',
