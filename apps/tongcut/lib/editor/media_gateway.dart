@@ -24,6 +24,12 @@ import 'package:tongcut_export/tongcut_export.dart';
 /// docs/IOS_FFMPEG.md), since iOS cannot spawn a bundled
 /// executable.
 abstract class MediaGateway {
+  /// True when a running export on this gateway can really be
+  /// suspended/resumed (child-process SIGSTOP/SIGCONT). iOS
+  /// in-process FFmpeg and Windows cannot; queued jobs can be
+  /// held on every platform regardless.
+  bool get exportPauseSupported => false;
+
   /// Exact FFmpeg video encoder name this platform must use instead of
   /// the preset's LGPL software fallback (e.g. `h264_mediacodec` on
   /// Android, whose bundled build has no libopenh264), or null to use
@@ -96,14 +102,40 @@ abstract class MediaGateway {
 
 /// A running export process.
 class ExportRun {
-  ExportRun(this.done, this._cancel);
+  ExportRun(
+    this.done,
+    this._cancel, {
+    bool Function()? pause,
+    bool Function()? resume,
+    bool? pauseSupported,
+  }) : _pause = pause,
+       _resume = resume,
+       pauseSupported = pauseSupported ?? (pause != null && resume != null);
 
   /// Exit code of the FFmpeg process (0 = success).
   final Future<int> done;
   final void Function() _cancel;
+  final bool Function()? _pause;
+  final bool Function()? _resume;
+
+  /// True when this run can really be suspended and resumed
+  /// (POSIX SIGSTOP/SIGCONT on the FFmpeg child process:
+  /// desktop Linux/macOS + Android). False where the encoder
+  /// cannot be suspended safely — iOS runs FFmpeg in-process
+  /// (no child to stop) and Windows has no SIGSTOP — so the UI
+  /// must disable pause for the running job there instead of
+  /// pretending (queued jobs can still be held everywhere).
+  final bool pauseSupported;
 
   /// Kills the process. [done] then completes with a non-zero code.
   void cancel() => _cancel();
+
+  /// Suspends the encoder. Returns false (and changes nothing)
+  /// when [pauseSupported] is false or the signal was refused.
+  bool pause() => _pause?.call() ?? false;
+
+  /// Resumes a suspended encoder. False when unsupported/refused.
+  bool resume() => _resume?.call() ?? false;
 }
 
 /// FFmpeg/ffprobe could not be run, or ran and failed.
@@ -258,6 +290,9 @@ DesktopFfmpegResolution resolveDesktopFfmpeg({
 /// explicitly with [environment] carrying `LD_LIBRARY_PATH` so the
 /// bundled LGPL shared libraries are the ones loaded.
 class ProcessMediaGateway extends MediaGateway {
+  @override
+  bool get exportPauseSupported => !Platform.isWindows;
+
   ProcessMediaGateway({
     String? ffmpeg,
     String? ffprobe,
@@ -600,6 +635,11 @@ class ProcessMediaGateway extends MediaGateway {
     final completer = Completer<int>();
     Process? process;
     var cancelled = false;
+    var paused = false;
+    // Pause can be requested before the child has spawned (the
+    // queue starts the job, then the user taps pause): remember
+    // it and apply SIGSTOP the moment the process exists.
+    var pausePending = false;
     () async {
       try {
         process = await Process.start(ffmpeg, [
@@ -609,6 +649,9 @@ class ProcessMediaGateway extends MediaGateway {
           'pipe:1',
           ...args,
         ], environment: environment);
+        if (pausePending && !cancelled) {
+          paused = process!.kill(ProcessSignal.sigstop);
+        }
       } on ProcessException catch (e) {
         completer.completeError(
           MediaGatewayException(
@@ -651,10 +694,37 @@ class ProcessMediaGateway extends MediaGateway {
         completer.complete(code);
       }
     }();
-    return ExportRun(completer.future, () {
-      cancelled = true;
-      process?.kill(ProcessSignal.sigkill);
-    });
+    return ExportRun(
+      completer.future,
+      () {
+        cancelled = true;
+        // A stopped process must be continued before/with the
+        // kill so it can actually terminate on every POSIX.
+        if (paused) process?.kill(ProcessSignal.sigcont);
+        process?.kill(ProcessSignal.sigkill);
+      },
+      // Windows has no SIGSTOP: pauseSupported=false there, the
+      // callbacks refuse honestly instead of faking a pause.
+      pauseSupported: !Platform.isWindows,
+      pause: () {
+        if (Platform.isWindows || cancelled) return false;
+        if (process == null) {
+          pausePending = true;
+          return true;
+        }
+        if (paused) return true;
+        paused = process!.kill(ProcessSignal.sigstop);
+        return paused;
+      },
+      resume: () {
+        if (Platform.isWindows || cancelled) return false;
+        pausePending = false;
+        if (process == null || !paused) return true;
+        final ok = process!.kill(ProcessSignal.sigcont);
+        if (ok) paused = false;
+        return ok;
+      },
+    );
   }
 }
 
@@ -697,6 +767,8 @@ EncoderProbeResult parseEncoderProbe(String out, {required String source}) {
     if (has('libmp3lame')) EncoderKind.mp3,
     if (has('pcm_s16le')) EncoderKind.pcmWav,
     if (has('gif')) EncoderKind.gif,
+    if (has('png')) EncoderKind.png,
+    if (has('mjpeg')) EncoderKind.mjpeg,
   };
   if (encoders.isEmpty) return const EncoderProbeResult.unknown();
   return EncoderProbeResult(

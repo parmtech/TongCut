@@ -73,7 +73,12 @@ void runJobQueueSuite(Harness h) {
 
   h.test('pause/resume retains progress; illegal transitions throw', () {
     final q = ExportQueue()..enqueue(job('a'));
-    h.expectThrows<StateError>(() => q.pause('a'));
+    // Export-completion slice: a queued job can be held (paused)
+    // before it starts; resume returns it to queued.
+    q.pause('a');
+    h.expectEq(q.jobById('a').state, ExportJobState.paused);
+    q.resume('a');
+    h.expectEq(q.jobById('a').state, ExportJobState.queued);
     h.expectThrows<StateError>(() => q.resume('a'));
     q.startNext();
     q.updateProgress('a', 0.3);

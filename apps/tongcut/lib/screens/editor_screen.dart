@@ -14,6 +14,8 @@ import '../editor/canvas_sheet.dart';
 import '../editor/colour_sheet.dart';
 import '../editor/editor_controller.dart';
 import '../editor/export_dialog.dart';
+import '../editor/export_planner.dart' show coverPresetForCanvas;
+import '../editor/export_queue_panel.dart';
 import '../editor/font_pack.dart';
 import '../editor/clip_sheet.dart';
 import '../editor/motion_sheet.dart';
@@ -309,6 +311,7 @@ class _EditorScreenState extends State<EditorScreen> {
         showPathField: !_controller.canPublishToGallery,
         initialFps: _controller.project.fps,
         duration: _controller.exportDuration,
+        initialCoverAt: _controller.playhead,
         presetFor: (sel) => _controller.presetForExport(
           tier: sel.tier,
           fps: sel.fps,
@@ -320,34 +323,110 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     );
     if (selection == null) return;
-    final preset = _controller.presetForExport(
-      tier: selection.tier,
-      fps: selection.fps,
-      videoCodec: selection.format.codec,
-      container: selection.format.container,
-      audioBitrateKbps: selection.audioBitrateKbps,
+    // Export-completion: single, batch and cover all enqueue
+    // into the background queue and return immediately — the
+    // editor stays usable while they encode one at a time.
+    // Refused items (capability/duplicate path) are reported,
+    // never silently dropped.
+    final ExportEnqueueResult result;
+    switch (selection.action) {
+      case ExportAction.single:
+        final preset = _controller.presetForExport(
+          tier: selection.tier,
+          fps: selection.fps,
+          videoCodec: selection.format.codec,
+          container: selection.format.container,
+          audioBitrateKbps: selection.audioBitrateKbps,
+        );
+        result = _controller.canPublishToGallery
+            ? await _controller.enqueueGalleryExports([
+                (preset: preset, suffix: '', coverAt: null),
+              ])
+            : await _controller.enqueueExports([
+                ExportQueueRequest(
+                  preset: preset,
+                  finalOutputPath: selection.outputPath,
+                ),
+              ]);
+      case ExportAction.batch:
+        final items = [
+          for (final choice in selection.batch)
+            (
+              preset: _controller.presetForExport(
+                tier: choice.tier,
+                fps: selection.fps,
+                videoCodec: choice.format.codec,
+                container: choice.format.container,
+                audioBitrateKbps: selection.audioBitrateKbps,
+              ),
+              suffix: choice.suffix,
+              coverAt: null as Duration?,
+            ),
+        ];
+        if (_controller.canPublishToGallery) {
+          result = await _controller.enqueueGalleryExports(items);
+        } else {
+          // Desktop batch: derive each filename from the typed
+          // base path + the preset suffix, extension naming the
+          // real container.
+          final base = selection.outputPath;
+          final slash = base.lastIndexOf('/');
+          final dot = base.lastIndexOf('.');
+          final stem = dot > slash && dot > 0 ? base.substring(0, dot) : base;
+          result = await _controller.enqueueExports([
+            for (final item in items)
+              ExportQueueRequest(
+                preset: item.preset,
+                finalOutputPath:
+                    '$stem${item.suffix}.'
+                    '${item.preset.container.extension}',
+              ),
+          ]);
+        }
+      case ExportAction.cover:
+        final cover = selection.cover!;
+        final preset = coverPresetForCanvas(
+          _controller.project.canvas,
+          tier: cover.tier,
+          container: cover.container,
+        );
+        if (_controller.canPublishToGallery) {
+          result = await _controller.enqueueGalleryExports([
+            (preset: preset, suffix: '-cover', coverAt: cover.at),
+          ]);
+        } else {
+          final base = selection.outputPath;
+          final slash = base.lastIndexOf('/');
+          final dot = base.lastIndexOf('.');
+          final stem = dot > slash && dot > 0 ? base.substring(0, dot) : base;
+          result = await _controller.enqueueExports([
+            ExportQueueRequest(
+              preset: preset,
+              finalOutputPath: '$stem-cover.${cover.container.extension}',
+              coverAt: cover.at,
+            ),
+          ]);
+        }
+    }
+    if (!mounted) return;
+    final message = result.jobs.isEmpty
+        ? 'Export refused: ${result.refusals.join(' ')}'
+        : result.refusals.isEmpty
+        ? '${result.jobs.length} export(s) queued in the background.'
+        : '${result.jobs.length} queued; refused: '
+              '${result.refusals.join(' ')}';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: result.jobs.isEmpty
+            ? null
+            : SnackBarAction(
+                key: const Key('export-queue-snackbar'),
+                label: 'Queue',
+                onPressed: () => showExportQueuePanel(context, _controller),
+              ),
+      ),
     );
-    var exported = false;
-    if (_controller.canPublishToGallery) {
-      exported = await _controller.exportToGallery(preset: preset);
-    } else if (selection.outputPath.isNotEmpty) {
-      exported = await _controller.exportTo(
-        finalOutputPath: selection.outputPath,
-        preset: preset,
-      );
-    }
-    if (exported && mounted && _controller.lastExportedFilePath != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Export complete.'),
-          action: SnackBarAction(
-            key: const Key('share-export-snackbar'),
-            label: 'Share',
-            onPressed: _shareExport,
-          ),
-        ),
-      );
-    }
   }
 
   /// Shares the last completed export file through the platform
@@ -444,8 +523,6 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget build(BuildContext context) {
     final layout = TcBreakpoints.of(context);
     final controller = _controller;
-    final job = controller.activeJob;
-    final exporting = job != null && job.state == ExportJobState.running;
     return Scaffold(
       key: Key('editor-${layout.name}'),
       appBar: AppBar(
@@ -507,18 +584,35 @@ class _EditorScreenState extends State<EditorScreen> {
                 ? null
                 : _shareExport,
           ),
+          IconButton(
+            key: const Key('export-queue-button'),
+            icon: Badge(
+              isLabelVisible: controller.exportQueue.jobs.any(
+                (j) =>
+                    j.state == ExportJobState.queued ||
+                    j.state == ExportJobState.running ||
+                    j.state == ExportJobState.paused,
+              ),
+              label: Text(
+                '${controller.exportQueue.jobs.where((j) => j.state == ExportJobState.queued || j.state == ExportJobState.running || j.state == ExportJobState.paused).length}',
+              ),
+              child: const Icon(Icons.queue_outlined),
+            ),
+            tooltip: 'Export queue (batch / background / cover)',
+            onPressed: () => showExportQueuePanel(context, controller),
+          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: TcSpacing.sm),
             child: layout.isPhone
                 ? IconButton.filled(
                     key: const Key('export-button'),
                     tooltip: context.tr(L10nKey.export),
-                    onPressed: exporting ? null : _exportDialog,
+                    onPressed: _exportDialog,
                     icon: const Icon(Icons.ios_share, size: 18),
                   )
                 : FilledButton.icon(
                     key: const Key('export-button'),
-                    onPressed: exporting ? null : _exportDialog,
+                    onPressed: _exportDialog,
                     icon: const Icon(Icons.ios_share, size: 18),
                     label: Text(context.tr(L10nKey.export)),
                   ),
@@ -527,10 +621,12 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
       body: Column(
         children: [
-          if (controller.busy || exporting)
+          if (controller.busy || controller.exportQueueActive)
             LinearProgressIndicator(
               key: const Key('editor-progress'),
-              value: exporting ? job.progress : null,
+              value: controller.exportQueueActive
+                  ? controller.exportOverallProgress
+                  : null,
             ),
           Expanded(
             child: layout.isPhone
@@ -1223,6 +1319,7 @@ class _StatusBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final job = controller.activeJob;
     final exporting = job != null && job.state == ExportJobState.running;
+    final paused = job != null && job.state == ExportJobState.paused;
     return Container(
       color: TcColors.carbon700,
       padding: const EdgeInsets.symmetric(
@@ -1265,11 +1362,29 @@ class _StatusBar extends StatelessWidget {
               onPressed: controller.cancelProxyGeneration,
               child: const Text('Cancel proxy'),
             ),
-          if (exporting)
+          if (exporting && controller.runningExportPauseSupported)
+            TextButton(
+              key: const Key('export-pause'),
+              onPressed: () => controller.pauseExportJob(job.id),
+              child: Text('Pause ${(job.progress * 100).round()}%'),
+            ),
+          if (paused)
+            TextButton(
+              key: const Key('export-resume'),
+              onPressed: () => controller.resumeExportJob(job.id),
+              child: const Text('Resume export'),
+            ),
+          if (exporting || paused)
             TextButton(
               key: const Key('export-cancel'),
               onPressed: controller.cancelExport,
               child: Text('Cancel export ${(job.progress * 100).round()}%'),
+            ),
+          if (controller.exportQueueActive)
+            TextButton(
+              key: const Key('export-queue-open'),
+              onPressed: () => showExportQueuePanel(context, controller),
+              child: const Text('Queue'),
             ),
         ],
       ),

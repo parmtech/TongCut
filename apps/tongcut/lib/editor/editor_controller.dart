@@ -21,6 +21,7 @@ import 'colour_grade.dart';
 import 'ios_media.dart';
 import 'native_media_bridge.dart';
 import 'voice_recorder.dart';
+import 'export_background.dart';
 import 'export_planner.dart';
 import 'font_pack.dart';
 import 'media_gateway.dart';
@@ -64,7 +65,10 @@ class EditorController extends ChangeNotifier {
     this.proxyCacheDir,
     this.injectedProxyManager,
     this.waveformCacheDir,
-  }) : decoderTextureSession =
+    ExportBackgroundKeeper? exportBackgroundKeeper,
+  }) : exportBackgroundKeeper =
+           exportBackgroundKeeper ?? PlatformExportBackgroundKeeper(),
+       decoderTextureSession =
            decoderTextureSession ?? MethodChannelDecoderTextureSession(),
        previewPlatform = previewPlatform ?? currentPreviewPlatform(),
        previewAudioPlayer = previewAudioPlayer ?? defaultPreviewAudioPlayer(),
@@ -90,6 +94,11 @@ class EditorController extends ChangeNotifier {
   }
 
   final MediaGateway gateway;
+
+  /// Keeps the export queue alive when the app is backgrounded
+  /// (Android foreground service / iOS grace assertion / desktop
+  /// no-op); injected in tests. See export_background.dart.
+  final ExportBackgroundKeeper exportBackgroundKeeper;
 
   /// Plays the rendered preview-audio mix (M1); injected in tests.
   final PreviewAudioPlayer previewAudioPlayer;
@@ -315,6 +324,14 @@ class EditorController extends ChangeNotifier {
   ExportJob? _activeJob;
   String? _lastExportedFilePath;
   ExportRun? _activeRun;
+
+  // Export-completion queue runner state: per-job snapshot +
+  // completion, the job currently encoding (incl. suspended),
+  // and the sequential pump guard.
+  final Map<String, _QueuedExport> _queuedExports = {};
+  _QueuedExport? _activeExport;
+  var _exportPumpRunning = false;
+  var _lastKeeperPercent = -1;
   CapabilityReport? _capability;
   EncoderProbeResult? _encoderProbe;
 
@@ -4630,9 +4647,152 @@ class EditorController extends ChangeNotifier {
   /// Timeline duration, for export size estimates.
   Duration get exportDuration => timeline.duration;
 
-  /// Exports the timeline to [finalOutputPath] via the export queue:
-  /// encode to the job's temp path, promote only on success, delete
-  /// the partial on failure/cancel. Returns true on success.
+  /// Enqueues [requests] as a background batch and returns
+  /// immediately: jobs run one at a time (maxConcurrent 1 — heat/
+  /// memory), in order, from a snapshot of the project + media bin
+  /// taken now, so the user can keep editing while they encode.
+  /// Each request is capability-checked before queueing; a
+  /// refused item is reported in the result (never silently
+  /// dropped) and does not block the rest of the batch. Duplicate
+  /// output paths are refused the same way.
+  Future<ExportEnqueueResult> enqueueExports(
+    List<ExportQueueRequest> requests,
+  ) async {
+    if (_playing) pause();
+    final jobs = <ExportJob>[];
+    final refusals = <String>[];
+    if (requests.isEmpty) {
+      return const ExportEnqueueResult(
+        jobs: [],
+        refusals: ['Nothing to export.'],
+      );
+    }
+    // Fail closed: export inputs must be originals, never a
+    // generated proxy / proxy-cache file.
+    try {
+      proxyManager.assertExportUsesOriginals(_bin.values);
+    } on StateError catch (e) {
+      _setStatus(e.message);
+      _notifyExport();
+      return ExportEnqueueResult(jobs: const [], refusals: [e.message]);
+    }
+    // Snapshot: project is immutable (edits replace it), the bin
+    // map is copied. Queued jobs encode this state even if the
+    // user keeps editing — labelled in the queue panel.
+    final snapshotProject = project;
+    final snapshotBin = Map<String, media.ProbedMediaAsset>.of(_bin);
+    for (final request in requests) {
+      final preset = request.preset;
+      final path = _pathWithContainerExtension(
+        request.finalOutputPath,
+        preset.container,
+      );
+      if (request.coverAt != null && !preset.isImage) {
+        refusals.add('${preset.label}: cover export needs a PNG/JPEG preset.');
+        continue;
+      }
+      if (request.coverAt == null && preset.isImage) {
+        refusals.add('${preset.label}: cover preset needs a cover frame time.');
+        continue;
+      }
+      final capability = await checkCapability(preset);
+      if (!capability.canExport) {
+        refusals.add(
+          '${preset.label} refused: '
+          '${capability.issues.map((i) => i.message).join(' ')}',
+        );
+        continue;
+      }
+      final job = ExportJob(
+        id: 'export-${++_jobCounter}',
+        preset: preset,
+        inputPath:
+            snapshotProject.timeline.tracks
+                .where((t) => t.type == core.TrackType.video)
+                .firstOrNull
+                ?.clips
+                .firstOrNull
+                ?.mediaId ??
+            '',
+        finalOutputPath: path,
+      );
+      try {
+        exportQueue.enqueue(job);
+      } on ArgumentError catch (e) {
+        refusals.add('${preset.label} refused: ${e.message}');
+        continue;
+      }
+      _queuedExports[job.id] = _QueuedExport(
+        job: job,
+        project: snapshotProject,
+        bin: snapshotBin,
+        coverAt: request.coverAt,
+      );
+      jobs.add(job);
+    }
+    if (jobs.isNotEmpty) {
+      _setStatus(
+        jobs.length == 1
+            ? 'Export queued: ${jobs.single.preset.label} → '
+                  '${jobs.single.finalOutputPath}. '
+                  'It runs in the background — keep editing.'
+            : '${jobs.length} exports queued (batch). They run one '
+                  'at a time in the background — keep editing.',
+      );
+      unawaited(
+        exportBackgroundKeeper.start(
+          jobs.length == 1
+              ? 'Exporting video'
+              : 'Exporting ${jobs.length} files',
+        ),
+      );
+      unawaited(_pumpExportQueue());
+    } else if (refusals.isNotEmpty) {
+      _setStatus('Export refused: ${refusals.join(' ')}');
+    }
+    _notifyExport();
+    return ExportEnqueueResult(jobs: jobs, refusals: refusals);
+  }
+
+  /// Gallery variant of [enqueueExports]: output paths are built
+  /// in the app-private exports directory (mobile), and finished
+  /// files publish to gallery/Photos (covers as photos). Each
+  /// item's [suffix] keeps batch filenames distinct and honest
+  /// (e.g. `-1080p`, `-cover`).
+  Future<ExportEnqueueResult> enqueueGalleryExports(
+    List<({ExportPreset preset, String suffix, Duration? coverAt})> items,
+  ) async {
+    final bridge = nativeBridge;
+    if (bridge == null) {
+      const message = 'Gallery export is not available on this platform.';
+      _setStatus(message);
+      _notifyExport();
+      return const ExportEnqueueResult(jobs: [], refusals: [message]);
+    }
+    final exportsDir = await bridge.exportsDir();
+    Directory(exportsDir).createSync(recursive: true);
+    final stamp = _clock().toUtc().toIso8601String().replaceAll(
+      RegExp(r'[:.]'),
+      '-',
+    );
+    return enqueueExports([
+      for (final item in items)
+        ExportQueueRequest(
+          preset: item.preset,
+          finalOutputPath:
+              '$exportsDir/tongcut-$stamp${item.suffix}.'
+              '${item.preset.container.extension}',
+          coverAt: item.coverAt,
+        ),
+    ]);
+  }
+
+  /// Exports the timeline to [finalOutputPath] via the export
+  /// queue and waits for that one job: encode to the job's temp
+  /// path, promote only on success, delete the partial on
+  /// failure/cancel. Returns true on success. (The dialog now
+  /// enqueues in the background instead of awaiting; this stays
+  /// for callers/tests that need the result.)
   Future<bool> exportTo({
     required String finalOutputPath,
     ResolutionTier tier = ResolutionTier.p720,
@@ -4641,55 +4801,90 @@ class EditorController extends ChangeNotifier {
     /// canvas-shaped H.264 MP4 at [tier] is used, as before.
     ExportPreset? preset,
   }) async {
-    if (_playing) pause();
-    if (_activeJob != null && _activeJob!.state == ExportJobState.running) {
-      _setStatus('An export is already running.');
-      notifyListeners();
-      return false;
-    }
     preset ??= presetForCanvas(project.canvas, tier: tier, fps: project.fps);
-    // The file extension must name the container actually written
-    // (a .mp4 path for a GIF/MP3 export would lie to every player
-    // and gallery). Replace a mismatched extension honestly; the
-    // status line reports the real final path.
-    finalOutputPath = _pathWithContainerExtension(
-      finalOutputPath,
-      preset.container,
-    );
-    // Fail closed: export inputs must be originals, never a
-    // generated proxy / proxy-cache file.
+    final result = await enqueueExports([
+      ExportQueueRequest(preset: preset, finalOutputPath: finalOutputPath),
+    ]);
+    if (result.jobs.isEmpty) return false;
+    return _queuedExports[result.jobs.single.id]!.done.future;
+  }
+
+  /// Mobile export entry point: encode into the app-private
+  /// exports directory, then publish the finished file to the
+  /// gallery (Android Movies/TongCut, iOS Photos). No broad
+  /// storage permission and no user-typed path.
+  Future<bool> exportToGallery({
+    ResolutionTier tier = ResolutionTier.p720,
+    ExportPreset? preset,
+  }) async {
+    preset ??= presetForCanvas(project.canvas, tier: tier, fps: project.fps);
+    final result = await enqueueGalleryExports([
+      (preset: preset, suffix: '', coverAt: null),
+    ]);
+    if (result.jobs.isEmpty) return false;
+    return _queuedExports[result.jobs.single.id]!.done.future;
+  }
+
+  /// True while any export job is queued/running/paused.
+  bool get exportQueueActive => exportQueue.hasActiveWork;
+
+  /// Overall queue progress 0..1 (completed count as 1,
+  /// cancelled excluded — tongcut_export rule).
+  double get exportOverallProgress => exportQueue.overallProgress;
+
+  /// Cover instant for a cover job, else null (queue panel label).
+  Duration? coverAtForJob(String jobId) => _queuedExports[jobId]?.coverAt;
+
+  /// Honest background guarantee for this platform (queue panel).
+  String get exportBackgroundLabel => exportBackgroundKeeper.label;
+
+  /// True when the RUNNING job can really be paused on this
+  /// platform (child-process SIGSTOP). Queued jobs can be held
+  /// everywhere; the panel labels the difference.
+  bool get runningExportPauseSupported => gateway.exportPauseSupported;
+
+  /// Sequential queue pump: one encode at a time, in enqueue
+  /// order (priority/FIFO in the model). A paused running job
+  /// keeps its slot — its encoder process is suspended, not
+  /// gone — so nothing else starts until it resumes/finishes.
+  Future<void> _pumpExportQueue() async {
+    if (_exportPumpRunning) return;
+    _exportPumpRunning = true;
     try {
-      proxyManager.assertExportUsesOriginals(_bin.values);
-    } on StateError catch (e) {
-      _setStatus(e.message);
-      notifyListeners();
-      return false;
+      while (!_disposed) {
+        if (_activeExport != null) break;
+        final started = exportQueue.startNext();
+        if (started.isEmpty) break;
+        final entry = _queuedExports[started.first.id];
+        if (entry == null) break;
+        _activeExport = entry;
+        _activeJob = entry.job;
+        _notifyExport();
+        await _runQueuedExport(entry);
+        _activeExport = null;
+        _activeRun = null;
+      }
+    } finally {
+      _exportPumpRunning = false;
+      if (!exportQueue.hasActiveWork) {
+        unawaited(exportBackgroundKeeper.stop());
+      }
+      if (!_disposed) _notifyExport();
     }
-    final capability = await checkCapability(preset);
-    if (!capability.canExport) {
-      _setStatus(
-        'Export refused by capability check: '
-        '${capability.issues.map((i) => i.message).join(' ')}',
-      );
-      notifyListeners();
-      return false;
-    }
-    final ExportPlan plan;
-    final ExportJob job;
+  }
+
+  Future<void> _runQueuedExport(_QueuedExport entry) async {
+    final job = entry.job;
+    final preset = job.preset;
     String? fontWarning;
+    final ExportPlan plan;
     try {
-      job = ExportJob(
-        id: 'export-${++_jobCounter}',
-        preset: preset,
-        inputPath: videoTrack?.clips.firstOrNull?.mediaId ?? '',
-        finalOutputPath: finalOutputPath,
-      );
       // K2: install the bundled OFL font pack to a real directory
       // so drawtext gets fontfile= paths (Android FFmpeg has no
       // fontconfig/system fonts). Failure is a warning, not a
       // refusal: the planner then falls back with its own warning.
       var bundledFontPaths = const <String, String>{};
-      final needsFonts = project.timeline.tracks.any(
+      final needsFonts = entry.project.timeline.tracks.any(
         (t) =>
             (t.type == core.TrackType.text ||
                 t.type == core.TrackType.caption ||
@@ -4713,7 +4908,7 @@ class EditorController extends ChangeNotifier {
       // or parse refuses the export instead of silently dropping
       // the sticker layer.
       final stickerPngPaths = <String, String>{};
-      for (final track in project.timeline.tracks) {
+      for (final track in entry.project.timeline.tracks) {
         if (track.type != core.TrackType.sticker || track.hidden) continue;
         for (final clip in track.clips) {
           final shapeId = clip.properties['stickerShapeId'];
@@ -4731,131 +4926,182 @@ class EditorController extends ChangeNotifier {
           stickerPngPaths[clip.id] = path;
         }
       }
-      plan = planExport(
-        project: project,
-        bin: _bin,
-        preset: preset,
-        tempOutputPath: job.tempOutputPath,
-        videoEncoder:
-            preset.isAudioOnly || preset.container == ExportContainer.gif
-            ? null
-            : await gateway.pickVideoEncoder(preset.videoCodec),
-        bundledFontPaths: bundledFontPaths,
-        stickerPngPaths: stickerPngPaths,
-      );
+      plan = entry.coverAt != null
+          ? planCoverExport(
+              project: entry.project,
+              bin: entry.bin,
+              preset: preset,
+              tempOutputPath: job.tempOutputPath,
+              at: entry.coverAt!,
+              bundledFontPaths: bundledFontPaths,
+              stickerPngPaths: stickerPngPaths,
+            )
+          : planExport(
+              project: entry.project,
+              bin: entry.bin,
+              preset: preset,
+              tempOutputPath: job.tempOutputPath,
+              videoEncoder:
+                  preset.isAudioOnly || preset.container == ExportContainer.gif
+                  ? null
+                  : await gateway.pickVideoEncoder(preset.videoCodec),
+              bundledFontPaths: bundledFontPaths,
+              stickerPngPaths: stickerPngPaths,
+            );
     } on StateError catch (e) {
-      _setStatus(e.message);
-      notifyListeners();
-      return false;
+      _failQueuedExport(entry, e.message);
+      return;
     } on FormatException catch (e) {
-      _setStatus('Export refused: ${e.message}');
-      notifyListeners();
-      return false;
+      _failQueuedExport(entry, 'Export refused: ${e.message}');
+      return;
     } on ArgumentError catch (e) {
-      _setStatus('Export setup failed: ${e.message}');
-      notifyListeners();
-      return false;
+      _failQueuedExport(entry, 'Export setup failed: ${e.message}');
+      return;
+    } on Exception catch (e) {
+      _failQueuedExport(entry, 'Export setup failed: $e');
+      return;
+    }
+    if (job.state == ExportJobState.cancelled) {
+      await _deleteQuietly(job.tempOutputPath);
+      entry.finish(false);
+      _notifyExport();
+      return;
     }
     _warnings = [?fontWarning, ...plan.warnings];
-    exportQueue.enqueue(job);
-    exportQueue.startNext();
-    _activeJob = job;
     _setStatus(
-      'Exporting ${preset.label} to $finalOutputPath'
-      '${capability.verdict == CapabilityVerdict.warn ? ' (capability warnings apply)' : ''}…',
+      entry.coverAt != null
+          ? 'Exporting cover (${preset.label}) to '
+                '${job.finalOutputPath}…'
+          : 'Exporting ${preset.label} to ${job.finalOutputPath}…',
     );
-    notifyListeners();
+    _notifyExport();
 
     final run = gateway.runExport(
       plan.args,
-      totalDuration: plan.duration,
+      totalDuration: entry.coverAt != null ? plan.duration : plan.duration,
       onProgress: (progress) {
         // FFmpeg progress can regress (e.g. faststart second pass);
         // the queue rightly forbids that, so clamp monotonic here.
+        // A cover still reports against the timeline it seeks
+        // through, so progress is real decode progress.
         if (job.state == ExportJobState.running && progress > job.progress) {
           exportQueue.updateProgress(job.id, progress);
-          notifyListeners();
+          final percent = (exportOverallProgress * 100).round();
+          if (percent != _lastKeeperPercent) {
+            _lastKeeperPercent = percent;
+            unawaited(
+              exportBackgroundKeeper.update(
+                exportOverallProgress,
+                '${preset.label} — $percent%',
+              ),
+            );
+          }
+          _notifyExport();
         }
       },
     );
     _activeRun = run;
+    // Paused during planning (before the encoder existed): apply
+    // the suspension now that there is a process to suspend.
+    if (job.state == ExportJobState.paused && !run.pause()) {
+      _setStatus(
+        'Pause is not supported for the running export on this '
+        'platform; it continues. Queued exports can still be held.',
+      );
+      exportQueue.resume(job.id);
+      _notifyExport();
+    }
     try {
-      await run.done;
-      if (job.state != ExportJobState.running) {
+      final code = await run.done;
+      if (job.state == ExportJobState.cancelled) {
         // Cancelled while encoding: never promote the partial.
         await _deleteQuietly(job.tempOutputPath);
-        notifyListeners();
-        return false;
+        entry.finish(false);
+        _notifyExport();
+        return;
       }
-      // Promote temp -> final only now (no partial in the gallery).
+      if (code != 0) {
+        _failQueuedExport(
+          entry,
+          'Export failed: FFmpeg exited with code $code.',
+        );
+        await _deleteQuietly(job.tempOutputPath);
+        return;
+      }
+      // Fail closed: success exit but no/empty temp file is a
+      // failure, never a promoted empty "export".
       final temp = File(job.tempOutputPath);
-      final target = File(finalOutputPath);
+      if (!temp.existsSync() || temp.lengthSync() == 0) {
+        _failQueuedExport(
+          entry,
+          'Export failed: encoder produced no output file.',
+        );
+        await _deleteQuietly(job.tempOutputPath);
+        return;
+      }
+      if (job.state == ExportJobState.paused) {
+        // Encoder finished while marked paused (pause raced the
+        // final frames): resume the model so completion is legal.
+        exportQueue.resume(job.id);
+      }
+      if (job.progress < 1) exportQueue.updateProgress(job.id, 1);
+      // Promote temp -> final only now (no partial in the gallery).
+      final target = File(job.finalOutputPath);
       target.parent.createSync(recursive: true);
       if (target.existsSync()) target.deleteSync();
-      temp.renameSync(finalOutputPath);
+      temp.renameSync(job.finalOutputPath);
       exportQueue.complete(job.id);
-      _lastExportedFilePath = finalOutputPath;
+      _lastExportedFilePath = job.finalOutputPath;
       exportQueue.acknowledgeFileAction(job.id);
-      _setStatus('Export complete: $finalOutputPath');
+      _setStatus(
+        entry.coverAt != null
+            ? 'Cover exported: ${job.finalOutputPath}'
+            : 'Export complete: ${job.finalOutputPath}',
+      );
       // Mobile: also publish the finished file to the gallery
-      // (Android Movies/TongCut, iOS Photos). Only now, after
-      // success — a partial file never reaches the gallery. A publish failure
-      // does not undo the export; the status line says so plainly.
+      // (Android Movies/TongCut, iOS Photos; covers as photos).
+      // Only now, after success — a partial file never reaches
+      // the gallery. A publish failure does not undo the export;
+      // the status line says so plainly.
       final bridge = nativeBridge;
       if (bridge != null) {
         try {
-          final displayName = finalOutputPath.split('/').last;
-          final uri = await bridge.publishExport(finalOutputPath, displayName);
+          final displayName = job.finalOutputPath.split('/').last;
+          final uri = preset.isImage
+              ? await bridge.publishPhoto(job.finalOutputPath, displayName)
+              : await bridge.publishExport(job.finalOutputPath, displayName);
           _setStatus('Export complete: saved to gallery ($uri)');
         } on Exception catch (e) {
           _setStatus(
-            'Export complete: $finalOutputPath '
+            'Export complete: ${job.finalOutputPath} '
             '(gallery publish failed: $e)',
           );
         }
       }
-      notifyListeners();
-      return true;
+      entry.finish(true);
+      _notifyExport();
     } on MediaGatewayException catch (e) {
-      if (job.state == ExportJobState.running) {
-        exportQueue.fail(job.id, e.message);
-        exportQueue.acknowledgeFileAction(job.id);
+      if (job.state == ExportJobState.cancelled) {
+        await _deleteQuietly(job.tempOutputPath);
+        entry.finish(false);
+        _notifyExport();
+        return;
       }
+      _failQueuedExport(entry, 'Export failed: ${e.message}');
       await _deleteQuietly(job.tempOutputPath);
-      _setStatus('Export failed: ${e.message}');
-      notifyListeners();
-      return false;
-    } finally {
-      _activeRun = null;
     }
   }
 
-  /// Mobile export entry point: encode into the app-private
-  /// exports directory, then [exportTo] publishes the finished file
-  /// to the gallery (Android Movies/TongCut, iOS Photos). No broad
-  /// storage permission and no user-typed path.
-  Future<bool> exportToGallery({
-    ResolutionTier tier = ResolutionTier.p720,
-    ExportPreset? preset,
-  }) async {
-    final bridge = nativeBridge;
-    if (bridge == null) {
-      _setStatus('Gallery export is not available on this platform.');
-      notifyListeners();
-      return false;
+  void _failQueuedExport(_QueuedExport entry, String message) {
+    final job = entry.job;
+    if (job.state == ExportJobState.running ||
+        job.state == ExportJobState.paused) {
+      exportQueue.fail(job.id, message);
+      exportQueue.acknowledgeFileAction(job.id);
     }
-    final exportsDir = await bridge.exportsDir();
-    Directory(exportsDir).createSync(recursive: true);
-    final stamp = _clock().toUtc().toIso8601String().replaceAll(
-      RegExp(r'[:.]'),
-      '-',
-    );
-    return exportTo(
-      finalOutputPath:
-          '$exportsDir/tongcut-$stamp.${preset?.container.extension ?? 'mp4'}',
-      tier: tier,
-      preset: preset,
-    );
+    _setStatus(message);
+    entry.finish(false);
+    _notifyExport();
   }
 
   static String _pathWithContainerExtension(
@@ -4870,15 +5116,140 @@ class EditorController extends ChangeNotifier {
     return '$path$ext';
   }
 
+  /// Pauses one job: a queued job is held before it starts
+  /// (every platform); the running job's encoder process is
+  /// really suspended where the platform supports it, and the
+  /// request is refused honestly where it does not (iOS
+  /// in-process / Windows). Returns true when paused.
+  bool pauseExportJob(String jobId) {
+    final job = exportQueue.jobs.where((j) => j.id == jobId).firstOrNull;
+    if (job == null) return false;
+    if (job.state == ExportJobState.queued) {
+      exportQueue.pause(jobId);
+      _setStatus(
+        'Export held: ${job.preset.label} will not start until resumed.',
+      );
+      _notifyExport();
+      return true;
+    }
+    if (job.state != ExportJobState.running) return false;
+    if (!gateway.exportPauseSupported) {
+      _setStatus(
+        'Pause is not supported for the running export on this '
+        'platform (the encoder cannot be suspended safely); it '
+        'continues. Queued exports can still be held, and this '
+        'one can be cancelled.',
+      );
+      _notifyExport();
+      return false;
+    }
+    final run = _activeRun;
+    if (run != null && !run.pause()) {
+      _setStatus('Export pause was refused by the encoder process.');
+      _notifyExport();
+      return false;
+    }
+    exportQueue.pause(jobId);
+    _setStatus(
+      'Export paused at ${(job.progress * 100).round()}%: '
+      '${job.preset.label}. Resume continues the same encode.',
+    );
+    _notifyExport();
+    return true;
+  }
+
+  /// Resumes a paused/held job. A held queued job re-enters the
+  /// queue; a suspended running job's encoder is continued.
+  bool resumeExportJob(String jobId) {
+    final job = exportQueue.jobs.where((j) => j.id == jobId).firstOrNull;
+    if (job == null || job.state != ExportJobState.paused) return false;
+    if (_activeExport?.job.id == jobId) {
+      final run = _activeRun;
+      if (run != null && !run.resume()) {
+        _setStatus('Export resume was refused by the encoder process.');
+        _notifyExport();
+        return false;
+      }
+      exportQueue.resume(jobId);
+      _setStatus('Export resumed: ${job.preset.label}.');
+    } else {
+      exportQueue.resume(jobId);
+      _setStatus('Export released: ${job.preset.label} is queued again.');
+      unawaited(_pumpExportQueue());
+    }
+    _notifyExport();
+    return true;
+  }
+
+  /// Cancels one job (queued, held, running or paused). The
+  /// partial file is deleted and never promoted/published.
+  bool cancelExportJob(String jobId) {
+    final job = exportQueue.jobs.where((j) => j.id == jobId).firstOrNull;
+    if (job == null) return false;
+    if (job.state != ExportJobState.queued &&
+        job.state != ExportJobState.running &&
+        job.state != ExportJobState.paused) {
+      return false;
+    }
+    final isActive = _activeExport?.job.id == jobId;
+    exportQueue.cancel(jobId);
+    exportQueue.acknowledgeFileAction(jobId);
+    if (isActive) {
+      // Kills the encoder (continuing it first if suspended);
+      // _runQueuedExport sees the cancelled state and cleans up.
+      _activeRun?.cancel();
+    } else {
+      _queuedExports[jobId]?.finish(false);
+      unawaited(_deleteQuietly(job.tempOutputPath));
+    }
+    _setStatus('Export cancelled: ${job.preset.label}; partial file deleted.');
+    _notifyExport();
+    return true;
+  }
+
+  /// Retries a failed job (same snapshot + output path) while
+  /// attempts remain.
+  bool retryExportJob(String jobId) {
+    final job = exportQueue.jobs.where((j) => j.id == jobId).firstOrNull;
+    final entry = _queuedExports[jobId];
+    if (job == null || entry == null || !job.canRetry) return false;
+    exportQueue.retry(jobId);
+    entry.resetDone();
+    _setStatus('Export re-queued: ${job.preset.label}.');
+    unawaited(exportBackgroundKeeper.start('Exporting video'));
+    unawaited(_pumpExportQueue());
+    _notifyExport();
+    return true;
+  }
+
+  /// Cancels every queued/held/running/paused job.
+  void cancelAllExports() {
+    for (final job in List.of(exportQueue.jobs)) {
+      cancelExportJob(job.id);
+    }
+  }
+
+  /// Removes finished (completed/cancelled/exhausted) jobs from
+  /// the panel. Returns how many were cleared.
+  int clearFinishedExports() {
+    final terminalIds = exportQueue.jobs
+        .where((j) => j.isTerminal)
+        .map((j) => j.id)
+        .toSet();
+    final removed = exportQueue.pruneTerminal();
+    _queuedExports.removeWhere((id, _) => terminalIds.contains(id));
+    if (_activeJob != null && terminalIds.contains(_activeJob!.id)) {
+      _activeJob = exportQueue.jobs.lastOrNull;
+    }
+    _notifyExport();
+    return removed;
+  }
+
+  /// Back-compat: cancel the currently running/paused export.
   void cancelExport() {
-    final job = _activeJob;
-    if (job == null || job.state != ExportJobState.running) return;
-    exportQueue.cancel(job.id);
-    exportQueue.acknowledgeFileAction(job.id);
-    _activeRun?.cancel();
-    _deleteQuietly(job.tempOutputPath);
-    _setStatus('Export cancelled; partial file deleted.');
-    notifyListeners();
+    final job = _activeExport?.job ?? _activeJob;
+    if (job == null) return;
+    cancelExportJob(job.id);
   }
 
   Future<void> _deleteQuietly(String path) async {
@@ -4892,6 +5263,12 @@ class EditorController extends ChangeNotifier {
 
   void _setStatus(String status) => _status = status;
 
+  /// Export-queue notify that is safe after dispose (a queue
+  /// settling while the editor closes must not throw).
+  void _notifyExport() {
+    if (!_disposed) notifyListeners();
+  }
+
   static String _formatDuration(Duration? d) {
     if (d == null) return 'still image';
     final seconds = d.inMicroseconds / 1e6;
@@ -4901,6 +5278,8 @@ class EditorController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _activeRun?.cancel();
+    unawaited(exportBackgroundKeeper.stop());
     _proxyManager?.dispose();
     _playing = false;
     _previewAudioGeneration++;
@@ -4922,4 +5301,57 @@ enum PreviewAudioState { idle, rendering, playing, silent, unavailable }
 
 extension<T> on Iterable<T> {
   T? get firstOrNull => isEmpty ? null : first;
+}
+
+/// One export to enqueue via [EditorController.enqueueExports]:
+/// a single export, one batch item, or (with [coverAt]) a
+/// cover/thumbnail still at that timeline instant.
+class ExportQueueRequest {
+  const ExportQueueRequest({
+    required this.preset,
+    required this.finalOutputPath,
+    this.coverAt,
+  });
+
+  final ExportPreset preset;
+  final String finalOutputPath;
+
+  /// Non-null = cover still at this instant; [preset] must be a
+  /// PNG/JPEG cover preset.
+  final Duration? coverAt;
+}
+
+/// Result of enqueueing a batch: the jobs queued plus a refusal
+/// reason per item that was NOT queued (capability, duplicate
+/// path, cover misuse) — nothing is silently dropped.
+class ExportEnqueueResult {
+  const ExportEnqueueResult({required this.jobs, required this.refusals});
+
+  final List<ExportJob> jobs;
+  final List<String> refusals;
+}
+
+/// A queued job plus the project/bin snapshot it encodes and its
+/// completion signal (for callers that await one job).
+class _QueuedExport {
+  _QueuedExport({
+    required this.job,
+    required this.project,
+    required this.bin,
+    required this.coverAt,
+  });
+
+  final ExportJob job;
+  final core.Project project;
+  final Map<String, media.ProbedMediaAsset> bin;
+  final Duration? coverAt;
+  Completer<bool> done = Completer<bool>();
+
+  void finish(bool ok) {
+    if (!done.isCompleted) done.complete(ok);
+  }
+
+  void resetDone() {
+    if (done.isCompleted) done = Completer<bool>();
+  }
 }

@@ -200,21 +200,30 @@ class ExportQueue {
     job._progress = progress;
   }
 
-  /// Pause a running job. Its temp file stays (resume continues it);
-  /// it is still not gallery-visible.
+  /// Pause a running job (its temp file stays; resume continues
+  /// it) or hold a queued job before it starts (batch queue: the
+  /// job simply does not start until resumed). Either way it is
+  /// still not gallery-visible. A paused job that had started
+  /// keeps its progress; a held queued job has none.
   void pause(String id) {
     final job = jobById(id);
-    _require(job, {ExportJobState.running}, 'pause');
+    _require(job, {ExportJobState.running, ExportJobState.queued}, 'pause');
+    final wasQueued = job._state == ExportJobState.queued;
     job._state = ExportJobState.paused;
-    job._history.add('paused');
+    job._history.add(wasQueued ? 'paused-queued' : 'paused');
   }
 
   /// Resume a paused job: back to running if a slot is free, else queued
-  /// (progress retained either way).
+  /// (progress retained either way). A job held while queued
+  /// (never attempted) resumes to queued, so [startNext] still
+  /// owns starting it (and counting the attempt).
   void resume(String id) {
     final job = jobById(id);
     _require(job, {ExportJobState.paused}, 'resume');
-    if (runningCount < maxConcurrent) {
+    if (job._attempts == 0) {
+      job._state = ExportJobState.queued;
+      job._history.add('resumed-queued');
+    } else if (runningCount < maxConcurrent) {
       job._state = ExportJobState.running;
       job._history.add('resumed');
     } else {

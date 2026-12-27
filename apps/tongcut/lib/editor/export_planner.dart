@@ -2343,3 +2343,125 @@ ExportPreset presetForCanvas(
     heightOverride: audioOnly ? null : height,
   );
 }
+
+/// Cover/thumbnail preset for [canvas] at [tier] in [container]
+/// (PNG/JPEG only): canvas-shaped like [presetForCanvas], nominal
+/// H.264 codec (the png/mjpeg encoder actually runs).
+ExportPreset coverPresetForCanvas(
+  core.CanvasSettings canvas, {
+  ResolutionTier tier = ResolutionTier.p1080,
+  ExportContainer container = ExportContainer.png,
+}) {
+  if (!container.isImage) {
+    throw ArgumentError.value(
+      container,
+      'container',
+      'cover stills are PNG or JPEG',
+    );
+  }
+  final shaped = presetForCanvas(canvas, tier: tier);
+  return ExportPreset(
+    id: 'cover-${tier.label}-${container.extension}',
+    label:
+        'Cover ${tier.label} ${shaped.width}x${shaped.height} '
+        '${container.extension.toUpperCase()}',
+    tier: tier,
+    size: shaped.size,
+    fps: shaped.fps,
+    container: container,
+    widthOverride: shaped.width,
+    heightOverride: shaped.height,
+  );
+}
+
+/// Plans a cover/thumbnail still at timeline instant [at] from the
+/// EXACT export render graph: [planExport] composites base +
+/// overlays + text/stickers + canvas at the cover size, then the
+/// encoding tail is replaced with an accurate output-side seek to
+/// [at] and a single PNG/JPEG frame. Preview = export = cover, by
+/// construction — the cover is the frame the exported video shows
+/// at that instant (transitions shrink export time the same way;
+/// [at] is in export time, which equals timeline time when there
+/// are no transitions).
+///
+/// Fail closed: [at] outside `[0, duration)` refuses instead of
+/// silently clamping to a different frame than the user picked,
+/// and an empty/missing-media timeline refuses via [planExport].
+ExportPlan planCoverExport({
+  required core.Project project,
+  required Map<String, media.ProbedMediaAsset> bin,
+  required ExportPreset preset,
+  required String tempOutputPath,
+  required Duration at,
+  Map<String, String> bundledFontPaths = const {},
+  Map<String, String> stickerPngPaths = const {},
+}) {
+  if (!preset.isImage) {
+    throw ArgumentError.value(
+      preset.container,
+      'preset.container',
+      'cover export needs a PNG/JPEG preset',
+    );
+  }
+  // Plan with the nominal H.264 video preset at the same size so
+  // the graph (canvas stage, overlays, drawtext) is identical to
+  // the video export's; only the tail changes.
+  final videoPreset = ExportPreset(
+    id: '${preset.id}-graph',
+    label: preset.label,
+    tier: preset.tier,
+    size: preset.size,
+    fps: preset.fps,
+    widthOverride: preset.width,
+    heightOverride: preset.height,
+  );
+  final plan = planExport(
+    project: project,
+    bin: bin,
+    preset: videoPreset,
+    tempOutputPath: tempOutputPath,
+    bundledFontPaths: bundledFontPaths,
+    stickerPngPaths: stickerPngPaths,
+  );
+  if (at.isNegative || at >= plan.duration) {
+    throw StateError(
+      'Cover time ${at.inMilliseconds / 1000}s is outside the '
+      'timeline (0–${plan.duration.inMilliseconds / 1000}s). '
+      'Pick a frame inside the video.',
+    );
+  }
+  final mapIndex = plan.args.indexOf('[vfinal]') - 1;
+  if (mapIndex < 0 || plan.args[mapIndex] != '-map') {
+    throw StateError('Export graph has no video output to take a cover from.');
+  }
+  final seconds = at.inMicroseconds / 1e6;
+  // The video plan's [afinal] audio output is unmapped in a
+  // still; sink it in-graph (anullsink is in the pinned LGPL
+  // filter allowlist, same as the GIF path) or FFmpeg refuses
+  // the unconnected filter output.
+  final head = plan.args.sublist(0, mapIndex);
+  final fcIndex = head.indexOf('-filter_complex');
+  if (fcIndex >= 0 && head[fcIndex + 1].contains('[afinal]')) {
+    head[fcIndex + 1] = '${head[fcIndex + 1]};[afinal]anullsink';
+  }
+  return ExportPlan(
+    args: [
+      ...head,
+      '-map',
+      '[vfinal]',
+      // Output-side seek: decodes from the start and lands on the
+      // exact frame (accurate, unlike input-side keyframe seek).
+      '-ss',
+      seconds.toStringAsFixed(3),
+      ...const FfmpegArgsBuilder().encodingArgs(
+        preset: preset,
+        outputPath: tempOutputPath,
+        fitToFrame: false,
+      ),
+    ],
+    duration: plan.duration,
+    warnings: plan.warnings,
+    graphHashes: plan.graphHashes,
+    compositedClipIds: plan.compositedClipIds,
+  );
+}

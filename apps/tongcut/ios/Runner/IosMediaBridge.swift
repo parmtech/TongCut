@@ -29,6 +29,16 @@ final class IosMediaBridge: NSObject {
   // Share sheet (au.parmtech.tongcut/share): UIActivityViewController
   // for a finished export/template file.
   private let shareChannel: FlutterMethodChannel
+
+  /// Held while the Dart export queue is active (grace period).
+  private var exportBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+
+  private func endExportBackgroundTask() {
+    if exportBackgroundTask != .invalid {
+      UIApplication.shared.endBackgroundTask(exportBackgroundTask)
+      exportBackgroundTask = .invalid
+    }
+  }
   private var voiceRecorder: AVAudioRecorder?
   private var voiceFile: URL?
   private weak var presenter: UIViewController?
@@ -101,6 +111,25 @@ final class IosMediaBridge: NSObject {
       publishExport(args: args, result: result)
     case "publishPhoto":
       publishPhoto(args: args, result: result)
+    case "exportBackgroundStart":
+      // Export-completion: iOS grants only a short grace period
+      // (beginBackgroundTask, typically ~30s) — enough to finish
+      // a nearly-done export, NOT indefinite background
+      // encoding. The Dart label says so honestly.
+      if exportBackgroundTask == .invalid {
+        exportBackgroundTask = UIApplication.shared.beginBackgroundTask(
+          withName: "TongCut export"
+        ) { [weak self] in
+          self?.endExportBackgroundTask()
+        }
+      }
+      result(nil)
+    case "exportBackgroundUpdate":
+      // No progress notification on iOS; assertion already held.
+      result(nil)
+    case "exportBackgroundStop":
+      endExportBackgroundTask()
+      result(nil)
     default:
       result(FlutterMethodNotImplemented)
     }

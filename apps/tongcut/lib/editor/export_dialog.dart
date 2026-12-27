@@ -75,6 +75,49 @@ const exportFormatOptions = <ExportFormatOption>[
   ),
 ];
 
+/// What the user asked the export sheet to do.
+enum ExportAction {
+  /// One export with the chosen format/tier/fps.
+  single,
+
+  /// Batch: every ticked batch preset, queued in order.
+  batch,
+
+  /// Cover/thumbnail still (PNG/JPEG) at the chosen instant.
+  cover,
+}
+
+/// One ticked batch preset: a format+tier pair queued as its own
+/// job with [suffix] appended to the output filename.
+class BatchExportChoice {
+  const BatchExportChoice({
+    required this.format,
+    required this.tier,
+    required this.suffix,
+  });
+
+  final ExportFormatOption format;
+  final ResolutionTier tier;
+  final String suffix;
+
+  String get label => '${tier.label} ${format.label}';
+}
+
+/// Cover still choice: frame instant + image format + size tier.
+class CoverExportChoice {
+  const CoverExportChoice({
+    required this.at,
+    required this.container,
+    required this.tier,
+  });
+
+  final Duration at;
+
+  /// PNG or JPEG only.
+  final ExportContainer container;
+  final ResolutionTier tier;
+}
+
 /// The dialog's confirmed choice.
 class ExportSelection {
   const ExportSelection({
@@ -83,6 +126,9 @@ class ExportSelection {
     required this.fps,
     required this.audioBitrateKbps,
     required this.outputPath,
+    this.action = ExportAction.single,
+    this.batch = const [],
+    this.cover,
   });
 
   final ExportFormatOption format;
@@ -93,7 +139,71 @@ class ExportSelection {
   /// Desktop output path (extension already matches the container);
   /// empty on mobile, where the gallery/Photos publish path is used.
   final String outputPath;
+
+  final ExportAction action;
+
+  /// Ticked batch presets (action == batch, non-empty).
+  final List<BatchExportChoice> batch;
+
+  /// Cover choice (action == cover, non-null).
+  final CoverExportChoice? cover;
 }
+
+/// Batch presets offered as tick-boxes: the sizes/formats a
+/// creator typically wants in one go. Each is capability-checked
+/// again at enqueue; a refused item is reported, not dropped.
+const batchExportOptions = <BatchExportChoice>[
+  BatchExportChoice(
+    format: ExportFormatOption(
+      'mp4-h264',
+      'MP4 · H.264',
+      VideoCodec.h264,
+      ExportContainer.mp4,
+    ),
+    tier: ResolutionTier.p1080,
+    suffix: '-1080p',
+  ),
+  BatchExportChoice(
+    format: ExportFormatOption(
+      'mp4-h264',
+      'MP4 · H.264',
+      VideoCodec.h264,
+      ExportContainer.mp4,
+    ),
+    tier: ResolutionTier.p720,
+    suffix: '-720p',
+  ),
+  BatchExportChoice(
+    format: ExportFormatOption(
+      'mp4-h265',
+      'MP4 · H.265',
+      VideoCodec.h265,
+      ExportContainer.mp4,
+    ),
+    tier: ResolutionTier.p1080,
+    suffix: '-1080p-h265',
+  ),
+  BatchExportChoice(
+    format: ExportFormatOption(
+      'gif',
+      'GIF',
+      VideoCodec.h264,
+      ExportContainer.gif,
+    ),
+    tier: ResolutionTier.p720,
+    suffix: '-gif',
+  ),
+  BatchExportChoice(
+    format: ExportFormatOption(
+      'mp3',
+      'MP3 · audio only',
+      VideoCodec.none,
+      ExportContainer.mp3,
+    ),
+    tier: ResolutionTier.p720,
+    suffix: '-audio',
+  ),
+];
 
 /// Export sheet (N5a): format (codec/container incl. H.265, MOV,
 /// WebM, AV1, GIF, MP3/WAV audio-only), resolution tier (720p–4K),
@@ -111,6 +221,7 @@ class ExportDialog extends StatefulWidget {
     this.initialFps = 30,
     this.initialFormatId,
     this.initialTier,
+    this.initialCoverAt = Duration.zero,
   });
 
   /// Builds the canvas-shaped preset for a selection.
@@ -131,6 +242,9 @@ class ExportDialog extends StatefulWidget {
   final String? initialFormatId;
   final ResolutionTier? initialTier;
 
+  /// Cover frame instant preselected (the editor playhead).
+  final Duration initialCoverAt;
+
   @override
   State<ExportDialog> createState() => _ExportDialogState();
 }
@@ -144,6 +258,12 @@ class _ExportDialogState extends State<ExportDialog> {
   CapabilityReport? _capability;
   var _checkSerial = 0;
 
+  // Batch tick-boxes (suffixes ticked) + cover choice.
+  final Set<String> _batchTicked = {'-1080p', '-720p'};
+  late double _coverSeconds;
+  ExportContainer _coverContainer = ExportContainer.png;
+  ResolutionTier _coverTier = ResolutionTier.p1080;
+
   ExportSelection get _selection => ExportSelection(
     format: _format,
     tier: _tier,
@@ -152,6 +272,33 @@ class _ExportDialogState extends State<ExportDialog> {
         ? _audioBitrateKbps
         : 192,
     outputPath: _pathController.text.trim(),
+  );
+
+  ExportSelection get _batchSelection => ExportSelection(
+    format: _format,
+    tier: _tier,
+    fps: _fps,
+    audioBitrateKbps: _audioBitrateKbps,
+    outputPath: _pathController.text.trim(),
+    action: ExportAction.batch,
+    batch: [
+      for (final option in batchExportOptions)
+        if (_batchTicked.contains(option.suffix)) option,
+    ],
+  );
+
+  ExportSelection get _coverSelection => ExportSelection(
+    format: _format,
+    tier: _tier,
+    fps: _fps,
+    audioBitrateKbps: _audioBitrateKbps,
+    outputPath: _pathController.text.trim(),
+    action: ExportAction.cover,
+    cover: CoverExportChoice(
+      at: Duration(milliseconds: (_coverSeconds * 1000).round()),
+      container: _coverContainer,
+      tier: _coverTier,
+    ),
   );
 
   @override
@@ -164,6 +311,11 @@ class _ExportDialogState extends State<ExportDialog> {
     _tier = widget.initialTier ?? ResolutionTier.p720;
     _fps = kOfferedFps.contains(widget.initialFps) ? widget.initialFps : 30;
     _pathController = TextEditingController(text: widget.initialPath);
+    final maxCover = widget.duration.inMilliseconds / 1000;
+    _coverSeconds = (widget.initialCoverAt.inMilliseconds / 1000).clamp(
+      0,
+      maxCover > 0 ? maxCover : 0,
+    );
     _recheck();
   }
 
@@ -322,6 +474,97 @@ class _ExportDialogState extends State<ExportDialog> {
                 key: const Key('export-summary'),
                 style: TcType.caption,
               ),
+              const Divider(),
+              Text('Batch export', style: TcType.label),
+              const Text(
+                'Tick every size/format you want; they queue in '
+                'order and encode one at a time in the background '
+                'while you keep editing.',
+                style: TcType.caption,
+              ),
+              for (final option in batchExportOptions)
+                CheckboxListTile(
+                  key: Key('export-batch-${option.suffix}'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(option.label, style: TcType.body),
+                  subtitle: Text(
+                    '…${option.suffix}.${option.format.container.extension}',
+                    style: TcType.caption,
+                  ),
+                  value: _batchTicked.contains(option.suffix),
+                  onChanged: (ticked) => setState(() {
+                    if (ticked ?? false) {
+                      _batchTicked.add(option.suffix);
+                    } else {
+                      _batchTicked.remove(option.suffix);
+                    }
+                  }),
+                ),
+              FilledButton.tonal(
+                key: const Key('export-batch-confirm'),
+                onPressed: _batchTicked.isEmpty
+                    ? null
+                    : () => Navigator.of(context).pop(_batchSelection),
+                child: Text(
+                  'Queue batch (${_batchTicked.length}) in background',
+                ),
+              ),
+              const SizedBox(height: TcSpacing.md),
+              const Divider(),
+              Text('Cover / thumbnail', style: TcType.label),
+              const Text(
+                'One frame from the finished video (same effects '
+                'and text as the export), saved as PNG or JPEG.',
+                style: TcType.caption,
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Slider(
+                      key: const Key('export-cover-time'),
+                      value: _coverSeconds,
+                      min: 0,
+                      max: widget.duration.inMilliseconds / 1000 > 0
+                          ? widget.duration.inMilliseconds / 1000
+                          : 1,
+                      onChanged: widget.duration <= Duration.zero
+                          ? null
+                          : (v) => setState(() => _coverSeconds = v),
+                    ),
+                  ),
+                  Text(
+                    '${_coverSeconds.toStringAsFixed(1)}s / '
+                    '${(widget.duration.inMilliseconds / 1000).toStringAsFixed(1)}s',
+                    key: const Key('export-cover-time-label'),
+                    style: TcType.caption,
+                  ),
+                ],
+              ),
+              _chips<ExportContainer>(
+                label: 'Cover format',
+                values: const [ExportContainer.png, ExportContainer.jpg],
+                selected: _coverContainer,
+                text: (c) => c.extension.toUpperCase(),
+                keyId: (c) => 'export-cover-${c.extension}',
+                onPick: (c) => setState(() => _coverContainer = c),
+              ),
+              _chips<ResolutionTier>(
+                label: 'Cover size',
+                values: ResolutionTier.values,
+                selected: _coverTier,
+                text: (t) => t.label,
+                keyId: (t) => 'export-cover-tier-${t.label}',
+                onPick: (t) => setState(() => _coverTier = t),
+              ),
+              FilledButton.tonal(
+                key: const Key('export-cover-confirm'),
+                onPressed: widget.duration <= Duration.zero
+                    ? null
+                    : () => Navigator.of(context).pop(_coverSelection),
+                child: const Text('Queue cover export'),
+              ),
               const SizedBox(height: TcSpacing.sm),
               if (capability == null)
                 const Text(
@@ -362,7 +605,7 @@ class _ExportDialogState extends State<ExportDialog> {
           onPressed: capability == null || refused
               ? null
               : () => Navigator.of(context).pop(_selection),
-          child: Text(context.tr(L10nKey.export)),
+          child: const Text('Queue export'),
         ),
       ],
     );

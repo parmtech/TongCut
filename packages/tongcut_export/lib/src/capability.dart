@@ -10,7 +10,19 @@ library;
 import 'presets.dart';
 
 /// Encoders a probe can report. Mirrors what presets can request.
-enum EncoderKind { h264, h265, vp9, av1, aac, opus, mp3, pcmWav, gif }
+enum EncoderKind {
+  h264,
+  h265,
+  vp9,
+  av1,
+  aac,
+  opus,
+  mp3,
+  pcmWav,
+  gif,
+  png,
+  mjpeg
+}
 
 /// Result of probing the device's encoders, as reported by the platform
 /// layer. Any field left null means "the probe did not establish this" —
@@ -162,6 +174,10 @@ class CapabilityChecker {
       final required = <EncoderKind>{};
       if (preset.container == ExportContainer.gif) {
         required.add(EncoderKind.gif);
+      } else if (preset.container == ExportContainer.png) {
+        required.add(EncoderKind.png);
+      } else if (preset.container == ExportContainer.jpg) {
+        required.add(EncoderKind.mjpeg);
       } else if (!preset.isAudioOnly) {
         required.add(switch (preset.videoCodec) {
           VideoCodec.h265 => EncoderKind.h265,
@@ -192,7 +208,7 @@ class CapabilityChecker {
       }
 
       // --- Frame size ----------------------------------------------------
-      if (!preset.isAudioOnly) {
+      if (!preset.isAudioOnly && !preset.isImage) {
         if (probe.maxWidth == null || probe.maxHeight == null) {
           warn(
               'max_frame_unknown',
@@ -284,7 +300,9 @@ class CapabilityChecker {
           'Large/high-fps GIFs grow very fast and many platforms cap '
               'them; consider 720 wide at 24fps or less.');
     }
-    if (preset.tier == ResolutionTier.p4k && !preset.isAudioOnly) {
+    if (preset.tier == ResolutionTier.p4k &&
+        !preset.isAudioOnly &&
+        !preset.isImage) {
       warn(
           'uhd_cost',
           '4K export is heavy: long render time, heat, and a large file. '

@@ -31,6 +31,9 @@ import java.util.concurrent.Executors
  *    permission is requested on any API level.
  *  - publishExport {path, displayName}: copy a finished export to
  *    Movies/TongCut in the gallery (MediaStore, API 29+).
+ *  - exportBackgroundStart/Update/Stop (export-completion):
+ *    foreground-service keeper + progress notification while
+ *    the export queue is active.
  *  - publishPhoto {path, displayName} (M2): copy a finished photo
  *    export to Pictures/TongCut (MediaStore Images, API 29+).
  *  - nativePaths also reports appSupportDir/draftsDir (M2):
@@ -251,6 +254,26 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                }
+                "exportBackgroundStart" -> {
+                    ExportForegroundService.start(
+                        applicationContext,
+                        call.argument<String>("title") ?: "Exporting",
+                    )
+                    result.success(null)
+                }
+                "exportBackgroundUpdate" -> {
+                    ExportForegroundService.update(
+                        applicationContext,
+                        call.argument<Double>("progress") ?: -1.0,
+                        call.argument<String>("detail")
+                            ?: "TongCut export in progress",
+                    )
+                    result.success(null)
+                }
+                "exportBackgroundStop" -> {
+                    ExportForegroundService.stop(applicationContext)
+                    result.success(null)
                 }
                 else -> result.notImplemented()
             }
