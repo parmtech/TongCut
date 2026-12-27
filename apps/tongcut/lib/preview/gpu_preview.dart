@@ -6,6 +6,12 @@
 /// and transforms in preview are the same graph export compiles to
 /// FFmpeg — preview = export by construction.
 ///
+/// The shader also carries per-clip blur, base-clip mask/chroma
+/// (no despill), range-effect blur/preset and grade
+/// vignette/sharpen (measured parity in docs/PREVIEW_PARITY.md);
+/// denoise/despill/grain/canvas-blur graphs route to the labelled
+/// FFmpeg graph still in the controller, never a faked shader.
+///
 /// Honest paths, decided by `decideGpuFallback`:
 /// - shader loaded + source frame -> GPU fragment shader;
 /// - shader unavailable + CPU frame -> CPU reference render of the
@@ -41,6 +47,7 @@ class TongCutGpuPreview extends StatefulWidget {
     this.lut,
     this.forceCpuFallback = false,
     this.timeSeconds = 0,
+    this.effects = const ShaderPreviewEffects(),
   });
 
   /// The export render graph to preview.
@@ -62,6 +69,10 @@ class TongCutGpuPreview extends StatefulWidget {
   /// Clip-local timeline seconds motion keyframes resolve at
   /// (N4b playhead); export compiles the whole animation.
   final double timeSeconds;
+
+  /// Base-clip mask/chroma + active range effect, from the same
+  /// stored state export compiles (previewShaderEffectsAt).
+  final ShaderPreviewEffects effects;
 
   @override
   State<TongCutGpuPreview> createState() => _TongCutGpuPreviewState();
@@ -102,6 +113,7 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
       program = buildGpuPreviewProgram(
         widget.graph,
         timeSeconds: widget.timeSeconds,
+        effects: widget.effects,
       );
     } on RenderValidationException catch (error) {
       return _UnsupportedPanel(
@@ -198,6 +210,13 @@ class _ShaderPainter extends CustomPainter {
   @override
   bool shouldRepaint(_ShaderPainter oldDelegate) =>
       oldDelegate.preview.graphHash != preview.graphHash ||
+      oldDelegate.preview.mask != preview.mask ||
+      oldDelegate.preview.chromaKey != preview.chromaKey ||
+      oldDelegate.preview.blurSigma != preview.blurSigma ||
+      oldDelegate.preview.rangeBlurSigma != preview.rangeBlurSigma ||
+      oldDelegate.preview.vignetteAngle != preview.vignetteAngle ||
+      oldDelegate.preview.sharpnessAmount != preview.sharpnessAmount ||
+      oldDelegate.preview.stages.length != preview.stages.length ||
       oldDelegate.preview.scale != preview.scale ||
       oldDelegate.preview.rotationDegrees != preview.rotationDegrees ||
       oldDelegate.preview.opacity != preview.opacity ||
@@ -235,8 +254,13 @@ class _CpuPreviewState extends State<_CpuPreview> {
     final scale = (480 / size.width).clamp(0.05, 1.0);
     final width = (size.width * scale).round().clamp(2, 480);
     final height = (size.height * scale).round().clamp(2, 480);
+    final program = widget.program;
     final key =
-        '${widget.program.graphHash}:${width}x$height:${widget.lut?.size}:${widget.lut?.title}';
+        '${program.graphHash}:${width}x$height:${widget.lut?.size}:'
+        '${widget.lut?.title}:${program.mask?.toJson()}:'
+        '${program.chromaKey?.toJson()}:${program.blurSigma}:'
+        '${program.rangeBlurSigma}:${program.vignetteAngle}:'
+        '${program.sharpnessAmount}:${program.stages.length}';
     if (key == _renderKey) return;
     _renderKey = key;
     final RgbaImage rendered;

@@ -7,8 +7,10 @@
 /// commit on release, like the other tool sheets), stored in clip
 /// properties and compiled into the shared preview/export render
 /// graph. Honest preview scope is labelled in the sheet: basic
-/// brightness/contrast/saturation preview in the GPU shader;
-/// advanced parts preview on the CPU still frame; export applies
+/// brightness/contrast/saturation plus vignette/sharpen preview
+/// in the GPU shader; other advanced parts preview on the CPU
+/// still frame and grain as a labelled FFmpeg graph still;
+/// export applies
 /// the same grade via FFmpeg filters (close, not pixel-identical;
 /// device GPU parity NOT RUN).
 library;
@@ -130,10 +132,11 @@ class _ColourSheetState extends State<ColourSheet> {
             ),
             const Text(
               'Presets and grade apply in preview and export from '
-              'the same render graph. Advanced grade (HSL, curves, '
-              'LUT, exposure…) previews on the CPU still frame; '
-              'export uses FFmpeg filters — close, not '
-              'pixel-identical.',
+              'the same render graph. Vignette/sharpen preview in '
+              'the shader; advanced grade (HSL, curves, LUT, '
+              'exposure…) previews on the CPU still frame and '
+              'grain as an FFmpeg graph still; export uses FFmpeg '
+              'filters — close, not pixel-identical.',
               key: Key('colour-preview-note'),
               style: TcType.caption,
             ),

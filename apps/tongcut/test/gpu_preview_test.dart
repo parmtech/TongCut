@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tongcut/preview/gpu_preview.dart';
+import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_render/tongcut_render.dart';
 
 RenderGraph _graph(List<EffectNode> nodes) => RenderGraph(
@@ -135,7 +136,54 @@ void main() {
     expect(find.textContaining('no decoded source frame'), findsOneWidget);
   });
 
-  testWidgets('text graph shows unsupported with FFmpeg proxy reason', (
+  testWidgets('blur/mask/chroma graph paints the shader', (tester) async {
+    final image = await _solidImage(0, 255, 0);
+    await tester.pumpWidget(
+      _host(
+        TongCutGpuPreview(
+          graph: _graph(const [BlurNode(sigma: 3)]),
+          sourceImage: image,
+          effects: ShaderPreviewEffects(
+            mask: colour.CircleMask(radiusX: 0.35, radiusY: 0.35),
+            chromaKey: colour.ChromaKey(
+              keyColor: const colour.RgbColor(0, 255, 0),
+              spill: 0,
+            ),
+            rangeBlurSigma: 2,
+            rangePreset: FilterPreset.warm,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('gpu-preview-shader')), findsOneWidget);
+    expect(find.byKey(const Key('gpu-preview-unsupported')), findsNothing);
+  });
+
+  testWidgets('despill graph shows unsupported with despill reason', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        TongCutGpuPreview(
+          graph: _graph(const []),
+          cpuFrame: RgbaImage.solid(64, 64, 0, 255, 0),
+          effects: ShaderPreviewEffects(
+            chromaKey: colour.ChromaKey(
+              keyColor: const colour.RgbColor(0, 255, 0),
+              spill: 0.5,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('gpu-preview-unsupported')), findsOneWidget);
+    expect(find.textContaining('despill'), findsOneWidget);
+  });
+
+  testWidgets('text graph shows unsupported with graph-still reason', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -148,6 +196,6 @@ void main() {
     );
     await tester.pump();
     expect(find.byKey(const Key('gpu-preview-unsupported')), findsOneWidget);
-    expect(find.textContaining('FFmpeg proxy'), findsOneWidget);
+    expect(find.textContaining('FFmpeg graph still'), findsOneWidget);
   });
 }

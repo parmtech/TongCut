@@ -274,11 +274,123 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
             clipId: clip.id,
             label: clip.label,
             kind: 'effect',
+            detail: '${clip.properties['effect'] ?? ''}',
           ),
         );
     }
   }
   return layers;
+}
+
+/// Shader-preview effects at [time]: the base clip's mask/chroma
+/// (export post chain) plus the effect-range clip active at the
+/// playhead (export timeline-enabled filters), from the identical
+/// stored state export reads. Unknown range effects resolve to
+/// identity here and warn at export, as before; unreadable
+/// mask/chroma data resolves to identity for preview (the layer
+/// detail says `effects-unreadable`; export refuses).
+ShaderPreviewEffects previewShaderEffectsAt(
+  core.Project project,
+  Duration time,
+) {
+  core.Track? base;
+  for (final track in project.timeline.tracks) {
+    if (track.type == core.TrackType.video) {
+      base = track;
+      break;
+    }
+  }
+  final baseClip = (base == null || base.hidden) ? null : base.clipAt(time);
+  final fx = trackEffectsForClipOrIdentity(baseClip);
+  var rangeBlurSigma = 0.0;
+  FilterPreset? rangePreset;
+  var rangeDenoise = false;
+  for (final track in project.timeline.tracks) {
+    if (track.type != core.TrackType.effect || track.hidden) continue;
+    final clip = track.clipAt(time);
+    if (clip == null) continue;
+    final effect = clip.properties['effect'];
+    final strength = _propNum(clip, 'effectStrength', 6);
+    if (effect == 'blur') {
+      rangeBlurSigma = strength.clamp(0.1, 50).toDouble();
+    } else if (effect == 'denoise') {
+      rangeDenoise = true;
+    } else if (effect is String &&
+        FilterPreset.values.any((preset) => preset.name == effect)) {
+      rangePreset = FilterPreset.byName(effect);
+    }
+    break;
+  }
+  return ShaderPreviewEffects(
+    mask: fx.mask,
+    chromaKey: fx.chromaKey,
+    rangeBlurSigma: rangeBlurSigma,
+    rangePreset: rangePreset,
+    rangeDenoise: rangeDenoise,
+  );
+}
+
+/// Post filters for the labelled FFmpeg graph-still preview: the
+/// base clip's chroma (+despill) / mask and the active range
+/// effect, in export order, to append after the compiled base
+/// graph when the shader cannot honour the graph (despill,
+/// denoise, grain, canvas blur/image background, ...). Returns
+/// the filter list and whether alpha must be composited over the
+/// canvas background colour (mask/chroma reveal it, as export).
+({List<String> filters, bool revealBackground}) previewGraphStillPostFilters(
+  core.Project project,
+  Duration time,
+) {
+  core.Track? base;
+  for (final track in project.timeline.tracks) {
+    if (track.type == core.TrackType.video) {
+      base = track;
+      break;
+    }
+  }
+  final baseClip = (base == null || base.hidden) ? null : base.clipAt(time);
+  final filters = <String>[];
+  var reveal = false;
+  if (baseClip != null) {
+    final fx = trackEffectsForClipOrIdentity(baseClip);
+    if (fx.chromaKey != null) {
+      try {
+        filters.addAll(fx.chromaKey!.toFfmpegFilters());
+        reveal = true;
+      } on StateError {
+        // Despill unresolvable: export refuses; the still shows
+        // the graph without chroma and the reason label says the
+        // graph could not be honoured. Never fake the key.
+      }
+    }
+    if (fx.mask != null) {
+      filters.add(fx.mask!.toFfmpegGeqFilter());
+      reveal = true;
+    }
+  }
+  for (final track in project.timeline.tracks) {
+    if (track.type != core.TrackType.effect || track.hidden) continue;
+    final clip = track.clipAt(time);
+    if (clip == null) continue;
+    final effect = clip.properties['effect'];
+    final strength = _propNum(clip, 'effectStrength', 6);
+    if (effect == 'blur') {
+      filters.add(
+        'gblur=sigma=${formatFilterNumber(strength.clamp(0.1, 50).toDouble())}',
+      );
+    } else if (effect == 'denoise') {
+      filters.add(
+        'nlmeans=s=${formatFilterNumber(strength.clamp(1, 30).toDouble())}',
+      );
+    } else if (effect is String &&
+        FilterPreset.values.any((preset) => preset.name == effect)) {
+      filters.addAll(
+        colourFiltersForParams(FilterPreset.byName(effect).params),
+      );
+    }
+    break;
+  }
+  return (filters: filters, revealBackground: reveal);
 }
 
 /// Maps the project canvas (core model) onto the render graph's

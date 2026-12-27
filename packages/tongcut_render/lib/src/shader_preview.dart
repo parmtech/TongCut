@@ -39,7 +39,26 @@
 /// transform node every stage is pre-composite (the compiler pads
 /// with background at the end, after all colour).
 ///
-/// Honest limits (unsupported -> fallback, never silently dropped):
+/// Shader-preview parity slice: the fixed shader also carries
+/// per-clip Gaussian blur (13x13 taps, step sigma/2), mask shapes
+/// (linear/circle/rect SDF alpha, identical math to the export
+/// `geq` expression, evaluated in canvas coordinates like the
+/// base-clip export post chain), chroma key without despill
+/// (RGB-distance alpha fitted to FFmpeg `chromakey`), range-effect
+/// blur/preset, and grade vignette (`cos^4(angle * d/corner)`,
+/// fitted to FFmpeg `vignette`) + sharpen (luma unsharp against a
+/// sigma=1 Gaussian). Measured CPU-reference (= shader math) vs
+/// FFmpeg export diffs on synthetic frames are recorded in
+/// docs/PREVIEW_PARITY.md with the stated tolerance; the parity
+/// tool re-measures them.
+///
+/// Honest limits (unsupported -> labelled FFmpeg graph-still
+/// fallback in the app, never silently dropped or faked):
+/// - Denoise (`nlmeans`), chroma despill, and grade grain
+///   (temporal `noise` pattern a still shader cannot reproduce).
+/// - Canvas blur/image backgrounds (the graph still renders the
+///   identical export graph exactly; a shader approximation would
+///   be worse parity, so it is deliberately not used).
 /// - Text overlay nodes: final text shaping/rasterization is the S9
 ///   text engine; the shader does not draw text.
 /// - More than [maxGpuColourStages] colour/filter stages.
@@ -106,6 +125,12 @@ uniform vec4 uStage6A;
 uniform vec4 uStage6B;
 uniform vec4 uStage7A;
 uniform vec4 uStage7B;
+uniform vec4 uSpatial;
+uniform vec4 uMaskA;
+uniform vec4 uMaskB;
+uniform vec4 uMaskC;
+uniform vec4 uChromaA;
+uniform vec4 uChromaB;
 uniform sampler2D uTexture;
 
 layout(location = 0) out vec4 fragColor;
@@ -180,6 +205,144 @@ vec3 applyStages(vec3 rgb, float fromStage, float toStage) {
   return rgb;
 }
 
+// Staged clip colour at a texture coordinate: pre-transform
+// colour stages over the sampled texel, as in main().
+vec3 stagedColour(vec2 sampleUv, float preStages) {
+  return applyStages(texture(uTexture, sampleUv).rgb, 0.0, preStages);
+}
+
+// Gaussian blur of the staged clip colour: 13x13 taps at step
+// sigma/2 (radius 3 sigma), weights exp(-(i*i+j*j)/8), clamped
+// inside the crop rect. Approximates FFmpeg gblur; measured
+// mean abs diff vs export is in docs/PREVIEW_PARITY.md.
+// uSpatial.x is sigma in texture pixels (per-clip blur and
+// range blur combined in quadrature by the Dart side).
+vec3 gaussianStaged(vec2 sampleUv, float sigma, float preStages) {
+  if (sigma <= 0.01) {
+    return stagedColour(sampleUv, preStages);
+  }
+  vec2 stepUv = (sigma * 0.5) / uTextureSize;
+  vec2 inset = 0.5 / uTextureSize;
+  vec2 lo = uCrop.xy + inset;
+  vec2 hi = uCrop.xy + uCrop.zw - inset;
+  vec3 sum = vec3(0.0);
+  float weightSum = 0.0;
+  for (int j = -6; j <= 6; j++) {
+    for (int i = -6; i <= 6; i++) {
+      float w = exp(-float(i * i + j * j) / 8.0);
+      vec2 tapUv = clamp(
+          sampleUv + vec2(float(i), float(j)) * stepUv, lo, hi);
+      sum += w * stagedColour(tapUv, preStages);
+      weightSum += w;
+    }
+  }
+  return sum / weightSum;
+}
+
+float luma601(vec3 rgb) {
+  return 0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b;
+}
+
+// Mask alpha at canvas uv. uMaskA = (type, feather, invert,
+// angleRadians); type 1=linear, 2=circle, 3=rect. uMaskB =
+// (centreX, centreY, p1, p2): linear p1=position, circle
+// p=radii, rect p=(width, height). uMaskC.x = corner radius.
+// Signed-distance + smoothstep feather identical to
+// tongcut_colour Mask.evaluateAlpha / the export geq alpha.
+float maskAlpha(vec2 uv) {
+  float type = uMaskA.x;
+  if (type < 0.5) {
+    return 1.0;
+  }
+  float dist;
+  if (type < 1.5) {
+    vec2 dir = vec2(cos(uMaskA.w), sin(uMaskA.w));
+    dist = dot(uv - 0.5, dir) - (uMaskB.z - 0.5);
+  } else {
+    float c = cos(-uMaskA.w);
+    float sn = sin(-uMaskA.w);
+    vec2 d = uv - uMaskB.xy;
+    vec2 local = vec2(d.x * c - d.y * sn, d.x * sn + d.y * c);
+    if (type < 2.5) {
+      float normalised = length(local / uMaskB.zw);
+      dist = (normalised - 1.0) * min(uMaskB.z, uMaskB.w);
+    } else {
+      vec2 q = abs(local) - (uMaskB.zw * 0.5 - uMaskC.x);
+      float outside = length(max(q, vec2(0.0)));
+      float inside = min(max(q.x, q.y), 0.0);
+      dist = outside + inside - uMaskC.x;
+    }
+  }
+  float alpha;
+  if (uMaskA.y <= 0.0) {
+    alpha = dist <= 0.0 ? 1.0 : 0.0;
+  } else {
+    float t = clamp(0.5 - dist / uMaskA.y, 0.0, 1.0);
+    alpha = t * t * (3.0 - 2.0 * t);
+  }
+  return uMaskA.z > 0.5 ? 1.0 - alpha : alpha;
+}
+
+// Chroma-key alpha (no despill; despill graphs take the
+// labelled FFmpeg graph-still fallback). uChromaA = (keyRgb,
+// similarity), uChromaB = (blend, enabled, 0, 0). Distance is
+// RGB euclidean x 0.45, fitted to FFmpeg chromakey alpha on a
+// synthetic gradient (docs/PREVIEW_PARITY.md).
+float chromaAlpha(vec3 rgb) {
+  if (uChromaB.y < 0.5) {
+    return 1.0;
+  }
+  float d = distance(rgb, uChromaA.rgb) * 0.45;
+  if (uChromaB.x <= 0.0) {
+    return d < uChromaA.w ? 0.0 : 1.0;
+  }
+  return clamp((d - uChromaA.w) / uChromaB.x, 0.0, 1.0);
+}
+
+// Grade vignette factor over the displayed clip rect:
+// cos^4(angle * pixelDistance/cornerDistance), fitted to
+// FFmpeg vignette (mean abs diff < 0.3/255 on testsrc2).
+// uSpatial.z is the signed angle (negative = backward/lighten,
+// approximated by the reciprocal, capped).
+// Vignette in limited-range YUV, like the export filter on
+// yuv420p: luma sample scales toward 0, chroma toward 128.
+// (An RGB multiply measured mean 7.7/255 vs export on the
+// synthetic frame; this model measures under 2/255.)
+vec3 applyVignette(vec3 rgb, float f) {
+  if (f == 1.0) {
+    return rgb;
+  }
+  float y = 16.0 / 255.0 +
+      (219.0 / 255.0) * (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b);
+  float u = 128.0 / 255.0 +
+      (224.0 / 255.0) * (-0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b);
+  float v = 128.0 / 255.0 +
+      (224.0 / 255.0) * (0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b);
+  y *= f;
+  u = 128.0 / 255.0 + (u - 128.0 / 255.0) * f;
+  v = 128.0 / 255.0 + (v - 128.0 / 255.0) * f;
+  float yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
+  float uu = (u - 128.0 / 255.0) * (255.0 / 224.0);
+  float vv = (v - 128.0 / 255.0) * (255.0 / 224.0);
+  return clamp(
+      vec3(yy + 1.402 * vv, yy - 0.344136 * uu - 0.714136 * vv,
+          yy + 1.772 * uu),
+      0.0, 1.0);
+}
+
+float vignetteFactor(vec2 frameUv) {
+  float angle = uSpatial.z;
+  if (angle == 0.0) {
+    return 1.0;
+  }
+  vec2 d = (frameUv - 0.5) * uGeometry.xy;
+  float corner = length(uGeometry.xy * 0.5);
+  float t = corner > 0.0 ? length(d) / corner : 0.0;
+  float c = cos(abs(angle) * t);
+  float f = c * c * c * c;
+  return angle > 0.0 ? f : 1.0 / max(f, 0.05);
+}
+
 void main() {
   vec2 uv = FlutterFragCoord().xy / uSize;
   float opacity = uControl.x;
@@ -219,8 +382,23 @@ void main() {
     sampleUv = clamp(sampleUv, uCrop.xy + inset,
         uCrop.xy + uCrop.zw - inset);
     vec4 texel = texture(uTexture, sampleUv);
-    vec3 fg = applyStages(texel.rgb, 0.0, preStages);
-    float alpha = clamp(texel.a * opacity, 0.0, 1.0);
+    vec3 centre = applyStages(texel.rgb, 0.0, preStages);
+    // Blur (per-clip gblur / range blur) over staged neighbours;
+    // sharpen is luma unsharp against a sigma=1 Gaussian
+    // (uSpatial.y amount, uSpatial.w sigma in texture pixels),
+    // matching export unsharp lx=5:la=amount:ca=0 in effect.
+    vec3 fg = uSpatial.x > 0.01
+        ? gaussianStaged(sampleUv, uSpatial.x, preStages)
+        : centre;
+    if (uSpatial.y != 0.0) {
+      vec3 blurred =
+          gaussianStaged(sampleUv, max(uSpatial.w, 0.01), preStages);
+      float delta = uSpatial.y * (luma601(centre) - luma601(blurred));
+      fg = clamp(fg + delta, 0.0, 1.0);
+    }
+    fg = applyVignette(fg, vignetteFactor(frameUv));
+    float alpha = clamp(
+        texel.a * opacity * maskAlpha(uv) * chromaAlpha(fg), 0.0, 1.0);
     colour = mix(background, fg, alpha);
   }
   colour = applyStages(colour, preStages, totalStages);
@@ -260,6 +438,7 @@ class GpuColourStage {
     required this.params,
     required this.beforeTransform,
     this.grade,
+    this.gradeShaderCarried = false,
   });
 
   /// Index into [RenderGraph.nodes] this stage came from.
@@ -273,6 +452,13 @@ class GpuColourStage {
   /// part, which is all the fixed GPU shader can apply; the CPU
   /// reference applies [grade] in full.
   final ColourGradeNode? grade;
+
+  /// True when [grade]'s only advanced parts are vignette /
+  /// sharpness, which the shader carries as spatial uniforms
+  /// (see [GpuPreviewProgram.vignetteAngle] / sharpnessAmount).
+  /// The CPU reference then applies basic params + the same
+  /// spatial math instead of the full grade.
+  final bool gradeShaderCarried;
 
   /// Resolved parameters (presets already scaled by intensity, the
   /// same values the export compiler feeds to eq/hue).
@@ -294,6 +480,46 @@ class GpuColourStage {
 
   /// True when the stage changes nothing (compiler emits no filter).
   bool get isIdentity => params.isIdentity;
+}
+
+/// Preview-only effect state that export compiles outside the
+/// base [RenderGraph]: the base clip's mask / chroma key (export
+/// planner post chain on the canvas segment) and the effect-range
+/// clip active at the playhead (export timeline-enabled filters
+/// over the whole frame). The app passes the identical stored
+/// state export reads, so preview and export cannot drift; the
+/// shader applies mask in canvas coordinates (export geometry),
+/// chroma per pixel, range preset as a post-transform stage and
+/// range blur over the clip (background/overlay layers are not
+/// range-blurred in preview — labelled in the UI/docs).
+class ShaderPreviewEffects {
+  const ShaderPreviewEffects({
+    this.mask,
+    this.chromaKey,
+    this.rangeBlurSigma = 0,
+    this.rangePreset,
+    this.rangeDenoise = false,
+  });
+
+  final colour.Mask? mask;
+  final colour.ChromaKey? chromaKey;
+
+  /// Range-effect `gblur` sigma in export-canvas pixels.
+  final double rangeBlurSigma;
+
+  /// Range-effect filter preset applied post-transform.
+  final FilterPreset? rangePreset;
+
+  /// Range-effect denoise (`nlmeans`): shader-unsupported, the
+  /// app routes to the labelled FFmpeg graph still.
+  final bool rangeDenoise;
+
+  bool get isIdentity =>
+      mask == null &&
+      chromaKey == null &&
+      rangeBlurSigma <= 0 &&
+      rangePreset == null &&
+      !rangeDenoise;
 }
 
 /// A graph resolved for GPU preview: uniform values for the fixed
@@ -323,6 +549,14 @@ class GpuPreviewProgram {
     required this.sourceWidth,
     required this.sourceHeight,
     this.cpuCanHonour = false,
+    this.mask,
+    this.chromaKey,
+    this.blurSigma = 0,
+    this.rangeBlurSigma = 0,
+    this.vignetteAngle = 0,
+    this.sharpnessAmount = 0,
+    this.canvasWidth = 0,
+    this.canvasHeight = 0,
   });
 
   /// Identical to the export compile's hash for the same graph.
@@ -380,6 +614,29 @@ class GpuPreviewProgram {
   final int sourceWidth;
   final int sourceHeight;
 
+  /// Base-clip mask / chroma key carried by the shader (see
+  /// [ShaderPreviewEffects]); null = none.
+  final colour.Mask? mask;
+  final colour.ChromaKey? chromaKey;
+
+  /// Per-clip `gblur` sigma in source pixels (BlurNode), 0 = none.
+  final double blurSigma;
+
+  /// Range-effect `gblur` sigma in export-canvas pixels, 0 = none.
+  final double rangeBlurSigma;
+
+  /// Signed grade vignette angle in radians (negative =
+  /// backward/lighten), 0 = none. Shader-carried grades only;
+  /// full-grade CPU preview applies vignette inside the grade.
+  final double vignetteAngle;
+
+  /// Grade unsharp luma amount (`sharpness / 50`), 0 = none.
+  final double sharpnessAmount;
+
+  /// Export canvas size the range sigma is expressed against.
+  final int canvasWidth;
+  final int canvasHeight;
+
   bool get supported => unsupportedReasons.isEmpty;
 
   /// True when the only reasons the GPU shader cannot honour this
@@ -409,9 +666,13 @@ class GpuPreviewProgram {
   /// separately (`setImageSampler(0, image)`).
   ///
   /// Layout: uSize(2) uTextureSize(2) uBackground(4) uCrop(4)
-  /// uGeometry(4) uControl(4) uOffset(2) uFrame(4) then 8 stages
-  /// x (A:4 + B:4) = 90 floats. uControl.w packs flip code
-  /// (1=h, 2=v, 3=both) + frame style index x4.
+  /// uGeometry(4) uControl(4) uOffset(2) uFrame(4), 8 stages
+  /// x (A:4 + B:4), then uSpatial(4) uMaskA(4) uMaskB(4)
+  /// uMaskC(4) uChromaA(4) uChromaB(4) = 114 floats.
+  /// uControl.w packs flip code (1=h, 2=v, 3=both) + frame
+  /// style index x4. uSpatial = (combined blur sigma in texture
+  /// pixels, unsharp amount, signed vignette angle, unsharp
+  /// sigma in texture pixels).
   List<double> uniformFloatsForSize({
     required double targetWidth,
     required double targetHeight,
@@ -479,12 +740,94 @@ class GpuPreviewProgram {
         floats.addAll([0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
       }
     }
+    // Spatial uniforms, converted into texture pixels: per-clip
+    // blur sigma is in source pixels, range blur sigma in
+    // export-canvas pixels; combined in quadrature (two
+    // Gaussians compose that way). Unsharp sigma is 1 source
+    // pixel (export unsharp 5x5 kernel, fitted).
+    final blurTexPx = blurSigma * textureWidth / sourceWidth;
+    final rangeTexPx =
+        canvasWidth > 0 ? rangeBlurSigma * textureWidth / canvasWidth : 0.0;
+    final combinedBlur = math.sqrt(
+      blurTexPx * blurTexPx + rangeTexPx * rangeTexPx,
+    );
+    floats.addAll([
+      combinedBlur,
+      sharpnessAmount,
+      vignetteAngle,
+      textureWidth / sourceWidth,
+    ]);
+    // Mask uniforms (see maskAlpha in the shader).
+    final mask = this.mask;
+    if (mask == null) {
+      floats.addAll(List<double>.filled(12, 0));
+    } else {
+      final (type, angleDeg, centreX, centreY, p1, p2, corner) = switch (mask) {
+        colour.LinearMask() => (
+            1.0,
+            mask.angleDegrees,
+            0.5,
+            0.5,
+            mask.position,
+            0.0,
+            0.0,
+          ),
+        colour.CircleMask() => (
+            2.0,
+            mask.rotationDegrees,
+            mask.centreX,
+            mask.centreY,
+            mask.radiusX,
+            mask.radiusY,
+            0.0,
+          ),
+        colour.RectMask() => (
+            3.0,
+            mask.rotationDegrees,
+            mask.centreX,
+            mask.centreY,
+            mask.width,
+            mask.height,
+            mask.cornerRadius,
+          ),
+      };
+      floats.addAll([
+        type,
+        mask.feather,
+        mask.invert ? 1.0 : 0.0,
+        angleDeg * math.pi / 180.0,
+        centreX,
+        centreY,
+        p1,
+        p2,
+        corner,
+        0.0,
+        0.0,
+        0.0,
+      ]);
+    }
+    // Chroma uniforms (see chromaAlpha in the shader).
+    final chroma = chromaKey;
+    if (chroma == null) {
+      floats.addAll(List<double>.filled(8, 0));
+    } else {
+      floats.addAll([
+        chroma.keyColor.r / 255.0,
+        chroma.keyColor.g / 255.0,
+        chroma.keyColor.b / 255.0,
+        chroma.similarity,
+        chroma.blend,
+        1.0,
+        0.0,
+        0.0,
+      ]);
+    }
     return floats;
   }
 }
 
 /// Total float uniforms the shader declares (see layout above).
-const int gpuUniformFloatCount = 26 + maxGpuColourStages * 8;
+const int gpuUniformFloatCount = 26 + maxGpuColourStages * 8 + 24;
 
 /// Resolves [graph] for GPU preview.
 ///
@@ -499,6 +842,10 @@ GpuPreviewProgram buildGpuPreviewProgram(
   /// (the playhead). Export compiles the whole animation; preview
   /// shows the identical tracks evaluated at this instant.
   double timeSeconds = 0,
+
+  /// Base-clip mask/chroma + active range effect (see
+  /// [ShaderPreviewEffects]).
+  ShaderPreviewEffects effects = const ShaderPreviewEffects(),
 }) {
   final report = requireValid(graph);
   final unsupported = <String>[];
@@ -533,6 +880,10 @@ GpuPreviewProgram buildGpuPreviewProgram(
   }
 
   var gradeUnsupported = false;
+  var grainPresent = false;
+  var blurSigma = 0.0;
+  var vignetteAngle = 0.0;
+  var sharpnessAmount = 0.0;
   final stages = <GpuColourStage>[];
   CropNode? crop;
   TransformNode? transform;
@@ -576,6 +927,22 @@ GpuPreviewProgram buildGpuPreviewProgram(
           ),
         );
       case ColourGradeNode():
+        final adj = node.adjustment;
+        // Vignette + sharpness are shader-carried spatial
+        // uniforms; grain is temporal noise the shader cannot
+        // reproduce; everything else advanced goes to the CPU
+        // full-grade reference.
+        final otherAdvanced = adj.exposure != 0 ||
+            adj.highlights != 0 ||
+            adj.shadows != 0 ||
+            adj.temperature != 0 ||
+            adj.tint != 0 ||
+            adj.fade != 0 ||
+            !node.hsl.isIdentity ||
+            !node.curves.isIdentity ||
+            node.hasLut;
+        final shaderCarried =
+            !otherAdvanced && adj.grain == 0 && node.hasAdvanced;
         stages.add(
           GpuColourStage(
             nodeIndex: i,
@@ -584,42 +951,68 @@ GpuPreviewProgram buildGpuPreviewProgram(
             beforeTransform:
                 !needsCanvasStage && (transformIndex < 0 || i < transformIndex),
             grade: node,
+            gradeShaderCarried: shaderCarried,
           ),
         );
-        if (node.hasAdvanced) {
+        if (adj.grain != 0) {
+          grainPresent = true;
+          unsupported.add(
+            'colour grade grain (nodes[$i]) is temporal FFmpeg '
+            'noise (alls=${(adj.grain * 0.6).round()}:allf=t+u); '
+            'a still shader/CPU pattern cannot match its pattern '
+            'within tolerance, so the FFmpeg graph still renders '
+            'the identical export graph instead',
+          );
+        }
+        if (otherAdvanced) {
           gradeUnsupported = true;
           unsupported.add(
             'colour grade (nodes[$i]) has advanced parts '
-            '(exposure/highlights/shadows/temperature/tint/'
-            'sharpness/vignette/grain/HSL/curves/LUT) the fixed GPU '
-            'shader cannot carry; it previews brightness/contrast/'
-            'saturation only, so the CPU reference applies the full '
-            'grade to the still frame instead',
+            '(exposure/highlights/shadows/temperature/tint/fade/'
+            'HSL/curves/LUT) the fixed GPU shader cannot carry; '
+            'it previews brightness/contrast/saturation only, so '
+            'the CPU reference applies the full grade to the '
+            'still frame instead',
           );
         }
-        if (node.adjustment.sharpness != 0) {
-          warnings.add(
-            'colour grade sharpness (nodes[$i]) is a spatial '
-            'unsharp in export and is not applied in the CPU still '
-            'preview; grain/vignette preview are approximations',
-          );
+        if (shaderCarried) {
+          // Multiple carried grades accumulate approximately
+          // (angles/amounts add); export applies them in order.
+          vignetteAngle +=
+              adj.vignette.sign * adj.vignette.abs() / 100 * math.pi / 2;
+          sharpnessAmount += adj.sharpness / 50;
         }
       case BlurNode():
         if (node.sigma > 0) {
-          unsupported.add(
-            'blur node (nodes[$i], gblur sigma=${node.sigma}) is a '
-            'spatial filter the single-pass GPU shader cannot '
-            'reproduce; use the FFmpeg proxy preview for graphs '
-            'with blur',
+          // Shader Gaussian taps (see gaussianStaged); multiple
+          // blur nodes compose in quadrature. Blur after a
+          // transform blurs the clip only in preview, while
+          // export blurs the composited canvas — approximation
+          // stated, not hidden.
+          if (blurSigma > 0) {
+            warnings.add(
+              'multiple blur nodes combined in quadrature for '
+              'shader preview (export applies them in order)',
+            );
+          }
+          blurSigma = math.sqrt(
+            blurSigma * blurSigma + node.sigma * node.sigma,
           );
+          if (transformIndex >= 0 && i > transformIndex) {
+            warnings.add(
+              'blur node after transform (nodes[$i]): shader '
+              'preview blurs the clip, export blurs the '
+              'composited canvas including background',
+            );
+          }
         }
       case DenoiseNode():
         if (node.strength > 0) {
           unsupported.add(
             'denoise node (nodes[$i], nlmeans s=${node.strength}) '
-            'is a spatial filter the single-pass GPU shader cannot '
-            'reproduce; use the FFmpeg proxy preview for graphs '
-            'with denoise',
+            'cannot be reproduced by the shader within tolerance; '
+            'the FFmpeg graph still renders the identical export '
+            'graph instead',
           );
         }
       case TextOverlayNode():
@@ -634,6 +1027,41 @@ GpuPreviewProgram buildGpuPreviewProgram(
           'picture; preview audio is not proven by this path',
         );
     }
+  }
+
+  // Range-effect preset: a post-transform colour stage, like
+  // the export timeline-enabled filter over the whole frame
+  // (overlay/text layers above the base are not range-effected
+  // in preview; export effects them too — labelled in docs/UI).
+  if (effects.rangePreset != null) {
+    stages.add(
+      GpuColourStage(
+        nodeIndex: -1,
+        nodeType: 'rangePreset',
+        params: effects.rangePreset!.params,
+        beforeTransform: false,
+      ),
+    );
+  }
+  if (effects.rangeDenoise) {
+    unsupported.add(
+      'range-effect denoise (nlmeans) cannot be reproduced by '
+      'the shader within tolerance; the FFmpeg graph still '
+      'renders the identical export graph instead',
+    );
+  }
+  final chroma = effects.chromaKey;
+  if (chroma != null && chroma.spill > 0) {
+    unsupported.add(
+      chroma.resolvedSpillType == null
+          ? 'chroma key despill requested but no spill type '
+              'resolves for the key colour; export refuses this '
+              'graph, preview cannot show it as applied'
+          : 'chroma key despill (${chroma.resolvedSpillType!.name}, '
+              'mix=${chroma.spill}) cannot be matched by the '
+              'shader within tolerance; the FFmpeg graph still '
+              'renders chromakey+despill exactly instead',
+    );
   }
 
   if (stages.length > maxGpuColourStages) {
@@ -719,10 +1147,21 @@ GpuPreviewProgram buildGpuPreviewProgram(
     ],
     sourceWidth: graph.source.width,
     sourceHeight: graph.source.height,
+    mask: effects.mask,
+    chromaKey: effects.chromaKey,
+    blurSigma: blurSigma,
+    rangeBlurSigma: effects.rangeBlurSigma,
+    vignetteAngle: vignetteAngle,
+    sharpnessAmount: sharpnessAmount,
+    canvasWidth: graph.canvas.width,
+    canvasHeight: graph.canvas.height,
     // CPU can honour the graph when every unsupported reason is the
-    // advanced-grade one (text/blur/denoise/crop-order/capacity
-    // reasons keep the unsupported panel).
+    // advanced-grade one (grain/denoise/despill/text/crop-order/
+    // capacity reasons route to the FFmpeg graph still instead;
+    // mask/chroma/blur/range are implemented in the CPU reference
+    // with the identical math, so they do not block it).
     cpuCanHonour: gradeUnsupported &&
+        !grainPresent &&
         unsupported.every((r) => r.startsWith('colour grade (')),
   );
 }
@@ -785,8 +1224,9 @@ GpuFallbackDecision decideGpuFallback({
       GpuPreviewPath.unsupported,
       'GPU shader cannot honour this graph: '
       '${program.unsupportedReasons.join('; ')}. '
-      'Use the FFmpeg proxy preview (buildPreviewDescriptor) for '
-      'this graph; the unfiltered clip is never shown as preview',
+      'The FFmpeg graph still renders the identical export graph '
+      'for this graph; the unfiltered clip is never shown as '
+      'preview',
     );
   }
   if (shaderLoaded) {
@@ -860,6 +1300,72 @@ List<double> applyColourStageRgb(
   return rgb;
 }
 
+/// Chroma-key alpha for an RGB triple (0..1): identical math to
+/// the shader `chromaAlpha` (RGB distance x 0.45 fitted to
+/// FFmpeg `chromakey`; despill is not modelled here — despill
+/// graphs take the FFmpeg graph-still fallback).
+double chromaKeyAlpha(double r, double g, double b, colour.ChromaKey key) {
+  final dr = r - key.keyColor.r / 255.0;
+  final dg = g - key.keyColor.g / 255.0;
+  final db = b - key.keyColor.b / 255.0;
+  final d = math.sqrt(dr * dr + dg * dg + db * db) * 0.45;
+  if (key.blend <= 0) return d < key.similarity ? 0 : 1;
+  return ((d - key.similarity) / key.blend).clamp(0.0, 1.0);
+}
+
+/// Grade vignette factor at normalised frame point ([u], [v]) for
+/// a frame of [frameWidth]x[frameHeight] pixels and signed
+/// [angleRadians]: `cos^4(angle * d/corner)`, identical to the
+/// shader and fitted to FFmpeg `vignette` (negative angle =
+/// backward/lighten, reciprocal capped).
+double vignetteFactorAt(
+  double u,
+  double v,
+  double frameWidth,
+  double frameHeight,
+  double angleRadians,
+) {
+  if (angleRadians == 0) return 1;
+  final dx = (u - 0.5) * frameWidth;
+  final dy = (v - 0.5) * frameHeight;
+  final corner = math.sqrt(
+    frameWidth * frameWidth / 4 + frameHeight * frameHeight / 4,
+  );
+  final t = corner > 0 ? math.sqrt(dx * dx + dy * dy) / corner : 0.0;
+  final c = math.cos(angleRadians.abs() * t);
+  final f = c * c * c * c;
+  return angleRadians > 0 ? f : 1.0 / math.max(f, 0.05);
+}
+
+/// Applies a vignette [factor] to an RGB triple in limited-range
+/// YUV (luma toward 0, chroma toward 128), identical to the
+/// shader and to FFmpeg `vignette` on yuv420p export frames.
+List<double> applyVignetteRgb(
+  double r,
+  double g,
+  double b,
+  double factor,
+) {
+  if (factor == 1) return [r, g, b];
+  double clamp01(double x) => x.clamp(0.0, 1.0);
+  var y = 16.0 / 255.0 + (219.0 / 255.0) * (0.299 * r + 0.587 * g + 0.114 * b);
+  var u = 128.0 / 255.0 +
+      (224.0 / 255.0) * (-0.168736 * r - 0.331264 * g + 0.5 * b);
+  var v =
+      128.0 / 255.0 + (224.0 / 255.0) * (0.5 * r - 0.418688 * g - 0.081312 * b);
+  y *= factor;
+  u = 128.0 / 255.0 + (u - 128.0 / 255.0) * factor;
+  v = 128.0 / 255.0 + (v - 128.0 / 255.0) * factor;
+  final yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
+  final uu = (u - 128.0 / 255.0) * (255.0 / 224.0);
+  final vv = (v - 128.0 / 255.0) * (255.0 / 224.0);
+  return [
+    clamp01(yy + 1.402 * vv),
+    clamp01(yy - 0.344136 * uu - 0.714136 * vv),
+    clamp01(yy + 1.772 * uu),
+  ];
+}
+
 /// Applies a full colour grade to an RGB triple (0..1), in the same
 /// order the export compiler emits the FFmpeg chain: adjustment,
 /// HSL, curves, LUT. This is the CPU still-preview model for the
@@ -872,9 +1378,12 @@ List<double> applyColourStageRgb(
 /// points, HSL uses the package triangular-falloff reference
 /// (export `huesaturation` differs in detail), curves evaluate the
 /// same PCHIP model, LUT samples trilinearly (export defaults to
-/// tetrahedral) blended by intensity, vignette is a radial darken,
-/// grain is deterministic hash noise, and sharpness (spatial
-/// `unsharp`) is NOT applied here — the program warning says so.
+/// tetrahedral) blended by intensity, vignette is the fitted
+/// `cos^4` model (see [vignetteFactorAt]), grain is deterministic
+/// hash noise (grain graphs route to the FFmpeg graph still in
+/// the app; this path remains for direct callers), and sharpness
+/// (spatial `unsharp`) is applied by the shader/CPU spatial
+/// pipeline when it is the grade's only advanced part, not here.
 List<double> applyColourGradeRgb(
   double r,
   double g,
@@ -885,6 +1394,8 @@ List<double> applyColourGradeRgb(
   double v = 0.5,
   int pixelX = 0,
   int pixelY = 0,
+  double frameWidth = 16,
+  double frameHeight = 9,
 }) {
   double clamp01(double x) => x < 0 ? 0 : (x > 1 ? 1 : x);
   final adj = grade.adjustment;
@@ -932,15 +1443,11 @@ List<double> applyColourGradeRgb(
     final curve = colour.ToneCurve(points);
     rgb = [for (final c in rgb) curve.evaluate(c)];
   }
-  // Vignette: radial darken (reverse lightens), approximating the
-  // FFmpeg vignette angle falloff.
+  // Vignette: fitted cos^4 model (see vignetteFactorAt).
   if (adj.vignette != 0) {
-    final dx = u - 0.5;
-    final dy = v - 0.5;
-    final dist = math.sqrt(dx * dx + dy * dy) * 2; // 0 centre, ~1.41 corner
-    final falloff = (dist * dist).clamp(0.0, 1.0);
-    final factor = 1 - (adj.vignette / 100) * 0.85 * falloff;
-    rgb = [for (final c in rgb) clamp01(c * factor)];
+    final angle = adj.vignette.sign * adj.vignette.abs() / 100 * math.pi / 2;
+    final factor = vignetteFactorAt(u, v, frameWidth, frameHeight, angle);
+    rgb = applyVignetteRgb(rgb[0], rgb[1], rgb[2], factor);
   }
   // Grain: deterministic per-pixel hash noise (export noise is
   // temporal uniform; a still preview cannot match its pattern).
@@ -1124,6 +1631,90 @@ RgbaImage renderCpuReference(
     ];
   }
 
+  // Spatial pipeline, identical math to the shader: staged
+  // colour per tap, 13x13 Gaussian at step sigma/2, luma unsharp,
+  // fitted vignette, mask/chroma alpha. Sigmas convert into
+  // source-frame pixels (per-clip blur is in graph-source
+  // pixels, range blur in export-canvas pixels).
+  final blurSourcePx = program.blurSigma * source.width / program.sourceWidth;
+  final rangeSourcePx = program.canvasWidth > 0
+      ? program.rangeBlurSigma * source.width / program.canvasWidth
+      : 0.0;
+  final combinedBlurPx = math.sqrt(
+    blurSourcePx * blurSourcePx + rangeSourcePx * rangeSourcePx,
+  );
+  final sharpenSigmaPx = source.width / program.sourceWidth;
+
+  List<double> stagedAt(
+    double sampleU,
+    double sampleV,
+    double frameU,
+    double frameV,
+    int px,
+    int py,
+  ) {
+    final texel = sampleBilinear(sampleU, sampleV);
+    var fg = [texel[0], texel[1], texel[2]];
+    for (final stage in program.stages) {
+      if (!stage.beforeTransform) break;
+      fg = stage.grade != null && !stage.gradeShaderCarried
+          ? applyColourGradeRgb(
+              fg[0],
+              fg[1],
+              fg[2],
+              stage.grade!,
+              lut: lut,
+              u: frameU,
+              v: frameV,
+              pixelX: px,
+              pixelY: py,
+              frameWidth: display.width,
+              frameHeight: display.height,
+            )
+          : applyColourStageRgb(fg[0], fg[1], fg[2], stage.params);
+    }
+    return fg;
+  }
+
+  List<double> gaussianStaged(
+    double sampleU,
+    double sampleV,
+    double sigmaPx,
+    double frameU,
+    double frameV,
+    int px,
+    int py,
+  ) {
+    if (sigmaPx <= 0.01) {
+      return stagedAt(sampleU, sampleV, frameU, frameV, px, py);
+    }
+    final stepU = sigmaPx * 0.5 / source.width;
+    final stepV = sigmaPx * 0.5 / source.height;
+    final sum = [0.0, 0.0, 0.0];
+    var weightSum = 0.0;
+    for (var j = -6; j <= 6; j++) {
+      for (var i = -6; i <= 6; i++) {
+        final w = math.exp(-(i * i + j * j) / 8);
+        final tap = stagedAt(
+          sampleU + i * stepU,
+          sampleV + j * stepV,
+          frameU,
+          frameV,
+          px,
+          py,
+        );
+        for (var c = 0; c < 3; c++) {
+          sum[c] += w * tap[c];
+        }
+        weightSum += w;
+      }
+    }
+    return [for (var c = 0; c < 3; c++) sum[c] / weightSum];
+  }
+
+  double lumaOf(List<double> rgb) =>
+      0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+
   for (var py = 0; py < targetHeight; py++) {
     for (var px = 0; px < targetWidth; px++) {
       // Pixel centres, matching FlutterFragCoord at pixel centres.
@@ -1137,28 +1728,58 @@ RgbaImage renderCpuReference(
       if (program.flipVertical) frameV = 1 - frameV;
       var colour = List<double>.of(program.backgroundRgb);
       if (frameU >= 0 && frameU <= 1 && frameV >= 0 && frameV <= 1) {
-        final texel = sampleBilinear(
-          program.cropLeft + frameU * program.cropWidth,
-          program.cropTop + frameV * program.cropHeight,
-        );
-        var fg = [texel[0], texel[1], texel[2]];
-        for (final stage in program.stages) {
-          if (!stage.beforeTransform) break;
-          fg = stage.grade != null
-              ? applyColourGradeRgb(
-                  fg[0],
-                  fg[1],
-                  fg[2],
-                  stage.grade!,
-                  lut: lut,
-                  u: frameU,
-                  v: frameV,
-                  pixelX: px,
-                  pixelY: py,
-                )
-              : applyColourStageRgb(fg[0], fg[1], fg[2], stage.params);
+        final sampleU = program.cropLeft + frameU * program.cropWidth;
+        final sampleV = program.cropTop + frameV * program.cropHeight;
+        final texel = sampleBilinear(sampleU, sampleV);
+        final centre = stagedAt(sampleU, sampleV, frameU, frameV, px, py);
+        var fg = combinedBlurPx > 0.01
+            ? gaussianStaged(
+                sampleU,
+                sampleV,
+                combinedBlurPx,
+                frameU,
+                frameV,
+                px,
+                py,
+              )
+            : centre;
+        if (program.sharpnessAmount != 0) {
+          final blurred = gaussianStaged(
+            sampleU,
+            sampleV,
+            math.max(sharpenSigmaPx, 0.01),
+            frameU,
+            frameV,
+            px,
+            py,
+          );
+          final delta =
+              program.sharpnessAmount * (lumaOf(centre) - lumaOf(blurred));
+          fg = [
+            for (var c = 0; c < 3; c++) (fg[c] + delta).clamp(0.0, 1.0),
+          ];
         }
-        final alpha = (texel[3] * program.opacity).clamp(0.0, 1.0);
+        if (program.vignetteAngle != 0) {
+          final factor = vignetteFactorAt(
+            frameU,
+            frameV,
+            display.width,
+            display.height,
+            program.vignetteAngle,
+          );
+          fg = applyVignetteRgb(fg[0], fg[1], fg[2], factor);
+        }
+        var alpha = texel[3] * program.opacity;
+        if (program.mask != null) {
+          alpha *= program.mask!.evaluateAlpha(
+            (px + 0.5) / targetWidth,
+            (py + 0.5) / targetHeight,
+          );
+        }
+        if (program.chromaKey != null) {
+          alpha *= chromaKeyAlpha(fg[0], fg[1], fg[2], program.chromaKey!);
+        }
+        alpha = alpha.clamp(0.0, 1.0);
         colour = [
           for (var c = 0; c < 3; c++) colour[c] * (1 - alpha) + fg[c] * alpha,
         ];
@@ -1169,7 +1790,7 @@ RgbaImage renderCpuReference(
           seenPre++;
           continue;
         }
-        colour = stage.grade != null
+        colour = stage.grade != null && !stage.gradeShaderCarried
             ? applyColourGradeRgb(
                 colour[0],
                 colour[1],
@@ -1180,6 +1801,8 @@ RgbaImage renderCpuReference(
                 v: (py + 0.5) / targetHeight,
                 pixelX: px,
                 pixelY: py,
+                frameWidth: targetWidth.toDouble(),
+                frameHeight: targetHeight.toDouble(),
               )
             : applyColourStageRgb(
                 colour[0],
@@ -1256,6 +1879,12 @@ List<String> validateShaderSource(String source) {
     'uniform vec4 uStage6B;',
     'uniform vec4 uStage7A;',
     'uniform vec4 uStage7B;',
+    'uniform vec4 uSpatial;',
+    'uniform vec4 uMaskA;',
+    'uniform vec4 uMaskB;',
+    'uniform vec4 uMaskC;',
+    'uniform vec4 uChromaA;',
+    'uniform vec4 uChromaB;',
     'uniform sampler2D uTexture;',
   ];
   var lastIndex = -1;

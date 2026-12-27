@@ -640,6 +640,7 @@ class _PreviewStage extends StatelessWidget {
                     cpuFrame: controller.previewCpuFrame,
                     lut: controller.previewLut,
                     timeSeconds: controller.previewLocalSeconds,
+                    effects: controller.previewShaderEffects,
                   )
                 else if (frame != null)
                   Image.memory(
@@ -693,13 +694,14 @@ class _PreviewStage extends StatelessWidget {
                 // so the preview shows the same layers export burns in.
                 for (final overlay in _overlayClipsAt(controller))
                   _overlayPositioned(overlay, constraints),
-                // N4d: mask/chroma/blend/PiP/stabilize outline for
-                // active video/overlay layers at export geometry.
-                // The shader frame does not apply these effects
-                // yet; the outline + label say what export will do
-                // instead of showing the plain frame as the result.
+                // Blend/PiP/stabilize outline for active layers at
+                // export geometry. Base-clip mask/chroma apply in
+                // the shader frame itself (despill: labelled
+                // FFmpeg graph still), so they need no outline;
+                // the outline + label cover what export applies
+                // beyond the shader frame.
                 for (final fxClip in _trackEffectClipsAt(controller))
-                  _trackEffectsOutline(fxClip, constraints),
+                  _trackEffectsOutline(controller, fxClip, constraints),
                 if (controller.previewFrameSource != null)
                   Positioned(
                     left: TcSpacing.sm,
@@ -781,8 +783,22 @@ class _PreviewStage extends StatelessWidget {
   }
 }
 
-/// Video/overlay clips at the playhead carrying N4d track
-/// effects, in paint order (base first), hidden tracks excluded.
+/// Effect labels the preview outline still needs for [clip]:
+/// everything except base-clip mask/chroma, which the shader
+/// frame applies itself (despill via the labelled graph still).
+List<String> _outlineLabels(EditorController controller, core.Clip clip) {
+  final labels = trackEffectsForClipOrIdentity(clip).describe();
+  if (clip.id == controller.clipAtPlayhead?.id) {
+    labels.removeWhere(
+      (label) => label == 'chroma' || label.startsWith('mask-'),
+    );
+  }
+  return labels;
+}
+
+/// Video/overlay clips at the playhead carrying track effects
+/// the shader frame does not itself apply, in paint order (base
+/// first), hidden tracks excluded.
 List<core.Clip> _trackEffectClipsAt(EditorController controller) => [
   for (final track in controller.timeline.tracks)
     if (!track.hidden &&
@@ -790,15 +806,18 @@ List<core.Clip> _trackEffectClipsAt(EditorController controller) => [
             track.type == core.TrackType.overlay ||
             (track.type == core.TrackType.sticker)))
       if (track.clipAt(controller.playhead) case final clip?)
-        if (clip.mediaId != null &&
-            !trackEffectsForClipOrIdentity(clip).isIdentity)
+        if (clip.mediaId != null && _outlineLabels(controller, clip).isNotEmpty)
           clip,
 ];
 
 /// Outline + label for one clip's track effects at the geometry
 /// export uses: the PiP box when placed, else the full frame
 /// (mask shape hinted by corner radius). Export-applied, labelled.
-Widget _trackEffectsOutline(core.Clip clip, BoxConstraints constraints) {
+Widget _trackEffectsOutline(
+  EditorController controller,
+  core.Clip clip,
+  BoxConstraints constraints,
+) {
   final fx = trackEffectsForClipOrIdentity(clip);
   final pip = fx.pip;
   final left = pip == null ? 6.0 : pip.x * constraints.maxWidth;
@@ -834,7 +853,7 @@ Widget _trackEffectsOutline(core.Clip clip, BoxConstraints constraints) {
           color: TcColors.carbon900,
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           child: Text(
-            '${fx.describe().join(' + ')} · export',
+            '${_outlineLabels(controller, clip).join(' + ')} · export',
             style: TcType.caption.copyWith(color: TcColors.matteLemon),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

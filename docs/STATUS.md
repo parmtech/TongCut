@@ -75,6 +75,7 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | Native share sheet + music auto-loop/beat trim | #116 | Share completed export file + template file: Android ACTION_SEND chooser via FileProvider (androidx.core 1.13.1 pinned), iOS UIActivityViewController (iPad popover), macOS NSSharingServicePicker; Windows/Linux honest folder+clipboard fallback stated in result (no native sheet wired there). Music: Audio-sheet loop-to-timeline-end (default on) + beat-grid trim toggles, selected-clip BPM/loop/beat-trim; repeats are real clips (preview=export), grid from recorded/set BPM, no beat detection. Exact tallies in PR from CI on exact head; screenshots from code (audio music + loop controls, your-templates Share, editor, phone); real-device share sheet/destinations NOT RUN — docs/SHARE_MUSIC_LOOP.md |
 | Canvas depth | #118 | Canvas sheet: ratio incl. original/custom, crop insets, quarter+fine rotate, flip, zoom/pan, background colour/blur-fill/image (missing image refuses export), frame border solid/double — undoable model with pre-slice JSON defaults, canvas stage in the shared preview/export render graph (shader/CPU geometry for colour backgrounds; blur/image and canvas+motion preview as labelled FFmpeg graph still; decoder texture disabled for non-plain canvas). Local: core 75/75 (406 assertions), render 98/98 (344), app depth_canvas 10/10 incl. real-FFmpeg quadrant pixel checks, gpu_preview 6/6, frame_source 17/17, widget 14/14, compositing 4/4, motion 9/9; analyze clean; canvas sheet screenshots from code phone+desktop. Device NOT RUN — docs/CANVAS.md |
 | Timeline completeness | (this PR) | Ripple delete/trim, duplicate (ripple insert), replace media keeping timing/effects (wrong-kind/too-short/missing-media refused honestly), freeze frame at playhead (loop-held frame, silent audio), reverse (`reverse`/`areverse` in the one preview=export graph; labelled still preview at the exact reversed instant; variable-curve+reverse refused), markers add/name/jump/delete (chips + ruler ticks) — timeline toolbar + Clip sheet, every op one undoable command; reversed split/trim source windows and preview-audio reversed-seek segment fixed; `loop` filter added to pinned LGPL allowlist with configure asserts (reverse/areverse already enabled, now asserted). Local: core 84/84 (469 assertions, was 75/406), render 101/101 (356, was 98/344), app timeline_completeness 8/8 incl. real-FFmpeg reversed+frozen export (blue→red order, held green, 5.0s duration, freeze segment silent RMS), timeline 12/12, compositing 4/4, preview_audio 11/11, frame_source 17/17, editor_tools 13/13, motion_wiring 9/9, widget 14/14, e2e_flow 5/5; analyze clean; editor timeline + clip sheet phone screenshots from code (synthetic clips labelled). Device/bundled-FFmpeg-rebuild/screen-reader NOT RUN — docs/TIMELINE_COMPLETENESS.md |
+| Shader-preview parity | (this PR) | GPU shader now carries per-clip blur (13x13 Gaussian taps), base-clip mask shapes (SDF alpha, canvas coordinates) + chroma key without despill, range-effect blur/preset, and grade vignette (YUV cos^4 model) + sharpen (luma unsharp) when they are the grade's only advanced parts; denoise, chroma despill, grade grain and canvas blur/image backgrounds preview as a labelled FFmpeg graph still (identical export graph + mask/chroma/range post chain), advanced grades stay on labelled CPU still, decoder texture disabled while mask/chroma/range active. Measured CPU-reference (= shader math) vs FFmpeg on synthetic 320x240 frame, tolerance mean abs diff ≤4.0/255: blur σ2 2.325 / σ6 3.908, mask circle 1.252 / rect 1.506 / linear 1.142, chroma 1.504, vignette50 1.769, sharpen50 1.639, range blur σ4 0.570, range preset 0.752 (maxima 4–112, edge/YUV420-dominated); despill model 2.785 mean / 108 max and grain model 17.354 mean stay on graph still. iOS/macOS/desktop decoder-texture feasibility audited: native plugin + compositor required, no Dart route, labelled fallback kept. Local: render 109/109 (406 assertions, was 101/356), app gpu_preview 8/8 + preview_parity 5/5, parity tool PASS, editor effects-preview phone screenshot from code (synthetic green-screen sample, headless). Device GPU/decoder/fps NOT RUN — docs/PREVIEW_PARITY.md. Percentage not re-credited in this slice |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 Main now: `dabae11aa15f6272fec04cb349ab554203d101b6` (merge of
@@ -102,7 +103,7 @@ that span, so the device/store layer does not move.
 | Layer | Weight | Score | Why |
 |---|---|---|---|
 | Feature code depth | 35% | ~81% (was ~75%) | Settings, generated proxies, 148-asset pack, SVG stickers, bundled music + own templates, share sheet and music loop/beat trim close named 58%-recount drags; scale-keyframe bug fixed. Drag: beauty has no model and is not applied to real footage (largest single gap), colour wheels/adjustment layers, text animation/lyrics, effect libraries, audio loudness/waveform/extract, batch/background/cover export, WebVTT import; timeline ripple/duplicate/replace/freeze/reverse/markers landed in this PR (not yet credited in the 62% recount); 148 own assets is still starter depth vs a premium library |
-| App integration (preview=export) | 30% | ~70% (was ~65%) | Proxy files feed preview while export stays original (guarded), SVG stickers render at export geometry, music repeats are real clips (preview=export), share/export/settings defaults wired end to end on host/CI. Drag: effected preview is still FFmpeg-still based (no native compositor over decoder texture; iOS/macOS/desktop decoder texture absent), range-effect/mask/chroma/blur/denoise and beauty are not applied in shader preview (labelled), preview fps unmeasured |
+| App integration (preview=export) | 30% | ~70% (was ~65%) | Proxy files feed preview while export stays original (guarded), SVG stickers render at export geometry, music repeats are real clips (preview=export), share/export/settings defaults wired end to end on host/CI. Drag: effected preview is still FFmpeg-still based (no native compositor over decoder texture; iOS/macOS/desktop decoder texture absent), denoise/despill/grain preview as FFmpeg graph still and beauty is not applied in shader preview (labelled), preview fps unmeasured; blur/mask/chroma/range/vignette/sharpen now shader-carried with measured parity (not yet credited in the 62% recount) |
 | Platform engines + packaging | 15% | ~73% (was ~70%) | #109 merged the iOS release-job XCFramework staging/verify and macOS pinned-deps bundle that the 58% wording already anticipated, so only +3 is credited — no double-count. Drag: `release-builds.yml` itself NOT RUN (dispatch-only, signing owner-gated), universal arm64+x86_64 macOS bundle unbuilt, Linux deps still CI distro packages, hardware encode unproven on real GPUs, no clean-machine GUI run |
 | Device / store / release proof | 20% | ~10% (unchanged) | Configs, drafts, validator (660/0 at #109) and fail-closed release workflow exist. No real-device run (9/9 classes NOT RUN), no signed build, no beta, no submission — this layer is almost entirely NOT RUN and caps the overall number |
 
@@ -150,10 +151,12 @@ Owner-gated (cannot be closed by code alone; in impact order):
 
 Codeable now (no owner decision needed; ranked):
 
-1. Preview parity: apply range effects/masks/chroma/blur/
-   denoise in shader preview (labelled approximations with
-   measured parity), then iOS/macOS/desktop decoder texture
-   and a native-compositor spike for effected live preview.
+1. Preview parity: shader now carries range/mask/chroma/blur/
+   vignette/sharpen with measured parity and denoise/despill/
+   grain on labelled FFmpeg graph still (docs/PREVIEW_PARITY.md);
+   remaining is iOS/macOS/desktop decoder texture (native
+   plugin) and a native-compositor spike for effected live
+   preview.
 2. Audio/captions depth: waveform UI, loudness normalisation,
    audio extract, manual beat markers; WebVTT import.
 3. Colour wheels + adjustment layers; text animation/lyrics.
@@ -167,11 +170,11 @@ Codeable now (no owner decision needed; ranked):
    photo background blur (photo beauty still needs item 1
    above).
 
-Next codeable slices, in order: (1) shader-preview parity for
-range/mask/chroma/blur, (2) audio waveform/loudness/extract +
-WebVTT import, (3) colour wheels + adjustment layers.
-(Timeline completeness, the previous item 1, is this PR;
-canvas depth landed in #118.) Each:
+Next codeable slices, in order: (1) audio waveform/loudness/
+extract + WebVTT import, (2) colour wheels + adjustment layers,
+(3) native decoder-texture/compositor spike (iOS/macOS first).
+(Shader-preview parity, the previous item 1, is this PR;
+timeline completeness landed before it, canvas depth in #118.) Each:
 branch + PR, merge only on all-green CI on the exact head,
 device behaviour stays NOT RUN until recorded.
 

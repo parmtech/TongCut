@@ -1,0 +1,83 @@
+{
+  "blurSigma2": {
+    "meanAbsDiff": 2.325,
+    "maxAbsDiff": 36.0,
+    "shaderCarried": true,
+    "withinTolerance": true
+  },
+  "blurSigma6": {
+    "meanAbsDiff": 3.908,
+    "maxAbsDiff": 36.0,
+    "shaderCarried": true,
+    "withinTolerance": true
+  },
+  "maskCircle": {
+    "meanAbsDiff": 1.252,
+    "maxAbsDiff": 107.0,
+    "shaderCarried": true,
+    "withinTolerance": true
+  },
+  "maskRect": {
+    "meanAbsDiff": 1.506,
+    "maxAbsDiff": 109.0,
+    "shaderCarried": true,
+    "withinTolerance": true
+  },
+  "maskLinear": {
+    "meanAbsDiff": 1.142,
+    "maxAbsDiff": 112.0,
+    "shaderCarried": true,
+    "withinTolerance": true
+  },
+  "chromaNoDespill": {
+    "meanAbsDiff": 1.504,
+    "maxAbsDiff": 69.0,
+    "shaderCarried": true,
+    "withinTolerance": true
+  },
+  "chromaDespillModelVsExport": {
+    "meanAbsDiff": 2.785,
+    "maxAbsDiff": 108.0,
+    "shaderCarried": false,
+    "withinTolerance": true
+  },
+  "vignette50Sharpen50": {
+    "meanAbsDiff": 1.776,
+    "maxAbsDiff": 86.0,
+    "shaderCarried": true,
+    "withinTolerance": true
+  },
+  "vignette50": {
+    "meanAbsDiff": 1.769,
+    "maxAbsDiff": 87.0,
+    "shaderCarried": true,
+    "withinTolerance": true
+  },
+  "sharpen50": {
+    "meanAbsDiff": 1.639,
+    "maxAbsDiff": 112.0,
+    "shaderCarried": true,
+    "withinTolerance": true
+  },
+  "rangeBlurSigma4": {
+    "meanAbsDiff": 0.57,
+    "maxAbsDiff": 22.0,
+    "shaderCarried": true,
+    "withinTolerance": true
+  },
+  "rangePresetWarm": {
+    "meanAbsDiff": 0.752,
+    "maxAbsDiff": 4.0,
+    "shaderCarried": true,
+    "withinTolerance": true
+  },
+  "grain50ModelVsExport": {
+    "meanAbsDiff": 17.354,
+    "maxAbsDiff": 134.0,
+    "shaderCarried": false,
+    "withinTolerance": false
+  },
+  "toleranceMeanAbsDiff": 4.0,
+  "size": "320x240",
+  "notRun": "real GPU/device shader execution; CPU reference math vs FFmpeg"
+}

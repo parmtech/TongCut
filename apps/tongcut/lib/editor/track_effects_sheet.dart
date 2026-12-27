@@ -6,9 +6,10 @@
 /// [EditorController.setSelectedTrackEffects] (one undoable
 /// command per commit) using the clip properties in
 /// track_effects.dart, so the preview layer list/outline and the
-/// export filtergraph read the same stored state. The shader
-/// preview frame does not apply these effects yet — the sheet
-/// says so, like blur/denoise/range effects.
+/// export filtergraph read the same stored state. Base-clip
+/// mask/chroma preview in the shader (chroma despill previews as
+/// a labelled FFmpeg graph still); overlay blend/PiP/stabilize
+/// are outlined in preview and applied in export.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -180,8 +181,9 @@ class TrackEffectsSection extends StatelessWidget {
         const _FxTitle('Mask / chroma / blend / stabilize'),
         const _FxNote(
           'Applied in export (geq mask, chromakey+despill, blend, '
-          'deshake, minterpolate). The preview lists and outlines '
-          'the layer; the shader frame does not apply these yet.',
+          'deshake, minterpolate). Base-clip mask/chroma preview '
+          'in the shader (despill: labelled FFmpeg graph still); '
+          'overlay blend/PiP/stabilize are outlined in preview.',
         ),
         _maskControls(fx),
         _chromaControls(fx),

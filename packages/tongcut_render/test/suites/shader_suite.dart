@@ -108,7 +108,7 @@ void registerShaderSuite(Harness h) {
       textureHeight: 64,
     );
     h.expectEq(floats.length, gpuUniformFloatCount);
-    h.expectEq(gpuUniformFloatCount, 90);
+    h.expectEq(gpuUniformFloatCount, 114);
     // uSize, uTextureSize
     h.expectListEq(floats.sublist(0, 4), [100.0, 100.0, 64.0, 64.0]);
     // uBackground rgb from 0x102030
@@ -264,7 +264,7 @@ void registerShaderSuite(Harness h) {
       hasSourceFrame: true,
     );
     h.expectEq(decision.path, GpuPreviewPath.unsupported);
-    h.expectTrue(decision.reason.contains('FFmpeg proxy'));
+    h.expectTrue(decision.reason.contains('FFmpeg graph still'));
     h.expectTrue(decision.reason.contains('never shown'));
   });
 
@@ -468,18 +468,18 @@ void registerShaderSuite(Harness h) {
     h.expectThrows<ArgumentError>(() => RgbaImage.solid(0, 4, 0, 0, 0));
   });
 
-  h.test('J1: blur/denoise graphs are shader-unsupported, not dropped', () {
-    for (final node in const [
-      BlurNode(sigma: 2),
-      DenoiseNode(strength: 2),
-    ]) {
-      final program = buildGpuPreviewProgram(_graph([node]));
-      h.expectFalse(program.supported);
-      h.expectTrue(
-        program.unsupportedReasons.any((r) => r.contains('FFmpeg proxy')),
-        program.unsupportedReasons.join(';'),
-      );
-    }
+  h.test('blur is shader-carried; denoise stays unsupported', () {
+    final blur = buildGpuPreviewProgram(_graph(const [BlurNode(sigma: 2)]));
+    h.expectTrue(blur.supported, '${blur.unsupportedReasons}');
+    h.expectClose(blur.blurSigma, 2);
+    final denoise = buildGpuPreviewProgram(
+      _graph(const [DenoiseNode(strength: 2)]),
+    );
+    h.expectFalse(denoise.supported);
+    h.expectTrue(
+      denoise.unsupportedReasons.any((r) => r.contains('graph still')),
+      denoise.unsupportedReasons.join(';'),
+    );
     // Identity blur/denoise stays supported (compiler emits nothing).
     final identity = buildGpuPreviewProgram(
       _graph(const [BlurNode(), DenoiseNode()]),
