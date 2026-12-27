@@ -331,7 +331,7 @@ void main() {
         '-f',
         'lavfi',
         '-i',
-        'color=c=red:s=320x240:r=30:d=2',
+        'color=c=red:s=320x240:r=30:d=1',
         '-vf',
         'drawbox=x=160:y=0:w=160:h=120:color=green:t=fill,'
             'drawbox=x=0:y=120:w=160:h=120:color=blue:t=fill,'
@@ -376,7 +376,7 @@ void main() {
         '-v',
         'error',
         '-ss',
-        '0.5',
+        '0.2',
         '-i',
         out,
         '-frames:v',
@@ -393,7 +393,13 @@ void main() {
       );
       final image = (await codec.getNextFrame()).image;
       final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      return data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      final bytes = data!.buffer.asUint8List(
+        data.offsetInBytes,
+        data.lengthInBytes,
+      );
+      image.dispose();
+      codec.dispose();
+      return bytes;
     }
 
     List<int> px(List<int> raw, int w, int x, int y) {
