@@ -1,4 +1,4 @@
-# TongCut status — 2026-12-26 (main `730044cb`: S0–S18 + I1–I4 + J1–J4 + K1–K4 + L1/L2/L3 + M1–M3 (#92–#94) + N1 truth docs (#95) + N2 desktop FFmpeg (#96) + N4a colour (#97) + N5a export/release staging (#98) + N4c captions/l10n (#99) + N4b motion (#100) + N4e audio depth (#101) + N6 e2e harness (#102) + N4d masks/chroma/blend/PiP/stabilize (#104) + chip contrast (#105) + decoder-texture preview (#106) merged; 0 open PRs at this refresh)
+# TongCut status — 2026-12-27 (main `dabae11a`: S0–S18 + I1–I4 + J1–J4 + K1–K4 + L1/L2/L3 + M1–M3 (#92–#94) + N-series (#95–#106) + STATUS refresh (#107) + scale-keyframe fix (#108) + packaging (#109) + settings (#110) + proxy (#111) + assets 148 (#112) + SVG stickers (#113) + music/templates (#114) + wrap fix (#115) + share/music-loop (#116) merged; 0 open PRs at this recount; honest overall ~62%, see recount below)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4). Own code/assets, CapCut-inspired UX only. AI skipped,
@@ -63,44 +63,119 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | N4d masks/chroma/blend/PiP/stabilize | #104 | Effects sheet per-clip undoable masks (circle/rect/linear, feather), chroma key, blend modes, PiP transform, stabilization (`deshake`), optical-flow slow-mo (`minterpolate`); `tongcut_track` now wired; export planner composites all into the filtergraph, preview layers list same state. (PR #103 was closed unmerged, superseded by this hand-merge onto main `ccbaf340`.) Local: track_effects 13/13 incl. real-FFmpeg pixel exports (chroma+mask+PiP, blend multiply, deshake+optical-flow), track package 27/27 (299 assertions); full app suite locally OOM-killed, not claimed — CI on exact head was the gate. Real-footage stabilization quality / GPU preview parity NOT RUN |
 | Chip contrast fix | #105 | Selected-chip label dark on Matte Lemon (`secondaryLabelStyle` + checkmark) globally; regression test. Local: analyze clean, widget_test 14/14. Fixes the M3-observed low-contrast selected chips |
 | Decoder-texture preview frame source | #106 | Dart frame-source abstraction + selection (`lib/preview/frame_source.dart`): Android decoder texture (MediaPlayer/MediaCodec → SurfaceProducer, `DecoderTextureBridge.kt`) used **only** for visually-identity graphs, because Flutter fragment shaders cannot sample an external texture — effected graphs fall back to the FFmpeg-still shader path with the reason labelled in the editor stage, never the raw clip; decoder failure falls back with reason; transition windows take the still path. iOS/macOS AVPlayerItemVideoOutput/Metal and desktop decoder texture NOT implemented (honest labelled fallback). Local: analyze clean, frame_source+gpu_preview 23/0/0; full local flutter 223 pass / 27 skip / 1 fail was OOM-killed (the 1 e2e failure reran 1/1 alone), not claimed as a clean full pass. Merged main `730044cb`; CI 13/13 success on exact head `76ca0ece` (analyze-test via `flutter test --concurrency=1`; iOS job succeeded on rerun attempt 4 after queue cancellations). Android native side is compile/CI evidence only — real-device decoder-texture playback/seek/rotation NOT RUN; detail docs/DECODER_TEXTURE_PREVIEW.md |
-| iOS release FFmpeg staging + macOS pinned deps | packaging slice | `release-builds.yml` iOS job now stages the bundled FFmpeg XCFrameworks exactly like the `ios-ffmpeg.yml` CI proof job (fetch-verify, device-arm64 + sim-arm64 LGPL build, `stage-ios.sh`, licence gate), builds the IPA with `TONGCUT_REQUIRE_BUNDLED_FFMPEG=1` (embed phase fails closed without frameworks) and verifies all 8 frameworks + privacy manifests + licence notices inside the IPA before upload — previously the release IPA would have shipped UI-only. macOS: new `native/ffmpeg/scripts/build-deps-macos.sh` builds the pinned external deps from `DEPS_PIN.txt` (SHA-256 verified: freetype/fribidi/harfbuzz/libass, lame, opus, openh264, kvazaar, libvpx, SVT-AV1, dav1d, webp; system zlib) for the host arch, `build-macos.sh` defaults to the full dep set + VideoToolbox when `TC_DEPS_PREFIX` is set (native+VideoToolbox-only remains the ffmpeg-ci proof build and must not ship), and both `flutter-ci.yml` and the release macOS job build/stage/verify with it (`libopenh264` + `h264_videotoolbox` in-bundle encodes). Release-config validator extended with static gates for both (660 passed / 0 failed locally on the full scan tree). `release-builds.yml` is still dispatch-only and has NOT RUN as a release build; signing/submission remain owner-gated; universal arm64+x86_64 macOS bundle, clean-machine run and real-device runs NOT RUN |
+| Scale-only keyframe export fix | #108 | Scale-only keyframes now shrink the exported picture (fixed-canvas pad in compiler + overlay planner) with pixel proof; the known-bug notes in FEATURE_MATRIX/RELEASE_CHECKLIST at the 58% recount are superseded. Device run NOT RUN |
+| iOS release FFmpeg staging + macOS pinned deps | #109 | `release-builds.yml` iOS job now stages the bundled FFmpeg XCFrameworks exactly like the `ios-ffmpeg.yml` CI proof job (fetch-verify, device-arm64 + sim-arm64 LGPL build, `stage-ios.sh`, licence gate), builds the IPA with `TONGCUT_REQUIRE_BUNDLED_FFMPEG=1` (embed phase fails closed without frameworks) and verifies all 8 frameworks + privacy manifests + licence notices inside the IPA before upload — previously the release IPA would have shipped UI-only. macOS: new `native/ffmpeg/scripts/build-deps-macos.sh` builds the pinned external deps from `DEPS_PIN.txt` (SHA-256 verified: freetype/fribidi/harfbuzz/libass, lame, opus, openh264, kvazaar, libvpx, SVT-AV1, dav1d, webp; system zlib) for the host arch, `build-macos.sh` defaults to the full dep set + VideoToolbox when `TC_DEPS_PREFIX` is set (native+VideoToolbox-only remains the ffmpeg-ci proof build and must not ship), and both `flutter-ci.yml` and the release macOS job build/stage/verify with it (`libopenh264` + `h264_videotoolbox` in-bundle encodes). Release-config validator extended with static gates for both (660 passed / 0 failed locally on the full scan tree). `release-builds.yml` is still dispatch-only and has NOT RUN as a release build; signing/submission remain owner-gated; universal arm64+x86_64 macOS bundle, clean-machine run and real-device runs NOT RUN |
 
 | Real Settings screen | #110 | Full Settings screen replaces language-only sheet: EN/PA/HI language, export defaults (format+tier preselected in export dialog, initial path extension follows), proxy-editing toggle (preview proxy scale half/full, export always original), autosave toggle (gates debounced snapshots, explicit save on exit always), storage sizes + confirmed cache clear (cache artefacts only, never drafts/imports/exports/settings), large-text respect toggle (default follows OS scale), privacy (offline/no upload), about/version (test-asserted vs pubspec) + licence notices (MIT/LGPL/OFL/BSD). Persisted merged with languageTag in one tongcut-settings.json (neither writer erases the other; corrupt values fall back per field). Local: flutter analyze clean; settings 12/12; settings+captions+export-presets+widget+home/templates 61 pass / 0 fail / 1 skip; phone+desktop screenshots from actual code. Generated proxy files in-app were not done at #110 (superseded by the proxy slice below); device persistence/large-text/screen-reader NOT RUN — docs/SETTINGS.md |
-| Generated proxy files | this PR | Settings proxy toggle now generates real proxy files in-app for large/4K sources (long side >1920, >60 fps, or >50 Mbit/s) via the bundled-FFmpeg gateway into `<drafts-parent>/cache/proxies` (hash-keyed sampled-content SHA-256, sidecar + ffprobe-validated reuse, corrupt cache regenerated, `.part`→rename only after validation, progress/cancel in editor status bar, GPL encoders never selected); preview frame/transition/decoder-texture read the ready proxy, export always original with a fail-closed guard, Settings cache clear covers proxies (+ temp fallback). Local: proxy_media_test 8/8 (synthetic 2560x1440 real-FFmpeg → 1280x720 proxy ffprobe-verified; cancel/fail/guard/cache-clear/controller/settings-text). On-device generation + low-end smoothness NOT RUN — docs/PROXY.md |
-| Own asset pack expansion | this PR | Pack 1.1.0: 64 → 148 own/generated assets (+12 templates wedding/Punjabi/business/reel, +12 filters, +12 transitions, +36 stickers (12 SVG shapes + 24 glyph-verified word stickers), +12 text styles; original 64 files byte-unchanged, expansion licence records in manifest, generator `--check` PASS 148, totalBytes=829697). 144 bundled byte-identical (music canonical-only) and drift-tested; templates category filter, pack filters via shared grade (`packFilterId`), pack transitions via allowlisted `xfadeOverride` (export exact, preview generic blend labelled), word stickers + text styles in tool sheets. Exact test tallies in the PR from CI on the exact head; device rendering/export of new presets NOT RUN — docs/ASSET_PACK.md |
-| SVG shape-sticker rendering | this PR | All 36 own SVG shapes render via one in-app parser/painter (no third-party SVG lib/assets, external refs fail closed): Stickers-sheet thumbnails, editor preview overlay at export geometry, photo preview; video export rasterises in-app to transparent PNG + FFmpeg `overlay` (missing PNG warns, parse failure refuses export), photo PNG export draws at recorded bounds and refuses unknown ids. Local: analyze clean, svg_sticker 6/6 incl. all-36 raster pixel proof + real-FFmpeg frame pixel proof + photo pixel proof; full-suite/CI tallies in PR. Screenshots from code: templates-wedding phone+desktop, stickers (shapes), filters (pack) captured headlessly. Real-device rendering/export NOT RUN — docs/ASSET_PACK.md |
-| Music browser/bundling + save-own-template | this PR | 4 own generated loops (MIT licence records in pack manifest) bundled byte-identical (148/148 pack assets now bundled, drift-tested); Audio sheet Own music library: manifest-validated catalogue, preview play/stop via preview-audio player, install verifies SHA-256+WAV header fail-closed, Add places music-role clip at playhead (undoable, preview mix + export). Save current project/draft as own template (sanitised snapshot: user media → placeholder slots, no device paths, bundled music kept as bundle reference), Templates → Your templates list/use (fresh draft, loops re-installed)/export shareable `.tongcut-template.json`/import (smuggled-path refusal)/delete. Exact tallies in PR from CI on exact head; screenshots from code (audio music phone, your-templates phone+desktop); device playback/share sheet NOT RUN — docs/MUSIC_TEMPLATES.md |
-| Native share sheet + music auto-loop/beat trim | this PR | Share completed export file + template file: Android ACTION_SEND chooser via FileProvider (androidx.core 1.13.1 pinned), iOS UIActivityViewController (iPad popover), macOS NSSharingServicePicker; Windows/Linux honest folder+clipboard fallback stated in result (no native sheet wired there). Music: Audio-sheet loop-to-timeline-end (default on) + beat-grid trim toggles, selected-clip BPM/loop/beat-trim; repeats are real clips (preview=export), grid from recorded/set BPM, no beat detection. Exact tallies in PR from CI on exact head; screenshots from code (audio music + loop controls, your-templates Share, editor, phone); real-device share sheet/destinations NOT RUN — docs/SHARE_MUSIC_LOOP.md |
+| Generated proxy files | #111 | Settings proxy toggle now generates real proxy files in-app for large/4K sources (long side >1920, >60 fps, or >50 Mbit/s) via the bundled-FFmpeg gateway into `<drafts-parent>/cache/proxies` (hash-keyed sampled-content SHA-256, sidecar + ffprobe-validated reuse, corrupt cache regenerated, `.part`→rename only after validation, progress/cancel in editor status bar, GPL encoders never selected); preview frame/transition/decoder-texture read the ready proxy, export always original with a fail-closed guard, Settings cache clear covers proxies (+ temp fallback). Local: proxy_media_test 8/8 (synthetic 2560x1440 real-FFmpeg → 1280x720 proxy ffprobe-verified; cancel/fail/guard/cache-clear/controller/settings-text). On-device generation + low-end smoothness NOT RUN — docs/PROXY.md |
+| Own asset pack expansion | #112 | Pack 1.1.0: 64 → 148 own/generated assets (+12 templates wedding/Punjabi/business/reel, +12 filters, +12 transitions, +36 stickers (12 SVG shapes + 24 glyph-verified word stickers), +12 text styles; original 64 files byte-unchanged, expansion licence records in manifest, generator `--check` PASS 148, totalBytes=829697). 144 bundled byte-identical (music canonical-only) and drift-tested; templates category filter, pack filters via shared grade (`packFilterId`), pack transitions via allowlisted `xfadeOverride` (export exact, preview generic blend labelled), word stickers + text styles in tool sheets. Exact test tallies in the PR from CI on the exact head; device rendering/export of new presets NOT RUN — docs/ASSET_PACK.md |
+| SVG shape-sticker rendering | #113 | All 36 own SVG shapes render via one in-app parser/painter (no third-party SVG lib/assets, external refs fail closed): Stickers-sheet thumbnails, editor preview overlay at export geometry, photo preview; video export rasterises in-app to transparent PNG + FFmpeg `overlay` (missing PNG warns, parse failure refuses export), photo PNG export draws at recorded bounds and refuses unknown ids. Local: analyze clean, svg_sticker 6/6 incl. all-36 raster pixel proof + real-FFmpeg frame pixel proof + photo pixel proof; full-suite/CI tallies in PR. Screenshots from code: templates-wedding phone+desktop, stickers (shapes), filters (pack) captured headlessly. Real-device rendering/export NOT RUN — docs/ASSET_PACK.md |
+| Music browser/bundling + save-own-template | #114 | 4 own generated loops (MIT licence records in pack manifest) bundled byte-identical (148/148 pack assets now bundled, drift-tested); Audio sheet Own music library: manifest-validated catalogue, preview play/stop via preview-audio player, install verifies SHA-256+WAV header fail-closed, Add places music-role clip at playhead (undoable, preview mix + export). Save current project/draft as own template (sanitised snapshot: user media → placeholder slots, no device paths, bundled music kept as bundle reference), Templates → Your templates list/use (fresh draft, loops re-installed)/export shareable `.tongcut-template.json`/import (smuggled-path refusal)/delete. Exact tallies in PR from CI on exact head; screenshots from code (audio music phone, your-templates phone+desktop); device playback/share sheet NOT RUN — docs/MUSIC_TEMPLATES.md |
+| Template canvas label wrap fix | #115 | `9:16` canvas label stays on one line on template cards (M3-observed wrap); cosmetic, no feature claim |
+| Native share sheet + music auto-loop/beat trim | #116 | Share completed export file + template file: Android ACTION_SEND chooser via FileProvider (androidx.core 1.13.1 pinned), iOS UIActivityViewController (iPad popover), macOS NSSharingServicePicker; Windows/Linux honest folder+clipboard fallback stated in result (no native sheet wired there). Music: Audio-sheet loop-to-timeline-end (default on) + beat-grid trim toggles, selected-clip BPM/loop/beat-trim; repeats are real clips (preview=export), grid from recorded/set BPM, no beat detection. Exact tallies in PR from CI on exact head; screenshots from code (audio music + loop controls, your-templates Share, editor, phone); real-device share sheet/destinations NOT RUN — docs/SHARE_MUSIC_LOOP.md |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
-Main now: `730044cbf4d9c099b25e2421ea878c34016767a5` (merge of
-PR #106 decoder-texture preview, 2026-12-26; CI 13/13 success on
-exact head `76ca0ece`). 0 open PRs at this refresh. CI claims
+Main now: `dabae11aa15f6272fec04cb349ab554203d101b6` (merge of
+PR #116 share/music-loop, 2026-12-27; CI 15/15 success on exact
+PR head `2dd6a3f3`). 0 open PRs at this recount. CI claims
 always name the head; do not quote a run for any other commit.
 
-## Honest completion recount (2026-12-26, main `730044cb`)
+## Honest completion recount (2026-12-27, main `dabae11a`)
 
-**~58% overall (range 55–61%)** against the blueprint premium
-scope plus device/store gates, up from ~44% (42–46%) at main
-`55974f38`. Method: four weighted layers, each scored only on
-executed evidence (host/CI/emulator/simulator as stated; a wired
-feature with no device run scores in code/integration, never in
-the device/store layer):
+**~62% overall (range 59–65%)** against the blueprint premium
+scope plus device/store gates, up from ~58% (55–61%) at main
+`2d9bc038` (#107) and ~44% (42–46%) at main `55974f38`. Same
+method as the 58% recount: four weighted layers, each scored
+only on executed evidence (host/CI/emulator/simulator as stated;
+a wired feature with no device run scores in code/integration,
+never in the device/store layer). Since the 58% recount:
+scale-keyframe fix (#108), iOS-release staging + macOS pinned
+deps (#109), real Settings (#110), generated proxies (#111),
+own assets 64→148 (#112), SVG sticker rendering (#113), music
+browser/bundling + save-own-template (#114), label-wrap fix
+(#115), native share sheet + music auto-loop/beat-grid trim
+(#116). No real-device, signed, beta or store run happened in
+that span, so the device/store layer does not move.
 
 | Layer | Weight | Score | Why |
 |---|---|---|---|
-| Feature code depth | 35% | ~75% | All `tongcut_*` packages are now app dependencies and wired (colour/motion/text/l10n/track joined in N4a–N4e); export/audio/captions/masks depth landed. Drag: beauty has no model and is not applied to real footage, asset libraries are starter-depth, canvas/settings/proxy/batch gaps |
-| App integration (preview=export) | 30% | ~65% | One graph drives preview+export, N6 e2e pixel/audio proof in CI, decoder texture for identity graphs. Drag: effected preview is still FFmpeg-still based (no native compositor over decoder texture), beauty/range-effect preview limits, preview fps unmeasured |
-| Platform engines + packaging | 15% | ~70% | LGPL FFmpeg bundled on Android, iOS and all three desktops (N2) with fail-closed staging/verify in CI; iOS release job stages XCFrameworks like the CI proof job and macOS bundle carries the pinned deps beyond VideoToolbox (packaging slice). Drag: release workflow itself NOT RUN (dispatch-only, signing owner-gated), universal macOS bundle unbuilt, hardware encode unproven on real GPUs, no clean-machine run |
-| Device / store / release proof | 20% | ~10% | Configs, drafts, validator (632/0) and fail-closed release workflow exist. No real-device run, no signed build, no beta, no submission — this layer is almost entirely NOT RUN and caps the overall number |
+| Feature code depth | 35% | ~81% (was ~75%) | Settings, generated proxies, 148-asset pack, SVG stickers, bundled music + own templates, share sheet and music loop/beat trim close named 58%-recount drags; scale-keyframe bug fixed. Drag: beauty has no model and is not applied to real footage (largest single gap), canvas is ratio-chips only, colour wheels/adjustment layers, text animation/lyrics, effect libraries, audio loudness/waveform/extract, batch/background/cover export, WebVTT import and timeline ripple/duplicate/replace/freeze/reverse/markers are absent; 148 own assets is still starter depth vs a premium library |
+| App integration (preview=export) | 30% | ~70% (was ~65%) | Proxy files feed preview while export stays original (guarded), SVG stickers render at export geometry, music repeats are real clips (preview=export), share/export/settings defaults wired end to end on host/CI. Drag: effected preview is still FFmpeg-still based (no native compositor over decoder texture; iOS/macOS/desktop decoder texture absent), range-effect/mask/chroma/blur/denoise and beauty are not applied in shader preview (labelled), preview fps unmeasured |
+| Platform engines + packaging | 15% | ~73% (was ~70%) | #109 merged the iOS release-job XCFramework staging/verify and macOS pinned-deps bundle that the 58% wording already anticipated, so only +3 is credited — no double-count. Drag: `release-builds.yml` itself NOT RUN (dispatch-only, signing owner-gated), universal arm64+x86_64 macOS bundle unbuilt, Linux deps still CI distro packages, hardware encode unproven on real GPUs, no clean-machine GUI run |
+| Device / store / release proof | 20% | ~10% (unchanged) | Configs, drafts, validator (660/0 at #109) and fail-closed release workflow exist. No real-device run (9/9 classes NOT RUN), no signed build, no beta, no submission — this layer is almost entirely NOT RUN and caps the overall number |
 
-Weighted: 0.35×75 + 0.30×65 + 0.15×70 + 0.20×10 = 58.25 ≈ **58%**.
+Weighted: 0.35×81 + 0.30×70 + 0.15×73 + 0.20×10 = 62.3 ≈ **62%**.
 The ±3 range is layer-score judgement, not measurement error.
-Code+integration alone would read ~70%; quoting that as overall
-would hide the unrun device/store half, so it is not quoted.
-"19/19 slices merged" remains slice-count complete, not product
-complete. Feature truth per area: docs/FEATURE_MATRIX.md;
-release gates: docs/RELEASE_CHECKLIST.md.
+Code+integration alone would read ~76%; quoting that as overall
+would hide the unrun device/store layer, so it is not quoted.
+Even perfect code/integration/packaging with the device/store
+layer at ~10% would cap overall at ~82% — the remaining ~38
+points cannot be closed by code alone. "19/19 slices merged"
+remains slice-count complete, not product complete. Feature
+truth per area: docs/FEATURE_MATRIX.md; release gates:
+docs/RELEASE_CHECKLIST.md.
+
+## Remaining gaps — burn-down list (ranked, 2026-12-27)
+
+Owner-gated (cannot be closed by code alone; in impact order):
+
+1. **Beauty landmark model approval** — the four decisions in
+   docs/BEAUTY_MODEL_LICENCES.md (bundle MediaPipe Face
+   Landmarker + notices, 478-point topology, beauty platform
+   floors/gating, store/privacy wording). Until then beauty is
+   a labelled synthetic preview and export warns it is not
+   applied. Integration + real-face/device proof are codeable
+   only after this approval.
+2. **Real-device evidence** — owner/beta hardware + time for
+   the 9 NOT RUN classes in docs/DEVICE_MATRIX.md (incl.
+   owner's Mac/iPhone/Android), covering install→import→edit→
+   export, picker/gallery/Photos, microphone, share sheet,
+   decoder texture, hardware encoders, performance gates and
+   screen-reader traversal. Harness/runbook exist; no run does.
+3. **Signed/store release go-ahead + secrets** — per-platform
+   explicit go-ahead, Android keystore, Apple cert/profile/
+   App Store Connect record, macOS route (MAS vs Developer ID
+   notarized DMG), Windows route (Store MSIX account vs OV/EV
+   cert), Linux channel (tarball/AppImage/Flathub + GPG),
+   pricing/IAP decision, privacy-policy URL + support contact,
+   age-rating/export-compliance answers. Accounts/Mac are
+   ready; execution and these choices are not done.
+4. **Beta distribution go-ahead** and beta-matrix records
+   (13 classes NOT RUN), then crash triage + owner go/no-go.
+5. **External review** — native-speaker EN/PA/HI review before
+   advertising a language; codec-patent/licence review by
+   owner/counsel on the exact release artefact.
+
+Codeable now (no owner decision needed; ranked):
+
+1. Canvas depth: original/custom ratio, crop/rotate/flip/
+   zoom-pan, background blur/colour/image, frame/border —
+   preview=export.
+2. Timeline completeness: ripple delete, duplicate, replace
+   clip, freeze frame, reverse UI, markers UI.
+3. Preview parity: apply range effects/masks/chroma/blur/
+   denoise in shader preview (labelled approximations with
+   measured parity), then iOS/macOS/desktop decoder texture
+   and a native-compositor spike for effected live preview.
+4. Audio/captions depth: waveform UI, loudness normalisation,
+   audio extract, manual beat markers; WebVTT import.
+5. Colour wheels + adjustment layers; text animation/lyrics.
+6. Batch/background/cover export.
+7. EN/PA/HI catalog coverage completion (keys still English).
+8. Packaging depth: universal macOS bundle, Linux pinned-deps
+   source build, Windows bundled-DLL signing prep (config
+   only), iOS-simulator/macOS/Windows app-binary e2e in CI.
+9. Library depth: animated stickers, effect/animation
+   libraries, larger own asset/music packs (licence-recorded),
+   photo background blur (photo beauty still needs item 1
+   above).
+
+Next five codeable slices, in order: (1) canvas depth,
+(2) timeline completeness, (3) shader-preview parity for
+range/mask/chroma/blur, (4) audio waveform/loudness/extract +
+WebVTT import, (5) colour wheels + adjustment layers. Each:
+branch + PR, merge only on all-green CI on the exact head,
+device behaviour stays NOT RUN until recorded.
 
 ## Proven (only this)
 
@@ -171,6 +246,13 @@ release gates: docs/RELEASE_CHECKLIST.md.
 - E2E proof (N6, #102): host pixel/audio-asserted pipeline in CI
   plus Android-emulator app-binary export and Linux headless
   launch smoke. Emulator/Xvfb evidence only.
+- Since the 58% recount (#108–#116): scale-keyframe export fix
+  with pixel proof, iOS-release staging + macOS pinned deps,
+  real Settings, generated proxy files (host synthetic proof
+  8/8), 148-asset pack, SVG stickers in preview+export, music
+  browser + save-own-template, native share sheet + music
+  auto-loop/beat-grid trim — host/CI evidence as recorded per
+  row above; every device behaviour in that list is NOT RUN.
 - Decoder-texture preview (#106): Android identity-graph
   selection/fallback logic host-proven (23/0/0), CI 13/13 on
   exact head `76ca0ece`; device playback NOT RUN.
@@ -227,7 +309,9 @@ release gates: docs/RELEASE_CHECKLIST.md.
    and save-own-template/share-file landed (device NOT RUN,
    docs/MUSIC_TEMPLATES.md); shape-sticker SVG artwork renders in preview/export
    (device NOT RUN); native-speaker l10n review NOT RUN.
-   (Settings is a real screen since this PR — docs/SETTINGS.md.)
+   (Settings is a real screen since #110 — docs/SETTINGS.md;
+   proxies since #111, share sheet since #116, all device
+   NOT RUN.)
 9. Performance gates: preview fps, 1080p/4K export time, peak
    memory, low-end proxy smoothness — unmeasured everywhere.
 
@@ -237,7 +321,9 @@ release gates: docs/RELEASE_CHECKLIST.md.
     texture and no iOS/macOS/desktop decoder texture; colour
     wheels/adjustment
     layers, text animation/lyrics, effect libraries, loudness/
-    waveform/beat/extract, canvas background/frame depth,
+    waveform/beat-detect/extract, canvas depth beyond ratio
+    chips (crop/rotate/flip/background/frame), timeline
+    ripple/duplicate/replace/freeze/reverse/markers,
     batch/background/cover export, WebVTT
     import — absent or model-only as listed in
     docs/FEATURE_MATRIX.md. Real microphone capture, language
