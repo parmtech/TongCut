@@ -988,6 +988,126 @@ class EditorController extends ChangeNotifier {
     }
   }
 
+  /// One undoable canvas-depth edit (crop/rotate/flip/zoom/pan,
+  /// background, frame, ratio): [update] maps the current canvas
+  /// to the next; invalid combinations throw [ArgumentError] from
+  /// the model and nothing is recorded.
+  void updateCanvas(
+    String label,
+    core.CanvasSettings Function(core.CanvasSettings canvas) update,
+  ) {
+    final next = update(project.canvas);
+    if (next == project.canvas) return;
+    _session.execute(
+      core.TransformProjectCommand(
+        label,
+        (p) => p.copyWith(canvas: next).touched(_clock()),
+      ),
+    );
+    _setStatus('$label (undoable; preview and export share the canvas).');
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Ratio preset preserving the canvas transform/background/frame.
+  void setCanvasRatio(core.CanvasSettings preset) {
+    updateCanvas(
+      'Change canvas ratio',
+      (c) => c.copyWith(
+        width: preset.width,
+        height: preset.height,
+        ratio: preset.ratio,
+      ),
+    );
+  }
+
+  /// Original ratio: canvas matches the first base clip's source
+  /// dimensions (depth settings preserved). False with status when
+  /// no video clip is imported yet.
+  bool setCanvasOriginal() {
+    for (final track in timeline.tracks) {
+      if (track.type != core.TrackType.video) continue;
+      for (final clip in track.clips) {
+        final asset = clip.mediaId == null ? null : _bin[clip.mediaId];
+        final w = asset?.probe.displayWidth;
+        final h = asset?.probe.displayHeight;
+        if (w != null && h != null && w > 0 && h > 0) {
+          updateCanvas(
+            'Canvas original ratio',
+            (c) => c.copyWith(
+              width: w,
+              height: h,
+              ratio: core.CanvasRatio.original,
+            ),
+          );
+          return true;
+        }
+      }
+    }
+    _setStatus('Import a video clip first — Original matches its size.');
+    notifyListeners();
+    return false;
+  }
+
+  /// Custom canvas size (depth settings preserved).
+  void setCanvasCustom(int width, int height) {
+    updateCanvas(
+      'Canvas custom size',
+      (c) => c.copyWith(
+        width: width,
+        height: height,
+        ratio: core.CanvasRatio.custom,
+      ),
+    );
+  }
+
+  /// Clears crop/rotate/flip/zoom/pan, background and frame back
+  /// to the plain canvas (ratio/size kept), one undoable command.
+  void resetCanvasDepth() {
+    updateCanvas(
+      'Reset canvas',
+      (c) => core.CanvasSettings(
+        width: c.width,
+        height: c.height,
+        ratio: c.ratio,
+        backgroundColorArgb: c.backgroundColorArgb,
+      ),
+    );
+  }
+
+  /// Sets the canvas background image from [path] (validated to
+  /// exist; export refuses later if it vanishes). One undoable
+  /// command.
+  bool setCanvasBackgroundImage(String path) {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty || !File(trimmed).existsSync()) {
+      _setStatus('Background image not found: $trimmed');
+      notifyListeners();
+      return false;
+    }
+    updateCanvas(
+      'Canvas background image',
+      (c) => c.copyWith(
+        backgroundKind: core.CanvasBackgroundKind.image,
+        backgroundImagePath: trimmed,
+      ),
+    );
+    return true;
+  }
+
+  /// Picks a background image with the system picker (mobile).
+  Future<bool> pickCanvasBackgroundImage() async {
+    final bridge = nativeBridge;
+    if (bridge == null) {
+      _setStatus('File picker is not available here; enter an image path.');
+      notifyListeners();
+      return false;
+    }
+    final paths = await bridge.pickMedia(gallery: true);
+    if (paths.isEmpty) return false;
+    return setCanvasBackgroundImage(paths.first);
+  }
+
   void setCanvas(core.CanvasSettings canvas) {
     _session.execute(
       core.TransformProjectCommand(
@@ -2890,6 +3010,95 @@ class EditorController extends ChangeNotifier {
       _previewTextureId = null;
       _previewTexturePath = null;
       unawaited(decoderTextureSession.dispose());
+    }
+    // Canvas blur/image backgrounds (and canvas+motion) cannot be
+    // drawn by the GPU shader: render the still through the
+    // identical export graph with FFmpeg instead, labelled.
+    final canvasNeedsGraphStill =
+        project.canvas.backgroundKind != core.CanvasBackgroundKind.colour ||
+        (!project.canvas.transformIsIdentity &&
+            motionNodeForClip(clip) != null);
+    if (canvasNeedsGraphStill && _previewGraph != null) {
+      final graph = _previewGraph!;
+      final target =
+          _previewDescriptor?.target ??
+          RenderTarget(graph.canvas.width, graph.canvas.height);
+      final stillGraph = RenderGraph(
+        source: SourceClip(
+          inputPath: previewPath,
+          width: graph.source.width,
+          height: graph.source.height,
+          duration: graph.source.duration,
+          sourceIn: graph.source.sourceIn,
+          hasAudio: false,
+          fps: graph.source.fps,
+          timelineDuration: graph.source.timelineDuration,
+        ),
+        canvas: graph.canvas,
+        nodes: graph.nodes,
+      );
+      try {
+        final compiled = compileGraph(stillGraph, target);
+        final bgPath = project.canvas.backgroundImagePath;
+        final filter =
+            bgPath != null &&
+                project.canvas.backgroundKind == core.CanvasBackgroundKind.image
+            ? '[1:v]${canvasImageBackgroundFilter(graph.canvas, target)}'
+                  '[canvasbg];${compiled.filterComplex}'
+            : compiled.filterComplex;
+        final localSeconds = local.inMicroseconds / 1e6;
+        final frame = await gateway.extractGraphFrame([
+          '-v',
+          'error',
+          '-i',
+          previewPath,
+          if (bgPath != null &&
+              project.canvas.backgroundKind ==
+                  core.CanvasBackgroundKind.image) ...[
+            '-loop',
+            '1',
+            '-i',
+            bgPath,
+          ],
+          '-filter_complex',
+          filter,
+          '-map',
+          '[vout]',
+          '-ss',
+          localSeconds.toStringAsFixed(3),
+          '-frames:v',
+          '1',
+          '-f',
+          'image2',
+          '-vcodec',
+          'png',
+          '-',
+        ]);
+        if (generation != _previewGeneration || _disposed) return;
+        _previewFrame = frame;
+        _previewImage = null;
+        _previewCpuFrame = null;
+        _previewLut = null;
+        _previewTransitionFrame = null;
+        // Stage shows the graph still (Image.memory), not the
+        // shader over a raw frame.
+        _previewGraph = null;
+        _previewFrameSource = PreviewFrameSourceDecision(
+          PreviewFrameSourceKind.ffmpegStillShader,
+          frame == null
+              ? 'Canvas preview frame could not be rendered by '
+                    'FFmpeg; export graph is unchanged.'
+              : 'FFmpeg graph still: canvas '
+                    '${project.canvas.backgroundKind.name} background / '
+                    'transform rendered by the identical export graph '
+                    '(preview = export).',
+        );
+        if (!_disposed) notifyListeners();
+        return;
+      } on Object {
+        // Fall through to the shader still path; the shader
+        // program itself reports the canvas limitation honestly.
+      }
     }
     _previewFrameSource = decision;
     final frame = await gateway.extractFrame(previewPath, at: sourceTime);

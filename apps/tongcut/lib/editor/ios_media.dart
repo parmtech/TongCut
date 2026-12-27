@@ -267,7 +267,7 @@ class IosFfmpegResult {
 /// re-entrant, so every invocation is serialised through one queue
 /// here (and again on the Swift side). Concurrent exports queue
 /// instead of corrupting each other.
-class IosMediaGateway implements MediaGateway {
+class IosMediaGateway extends MediaGateway {
   IosMediaGateway({IosNativeBridge? bridge})
     : _bridge = bridge ?? IosNativeBridge();
 
@@ -356,6 +356,19 @@ class IosMediaGateway implements MediaGateway {
           'png',
           '-',
         ]);
+        if (result.exitCode != 0 || result.stdout.isEmpty) return null;
+        return result.stdout;
+      } on MediaGatewayException {
+        return null;
+      }
+    });
+  }
+
+  @override
+  Future<Uint8List?> extractGraphFrame(List<String> args) {
+    return _serial(() async {
+      try {
+        final result = await _run(args);
         if (result.exitCode != 0 || result.stdout.isEmpty) return null;
         return result.stdout;
       } on MediaGatewayException {

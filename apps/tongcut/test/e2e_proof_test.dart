@@ -141,7 +141,10 @@ Future<_Frame> _frameAt(
   expect(frame.image.width, width);
   expect(frame.image.height, height);
   final data = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
-  return _Frame(data!.buffer.asUint8List(), width, height);
+  final bytes = data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  frame.image.dispose();
+  codec.dispose();
+  return _Frame(bytes, width, height);
 }
 
 /// Decoded mono PCM (s16le, 48 kHz) of the exported audio.

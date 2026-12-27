@@ -59,7 +59,7 @@ media.ProbedMediaAsset _asset({
 
 /// Gateway whose runExport never finishes until cancelled, or
 /// fails immediately — for deterministic cancel/fail tests.
-class _FakeGateway implements MediaGateway {
+class _FakeGateway extends MediaGateway {
   _FakeGateway({this.fail = false});
   final bool fail;
   String? lastOutput;

@@ -134,6 +134,43 @@ ValidationReport validateGraph(RenderGraph graph) {
     );
   }
 
+  // Canvas depth ranges (mirror tongcut_core CanvasSettings; the
+  // compiler refuses rather than clamping a hand-edited graph).
+  range('canvas', 'cropLeft', canvas.cropLeft, 0, 0.9);
+  range('canvas', 'cropTop', canvas.cropTop, 0, 0.9);
+  range('canvas', 'cropRight', canvas.cropRight, 0, 0.9);
+  range('canvas', 'cropBottom', canvas.cropBottom, 0, 0.9);
+  if (canvas.cropLeft + canvas.cropRight >= 0.95 ||
+      canvas.cropTop + canvas.cropBottom >= 0.95) {
+    error('canvas', 'crop insets leave less than 5% of the frame');
+  }
+  if (canvas.rotationQuarterTurns < 0 || canvas.rotationQuarterTurns > 3) {
+    error(
+      'canvas',
+      'rotationQuarterTurns must be in [0, 3], '
+          'got ${canvas.rotationQuarterTurns}',
+    );
+  }
+  range('canvas', 'rotationDegrees', canvas.rotationDegrees, -45, 45);
+  range('canvas', 'zoom', canvas.zoom, 0.25, 4);
+  range('canvas', 'panX', canvas.panX, -1, 1);
+  range('canvas', 'panY', canvas.panY, -1, 1);
+  range('canvas', 'backgroundBlurSigma', canvas.backgroundBlurSigma, 1, 100);
+  range('canvas', 'backgroundDim', canvas.backgroundDim, 0, 0.9);
+  range('canvas', 'frameWidthFraction', canvas.frameWidthFraction, 0, 0.1);
+  if (canvas.backgroundKind == CanvasBackgroundKind.image &&
+      (canvas.backgroundImagePath == null ||
+          canvas.backgroundImagePath!.isEmpty)) {
+    error('canvas', 'backgroundKind=image needs a backgroundImagePath');
+  }
+  if (canvas.backgroundKind == CanvasBackgroundKind.image) {
+    warn(
+      'canvas',
+      'image background compiles to a [canvasbg] input pad; the '
+          'caller must supply that input cover-scaled to the target',
+    );
+  }
+
   // --- Nodes --------------------------------------------------------------
   final seenSingletons = <String, int>{};
   for (var i = 0; i < graph.nodes.length; i++) {

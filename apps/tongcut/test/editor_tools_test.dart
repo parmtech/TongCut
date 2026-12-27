@@ -19,7 +19,7 @@ import 'package:tongcut_media/tongcut_media.dart' as media;
 /// effects, base-clip audio fades). Only FFmpeg process execution is
 /// faked in the widget/controller tests; the last test runs the real
 /// FFmpeg on synthetic media when an H.264 encoder is present.
-class FakeGateway implements MediaGateway {
+class FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
 

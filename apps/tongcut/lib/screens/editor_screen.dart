@@ -9,6 +9,7 @@ import 'package:tongcut_l10n/tongcut_l10n.dart';
 import '../beauty/beauty_panel.dart';
 import '../design/theme.dart';
 import '../design/tokens.dart';
+import '../editor/canvas_sheet.dart';
 import '../editor/colour_sheet.dart';
 import '../editor/editor_controller.dart';
 import '../editor/export_dialog.dart';
@@ -93,7 +94,8 @@ String _ratioLabel(core.CanvasSettings canvas) => switch (canvas.ratio) {
   core.CanvasRatio.horizontal16x9 => '16:9',
   core.CanvasRatio.square1x1 => '1:1',
   core.CanvasRatio.portrait4x5 => '4:5',
-  _ => '9:16',
+  core.CanvasRatio.original => 'Original',
+  core.CanvasRatio.custom => 'Custom',
 };
 
 /// Editor (I1 end-to-end, J2 Android, K1 iOS): real import (ffprobe +
@@ -389,9 +391,7 @@ class _EditorScreenState extends State<EditorScreen> {
       case 'beauty':
         _beautySheet();
       case 'canvas':
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Canvas ratios are above the timeline')),
-        );
+        showCanvasSheet(context, _controller);
       default:
         showComingIn(
           context,
@@ -557,7 +557,16 @@ class _EditorScreenState extends State<EditorScreen> {
       Expanded(child: _PreviewStage(controller: controller)),
       _RatioBar(
         selected: _ratioLabel(controller.project.canvas),
-        onSelected: (r) => controller.setCanvas(_ratios[r]!()),
+        onSelected: (r) {
+          if (r == 'Original') {
+            controller.setCanvasOriginal();
+          } else if (r == 'Custom') {
+            showCanvasSheet(context, controller);
+          } else {
+            // Preserve crop/rotate/background/frame across ratios.
+            controller.setCanvasRatio(_ratios[r]!());
+          }
+        },
       ),
       if (controller.mediaBin.isNotEmpty) _MediaBin(controller: controller),
       TimelineWidget(
@@ -1019,7 +1028,7 @@ class _RatioBar extends StatelessWidget {
           children: [
             Text(context.tr(L10nKey.canvas), style: TcType.label),
             const SizedBox(width: TcSpacing.sm),
-            for (final r in _ratios.keys) ...[
+            for (final r in [..._ratios.keys, 'Original', 'Custom']) ...[
               ChoiceChip(
                 label: Text(r),
                 selected: r == selected,

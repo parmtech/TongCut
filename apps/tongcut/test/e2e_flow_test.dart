@@ -17,7 +17,7 @@ import 'package:tongcut_export/tongcut_export.dart';
 /// export queue are all real; only process execution is faked.
 /// test/ffmpeg_integration_test.dart runs the same flow against
 /// real FFmpeg with synthetic media.
-class FakeGateway implements MediaGateway {
+class FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
 
@@ -306,7 +306,7 @@ void main() {
       tempOutputPath: '/tmp/x.mp4.part',
     );
     final joined = plan.args.join(' ');
-    expect(joined, contains('color=c=black')); // gap segment
+    expect(joined, contains('color=c=0x000000')); // gap = canvas bg colour
     expect(joined, contains('anullsrc')); // gap silence
     expect(joined, contains('concat=n=2:v=1:a=1'));
     expect(joined, contains('setpts=(PTS-STARTPTS)/2'));

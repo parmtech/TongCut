@@ -540,6 +540,30 @@ void main() {
     }, skip: skip != null);
   }
 
+  for (final (name, size, ratio) in [
+    ('phone', phone, 3.0),
+    ('desktop', desktop, 1.5),
+  ]) {
+    testWidgets('canvas sheet $name', (tester) async {
+      final controller = await pumpEditorWithClip(tester, size);
+      controller.updateCanvas(
+        'Canvas depth (screenshot fixture)',
+        (c) => c.copyWith(
+          cropLeft: 0.1,
+          cropRight: 0.1,
+          flipHorizontal: true,
+          backgroundKind: core.CanvasBackgroundKind.blur,
+          frameStyle: core.CanvasFrameStyle.solid,
+          frameWidthFraction: 0.02,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tapTool(tester, 'Canvas');
+      expect(find.byKey(const Key('canvas-sheet')), findsOneWidget);
+      await capture(tester, 'tongcut-canvas-$name-from-code', ratio);
+    }, skip: skip != null);
+  }
+
   testWidgets('tool sheet Text desktop', (tester) async {
     await pumpEditorWithClip(tester, desktop);
     await tapTool(tester, 'Text');

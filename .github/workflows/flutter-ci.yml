@@ -10,12 +10,12 @@ jobs:
     # Sharded across runners: the single-runner per-file loop
     # repeatedly OOM-killed (exit 143, e.g. in draft_store_test
     # on the asset-pack head) even with swap, as the suite grows.
-    # Each shard is a separate runner running every 4th file:
-    # same tests, same env, a quarter of the cumulative load.
+    # Each shard is a separate runner running every 8th file:
+    # same tests, same env, an eighth of the cumulative load.
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,9 +50,11 @@ jobs:
       # runners even one file per process; an 8 GiB swap file
       # gives the compiler/test processes headroom. Best-effort:
       # a runner that refuses swap still runs the tests.
+      # 16 GiB + 8 shards (canvas-depth head): shard 1 OOM-killed
+      # (exit 143 / runner lost communication) 5x in e2e_proof.
       - name: Add swap for test step
         run: |
-          sudo fallocate -l 8G /swapfile-tongcut || sudo dd if=/dev/zero of=/swapfile-tongcut bs=1M count=8192
+          sudo fallocate -l 16G /swapfile-tongcut || sudo dd if=/dev/zero of=/swapfile-tongcut bs=1M count=16384
           sudo chmod 600 /swapfile-tongcut
           sudo mkswap /swapfile-tongcut
           sudo swapon /swapfile-tongcut || true
@@ -75,7 +77,7 @@ jobs:
           index=0
           for file in test/*_test.dart; do
             index=$((index + 1))
-            if [ $((index % 4)) -ne ${{ matrix.shard }} ]; then
+            if [ $((index % 8)) -ne ${{ matrix.shard }} ]; then
               continue
             fi
             echo "== $file"

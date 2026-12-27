@@ -213,6 +213,52 @@ String _bezierSampleExpression(
   return '(($expr)-(${n(a)}))/(${n(b - a)})';
 }
 
+/// Filter chain a caller applies to a canvas background-image
+/// input to feed the compiler's `[canvasbg]` pad: cover-scale,
+/// centre-crop to [target], optional dim. Shared by the export
+/// planner and the preview-frame extraction so both composite the
+/// identical background (preview = export).
+String canvasImageBackgroundFilter(RenderCanvas canvas, RenderTarget target) {
+  final dim = canvas.backgroundDim;
+  final dimFilter = dim > 0
+      ? ',colorchannelmixer=rr=${formatFilterNumber(1 - dim)}'
+          ':gg=${formatFilterNumber(1 - dim)}'
+          ':bb=${formatFilterNumber(1 - dim)}'
+      : '';
+  return 'scale=${target.width}:${target.height}'
+      ':force_original_aspect_ratio=increase:flags=lanczos,'
+      'crop=${target.width}:${target.height},setsar=1,format=rgba'
+      '$dimFilter';
+}
+
+/// Frame-border drawbox filters for [canvas] at [target] (empty
+/// when no frame). The compiler draws these at the end of the base
+/// graph; the export planner draws the identical filters again
+/// after overlay/text compositing so the frame borders the whole
+/// finished picture (solid drawbox is idempotent).
+List<String> canvasFrameFilters(RenderCanvas canvas, RenderTarget target) {
+  if (!canvas.hasFrame) return const [];
+  final shortSide = math.min(target.width, target.height);
+  final t = math.max(1, (canvas.frameWidthFraction * shortSide).round());
+  final color = _argbToFfmpegColor(canvas.frameColorArgb);
+  final filters = <String>[
+    'drawbox=x=0:y=0:w=${target.width}:h=${target.height}'
+        ':color=$color:t=$t',
+  ];
+  if (canvas.frameStyle == CanvasFrameStyle.double) {
+    final inset = t * 2;
+    final inner = math.max(1, t ~/ 2);
+    if (target.width > inset * 2 + inner && target.height > inset * 2 + inner) {
+      filters.add(
+        'drawbox=x=$inset:y=$inset'
+        ':w=${target.width - inset * 2}:h=${target.height - inset * 2}'
+        ':color=$color:t=$inner',
+      );
+    }
+  }
+  return filters;
+}
+
 /// Compiles [graph] for [target].
 ///
 /// Throws [RenderValidationException] listing every problem if the
@@ -269,16 +315,193 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
     video.addAll(colourFiltersForParams(params));
   }
 
+  // --- Canvas depth stage -------------------------------------------
+  // Crop/flip/rotate/zoom/pan + background, applied to the base
+  // clip before the effect nodes (colour/blur nodes after it grade
+  // the composited canvas frame, background included — documented
+  // in docs/CANVAS.md). Identity canvas + colour background emits
+  // nothing here, so pre-slice graphs compile byte-identically;
+  // a frame-only canvas just gets its drawbox at the end.
+  final canvas = graph.canvas;
+  final needsCanvasStage = !canvas.transformIsIdentity ||
+      canvas.backgroundKind != CanvasBackgroundKind.colour;
+  if (needsCanvasStage) {
+    final pre = <String>[];
+    var fw = source.width;
+    var fh = source.height;
+    if (canvas.cropLeft > 0 ||
+        canvas.cropTop > 0 ||
+        canvas.cropRight > 0 ||
+        canvas.cropBottom > 0) {
+      final x = (canvas.cropLeft * source.width).round();
+      final y = (canvas.cropTop * source.height).round();
+      var w = ((1 - canvas.cropLeft - canvas.cropRight) * source.width).round();
+      var h =
+          ((1 - canvas.cropTop - canvas.cropBottom) * source.height).round();
+      if (x + w > source.width) w = source.width - x;
+      if (y + h > source.height) h = source.height - y;
+      w = math.max(2, w);
+      h = math.max(2, h);
+      pre.add('crop=$w:$h:$x:$y');
+      fw = w;
+      fh = h;
+    }
+    if (canvas.flipHorizontal) pre.add('hflip');
+    if (canvas.flipVertical) pre.add('vflip');
+    switch (canvas.rotationQuarterTurns) {
+      case 1:
+        pre.add('transpose=1'); // 90 degrees clockwise
+        final tmp = fw;
+        fw = fh;
+        fh = tmp;
+      case 2:
+        pre.add('hflip');
+        pre.add('vflip');
+      case 3:
+        pre.add('transpose=2'); // 90 degrees counter-clockwise
+        final tmp = fw;
+        fw = fh;
+        fh = tmp;
+    }
+    if (canvas.rotationDegrees != 0) {
+      final radians = canvas.rotationDegrees * math.pi / 180.0;
+      final angle = formatFilterNumber(radians);
+      pre.add('format=rgba');
+      pre.add(
+        'rotate=$angle'
+        ':ow=ceil(rotw($angle)/2)*2'
+        ':oh=ceil(roth($angle)/2)*2'
+        ':c=none',
+      );
+      final cosA = math.cos(radians).abs();
+      final sinA = math.sin(radians).abs();
+      final bw = _even(fw * cosA + fh * sinA);
+      final bh = _even(fw * sinA + fh * cosA);
+      fw = bw;
+      fh = bh;
+    }
+    final fit = math.min(target.width / fw, target.height / fh);
+    final scaledW = _even(fw * fit * canvas.zoom);
+    final scaledH = _even(fh * fit * canvas.zoom);
+    final overlayX =
+        ((target.width - scaledW) / 2 + canvas.panX * target.width).round();
+    final overlayY =
+        ((target.height - scaledH) / 2 + canvas.panY * target.height).round();
+    final durationSec = source.effectiveTimelineDuration.inMicroseconds / 1e6;
+    final dim = canvas.backgroundDim;
+    final dimFilter = dim > 0
+        ? ',colorchannelmixer=rr=${formatFilterNumber(1 - dim)}'
+            ':gg=${formatFilterNumber(1 - dim)}'
+            ':bb=${formatFilterNumber(1 - dim)}'
+        : '';
+    final fgChain = [
+      ...pre,
+      'scale=$scaledW:$scaledH:flags=lanczos',
+      'setsar=1',
+      'format=rgba',
+    ].join(',');
+    switch (canvas.backgroundKind) {
+      case CanvasBackgroundKind.colour:
+        chains.add('[0:v]${video.join(',')},$fgChain[canvasfg]');
+        chains.add(
+          'color=c=${_argbToFfmpegColor(canvas.backgroundColorArgb)}'
+          ':s=${target.width}x${target.height}'
+          ':r=${formatFilterNumber(source.fps)}'
+          ':d=${formatFilterNumber(durationSec)},setsar=1,format=rgba'
+          '[canvasbg]',
+        );
+      case CanvasBackgroundKind.blur:
+        // Split the trimmed source: foreground and blurred-fill
+        // background read the identical cropped/flipped/rotated
+        // frame, so the fill always matches the picture.
+        chains.add('[0:v]${video.join(',')},split[canvasfgin][canvasbgin]');
+        chains.add('[canvasfgin]$fgChain[canvasfg]');
+        final cover = math.max(target.width / fw, target.height / fh);
+        final coverW = math.max(target.width, (fw * cover).ceil());
+        final coverH = math.max(target.height, (fh * cover).ceil());
+        final sigma = canvas.backgroundBlurSigma *
+            target.width /
+            math.max(1, canvas.width);
+        chains.add(
+          '[canvasbgin]${pre.isEmpty ? 'null' : pre.join(',')},'
+          'scale=$coverW:$coverH:flags=lanczos,'
+          'crop=${target.width}:${target.height},'
+          'gblur=sigma=${formatFilterNumber(sigma)},'
+          'setsar=1,format=rgba$dimFilter[canvasbg]',
+        );
+      case CanvasBackgroundKind.image:
+        // [canvasbg] is supplied by the caller (see RenderCanvas).
+        chains.add('[0:v]${video.join(',')},$fgChain[canvasfg]');
+    }
+    chains.add(
+      '[canvasbg][canvasfg]overlay=x=$overlayX:y=$overlayY:shortest=1'
+      '[canvasout]',
+    );
+    video.clear();
+    chainHead = '[canvasout]';
+    frameWidth = target.width;
+    frameHeight = target.height;
+  }
+
+  // Background chain for a transform/motion composite, honouring
+  // the canvas background kind. Returns the head label feeding the
+  // foreground chain plus a callback emitting the background chain
+  // (called after the foreground chain so a plain colour canvas
+  // keeps the pre-slice filter order byte-for-byte).
+  ({String head, void Function() emitBackground}) prepareTransformBackground(
+      double durationSec) {
+    switch (canvas.backgroundKind) {
+      case CanvasBackgroundKind.colour:
+        return (
+          head: chainHead,
+          emitBackground: () => chains.add(
+                'color=c=${_argbToFfmpegColor(canvas.backgroundColorArgb)}'
+                ':s=${target.width}x${target.height}'
+                ':r=${formatFilterNumber(source.fps)}'
+                ':d=${formatFilterNumber(durationSec)}[bg]',
+              ),
+        );
+      case CanvasBackgroundKind.image:
+        return (
+          head: chainHead,
+          emitBackground: () => chains.add('[canvasbg]null[bg]'),
+        );
+      case CanvasBackgroundKind.blur:
+        // Blur the current frame (post canvas stage when present)
+        // cover-scaled to the target as the transform background.
+        final sigma = canvas.backgroundBlurSigma *
+            target.width /
+            math.max(1, canvas.width);
+        final dim = canvas.backgroundDim;
+        final dimFilter = dim > 0
+            ? ',colorchannelmixer=rr=${formatFilterNumber(1 - dim)}'
+                ':gg=${formatFilterNumber(1 - dim)}'
+                ':bb=${formatFilterNumber(1 - dim)}'
+            : '';
+        chains.add('${chainHead}split[canvasmfg][canvasmbg]');
+        return (
+          head: '[canvasmfg]',
+          emitBackground: () => chains.add(
+                '[canvasmbg]scale=${target.width}:${target.height}'
+                ':force_original_aspect_ratio=increase:flags=lanczos,'
+                'crop=${target.width}:${target.height},'
+                'gblur=sigma=${formatFilterNumber(sigma)},'
+                'setsar=1,format=rgba$dimFilter[bg]',
+              ),
+        );
+    }
+  }
+
   for (final node in graph.nodes) {
     switch (node) {
       case CropNode():
-        final x = (node.left * source.width).round();
-        final y = (node.top * source.height).round();
-        var w = (node.width * source.width).round();
-        var h = (node.height * source.height).round();
-        // Keep the rect inside the source even after rounding.
-        if (x + w > source.width) w = source.width - x;
-        if (y + h > source.height) h = source.height - y;
+        final x = (node.left * frameWidth).round();
+        final y = (node.top * frameHeight).round();
+        var w = (node.width * frameWidth).round();
+        var h = (node.height * frameHeight).round();
+        // Keep the rect inside the frame even after rounding.
+        if (x + w > frameWidth) w = frameWidth - x;
+        if (y + h > frameHeight) h = frameHeight - y;
         video.add('crop=$w:$h:$x:$y');
         frameWidth = w;
         frameHeight = h;
@@ -342,14 +565,10 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
         }
         final durationSec =
             source.effectiveTimelineDuration.inMicroseconds / 1e6;
-        chains.add('$chainHead${video.join(',')}[fg]');
+        final bgPrep = prepareTransformBackground(durationSec);
+        chains.add('${bgPrep.head}${video.join(',')}[fg]');
         video.clear();
-        chains.add(
-          'color=c=${_argbToFfmpegColor(graph.canvas.backgroundColorArgb)}'
-          ':s=${target.width}x${target.height}'
-          ':r=${formatFilterNumber(source.fps)}'
-          ':d=${formatFilterNumber(durationSec)}[bg]',
-        );
+        bgPrep.emitBackground();
         video.add('overlay=(W-w)/2:(H-h)/2:shortest=1');
         // The overlay chain consumes [bg][fg]; mark with a sentinel
         // handled when the chain is emitted below.
@@ -435,15 +654,17 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
         // a transparent canvas resamples the same way, so it is not
         // a fix); alpha/rotation then run at fixed size.
         final needsCanvas = scaleAnimated;
-        final durationSec =
-            source.effectiveTimelineDuration.inMicroseconds / 1e6;
+        final motionBgPrep = prepareTransformBackground(
+          source.effectiveTimelineDuration.inMicroseconds / 1e6,
+        );
+        final motionFgHead = motionBgPrep.head;
         if (!needsCanvas) {
           if (geqFilter != null) video.add(geqFilter);
           if (rotateFilter != null) video.add(rotateFilter);
-          chains.add('$chainHead${video.join(',')}[fg]');
+          chains.add('$motionFgHead${video.join(',')}[fg]');
           compositeHead = '[bg][fg]';
         } else {
-          chains.add('$chainHead${video.join(',')}[mfg]');
+          chains.add('$motionFgHead${video.join(',')}[mfg]');
           final post = <String>[
             'pad=$canvas:$canvas:(ow-iw)/2:(oh-ih)/2'
                 ':color=black@0:eval=frame',
@@ -453,13 +674,8 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
           chains.add('[mfg]${post.join(',')}[fg]');
           compositeHead = '[bg][fg]';
         }
+        motionBgPrep.emitBackground();
         video.clear();
-        chains.add(
-          'color=c=${_argbToFfmpegColor(graph.canvas.backgroundColorArgb)}'
-          ':s=${target.width}x${target.height}'
-          ':r=${formatFilterNumber(source.fps)}'
-          ':d=${formatFilterNumber(durationSec)}[bg]',
-        );
         final offsetXExpr = motionTrackExpression(
           node.tracks.offsetX,
           node.base.offsetX,
@@ -533,6 +749,7 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
       );
     }
   }
+  video.addAll(canvasFrameFilters(canvas, target));
   video.add('setsar=1');
   video.add('format=yuv420p');
 

@@ -25,7 +25,7 @@ import 'package:tongcut_export/tongcut_export.dart';
 /// applied through the real editor UI state (undoable), not just
 /// listed. Device rendering/export of the new presets: NOT RUN here
 /// (host widget/controller evidence only).
-class _FakeGateway implements MediaGateway {
+class _FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
 

@@ -24,7 +24,7 @@ import 'package:tongcut_export/tongcut_export.dart';
 /// instantiates as a fresh draft, and exports/imports as a shareable
 /// template file. Real FFmpeg renders the added loop when present.
 /// Device playback/share sheet: NOT RUN here.
-class _FakeGateway implements MediaGateway {
+class _FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
   @override

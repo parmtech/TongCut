@@ -30,7 +30,7 @@ import 'package:tongcut_export/tongcut_export.dart';
 /// NOT RUN: the real Android chooser, iOS activity sheet and macOS
 /// sharing picker on devices (native code is CI compile evidence
 /// only), and any real share destination.
-class _FakeGateway implements MediaGateway {
+class _FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
   @override

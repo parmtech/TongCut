@@ -20,7 +20,7 @@ import 'package:tongcut_export/tongcut_export.dart';
 /// real-FFmpeg export proofs per format (ffprobe-verified; skipped
 /// only when no ffmpeg/ffprobe is available — CI runs them against
 /// the pinned LGPL build). Real-device export remains NOT RUN.
-class _FakeGateway implements MediaGateway {
+class _FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
 
