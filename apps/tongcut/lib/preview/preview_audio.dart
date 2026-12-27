@@ -8,6 +8,7 @@ import 'package:tongcut_media/tongcut_media.dart' as media;
 
 import '../editor/audio_depth2.dart';
 import '../editor/audio_fx.dart';
+import '../editor/layer_animation.dart';
 
 /// Preview audio playback (M1).
 ///
@@ -118,6 +119,12 @@ double previewClipGainAt(core.Clip clip, Duration localTime) {
   if (fadeOutMs > 0 && remainingMs < fadeOutMs) {
     gain *= fadeCurveGain(curve, remainingMs / fadeOutMs);
   }
+  // Layer animation opacity = volume envelope (export mix
+  // applies the identical expression).
+  final anim = layerAnimationForClipOrNone(clip);
+  if (anim.isActive) {
+    gain *= evaluateLayerAnimation(anim, clip.duration, localTime).opacity;
+  }
   return gain;
 }
 
@@ -162,7 +169,8 @@ String _volumeFilter(core.Clip clip, Duration localStart) {
   final fadeOutMs = _propNum(clip, 'fadeOutMs', 0);
   final track = clip.keyframeTracks[core.KeyframeProperty.volume];
   final hasKeyframes = track != null && track.keyframes.isNotEmpty;
-  if (!hasKeyframes && fadeInMs <= 0 && fadeOutMs <= 0) {
+  final anim = layerAnimationForClipOrNone(clip);
+  if (!hasKeyframes && fadeInMs <= 0 && fadeOutMs <= 0 && !anim.isActive) {
     final volume = clip.baseValues[core.KeyframeProperty.volume] ?? 1.0;
     return volume == 1.0 ? '' : 'volume=${_num(volume)}';
   }
@@ -207,6 +215,16 @@ String _volumeFilter(core.Clip clip, Duration localStart) {
     final fadeOut = fadeOutMs / 1000;
     final clipSec = clip.duration.inMicroseconds / 1e6;
     gain = '($gain*${shaped('(${_num(clipSec)}-$u)/${_num(fadeOut)}')})';
+  }
+  if (anim.isActive) {
+    // Same opacity expression export emits, commas escaped
+    // for this filtergraph context.
+    final expr = layerAnimExpressions(
+      anim,
+      clip.duration,
+      localVar: u,
+    ).opacity.replaceAll(',', r'\,');
+    gain = '($gain*$expr)';
   }
   return "volume='$gain':eval=frame";
 }

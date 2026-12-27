@@ -17,6 +17,7 @@ import '../editor/export_dialog.dart';
 import '../editor/export_planner.dart' show coverPresetForCanvas;
 import '../editor/export_queue_panel.dart';
 import '../editor/font_pack.dart';
+import '../editor/layer_animation.dart';
 import '../editor/clip_sheet.dart';
 import '../editor/motion_sheet.dart';
 import '../editor/svg_sticker.dart';
@@ -895,6 +896,10 @@ class _PreviewStage extends StatelessWidget {
 /// frame applies itself (despill via the labelled graph still).
 List<String> _outlineLabels(EditorController controller, core.Clip clip) {
   final labels = trackEffectsForClipOrIdentity(clip).describe();
+  final anim = layerAnimationForClipOrNone(clip);
+  if (anim.isActive && clip.id != controller.clipAtPlayhead?.id) {
+    labels.add('anim:${describeLayerAnimation(anim)}');
+  }
   if (clip.id == controller.clipAtPlayhead?.id) {
     labels.removeWhere(
       (label) => label == 'chroma' || label.startsWith('mask-'),
@@ -1008,15 +1013,34 @@ Widget _overlayPositioned(
     final side =
         _overlayNum(overlay, 'stickerSizeFraction', 0.27) *
         constraints.maxHeight;
+    // Layer animation transform, same formulas export emits.
+    final layerAnim = evaluateLayerAnimation(
+      layerAnimationForClipOrNone(overlay),
+      overlay.duration,
+      controller.playhead - overlay.start,
+    );
     return Positioned(
-      left: _overlayNum(overlay, 'textX', 0.35) * constraints.maxWidth,
-      top: _overlayNum(overlay, 'textY', 0.3) * constraints.maxHeight,
+      left:
+          _overlayNum(overlay, 'textX', 0.35) * constraints.maxWidth +
+          layerAnim.dx * constraints.maxWidth,
+      top:
+          _overlayNum(overlay, 'textY', 0.3) * constraints.maxHeight +
+          layerAnim.dy * constraints.maxHeight,
       width: side,
       height: side,
       child: IgnorePointer(
-        child: SvgStickerWidget(
-          key: Key('preview-shape-sticker-${overlay.id}'),
-          stickerId: shapeId,
+        child: Opacity(
+          opacity: layerAnim.opacity,
+          child: Transform.rotate(
+            angle: layerAnim.rotationDeg * 3.141592653589793 / 180,
+            child: Transform.scale(
+              scale: layerAnim.scale,
+              child: SvgStickerWidget(
+                key: Key('preview-shape-sticker-${overlay.id}'),
+                stickerId: shapeId,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -1069,6 +1093,11 @@ Widget _overlayPositioned(
     clipDuration: overlay.duration,
     localTime: localTime,
     text: overlay.text ?? overlay.label,
+  );
+  final layerAnim = evaluateLayerAnimation(
+    layerAnimationForClipOrNone(overlay),
+    overlay.duration,
+    localTime,
   );
   final baseColor = Color(
     _overlayNum(overlay, 'textColorArgb', 0xFFFFFFFF).toInt(),
@@ -1216,13 +1245,15 @@ Widget _overlayPositioned(
       alignment: styled ? alignment : Alignment.centerLeft,
       child: Transform.translate(
         offset: Offset(
-          frame.offsetXFraction * constraints.maxHeight,
-          frame.offsetYFraction * constraints.maxHeight,
+          frame.offsetXFraction * constraints.maxHeight +
+              layerAnim.dx * constraints.maxWidth,
+          frame.offsetYFraction * constraints.maxHeight +
+              layerAnim.dy * constraints.maxHeight,
         ),
         child: Opacity(
-          opacity: frame.opacity,
+          opacity: (frame.opacity * layerAnim.opacity).clamp(0.0, 1.0),
           child: Transform.scale(
-            scale: frame.scale,
+            scale: frame.scale * layerAnim.scale,
             alignment: scaleAlignment,
             child: Container(
               key: Key('preview-overlay-${overlay.id}'),

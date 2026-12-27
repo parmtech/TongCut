@@ -182,7 +182,7 @@ class _MotionSheetState extends State<MotionSheet> {
   Widget _keyframes(core.Clip clip) {
     final local = controller.selectedLocalPlayhead;
     final localSeconds = local.inMicroseconds / 1e6;
-    final state = motionStateAt(clip, local);
+    final state = motionStateAt(clip, local, includeLayerAnimation: false);
     final currentValue = switch (_spec.property) {
       core.KeyframeProperty.positionX => state.offsetX,
       core.KeyframeProperty.positionY => state.offsetY,
@@ -596,8 +596,7 @@ class _MotionSheetState extends State<MotionSheet> {
                   selected: current?.presetId == 'pack-${preset.id}',
                   onSelected: (_) {
                     setState(
-                      () => _transitionDuration =
-                          preset.defaultDurationSeconds,
+                      () => _transitionDuration = preset.defaultDurationSeconds,
                     );
                     controller.setSelectedTransition(
                       packTransitionInstance(
@@ -660,6 +659,7 @@ class _KeyframeGraphPainter extends CustomPainter {
       final state = motionStateAt(
         clip,
         Duration(microseconds: (seconds * 1e6).round()),
+        includeLayerAnimation: false,
       );
       final value = switch (spec.property) {
         core.KeyframeProperty.positionX => state.offsetX,

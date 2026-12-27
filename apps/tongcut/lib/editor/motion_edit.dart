@@ -21,10 +21,14 @@
 ///   carry [transitionParam] = `TransitionInstance.toJson()`.
 library;
 
+import 'dart:math' as math;
+
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_render/tongcut_render.dart';
+
+import 'layer_animation.dart';
 
 /// Clip property holding the speed curve (see header).
 const String speedCurveProperty = 'motionSpeedCurve';
@@ -95,23 +99,168 @@ motion.TransformState motionBaseForClip(core.Clip clip) =>
       opacity: clip.baseValues[core.KeyframeProperty.opacity] ?? 1,
     );
 
-/// Render-graph motion node for [clip], or null when the clip has
-/// no keyframes and an identity base transform.
+/// Tracks for [clip] with its layer animation (in/out/combo,
+/// layer_animation.dart) merged over the user keyframes:
+/// offsets/rotation add, scale/opacity multiply. The combined
+/// curve is sampled (30–60 Hz, capped) into linear keyframe
+/// tracks, so the shader/CPU preview and the FFmpeg export
+/// expressions encode the identical sampled curve — preview =
+/// export by construction, exactly like user keyframes.
+/// Unreadable animation data throws (export refuses); callers
+/// on fail-soft paths catch.
+motion.TransformKeyframeTracks mergedMotionTracksForClip(core.Clip clip) {
+  final set = layerAnimationForClip(clip);
+  final user = motionTracksForClip(clip);
+  if (!set.isActive) return user;
+  final total = clip.duration.inMicroseconds / 1e6;
+  final windows = layerAnimWindows(set, clip.duration);
+  // Sample only where the curve moves: the in/out windows
+  // (16 subdivisions each) plus a combo grid. FFmpeg's
+  // expression parser rejects deeply nested if() chains
+  // (~90 levels measured), so sampled tracks stay well under
+  // that; collinear points are pruned per track below.
+  final times = <double>{0, total};
+  if (windows.inSec > 0) {
+    for (var i = 0; i <= 16; i++) {
+      times.add(windows.inSec * i / 16);
+    }
+  }
+  if (windows.outSec > 0) {
+    for (var i = 0; i <= 16; i++) {
+      times.add(total - windows.outSec + windows.outSec * i / 16);
+    }
+  }
+  if (set.combo != LayerAnimCombo.none) {
+    final period = switch (set.combo) {
+      LayerAnimCombo.pulse => 1.0,
+      LayerAnimCombo.float => 2.4,
+      LayerAnimCombo.sway => 2.0,
+      LayerAnimCombo.spin => 4.0,
+      LayerAnimCombo.shake => 0.09,
+      LayerAnimCombo.bounce => 0.8,
+      LayerAnimCombo.drift => 6.0,
+      LayerAnimCombo.flicker => 0.5,
+      LayerAnimCombo.heartbeat => 1.2,
+      LayerAnimCombo.none => 1.0,
+    };
+    final step = math.max(period / 12, total / 40);
+    for (var t = step; t < total; t += step) {
+      times.add(t);
+    }
+  }
+  for (final track in clip.keyframeTracks.values) {
+    for (final kf in track.keyframes) {
+      times.add(kf.time.inMicroseconds / 1e6);
+    }
+  }
+  final rawSorted = times.where((t) => t >= 0 && t <= total).toList()..sort();
+  final sorted = <double>[];
+  for (final t in rawSorted) {
+    if (sorted.isEmpty || t - sorted.last > 1e-6) sorted.add(t);
+  }
+  final base = motionBaseForClip(clip);
+  double userValue(motion.KeyframeTrack? track, double fallback, double t) =>
+      track == null || track.keyframes.isEmpty ? fallback : track.evaluate(t);
+  final samples = [
+    for (final t in sorted)
+      (
+        t,
+        evaluateLayerAnimation(
+          set,
+          clip.duration,
+          Duration(microseconds: (t * 1e6).round()),
+        ),
+      ),
+  ];
+  motion.KeyframeTrack? build(
+    motion.KeyframeTrack? userTrack,
+    double baseValue,
+    double Function(LayerAnimTransform) component,
+    double Function(double user, double anim) combine,
+  ) {
+    final values = [
+      for (final (t, anim) in samples)
+        combine(userValue(userTrack, baseValue, t), component(anim)),
+    ];
+    final animated =
+        (userTrack != null && userTrack.keyframes.length > 1) ||
+        values.any((v) => (v - values.first).abs() > 1e-9);
+    if (!animated) return userTrack;
+    // Prune points the linear interpolation between their
+    // kept neighbours already reproduces (constant tails,
+    // linear spin/drift), keeping expressions shallow.
+    final kept = <int>[0];
+    for (var i = 1; i < sorted.length - 1; i++) {
+      final a = kept.last;
+      final span = sorted[i + 1] - sorted[a];
+      final lerp = span <= 0
+          ? values[a]
+          : values[a] +
+                (values[i + 1] - values[a]) * (sorted[i] - sorted[a]) / span;
+      if ((values[i] - lerp).abs() > 1e-4) kept.add(i);
+    }
+    if (sorted.length > 1) kept.add(sorted.length - 1);
+    return motion.KeyframeTrack([
+      for (final i in kept)
+        motion.Keyframe(
+          sorted[i],
+          values[i],
+          interpolation: motion.KeyframeInterpolation.linear,
+        ),
+    ]);
+  }
+
+  return motion.TransformKeyframeTracks(
+    offsetX: build(user.offsetX, base.offsetX, (a) => a.dx, (u, a) => u + a),
+    offsetY: build(user.offsetY, base.offsetY, (a) => a.dy, (u, a) => u + a),
+    scale: build(
+      user.scale,
+      base.scale,
+      (a) => a.scale,
+      (u, a) => math.max(0.01, u * a),
+    ),
+    rotationDegrees: build(
+      user.rotationDegrees,
+      base.rotationDegrees,
+      (a) => a.rotationDeg,
+      (u, a) => u + a,
+    ),
+    opacity: build(
+      user.opacity,
+      base.opacity,
+      (a) => a.opacity,
+      (u, a) => (u * a).clamp(0.0, 1.0).toDouble(),
+    ),
+    blurSigma: user.blurSigma,
+  );
+}
+
+/// Render-graph motion node for [clip] (user keyframes merged
+/// with layer animation), or null when the combined transform
+/// is identity. Throws on unreadable layer animation data.
 MotionTransformNode? motionNodeForClip(core.Clip clip) {
   final node = MotionTransformNode(
     base: motionBaseForClip(clip),
-    tracks: motionTracksForClip(clip),
+    tracks: mergedMotionTracksForClip(clip),
   );
   return node.isIdentity ? null : node;
 }
 
 /// Resolved layer state of [clip] at clip-local [local] time —
 /// what the preview stage shows and export expressions encode.
-motion.TransformState motionStateAt(core.Clip clip, Duration local) =>
-    MotionTransformNode(
-      base: motionBaseForClip(clip),
-      tracks: motionTracksForClip(clip),
-    ).evaluateAt(local.inMicroseconds / 1e6);
+/// The keyframe editor passes [includeLayerAnimation] false so
+/// its sliders/graph show the user keyframes alone (adding a
+/// keyframe must not bake the preset animation in).
+motion.TransformState motionStateAt(
+  core.Clip clip,
+  Duration local, {
+  bool includeLayerAnimation = true,
+}) => MotionTransformNode(
+  base: motionBaseForClip(clip),
+  tracks: includeLayerAnimation
+      ? mergedMotionTracksForClip(clip)
+      : motionTracksForClip(clip),
+).evaluateAt(local.inMicroseconds / 1e6);
 
 /// A stored speed curve plus the source span it retimes.
 class StoredSpeedCurve {

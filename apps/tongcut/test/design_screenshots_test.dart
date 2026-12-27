@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/editor/editor_controller.dart';
 import 'package:tongcut/editor/export_dialog.dart';
+import 'package:tongcut/editor/layer_animation.dart';
 import 'package:tongcut/editor/export_planner.dart' show coverPresetForCanvas;
 import 'package:tongcut/editor/export_queue_panel.dart';
 import 'package:tongcut/editor/media_gateway.dart';
@@ -674,6 +675,39 @@ void main() {
     );
     await tester.pumpAndSettle();
     await capture(tester, 'tongcut-captions-lyrics-phone-from-code', 3.0);
+  }, skip: skip != null);
+
+  // Layer animation in/out/combo + video/body/photo effect
+  // libraries: Effects sheet over a synthetic clip carrying a
+  // pop-in/pulse animation and a stacked library effect.
+  // Headless render from actual code, not a device screenshot.
+  testWidgets('layer animation + effect library phone', (tester) async {
+    final controller = await pumpEditorWithClip(tester, phone);
+    controller.setSelectedLayerAnimation(
+      const LayerAnimationSet(
+        animationIn: LayerAnimIn.pop,
+        animationOut: LayerAnimOut.fade,
+        combo: LayerAnimCombo.pulse,
+      ),
+    );
+    controller.setSelectedLibraryEffect('body-neon-outline', 0.8);
+    controller.setSelectedLibraryEffect('video-rgb-split', 0.6);
+    await tapTool(tester, 'Effects');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('layer-anim-status')),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('layer-anim-in-pop')), findsOneWidget);
+    await capture(tester, 'tongcut-layer-animation-phone-from-code', 3.0);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('effect-library-category-body')),
+      160,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'tongcut-effect-library-phone-from-code', 3.0);
   }, skip: skip != null);
 
   // N4c language: home + settings sheet in Punjabi (Gurmukhi),
