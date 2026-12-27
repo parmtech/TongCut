@@ -427,7 +427,7 @@ void main() {
   // N4a colour grade tabs inside the Filters sheet, phone size.
   // The synthetic clip carries a real grade so sliders/HSL/curves/
   // LUT show applied state, not defaults.
-  for (final tab in ['adjust', 'hsl', 'curves', 'lut']) {
+  for (final tab in ['adjust', 'hsl', 'curves', 'wheels', 'lut']) {
     testWidgets('colour tab $tab phone', (tester) async {
       final controller = await pumpEditorWithClip(tester, phone);
       controller.setSelectedColourGrade(
@@ -451,6 +451,11 @@ void main() {
               colour.CurvePoint(1, 1),
             ]),
           ),
+          wheels: colour.ColourWheels(
+            lift: colour.ColourWheel(x: -0.45, y: 0.25),
+            gamma: colour.ColourWheel(x: 0.2, y: -0.1, luminance: 0.15),
+            gain: colour.ColourWheel(x: 0.55, y: 0.1),
+          ),
           lutName: 'Matte Lemon',
           lutPath: '/luts/lut-matte-lemon.cube',
           lutIntensity: 0.8,
@@ -462,6 +467,18 @@ void main() {
       await capture(tester, 'tongcut-colour-$tab-phone-from-code', 3.0);
     }, skip: skip != null);
   }
+
+  // Adjustment layers tab: a real layer clip over the synthetic
+  // base, selected, with opacity/enabled controls showing.
+  testWidgets('colour layers phone', (tester) async {
+    final controller = await pumpEditorWithClip(tester, phone);
+    controller.addAdjustmentLayerClip();
+    controller.setSelectedAdjustmentLayer(opacity: 0.75);
+    await tapTool(tester, 'Filters');
+    await tester.tap(find.byKey(const Key('colour-tab-layers')));
+    await tester.pumpAndSettle();
+    await capture(tester, 'tongcut-colour-layers-phone-from-code', 3.0);
+  }, skip: skip != null);
 
   // N4b motion tabs inside the Edit sheet, phone size. Two
   // synthetic clips with real keyframes / speed curve / transition

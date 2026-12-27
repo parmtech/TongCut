@@ -12,6 +12,7 @@ import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_render/tongcut_render.dart';
 import 'package:tongcut_text/tongcut_text.dart' as text;
 
+import 'adjustment_layer.dart';
 import 'android_media.dart';
 import 'audio_depth2.dart';
 import 'audio_fx.dart';
@@ -1268,11 +1269,34 @@ class EditorController extends ChangeNotifier {
   /// refuses unreadable grades instead of dropping them).
   ColourGradeNode colourGradeFor(core.Clip? clip) {
     try {
+      // An adjustment clip's grade lives in its layer settings;
+      // the Filters sheet edits it through this same getter /
+      // setter pair, so every grade tab works on layers too.
+      if (isAdjustmentClip(clip)) {
+        return adjustmentLayerForClip(clip)!.grade;
+      }
       return colourGradeForClip(clip);
     } on Object {
       return ColourGradeNode();
     }
   }
+
+  /// Adjustment-layer settings on the selected clip, null when
+  /// the selection is not an adjustment clip (or unreadable —
+  /// export refuses unreadable layers).
+  AdjustmentLayerSettings? get selectedAdjustmentLayer =>
+      adjustmentLayerForClipOrNull(selectedClip);
+
+  /// True when the selected clip is an adjustment layer.
+  bool get selectedIsAdjustment => isAdjustmentClip(selectedClip);
+
+  /// All adjustment-layer clips, track then timeline order.
+  List<core.Clip> get adjustmentClips => [
+    for (final track in timeline.tracks)
+      if (track.type == core.TrackType.effect)
+        for (final clip in track.clips)
+          if (isAdjustmentClip(clip)) clip,
+  ];
 
   ColourGradeNode get selectedColourGrade => colourGradeFor(selectedClip);
 
@@ -1285,6 +1309,26 @@ class EditorController extends ChangeNotifier {
     if (clip == null) {
       _setStatus('Select a clip before adjusting colour.');
       notifyListeners();
+      return;
+    }
+    if (isAdjustmentClip(clip)) {
+      final settings =
+          adjustmentLayerForClipOrNull(clip) ??
+          AdjustmentLayerSettings(grade: ColourGradeNode());
+      updateClip(
+        clip.id,
+        properties: {
+          adjustmentLayerProperty: settings.copyWith(grade: grade).toJson(),
+          'packFilterId': null,
+        },
+        commandLabel: 'Adjust layer grade',
+        status: grade.isIdentity
+            ? 'Adjustment layer "${clip.label}" grade cleared '
+                  '(layer kept; it changes nothing until graded).'
+            : 'Adjustment layer "${clip.label}" grade updated '
+                  '(grades every track below it in preview and '
+                  'export).',
+      );
       return;
     }
     _session.execute(
@@ -2007,6 +2051,102 @@ class EditorController extends ChangeNotifier {
           '${duration.inSeconds}s (applied in export and in the '
           'shader preview; range denoise previews as a labelled '
           'FFmpeg graph still).',
+    );
+  }
+
+  /// Adds an adjustment-layer clip at the playhead on the
+  /// Adjustment track (created on first use, appended on top so
+  /// it grades every track below it; later tracks added above it
+  /// are not graded by it, matching export track order). The
+  /// layer starts from the selected clip's grade when that is
+  /// non-identity (grade once, apply over a range), else the
+  /// own starter grade. One undoable command; selects the layer
+  /// so the Filters sheet immediately edits its grade/opacity.
+  core.Clip addAdjustmentLayerClip({
+    Duration duration = const Duration(seconds: 3),
+    ColourGradeNode? grade,
+  }) {
+    final selected = selectedClip;
+    final initialGrade =
+        grade ??
+        (selected != null && !isAdjustmentClip(selected)
+            ? (colourGradeFor(selected).isIdentity
+                  ? starterAdjustmentGrade()
+                  : colourGradeFor(selected))
+            : starterAdjustmentGrade());
+    final clipId = _toolClipId('adjustment');
+    late core.Clip created;
+    _session.execute(
+      core.TransformProjectCommand('Add adjustment layer', (p) {
+        var tl = p.timeline;
+        var track = tl.tracks
+            .where(
+              (t) => t.type == core.TrackType.effect && t.name == 'Adjustment',
+            )
+            .firstOrNull;
+        if (track == null) {
+          var trackId = 'track-adjustment';
+          var suffix = 2;
+          while (tl.tracks.any((t) => t.id == trackId)) {
+            trackId = 'track-adjustment-${suffix++}';
+          }
+          track = core.Track(
+            id: trackId,
+            type: core.TrackType.effect,
+            name: 'Adjustment',
+          );
+          tl = tl.addTrack(track);
+        }
+        created = core.Clip(
+          id: clipId,
+          start: _placementStart(track, _playhead, duration),
+          duration: duration,
+          label: 'Adjustment layer',
+          properties: {
+            adjustmentLayerProperty: AdjustmentLayerSettings(
+              grade: initialGrade,
+            ).toJson(),
+          },
+        );
+        tl = tl.addClip(track.id, created);
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _selectedClipId = clipId;
+    _setStatus(
+      'Adjustment layer added at the playhead for '
+      '${duration.inSeconds}s (grades every track below it; '
+      'edit its grade, opacity and range in Filters > Layers).',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return created;
+  }
+
+  /// Opacity / enabled for the selected adjustment layer, one
+  /// undoable command. No-op with an honest status when the
+  /// selection is not an adjustment clip.
+  void setSelectedAdjustmentLayer({double? opacity, bool? enabled}) {
+    final clip = selectedClip;
+    final settings = selectedAdjustmentLayer;
+    if (clip == null || settings == null) {
+      _setStatus('Select an adjustment layer first (Filters > Layers).');
+      notifyListeners();
+      return;
+    }
+    final next = settings.copyWith(
+      opacity: opacity?.clamp(0.0, 1.0).toDouble(),
+      enabled: enabled,
+    );
+    updateClip(
+      clip.id,
+      properties: {adjustmentLayerProperty: next.toJson()},
+      commandLabel: 'Adjustment layer',
+      status:
+          'Adjustment layer "${clip.label}": '
+          '${next.enabled ? 'enabled' : 'disabled'}, opacity '
+          '${(next.opacity * 100).round()}% (preview and export '
+          'share the layer).',
     );
   }
 
@@ -4129,7 +4269,9 @@ class EditorController extends ChangeNotifier {
         // Mask/chroma/range post chain (export order) after the
         // base graph; mask/chroma reveal the canvas background.
         final post = previewGraphStillPostFilters(project, _playhead);
-        if (post.filters.isNotEmpty || post.revealBackground) {
+        if (post.filters.isNotEmpty ||
+            post.revealBackground ||
+            post.adjustmentFragments.isNotEmpty) {
           final raw = filter.replaceAll('[vout]', '[vstillraw]');
           final postChain = post.filters.join(',');
           if (post.revealBackground) {
@@ -4140,8 +4282,29 @@ class EditorController extends ChangeNotifier {
                 '[vstillfg];color=c=0x${bg.toRadixString(16).padLeft(6, '0')}'
                 ':s=${target.width}x${target.height},format=rgba[vstillbg];'
                 '[vstillbg][vstillfg]overlay=0:0,format=rgba[vout]';
-          } else {
+          } else if (postChain.isNotEmpty) {
             filter = '$raw;[vstillraw]$postChain,format=rgba[vout]';
+          } else {
+            filter = raw.replaceAll('[vstillraw]', '[vout]');
+          }
+          // Adjustment layers: identical split/blend fragments
+          // export compiles, chained after the linear post
+          // filters (labels adj<i>in/adj<i>out from the planner).
+          if (post.adjustmentFragments.isNotEmpty) {
+            filter = filter.replaceAll('[vout]', '[adj0in]');
+            final fragmentCount =
+                RegExp(r'\[adj(\d+)out\]')
+                    .allMatches(post.adjustmentFragments.join(';'))
+                    .map((m) => int.parse(m.group(1)!))
+                    .fold(0, (a, b) => a > b ? a : b) +
+                1;
+            filter = '$filter;${post.adjustmentFragments.join(';')}'.replaceAll(
+              '[adj${fragmentCount - 1}out]',
+              '[vout]',
+            );
+            for (var i = 1; i < fragmentCount; i++) {
+              filter = filter.replaceAll('[adj${i - 1}out]', '[adj${i}in]');
+            }
           }
         }
         final localSeconds = local.inMicroseconds / 1e6;
@@ -4239,9 +4402,14 @@ class EditorController extends ChangeNotifier {
         // N4a: pixels + parsed LUT for the CPU full-grade still
         // preview when the grade is advanced.
         final grade = colourGradeFor(clip);
+        final activeLayers = previewShaderEffects.adjustmentLayers;
         // N4b: motion graphs also get CPU pixels so the fallback
         // preview resolves keyframes instead of going unsupported.
-        if (grade.hasAdvanced || motionNodeForClip(clip) != null) {
+        // Adjustment layers likewise: the CPU reference applies
+        // the layer grade over the still (preview = export).
+        if (grade.hasAdvanced ||
+            activeLayers.isNotEmpty ||
+            motionNodeForClip(clip) != null) {
           final data = await info.image.toByteData(
             format: ui.ImageByteFormat.rawRgba,
           );
@@ -4253,7 +4421,15 @@ class EditorController extends ChangeNotifier {
               data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
             );
           }
-          _previewLut = await loadGradeLut(grade);
+          // One parsed LUT for the CPU still: the clip grade's,
+          // else the first active adjustment layer's (a second,
+          // different LUT routes to the graph still instead —
+          // tongcut_render decides, this only supplies pixels).
+          _previewLut =
+              await loadGradeLut(grade) ??
+              (activeLayers.isEmpty
+                  ? null
+                  : await loadGradeLut(activeLayers.first.grade));
           if (generation != _previewGeneration || _disposed) return;
         }
       } catch (_) {

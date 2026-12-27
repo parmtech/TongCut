@@ -79,6 +79,8 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 
 | Audio depth 2: waveform/loudness/extract + WebVTT | #123 | Timeline waveform peaks from real FFmpeg PCM decode (50 buckets/s min/max, sampled-content-hash disk cache, generating/unavailable labelled, trim/reverse sliced); loudness normalisation per clip + project (loudnorm analysis pass -> exact measured gain, true-peak capped, identical `volume=<gain>dB` in preview mix + export, unmeasured target warns and applies nothing); extract video-clip audio to audio track (original muted, props inherited, undoable) or WAV file; WebVTT import (path/picker/paste, ids/speakers kept, line-named rejection) + export (style block) alongside SRT; fade curves re-verified numerically on real FFmpeg (qsin/tri midpoint RMS ratio). Local: core 85/85 (475 assertions, was 84/469), text 35/35 (229, was 32/208), app audio_depth2 10/10 incl. real-FFmpeg loudnorm measure->gain->re-measure near -14 LUFS, waveform amplitude, extract ffprobe, fade RMS; analyze clean; audio sheet loudness/extract phone screenshots from code (synthetic clip labelled). Device/screen-reader NOT RUN — docs/AUDIO_DEPTH2.md. Credited in the ~64% recount below |
 
+| Colour wheels + adjustment layers | (this PR) | Lift/gamma/gain wheels (drag discs + luminance + preserve-lightness) on the shared grade node, Filters > Wheels tab, export one `colorbalance` after curves/before LUT, CPU-still preview with FFmpeg-measured band weights (labelled approximation). Adjustment-layer clips (Filters > Layers: add at playhead, opacity/enable/reset/delete, grade tabs edit the layer) grade every track below them in track order via split/blend at true opacity gated to the layer range (LUT time-gated too; disabled skipped, identity warns, unreadable/missing-LUT refuses); preview lists the layer and CPU still applies it over the base composite (overlay/text above base not layer-graded in preview, labelled), grain/unreadable/second-LUT route to labelled FFmpeg graph still with the identical fragment. Local: render 114/114 (440 assertions, was 109/406), app colour_wheels_adjustment 11/11 incl. real-FFmpeg pixels (wheel direction, layer range gating + opacity mix, overlay-below graded), colour_grade existing suite pass; wheels + layers phone screenshots from code (headless). Device/GPU parity/screen-reader NOT RUN — docs/COLOUR_WHEELS_ADJUSTMENT.md. Percentage not re-credited in this slice |
+
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 Main now: `19c13d5214a8b26e994d60213744fdefcf20afcb` (merge of
 PR #123 audio depth 2, 2026-12-27). 0 open PRs at this recount.
@@ -105,7 +107,7 @@ so the device/store layer does not move.
 
 | Layer | Weight | Score | Why |
 |---|---|---|---|
-| Feature code depth | 35% | ~84% (was ~81%) | +3, one point each for the three feature slices closing named 62%-recount drags: canvas depth (#118: ratio/original/custom, crop, quarter+fine rotate, flip, zoom/pan, colour/blur/image background, frame — host pixel proof), timeline completeness (#121: ripple delete/trim, duplicate, replace, freeze, reverse, markers — real-FFmpeg reversed+frozen export), audio depth 2 (#123: waveform peaks, loudness normalisation, extract, WebVTT import/export alongside SRT). Preview parity (#122) is credited under integration, not double-counted here. Drag: beauty has no model and is not applied to real footage (largest single gap), colour wheels/adjustment layers, text animation/lyrics, effect libraries, manual beat markers/detection, batch/background/cover export; 148 own assets is still starter depth vs a premium library |
+| Feature code depth | 35% | ~84% (was ~81%) | +3, one point each for the three feature slices closing named 62%-recount drags: canvas depth (#118: ratio/original/custom, crop, quarter+fine rotate, flip, zoom/pan, colour/blur/image background, frame — host pixel proof), timeline completeness (#121: ripple delete/trim, duplicate, replace, freeze, reverse, markers — real-FFmpeg reversed+frozen export), audio depth 2 (#123: waveform peaks, loudness normalisation, extract, WebVTT import/export alongside SRT). Preview parity (#122) is credited under integration, not double-counted here. Drag: beauty has no model and is not applied to real footage (largest single gap), text animation/lyrics, effect libraries, manual beat markers/detection, batch/background/cover export; colour wheels/adjustment layers landed in this PR (not yet credited in the 64% recount); 148 own assets is still starter depth vs a premium library |
 | App integration (preview=export) | 30% | ~73% (was ~70%) | +3: +2 for shader-preview parity (#122: blur, base mask, chroma-without-despill, range blur/preset, vignette+sharpen shader-carried with measured CPU-reference vs FFmpeg mean abs diff ≤3.91/255 against a stated 4.0 tolerance on a synthetic frame), +1 collectively for canvas/timeline/audio riding the one preview=export graph (#118 canvas stage, #121 reverse/freeze graph + labelled still at the exact instant, #123 identical measured loudness gain in preview mix and export). Drag: effected preview is still partly FFmpeg-still based (denoise/despill/grain and canvas blur/image backgrounds on labelled graph still, advanced grades on labelled CPU still; no native compositor over decoder texture; iOS/macOS/desktop decoder texture absent), beauty is not applied in shader preview (labelled), range-effect preview is base-frame while export is whole-frame, preview fps unmeasured |
 | Platform engines + packaging | 15% | ~73% (unchanged) | No packaging/engine proof landed since #116: #121 only adds the `loop` filter to the pinned LGPL allowlist with configure asserts (bundled-FFmpeg rebuild on device NOT RUN) and #123 adds a capture gateway — neither is engine or packaging evidence, so no credit. Drag: `release-builds.yml` itself NOT RUN (dispatch-only, signing owner-gated), universal arm64+x86_64 macOS bundle unbuilt, Linux deps still CI distro packages, hardware encode unproven on real GPUs, no clean-machine GUI run |
 | Device / store / release proof | 20% | ~10% (unchanged) | Configs, drafts, validator (660/0 at #109) and fail-closed release workflow exist. No real-device run (9/9 classes NOT RUN), no signed build, no beta, no submission — this layer is almost entirely NOT RUN and caps the overall number |
@@ -163,7 +165,7 @@ Codeable now (no owner decision needed; ranked):
 2. Audio/captions depth remainder: manual beat markers /
    beat detection (waveform/loudness/extract + WebVTT import
    landed in #123).
-3. Colour wheels + adjustment layers; text animation/lyrics.
+3. Text animation/lyrics (colour wheels + adjustment layers landed in this PR).
 4. Batch/background/cover export.
 5. EN/PA/HI catalog coverage completion (keys still English).
 6. Packaging depth: universal macOS bundle, Linux pinned-deps
@@ -174,12 +176,13 @@ Codeable now (no owner decision needed; ranked):
    photo background blur (photo beauty still needs item 1
    above).
 
-Next codeable slices, in order: (1) colour wheels + adjustment
-layers, (2) native decoder-texture/compositor spike (iOS/macOS
-first), (3) batch/background/cover export.
-(Canvas depth #118, timeline completeness #121, shader-preview
-parity #122 and audio depth 2 #123 are merged and credited in
-the ~64% recount above.) Each:
+Next codeable slices, in order: (1) native
+decoder-texture/compositor spike (iOS/macOS first), (2)
+batch/background/cover export, (3) text animation/lyrics.
+(Colour wheels + adjustment layers, the previous item 1, is
+this PR; canvas depth #118, timeline completeness #121,
+shader-preview parity #122 and audio depth 2 #123 are merged
+and credited in the ~64% recount above.) Each:
 branch + PR, merge only on all-green CI on the exact head,
 device behaviour stays NOT RUN until recorded.
 
@@ -334,9 +337,8 @@ device behaviour stays NOT RUN until recorded.
 10. Remaining depth gaps (wired ≠ premium-complete): beauty not
     applied (item 5); effected-graph preview still FFmpeg-still
     based with no native GL/Metal compositor over the decoder
-    texture and no iOS/macOS/desktop decoder texture; colour
-    wheels/adjustment
-    layers, text animation/lyrics, effect libraries, manual
+    texture and no iOS/macOS/desktop decoder texture; text
+    animation/lyrics, effect libraries, manual
     beat markers/beat detection, batch/background/cover
     export — absent or model-only as listed in
     docs/FEATURE_MATRIX.md. Real microphone capture, language

@@ -1,6 +1,10 @@
-/// Filters / Adjust sheet (N4a): filter presets plus the full
-/// tongcut_colour grade — adjustment sliders, per-hue HSL, tone
-/// curves and `.cube` LUT import/apply — on the selected clip.
+/// Filters / Adjust sheet (N4a + wheels/layers): filter presets
+/// plus the full tongcut_colour grade — adjustment sliders,
+/// per-hue HSL, tone curves, lift/gamma/gain colour wheels and
+/// `.cube` LUT import/apply — on the selected clip, and
+/// adjustment layers (timed grade over every track below) in
+/// the Layers tab. When an adjustment clip is selected, every
+/// grade tab edits that layer's grade instead of a clip grade.
 ///
 /// Every control commits one undoable command through
 /// [EditorController.setSelectedColourGrade] (sliders/curve drags
@@ -23,6 +27,7 @@ import 'package:tongcut_render/tongcut_render.dart';
 
 import '../design/tokens.dart';
 import '../home/template_catalog.dart' show loadStarterFilters;
+import 'adjustment_layer.dart';
 import 'colour_grade.dart';
 import 'editor_controller.dart';
 
@@ -40,7 +45,7 @@ void showColourSheet(BuildContext context, EditorController controller) {
   );
 }
 
-enum _Tab { presets, adjust, hsl, curves, lut }
+enum _Tab { presets, adjust, hsl, curves, wheels, lut, layers }
 
 class ColourSheet extends StatefulWidget {
   const ColourSheet({super.key, required this.controller});
@@ -61,6 +66,7 @@ class _ColourSheetState extends State<ColourSheet> {
   String? _lutMessage;
   bool _lutBusy = false;
   List<assets.FilterPreset> _packFilters = const [];
+  double? _layerOpacityDraft;
   String? _packFilterError;
 
   EditorController get controller => widget.controller;
@@ -117,7 +123,11 @@ class _ColourSheetState extends State<ColourSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    clip == null ? 'Filters' : 'Filters · ${clip.label}',
+                    clip == null
+                        ? 'Filters'
+                        : isAdjustmentClip(clip)
+                        ? 'Filters · Adjustment layer'
+                        : 'Filters · ${clip.label}',
                     style: TcType.headline,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -131,18 +141,20 @@ class _ColourSheetState extends State<ColourSheet> {
               ],
             ),
             const Text(
-              'Presets and grade apply in preview and export from '
-              'the same render graph. Vignette/sharpen preview in '
-              'the shader; advanced grade (HSL, curves, LUT, '
-              'exposure…) previews on the CPU still frame and '
-              'grain as an FFmpeg graph still; export uses FFmpeg '
-              'filters — close, not pixel-identical.',
+              'Grade applies in preview and export from the same '
+              'render graph: shader for basic/vignette/sharpen, '
+              'CPU still for advanced grade (HSL, curves, '
+              'wheels, LUT, layers), FFmpeg graph still for '
+              'grain; export uses FFmpeg filters — close, not '
+              'pixel-identical. Layers grade every track below '
+              'them in export; preview grades the base composite.',
               key: Key('colour-preview-note'),
               style: TcType.caption,
             ),
             const SizedBox(height: TcSpacing.sm),
             Wrap(
               spacing: TcSpacing.xs,
+              runSpacing: TcSpacing.xs,
               children: [
                 for (final tab in _Tab.values)
                   ChoiceChip(
@@ -152,7 +164,9 @@ class _ColourSheetState extends State<ColourSheet> {
                       _Tab.adjust => 'Adjust',
                       _Tab.hsl => 'HSL',
                       _Tab.curves => 'Curves',
+                      _Tab.wheels => 'Wheels',
                       _Tab.lut => 'LUT',
+                      _Tab.layers => 'Layers',
                     }),
                     selected: _tab == tab,
                     onSelected: (_) => setState(() => _tab = tab),
@@ -164,7 +178,7 @@ class _ColourSheetState extends State<ColourSheet> {
               child: SingleChildScrollView(
                 // Curves drag vertically; scrolling would steal the
                 // gesture, so that tab does not scroll.
-                physics: _tab == _Tab.curves
+                physics: _tab == _Tab.curves || _tab == _Tab.wheels
                     ? const NeverScrollableScrollPhysics()
                     : null,
                 child: switch (_tab) {
@@ -172,7 +186,9 @@ class _ColourSheetState extends State<ColourSheet> {
                   _Tab.adjust => _adjust(),
                   _Tab.hsl => _hsl(),
                   _Tab.curves => _curves(),
+                  _Tab.wheels => _wheels(),
                   _Tab.lut => _lut(),
+                  _Tab.layers => _layers(),
                 },
               ),
             ),
@@ -185,31 +201,41 @@ class _ColourSheetState extends State<ColourSheet> {
   Widget _presets(core.Clip? clip) {
     final current = clip?.properties['filter'];
     final packId = clip?.properties['packFilterId'];
+    final isLayer = isAdjustmentClip(clip);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: TcSpacing.sm,
-          runSpacing: TcSpacing.sm,
-          children: [
-            ChoiceChip(
-              key: const Key('filter-none'),
-              label: const Text('None'),
-              selected: current == null && packId == null,
-              onSelected: (_) {
-                controller.setSelectedFilter(null);
-                _commit(ColourGradeNode());
-              },
-            ),
-            for (final preset in FilterPreset.values)
+        if (isLayer)
+          const Text(
+            'Adjustment layer selected: render presets apply to '
+            'video clips; the own pack filters below set this '
+            'layer\'s grade instead.',
+            key: Key('presets-layer-note'),
+            style: TcType.caption,
+          ),
+        if (!isLayer)
+          Wrap(
+            spacing: TcSpacing.sm,
+            runSpacing: TcSpacing.sm,
+            children: [
               ChoiceChip(
-                key: Key('filter-${preset.name}'),
-                label: Text(preset.name),
-                selected: current == preset.name,
-                onSelected: (_) => controller.setSelectedFilter(preset.name),
+                key: const Key('filter-none'),
+                label: const Text('None'),
+                selected: current == null && packId == null,
+                onSelected: (_) {
+                  controller.setSelectedFilter(null);
+                  _commit(ColourGradeNode());
+                },
               ),
-          ],
-        ),
+              for (final preset in FilterPreset.values)
+                ChoiceChip(
+                  key: Key('filter-${preset.name}'),
+                  label: Text(preset.name),
+                  selected: current == preset.name,
+                  onSelected: (_) => controller.setSelectedFilter(preset.name),
+                ),
+            ],
+          ),
         const SizedBox(height: TcSpacing.md),
         const Text('Own asset pack filters', style: TcType.label),
         const Text(
@@ -488,6 +514,254 @@ class _ColourSheetState extends State<ColourSheet> {
           icon: const Icon(Icons.restart_alt),
           label: const Text('Reset curves'),
         ),
+      ],
+    );
+  }
+
+  colour.ColourWheels _withWheel(String band, colour.ColourWheel wheel) {
+    final wheels = _grade.wheels;
+    return colour.ColourWheels(
+      lift: band == 'lift' ? wheel : wheels.lift,
+      gamma: band == 'gamma' ? wheel : wheels.gamma,
+      gain: band == 'gain' ? wheel : wheels.gain,
+      preserveLightness: wheels.preserveLightness,
+    );
+  }
+
+  Widget _wheels() {
+    final wheels = _grade.wheels;
+    final bands = <(String, String, String, colour.ColourWheel)>[
+      ('lift', 'Lift', 'shadows', wheels.lift),
+      ('gamma', 'Gamma', 'midtones', wheels.gamma),
+      ('gain', 'Gain', 'highlights', wheels.gain),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Drag inside a wheel to push that band toward a '
+          'colour; the slider lifts/drops the band. Export: '
+          'one FFmpeg colorbalance; preview: same wheels on '
+          'the CPU still — close, not pixel-identical.',
+          key: Key('wheels-note'),
+          style: TcType.caption,
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final wheelSize = constraints.maxWidth >= 560 ? 150.0 : 88.0;
+            return Wrap(
+              spacing: TcSpacing.md,
+              runSpacing: TcSpacing.md,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final (band, label, subLabel, wheel) in bands)
+                  SizedBox(
+                    width: wheelSize + 16,
+                    child: Column(
+                      children: [
+                        _ColourWheelPad(
+                          key: Key('wheel-$band'),
+                          wheel: wheel,
+                          size: wheelSize,
+                          onDraft: (w) => setState(
+                            () => _grade = _grade.copyWith(
+                              wheels: _withWheel(band, w),
+                            ),
+                          ),
+                          onCommit: (w) => _commit(
+                            _grade.copyWith(wheels: _withWheel(band, w)),
+                          ),
+                        ),
+                        const SizedBox(height: TcSpacing.xs),
+                        Text(label, style: TcType.label),
+                        Text(subLabel, style: TcType.caption),
+                        Text(
+                          'x ${wheel.x.toStringAsFixed(2)} · '
+                          'y ${wheel.y.toStringAsFixed(2)}',
+                          key: Key('wheel-$band-readout'),
+                          style: TcType.caption,
+                        ),
+                        Slider(
+                          key: Key('wheel-$band-luminance'),
+                          value: wheel.luminance * 100,
+                          min: -100,
+                          max: 100,
+                          divisions: 200,
+                          label: '${(wheel.luminance * 100).round()}',
+                          onChanged: (v) => setState(
+                            () => _grade = _grade.copyWith(
+                              wheels: _withWheel(
+                                band,
+                                colour.ColourWheel(
+                                  x: wheel.x,
+                                  y: wheel.y,
+                                  luminance: v / 100,
+                                ),
+                              ),
+                            ),
+                          ),
+                          onChangeEnd: (v) => _commit(
+                            _grade.copyWith(
+                              wheels: _withWheel(
+                                band,
+                                colour.ColourWheel(
+                                  x: wheel.x,
+                                  y: wheel.y,
+                                  luminance: v / 100,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const Text('Luminance', style: TcType.caption),
+                      ],
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        SwitchListTile(
+          key: const Key('wheels-preserve-lightness'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Preserve lightness', style: TcType.label),
+          subtitle: const Text(
+            'FFmpeg colorbalance pl flag: recolour without '
+            'shifting the band lightness as much.',
+            style: TcType.caption,
+          ),
+          value: wheels.preserveLightness,
+          onChanged: (v) => _commit(
+            _grade.copyWith(
+              wheels: colour.ColourWheels(
+                lift: wheels.lift,
+                gamma: wheels.gamma,
+                gain: wheels.gain,
+                preserveLightness: v,
+              ),
+            ),
+          ),
+        ),
+        OutlinedButton.icon(
+          key: const Key('wheels-reset'),
+          onPressed: wheels.isIdentity
+              ? null
+              : () => _commit(_grade.copyWith(wheels: colour.ColourWheels())),
+          icon: const Icon(Icons.restart_alt),
+          label: const Text('Reset wheels'),
+        ),
+      ],
+    );
+  }
+
+  Widget _layers() {
+    final layers = controller.adjustmentClips;
+    final selected = controller.selectedClip;
+    final settings = controller.selectedAdjustmentLayer;
+    final opacity = _layerOpacityDraft ?? settings?.opacity ?? 1;
+    String rangeLabel(core.Clip clip) {
+      String fmt(Duration d) =>
+          '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+      return '${fmt(clip.start)}–${fmt(clip.end)}';
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'An adjustment layer grades every track below it for '
+          'its range — one grade over many clips. Shape the '
+          'selected layer with Adjust / HSL / Curves / Wheels / '
+          'LUT; trim or move its timeline clip to retime it. '
+          'Export blends at the layer opacity, gated to its '
+          'range; preview grades the base composite.',
+          key: Key('layers-note'),
+          style: TcType.caption,
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        FilledButton.icon(
+          key: const Key('layer-add'),
+          onPressed: () {
+            controller.addAdjustmentLayerClip();
+            setState(() => _layerOpacityDraft = null);
+          },
+          icon: const Icon(Icons.layers_outlined),
+          label: const Text('Add adjustment layer at playhead'),
+        ),
+        const SizedBox(height: TcSpacing.md),
+        if (layers.isEmpty)
+          const Text(
+            'No adjustment layers yet.',
+            key: Key('layers-empty'),
+            style: TcType.body,
+          )
+        else
+          for (final clip in layers)
+            ListTile(
+              key: Key('layer-${clip.id}'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.layers_outlined),
+              title: Text(clip.label, style: TcType.label),
+              subtitle: Text(
+                '${rangeLabel(clip)} · '
+                '${adjustmentLayerForClipOrNull(clip)?.enabled == false ? 'disabled · ' : ''}'
+                'opacity ${((adjustmentLayerForClipOrNull(clip)?.opacity ?? 1) * 100).round()}%',
+                style: TcType.caption,
+              ),
+              selected: selected?.id == clip.id,
+              onTap: () {
+                controller.selectClip(clip.id);
+                setState(() => _layerOpacityDraft = null);
+              },
+            ),
+        if (settings != null && selected != null) ...[
+          const SizedBox(height: TcSpacing.sm),
+          _sliderRow(
+            keyName: 'layer-opacity',
+            label: 'Opacity',
+            value: opacity * 100,
+            min: 0,
+            onDraft: (v) => setState(() => _layerOpacityDraft = v / 100),
+            onCommit: (v) {
+              controller.setSelectedAdjustmentLayer(opacity: v / 100);
+              setState(() => _layerOpacityDraft = null);
+            },
+          ),
+          SwitchListTile(
+            key: const Key('layer-enabled'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Layer enabled', style: TcType.label),
+            value: settings.enabled,
+            onChanged: (v) => controller.setSelectedAdjustmentLayer(enabled: v),
+          ),
+          Wrap(
+            spacing: TcSpacing.sm,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('layer-reset-grade'),
+                onPressed: settings.grade.isIdentity
+                    ? null
+                    : () => _commit(ColourGradeNode()),
+                icon: const Icon(Icons.restart_alt),
+                label: const Text('Reset layer grade'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('layer-delete'),
+                onPressed: () {
+                  controller.deleteClip(selected.id);
+                  setState(() => _layerOpacityDraft = null);
+                },
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Delete layer'),
+              ),
+            ],
+          ),
+        ] else if (layers.isNotEmpty)
+          const Text(
+            'Select a layer above to edit its opacity and grade.',
+            style: TcType.caption,
+          ),
       ],
     );
   }
@@ -788,4 +1062,159 @@ class _CurvePainter extends CustomPainter {
   @override
   bool shouldRepaint(_CurvePainter old) =>
       old.points != points || old.channel != channel;
+}
+
+/// One lift/gamma/gain wheel: a hue disc (own painter — sweep of
+/// hues around red at 0°, green at 120°, blue at 240°, matching
+/// the package's channel directions) with a draggable puck.
+/// Drafts on pan, commits one undoable command on release;
+/// double-tap recentres. Screen-reader label carries the
+/// position; the luminance slider beside it is the accessible
+/// fine control.
+class _ColourWheelPad extends StatelessWidget {
+  const _ColourWheelPad({
+    super.key,
+    required this.wheel,
+    required this.size,
+    required this.onDraft,
+    required this.onCommit,
+  });
+
+  final colour.ColourWheel wheel;
+  final double size;
+  final ValueChanged<colour.ColourWheel> onDraft;
+  final ValueChanged<colour.ColourWheel> onCommit;
+
+  colour.ColourWheel _at(Offset local) {
+    final centre = size / 2;
+    var dx = (local.dx - centre) / centre;
+    // Screen y grows downward; wheel +y is toward green (up).
+    var dy = (centre - local.dy) / centre;
+    final lengthSquared = dx * dx + dy * dy;
+    if (lengthSquared > 1) {
+      // Clamp onto the unit disc.
+      final scale = 1 / _sqrt(lengthSquared);
+      dx *= scale;
+      dy *= scale;
+    }
+    return colour.ColourWheel(
+      x: dx.clamp(-1.0, 1.0).toDouble(),
+      y: dy.clamp(-1.0, 1.0).toDouble(),
+      luminance: wheel.luminance,
+    );
+  }
+
+  static double _sqrt(double v) {
+    var guess = v > 1 ? v / 2 : 1.0;
+    for (var i = 0; i < 8; i++) {
+      guess = (guess + v / guess) / 2;
+    }
+    return guess;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label:
+          'Colour wheel, x ${wheel.x.toStringAsFixed(2)}, '
+          'y ${wheel.y.toStringAsFixed(2)}. Drag to push the '
+          'band toward a colour; double-tap to recentre.',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanStart: (d) => onDraft(_at(d.localPosition)),
+        onPanUpdate: (d) => onDraft(_at(d.localPosition)),
+        onPanEnd: (_) => onCommit(wheel),
+        onDoubleTap: () =>
+            onCommit(colour.ColourWheel(luminance: wheel.luminance)),
+        child: CustomPaint(
+          size: Size(size, size),
+          painter: _ColourWheelPainter(wheel: wheel),
+        ),
+      ),
+    );
+  }
+}
+
+class _ColourWheelPainter extends CustomPainter {
+  _ColourWheelPainter({required this.wheel});
+
+  final colour.ColourWheel wheel;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final centre = Offset(size.width / 2, size.height / 2);
+    final radius = size.width / 2;
+    final rect = Rect.fromCircle(center: centre, radius: radius);
+    // Hue sweep: red 0°, yellow 60°, green 120°, cyan 180°,
+    // blue 240°, magenta 300° (screen angle grows clockwise,
+    // wheel +y up, so green sits upper-left as in the model).
+    final sweep = SweepGradient(
+      colors: const [
+        Color(0xFFE53935),
+        Color(0xFFD81B60),
+        Color(0xFF1E88E5),
+        Color(0xFF00ACC1),
+        Color(0xFF43A047),
+        Color(0xFFFDD835),
+        Color(0xFFE53935),
+      ],
+      stops: const [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6, 1],
+    );
+    canvas.drawCircle(
+      centre,
+      radius,
+      Paint()..shader = sweep.createShader(rect),
+    );
+    // Neutral centre fading out, so centre = no cast.
+    canvas.drawCircle(
+      centre,
+      radius,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            TcColors.carbon600.withValues(alpha: 0.95),
+            TcColors.carbon600.withValues(alpha: 0),
+          ],
+          stops: const [0, 0.85],
+        ).createShader(rect),
+    );
+    canvas.drawCircle(
+      centre,
+      radius - 1,
+      Paint()
+        ..color = TcColors.outline
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+    // Crosshair through the centre.
+    final cross = Paint()
+      ..color = TcColors.textMuted.withValues(alpha: 0.5)
+      ..strokeWidth = 1;
+    canvas.drawLine(
+      Offset(centre.dx - radius, centre.dy),
+      Offset(centre.dx + radius, centre.dy),
+      cross,
+    );
+    canvas.drawLine(
+      Offset(centre.dx, centre.dy - radius),
+      Offset(centre.dx, centre.dy + radius),
+      cross,
+    );
+    final puck = Offset(
+      centre.dx + wheel.x * radius,
+      centre.dy - wheel.y * radius,
+    );
+    canvas.drawCircle(puck, 9, Paint()..color = TcColors.matteLemon);
+    canvas.drawCircle(
+      puck,
+      9,
+      Paint()
+        ..color = TcColors.carbon900
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ColourWheelPainter old) => old.wheel != wheel;
 }

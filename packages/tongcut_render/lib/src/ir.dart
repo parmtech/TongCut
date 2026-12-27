@@ -609,14 +609,19 @@ class FilterPresetNode extends EffectNode {
       );
 }
 
-/// Full colour grade (N4a): the tongcut_colour model — adjustment
-/// sliders, per-hue HSL, master/R/G/B tone curves and an optional
-/// `.cube` 3D LUT — carried in the render graph so preview and
-/// export compile the identical grade.
+/// Full colour grade (N4a + colour wheels): the tongcut_colour
+/// model — adjustment sliders, per-hue HSL, master/R/G/B tone
+/// curves, lift/gamma/gain colour wheels and an optional `.cube`
+/// 3D LUT — carried in the render graph so preview and export
+/// compile the identical grade. The same node is the grade an
+/// adjustment-layer clip carries (app-side property), so a clip
+/// grade and a layer grade can never drift into two models.
 ///
 /// Export compiles, in this order, the package's FFmpeg filters:
 /// adjustment chain, `huesaturation` per HSL band, one `curves`
-/// filter, then `lut3d` (split/blend at partial [lutIntensity]).
+/// filter, one `colorbalance` for the wheels (shadows=lift,
+/// midtones=gamma, highlights=gain), then `lut3d` (split/blend
+/// at partial [lutIntensity]).
 /// Preview: the GPU shader stage carries the basic
 /// brightness/contrast/saturation part; when any advanced part is
 /// active the preview program routes to the CPU reference, which
@@ -633,15 +638,21 @@ class ColourGradeNode extends EffectNode {
     colour.ColourAdjustment? adjustment,
     colour.HslAdjustments? hsl,
     this.curves = const colour.CurveSet(),
+    colour.ColourWheels? wheels,
     this.lutPath,
     this.lutName,
     this.lutIntensity = 1.0,
   })  : adjustment = adjustment ?? colour.ColourAdjustment(),
-        hsl = hsl ?? colour.HslAdjustments();
+        hsl = hsl ?? colour.HslAdjustments(),
+        wheels = wheels ?? colour.ColourWheels();
 
   final colour.ColourAdjustment adjustment;
   final colour.HslAdjustments hsl;
   final colour.CurveSet curves;
+
+  /// Lift (shadows) / gamma (midtones) / gain (highlights)
+  /// colour wheels; identity when centred.
+  final colour.ColourWheels wheels;
 
   /// Real file path of the `.cube` LUT at export/preview time (the
   /// app installs bundled/imported LUTs to app storage and stores
@@ -657,7 +668,11 @@ class ColourGradeNode extends EffectNode {
   bool get hasLut => lutPath != null && lutPath!.isNotEmpty && lutIntensity > 0;
 
   bool get isIdentity =>
-      adjustment.isIdentity && hsl.isIdentity && curves.isIdentity && !hasLut;
+      adjustment.isIdentity &&
+      hsl.isIdentity &&
+      curves.isIdentity &&
+      wheels.isIdentity &&
+      !hasLut;
 
   /// Basic stage the GPU shader can carry exactly (same mapping the
   /// adjustment chain compiles to: brightness slider/200 additive,
@@ -683,20 +698,26 @@ class ColourGradeNode extends EffectNode {
       adjustment.fade != 0 ||
       !hsl.isIdentity ||
       !curves.isIdentity ||
+      !wheels.isIdentity ||
       hasLut;
 
   /// Ordered linear FFmpeg filters for the grade, excluding a
   /// partial-intensity LUT (which needs a split/blend graph; see
   /// [lutGraphFragment]). A full-intensity LUT is linear and is
   /// included last.
-  List<String> toFfmpegFilters() {
+  /// [includeLut] false drops even a full-intensity LUT from the
+  /// linear chain (adjustment-layer export applies the LUT inside
+  /// its split/blend fragment so opacity + time gating hold).
+  List<String> toFfmpegFilters({bool includeLut = true}) {
     final filters = <String>[
       ...adjustment.toFfmpegFilters(),
       ...hsl.toFfmpegFilters(),
     ];
     final curveFilter = curves.toFfmpegFilter();
     if (curveFilter != null) filters.add(curveFilter);
-    if (hasLut && lutIntensity >= 1) {
+    final wheelFilter = wheels.toFfmpegFilter();
+    if (wheelFilter != null) filters.add(wheelFilter);
+    if (includeLut && hasLut && lutIntensity >= 1) {
       filters.add(colour.CubeLut.ffmpegFilterForPath(lutPath!));
     }
     return filters;
@@ -719,10 +740,32 @@ class ColourGradeNode extends EffectNode {
     );
   }
 
+  /// Grade scaled toward identity by [factor] 0..1 (every tool
+  /// lerped, LUT intensity multiplied). Adjustment-layer export
+  /// uses a true split/blend for opacity instead; this is the
+  /// documented approximation for paths that can only carry a
+  /// linear grade, and the preview stage's fallback maths.
+  ColourGradeNode scaledBy(double factor) {
+    if (factor < 0 || factor > 1) {
+      throw ArgumentError.value(factor, 'factor', 'must be in 0..1');
+    }
+    if (factor == 1) return this;
+    return ColourGradeNode(
+      adjustment: adjustment.scaled(factor),
+      hsl: hsl.scaled(factor),
+      curves: curves.scaled(factor),
+      wheels: wheels.scaled(factor),
+      lutPath: lutPath,
+      lutName: lutName,
+      lutIntensity: lutIntensity * factor,
+    );
+  }
+
   ColourGradeNode copyWith({
     colour.ColourAdjustment? adjustment,
     colour.HslAdjustments? hsl,
     colour.CurveSet? curves,
+    colour.ColourWheels? wheels,
     String? lutPath,
     String? lutName,
     double? lutIntensity,
@@ -732,6 +775,7 @@ class ColourGradeNode extends EffectNode {
         adjustment: adjustment ?? this.adjustment,
         hsl: hsl ?? this.hsl,
         curves: curves ?? this.curves,
+        wheels: wheels ?? this.wheels,
         lutPath: clearLut ? null : (lutPath ?? this.lutPath),
         lutName: clearLut ? null : (lutName ?? this.lutName),
         lutIntensity: lutIntensity ?? this.lutIntensity,
@@ -746,6 +790,9 @@ class ColourGradeNode extends EffectNode {
         'adjustment': adjustment.toJson(),
         'hsl': hsl.toJson(),
         'curves': curves.toJson(),
+        // Omitted when identity so pre-wheels project files and
+        // graph hashes for un-wheeled grades stay byte-identical.
+        if (!wheels.isIdentity) 'wheels': wheels.toJson(),
         'lutPath': lutPath,
         'lutName': lutName,
         'lutIntensity': lutIntensity,
@@ -763,6 +810,7 @@ class ColourGradeNode extends EffectNode {
       adjustment: colour.ColourAdjustment.fromJson(section('adjustment')),
       hsl: colour.HslAdjustments.fromJson(section('hsl')),
       curves: colour.CurveSet.fromJson(section('curves')),
+      wheels: colour.ColourWheels.fromJson(section('wheels')),
       lutPath: _optString(json, 'lutPath'),
       lutName: _optString(json, 'lutName'),
       lutIntensity: _optDouble(json, 'lutIntensity', 1),
@@ -775,13 +823,21 @@ class ColourGradeNode extends EffectNode {
       other.adjustment == adjustment &&
       other.hsl == hsl &&
       other.curves == curves &&
+      other.wheels == wheels &&
       other.lutPath == lutPath &&
       other.lutName == lutName &&
       other.lutIntensity == lutIntensity;
 
   @override
-  int get hashCode =>
-      Object.hash(adjustment, hsl, curves, lutPath, lutName, lutIntensity);
+  int get hashCode => Object.hash(
+        adjustment,
+        hsl,
+        curves,
+        wheels,
+        lutPath,
+        lutName,
+        lutIntensity,
+      );
 }
 
 /// Gaussian blur (J1): compiles to LGPL `gblur`, replacing the GPL

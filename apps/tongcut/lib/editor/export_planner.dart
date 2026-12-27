@@ -10,6 +10,7 @@ import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_render/tongcut_render.dart';
 import 'package:tongcut_track/tongcut_track.dart' as track;
 
+import 'adjustment_layer.dart';
 import 'audio_depth2.dart';
 import 'audio_fx.dart';
 import 'colour_grade.dart';
@@ -58,9 +59,12 @@ import 'track_effects.dart';
 /// with `overlay` at `textX`/`textY`/`stickerSizeFraction`), `effect`/`effectStrength`
 /// (timed effect-range clips: blur/denoise/filter-preset name,
 /// applied with timeline-enabled LGPL filters), `colourGrade`
-/// (N4a tongcut_colour grade JSON: adjustment/HSL/curves/LUT,
-/// compiled into the same render graph preview uses; a missing
-/// LUT file or unreadable grade refuses the export honestly),
+/// (N4a tongcut_colour grade JSON: adjustment/HSL/curves/wheels/
+/// LUT, compiled into the same render graph preview uses; a
+/// missing LUT file or unreadable grade refuses the export
+/// honestly), `adjustmentLayer` (timed grade over every track
+/// below it in track order, split/blend at true opacity gated
+/// to the clip range; see adjustment_layer.dart),
 /// `beauty`
 /// (BeautySettings JSON; saved per clip, NOT applied in export
 /// until a landmark model is bundled — warned, not dropped),
@@ -142,7 +146,8 @@ class CompositeLayer {
   final String clipId;
   final String label;
 
-  /// `base`, `overlay`, `text`, `sticker`, `effect` or `audio`.
+  /// `base`, `overlay`, `text`, `sticker`, `effect`,
+  /// `adjustment` or `audio`.
   final String kind;
 
   /// N4d track-effect labels active on this layer (mask/chroma/
@@ -269,15 +274,35 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
           );
         }
       case core.TrackType.effect:
-        layers.add(
-          CompositeLayer(
-            trackType: track.type,
-            clipId: clip.id,
-            label: clip.label,
-            kind: 'effect',
-            detail: '${clip.properties['effect'] ?? ''}',
-          ),
-        );
+        if (isAdjustmentClip(clip)) {
+          final settings = adjustmentLayerForClipOrNull(clip);
+          // Disabled / identity / unreadable layers composite
+          // nothing in export, so preview lists nothing either
+          // (unreadable still refuses at export).
+          if (settings != null && !settings.isNoOp) {
+            layers.add(
+              CompositeLayer(
+                trackType: track.type,
+                clipId: clip.id,
+                label: clip.label,
+                kind: 'adjustment',
+                detail:
+                    'opacity ${(settings.opacity * 100).round()}%'
+                    '${settings.grade.wheels.isIdentity ? '' : '+wheels'}',
+              ),
+            );
+          }
+        } else {
+          layers.add(
+            CompositeLayer(
+              trackType: track.type,
+              clipId: clip.id,
+              label: clip.label,
+              kind: 'effect',
+              detail: '${clip.properties['effect'] ?? ''}',
+            ),
+          );
+        }
     }
   }
   return layers;
@@ -306,10 +331,31 @@ ShaderPreviewEffects previewShaderEffectsAt(
   var rangeBlurSigma = 0.0;
   FilterPreset? rangePreset;
   var rangeDenoise = false;
+  final adjustmentLayers = <AdjustmentLayerPreview>[];
+  var adjustmentUnreadable = false;
   for (final track in project.timeline.tracks) {
     if (track.type != core.TrackType.effect || track.hidden) continue;
     final clip = track.clipAt(time);
     if (clip == null) continue;
+    if (isAdjustmentClip(clip)) {
+      try {
+        final settings = adjustmentLayerForClip(clip)!;
+        if (!settings.isNoOp) {
+          adjustmentLayers.add(
+            AdjustmentLayerPreview(
+              grade: settings.grade,
+              opacity: settings.opacity,
+            ),
+          );
+        }
+      } on Object {
+        adjustmentUnreadable = true;
+      }
+      continue;
+    }
+    if (rangePreset != null || rangeBlurSigma > 0 || rangeDenoise) {
+      continue;
+    }
     final effect = clip.properties['effect'];
     final strength = _propNum(clip, 'effectStrength', 6);
     if (effect == 'blur') {
@@ -320,7 +366,6 @@ ShaderPreviewEffects previewShaderEffectsAt(
         FilterPreset.values.any((preset) => preset.name == effect)) {
       rangePreset = FilterPreset.byName(effect);
     }
-    break;
   }
   return ShaderPreviewEffects(
     mask: fx.mask,
@@ -328,6 +373,8 @@ ShaderPreviewEffects previewShaderEffectsAt(
     rangeBlurSigma: rangeBlurSigma,
     rangePreset: rangePreset,
     rangeDenoise: rangeDenoise,
+    adjustmentLayers: adjustmentLayers,
+    adjustmentUnreadable: adjustmentUnreadable,
   );
 }
 
@@ -338,10 +385,12 @@ ShaderPreviewEffects previewShaderEffectsAt(
 /// denoise, grain, canvas blur/image background, ...). Returns
 /// the filter list and whether alpha must be composited over the
 /// canvas background colour (mask/chroma reveal it, as export).
-({List<String> filters, bool revealBackground}) previewGraphStillPostFilters(
-  core.Project project,
-  Duration time,
-) {
+({
+  List<String> filters,
+  bool revealBackground,
+  List<String> adjustmentFragments,
+})
+previewGraphStillPostFilters(core.Project project, Duration time) {
   core.Track? base;
   for (final track in project.timeline.tracks) {
     if (track.type == core.TrackType.video) {
@@ -369,10 +418,37 @@ ShaderPreviewEffects previewShaderEffectsAt(
       reveal = true;
     }
   }
+  var rangeDone = false;
+  final adjustmentFragments = <String>[];
+  var adjustmentIndex = 0;
   for (final track in project.timeline.tracks) {
     if (track.type != core.TrackType.effect || track.hidden) continue;
     final clip = track.clipAt(time);
     if (clip == null) continue;
+    if (isAdjustmentClip(clip)) {
+      // Identical split/blend fragment export compiles, gated
+      // wide open: the still is already the frame at [time], so
+      // the layer is active for the whole still. Unreadable
+      // layers add nothing here — the preview program carries
+      // the unreadable reason and export refuses.
+      final settings = adjustmentLayerForClipOrNull(clip);
+      if (settings != null && !settings.isNoOp) {
+        final i = adjustmentIndex++;
+        adjustmentFragments.addAll(
+          adjustmentExportChains(
+            settings,
+            inputLabel: 'adj${i}in',
+            outputLabel: 'adj${i}out',
+            scratchPrefix: 'adj$i',
+            startSeconds: 0,
+            endSeconds: 86400,
+          ),
+        );
+      }
+      continue;
+    }
+    if (rangeDone) continue;
+    rangeDone = true;
     final effect = clip.properties['effect'];
     final strength = _propNum(clip, 'effectStrength', 6);
     if (effect == 'blur') {
@@ -389,9 +465,12 @@ ShaderPreviewEffects previewShaderEffectsAt(
         colourFiltersForParams(FilterPreset.byName(effect).params),
       );
     }
-    break;
   }
-  return (filters: filters, revealBackground: reveal);
+  return (
+    filters: filters,
+    revealBackground: reveal,
+    adjustmentFragments: adjustmentFragments,
+  );
 }
 
 /// Maps the project canvas (core model) onto the render graph's
@@ -822,6 +901,36 @@ ExportPlan planExport({
           '"${clip.label}" is missing (${grade.lutPath}). '
           'Re-import it in Filters > LUT before exporting.',
         );
+      }
+      // Adjustment layers: unreadable data or a vanished LUT
+      // refuses the export, same fail-closed rule as grades —
+      // never encode without a layer the project asked for.
+      if (isAdjustmentClip(clip)) {
+        final AdjustmentLayerSettings settings;
+        try {
+          settings = adjustmentLayerForClip(clip)!;
+        } on Object catch (e) {
+          throw StateError(
+            'Adjustment layer "${clip.label}" is unreadable ($e). '
+            'Reset it in Filters > Layers before exporting.',
+          );
+        }
+        final layerGrade = settings.grade;
+        if (layerGrade.hasLut && !File(layerGrade.lutPath!).existsSync()) {
+          throw StateError(
+            'LUT "${layerGrade.lutName ?? layerGrade.lutPath}" on '
+            'adjustment layer "${clip.label}" is missing '
+            '(${layerGrade.lutPath}). Re-import it in Filters > '
+            'LUT before exporting.',
+          );
+        }
+        if (settings.enabled && settings.opacity > 0 && layerGrade.isIdentity) {
+          warnings.add(
+            'Adjustment layer "${clip.label}" has an identity '
+            'grade; it changes nothing in this export. Grade it '
+            'in Filters (Adjust/HSL/Curves/Wheels/LUT).',
+          );
+        }
       }
     }
   }
@@ -1764,7 +1873,32 @@ ExportPlan planExport({
     compositedClipIds.add(clip.id);
   }
 
+  void compositeAdjustment(core.Track track, core.Clip clip) {
+    // Validated above (unreadable refuses before planning); a
+    // no-op layer (disabled / transparent / identity) composites
+    // nothing — identity already warned in validation.
+    final settings = adjustmentLayerForClip(clip)!;
+    if (settings.isNoOp) return;
+    final outLabel = 'vc${layer++}';
+    chains.addAll(
+      adjustmentExportChains(
+        settings,
+        inputLabel: videoLabel,
+        outputLabel: outLabel,
+        scratchPrefix: 'adj$layer',
+        startSeconds: exportTime(clip.start).inMicroseconds / 1e6,
+        endSeconds: exportTime(clip.end).inMicroseconds / 1e6,
+      ),
+    );
+    videoLabel = outLabel;
+    compositedClipIds.add(clip.id);
+  }
+
   void compositeEffect(core.Track track, core.Clip clip) {
+    if (isAdjustmentClip(clip)) {
+      compositeAdjustment(track, clip);
+      return;
+    }
     final effect = clip.properties['effect'];
     final strength = _propNum(clip, 'effectStrength', 6);
     final List<String> filters;
