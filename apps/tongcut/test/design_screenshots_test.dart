@@ -609,6 +609,70 @@ void main() {
     await capture(tester, 'tongcut-captions-srt-style-phone-from-code', 3.0);
   }, skip: skip != null);
 
+  // Text animation + lyrics: editor preview at a playhead inside
+  // the second manual caption (lyrics highlight + dimmed neighbours
+  // over the synthetic clip, typewriter text mid-reveal), then the
+  // Text sheet animation controls and Captions lyrics controls.
+  // Headless render from actual code, not a device screenshot.
+  testWidgets('text animation + lyrics phone', (tester) async {
+    final controller = await pumpEditorWithClip(tester, phone);
+    final textClip = controller.addTextClip(
+      'HELLO TONGCUT',
+      duration: const Duration(seconds: 6),
+      animation: text.TextAnimationSet(
+        animationIn: text.TextAnimation(
+          type: text.TextAnimationType.typewriter,
+          duration: const Duration(seconds: 2),
+          easing: text.AnimationEasing.linear,
+        ),
+        loop: text.TextLoopAnimation.pulse,
+      ),
+    );
+    expect(
+      controller.importSrt(
+        '1\n00:00:00,000 --> 00:00:02,000\nਪਹਿਲੀ ਲਾਈਨ\n\n'
+        '2\n00:00:02,000 --> 00:00:04,000\nਦੂਜੀ ਲਾਈਨ ਗਾਓ\n\n'
+        '3\n00:00:04,000 --> 00:00:06,000\nਤੀਜੀ ਲਾਈਨ\n',
+      ),
+      3,
+    );
+    controller.applyCaptionStylePreset(
+      text.captionPresetById('matte-lemon-pop')!,
+    );
+    controller.applyLyricsSettings(text.LyricsSettings(enabled: true));
+    controller.setPlayhead(const Duration(milliseconds: 3000));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(
+        Key(
+          'preview-lyrics-current-${controller.clipsOfType(core.TrackType.caption)[1].id}',
+        ),
+      ),
+      findsOneWidget,
+    );
+    await capture(tester, 'tongcut-editor-lyrics-phone-from-code', 3.0);
+    controller.selectClip(textClip!.id);
+    await tester.pumpAndSettle();
+    await tapTool(tester, 'Text');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('text-anim-preset-bounce-in')),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'tongcut-text-animation-phone-from-code', 3.0);
+    Navigator.of(tester.element(find.byKey(const Key('text-sheet')))).pop();
+    await tester.pumpAndSettle();
+    await tapTool(tester, 'Captions');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('lyrics-enabled')),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'tongcut-captions-lyrics-phone-from-code', 3.0);
+  }, skip: skip != null);
+
   // N4c language: home + settings sheet in Punjabi (Gurmukhi),
   // rendered with the bundled Noto Sans Gurmukhi family.
   testWidgets('home + language sheet pa phone', (tester) async {

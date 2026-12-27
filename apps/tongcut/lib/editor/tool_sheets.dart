@@ -18,6 +18,7 @@ import 'audio_depth2.dart';
 import 'audio_fx.dart';
 import 'music_library.dart';
 import 'editor_controller.dart';
+import 'text_animation.dart';
 import 'svg_sticker.dart';
 import 'track_effects_sheet.dart';
 
@@ -1062,6 +1063,12 @@ class _TextSheetState extends _SheetState<_TextSheet> {
   String? _textStyleId;
   List<assets.TextStylePreset> _textStyles = const [];
   String? _textStyleError;
+  // Own in/out/loop animation presets (preview = export formulas).
+  text.TextAnimationType _animIn = text.TextAnimationType.none;
+  text.TextAnimationType _animOut = text.TextAnimationType.none;
+  text.TextLoopAnimation _animLoop = text.TextLoopAnimation.none;
+  double _animMs = 600;
+  String? _animPresetId;
 
   core.Clip? get _editing {
     final clip = controller.selectedClip;
@@ -1085,6 +1092,16 @@ class _TextSheetState extends _SheetState<_TextSheet> {
       _textY = _propNum(editing, 'textY', 0.08);
       _textStyleId = editing.properties['textStyleId'] as String?;
       _colorArgb = _propNum(editing, 'textColorArgb', 0xFFFFFFFF).toInt();
+      final anim = textAnimationForClipOrNone(editing);
+      _animIn = anim.animationIn.type;
+      _animOut = anim.animationOut.type;
+      _animLoop = anim.loop;
+      final dur = anim.animationIn.isActive
+          ? anim.animationIn.duration
+          : anim.animationOut.duration;
+      if (dur > Duration.zero) {
+        _animMs = dur.inMilliseconds.toDouble().clamp(200, 2000);
+      }
     }
     loadStarterTextStyles()
         .then((styles) {
@@ -1101,6 +1118,23 @@ class _TextSheetState extends _SheetState<_TextSheet> {
     super.dispose();
   }
 
+  text.TextAnimationSet get _animationSet {
+    text.TextAnimation anim(text.TextAnimationType type) => text.TextAnimation(
+      type: type,
+      duration: type == text.TextAnimationType.none
+          ? Duration.zero
+          : Duration(milliseconds: _animMs.round()),
+      easing: type == text.TextAnimationType.typewriter
+          ? text.AnimationEasing.linear
+          : text.AnimationEasing.easeOut,
+    );
+    return text.TextAnimationSet(
+      animationIn: anim(_animIn),
+      animationOut: anim(_animOut),
+      loop: _animLoop,
+    );
+  }
+
   Map<String, Object?> get _styleProperties => {
     'fontSizeFraction': _size,
     'textX': _textX,
@@ -1110,7 +1144,25 @@ class _TextSheetState extends _SheetState<_TextSheet> {
     'fontBold': _bold,
     'textBox': _box,
     'textStyleId': _textStyleId,
+    textAnimationProperty: _animationSet.isActive
+        ? _animationSet.toJson()
+        : null,
   };
+
+  void _applyAnimPreset(text.TextAnimationPreset preset) {
+    setState(() {
+      _animPresetId = preset.id;
+      _animIn = preset.set.animationIn.type;
+      _animOut = preset.set.animationOut.type;
+      _animLoop = preset.set.loop;
+      final dur = preset.set.animationIn.isActive
+          ? preset.set.animationIn.duration
+          : preset.set.animationOut.duration;
+      if (dur > Duration.zero) {
+        _animMs = dur.inMilliseconds.toDouble().clamp(200, 2000);
+      }
+    });
+  }
 
   void _applyTextStyle(assets.TextStylePreset style) {
     setState(() {
@@ -1248,6 +1300,120 @@ class _TextSheetState extends _SheetState<_TextSheet> {
           onSelected: (v) => setState(() => _colorArgb = v),
         ),
         const SizedBox(height: TcSpacing.sm),
+        const Text('Animation (own presets)', style: TcType.title),
+        const _Note(
+          'In/out/loop animation plays in the preview at the '
+          'playhead and is burned into export with the same '
+          'formulas (fade, slide, scale, typewriter, bounce).',
+        ),
+        Wrap(
+          spacing: TcSpacing.xs,
+          runSpacing: TcSpacing.xs,
+          children: [
+            for (final preset in text.textAnimationPresets)
+              ChoiceChip(
+                key: Key('text-anim-preset-${preset.id}'),
+                label: Text(preset.name),
+                selected: _animPresetId == preset.id,
+                onSelected: (_) => _applyAnimPreset(preset),
+              ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        const Text('In animation', style: TcType.label),
+        Wrap(
+          spacing: TcSpacing.xs,
+          runSpacing: TcSpacing.xs,
+          children: [
+            for (final (label, type)
+                in const <(String, text.TextAnimationType)>[
+                  ('None', text.TextAnimationType.none),
+                  ('Fade', text.TextAnimationType.fade),
+                  ('Slide up', text.TextAnimationType.slideUp),
+                  ('Slide left', text.TextAnimationType.slideLeft),
+                  ('Scale', text.TextAnimationType.scale),
+                  ('Typewriter', text.TextAnimationType.typewriter),
+                  ('Bounce', text.TextAnimationType.bounce),
+                ])
+              ChoiceChip(
+                key: Key('text-anim-in-${type.name}'),
+                label: Text(label),
+                selected: _animIn == type,
+                onSelected: (_) => setState(() {
+                  _animIn = type;
+                  _animPresetId = null;
+                }),
+              ),
+          ],
+        ),
+        const Text('Out animation', style: TcType.label),
+        Wrap(
+          spacing: TcSpacing.xs,
+          runSpacing: TcSpacing.xs,
+          children: [
+            for (final (label, type)
+                in const <(String, text.TextAnimationType)>[
+                  ('None', text.TextAnimationType.none),
+                  ('Fade', text.TextAnimationType.fade),
+                  ('Slide down', text.TextAnimationType.slideDown),
+                  ('Slide right', text.TextAnimationType.slideRight),
+                  ('Scale', text.TextAnimationType.scale),
+                  ('Typewriter', text.TextAnimationType.typewriter),
+                  ('Bounce', text.TextAnimationType.bounce),
+                ])
+              ChoiceChip(
+                key: Key('text-anim-out-${type.name}'),
+                label: Text(label),
+                selected: _animOut == type,
+                onSelected: (_) => setState(() {
+                  _animOut = type;
+                  _animPresetId = null;
+                }),
+              ),
+          ],
+        ),
+        const Text('Loop animation', style: TcType.label),
+        Wrap(
+          spacing: TcSpacing.xs,
+          runSpacing: TcSpacing.xs,
+          children: [
+            for (final (label, loop)
+                in const <(String, text.TextLoopAnimation)>[
+                  ('None', text.TextLoopAnimation.none),
+                  ('Pulse', text.TextLoopAnimation.pulse),
+                  ('Bounce', text.TextLoopAnimation.bounce),
+                  ('Fade', text.TextLoopAnimation.fade),
+                  ('Sway', text.TextLoopAnimation.slide),
+                ])
+              ChoiceChip(
+                key: Key('text-anim-loop-${loop.name}'),
+                label: Text(label),
+                selected: _animLoop == loop,
+                onSelected: (_) => setState(() {
+                  _animLoop = loop;
+                  _animPresetId = null;
+                }),
+              ),
+          ],
+        ),
+        Text(
+          'Animation duration ${(_animMs / 1000).toStringAsFixed(1)}s',
+          style: TcType.label,
+        ),
+        Slider(
+          key: const Key('text-anim-duration'),
+          value: _animMs,
+          min: 200,
+          max: 2000,
+          divisions: 18,
+          onChanged: (v) => setState(() => _animMs = v),
+        ),
+        Text(
+          'Selected: ${describeTextAnimation(_animationSet)}',
+          key: const Key('text-anim-summary'),
+          style: TcType.caption,
+        ),
+        const SizedBox(height: TcSpacing.sm),
         const Text('Duration', style: TcType.label),
         _DurationRow(
           keyPrefix: 'text',
@@ -1289,6 +1455,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
               bold: _bold,
               box: _box,
               textStyleId: _textStyleId,
+              animation: _animationSet,
             );
             if (added != null) Navigator.of(context).pop();
           },
@@ -1690,6 +1857,11 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
   int _seconds = 3;
   String? _srtPreview;
   String? _vttPreview;
+  // Lyrics highlight over manual captions.
+  bool _lyricsEnabled = false;
+  int _lyricsHighlightArgb = 0xFFE8E277;
+  double _lyricsDim = 0.45;
+  bool _lyricsNeighbours = true;
 
   core.Clip? get _editing {
     final clip = controller.selectedClip;
@@ -1703,6 +1875,13 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
   void initState() {
     super.initState();
     _field = TextEditingController(text: _editing?.text ?? '');
+    final lyrics = controller.lyricsSettings;
+    if (lyrics != null) {
+      _lyricsEnabled = lyrics.enabled;
+      _lyricsHighlightArgb = lyrics.highlightColor.argb;
+      _lyricsDim = lyrics.dimOpacity;
+      _lyricsNeighbours = lyrics.showNeighbours;
+    }
     _srtPath = TextEditingController();
     _srtPaste = TextEditingController();
     final home = Platform.environment['HOME'] ?? Directory.systemTemp.path;
@@ -1862,6 +2041,61 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
               ],
             ),
           ),
+        ),
+        const Divider(),
+        const Text('Lyrics highlight', style: TcType.title),
+        const _Note(
+          'Lyrics-style line-by-line highlight from your manual '
+          'captions: the current line is highlighted, previous and '
+          'next lines are dimmed — same in preview and export. '
+          'Multi-line cues highlight one line at a time across the '
+          'cue. No auto captions (AI, skipped).',
+        ),
+        SwitchListTile(
+          key: const Key('lyrics-enabled'),
+          dense: true,
+          title: const Text('Lyrics mode'),
+          value: _lyricsEnabled,
+          onChanged: (v) => setState(() => _lyricsEnabled = v),
+        ),
+        const Text('Highlight colour', style: TcType.label),
+        _ColorRow(
+          keyPrefix: 'lyrics',
+          selectedArgb: _lyricsHighlightArgb,
+          onSelected: (v) => setState(() => _lyricsHighlightArgb = v),
+        ),
+        Text(
+          'Neighbour dim ${(100 - _lyricsDim * 100).round()}%',
+          style: TcType.label,
+        ),
+        Slider(
+          key: const Key('lyrics-dim'),
+          value: _lyricsDim,
+          min: 0.1,
+          max: 0.9,
+          divisions: 16,
+          onChanged: (v) => setState(() => _lyricsDim = v),
+        ),
+        SwitchListTile(
+          key: const Key('lyrics-neighbours'),
+          dense: true,
+          title: const Text('Show previous / next lines'),
+          value: _lyricsNeighbours,
+          onChanged: (v) => setState(() => _lyricsNeighbours = v),
+        ),
+        FilledButton(
+          key: const Key('lyrics-apply'),
+          onPressed: () {
+            controller.applyLyricsSettings(
+              text.LyricsSettings(
+                enabled: _lyricsEnabled,
+                highlightColor: text.TextColor(_lyricsHighlightArgb),
+                dimOpacity: _lyricsDim,
+                showNeighbours: _lyricsNeighbours,
+              ),
+            );
+          },
+          child: const Text('Apply lyrics highlight to captions'),
         ),
         const Divider(),
         const Text('SRT import', style: TcType.title),

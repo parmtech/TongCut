@@ -81,6 +81,8 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 
 | Colour wheels + adjustment layers | (this PR) | Lift/gamma/gain wheels (drag discs + luminance + preserve-lightness) on the shared grade node, Filters > Wheels tab, export one `colorbalance` after curves/before LUT, CPU-still preview with FFmpeg-measured band weights (labelled approximation). Adjustment-layer clips (Filters > Layers: add at playhead, opacity/enable/reset/delete, grade tabs edit the layer) grade every track below them in track order via split/blend at true opacity gated to the layer range (LUT time-gated too; disabled skipped, identity warns, unreadable/missing-LUT refuses); preview lists the layer and CPU still applies it over the base composite (overlay/text above base not layer-graded in preview, labelled), grain/unreadable/second-LUT route to labelled FFmpeg graph still with the identical fragment. Local: render 114/114 (440 assertions, was 109/406), app wheels_adjustment 11/11 incl. real-FFmpeg pixels (wheel direction, layer range gating + opacity mix, overlay-below graded), colour_grade existing suite pass; wheels + layers phone screenshots from code (headless). Device/GPU parity/screen-reader NOT RUN — docs/COLOUR_WHEELS_ADJUSTMENT.md. Percentage not re-credited in this slice |
 
+| Text animation + lyrics highlight | (this PR) | Own in/out/loop presets (fade/slide/scale/typewriter/bounce + pulse/bounce/fade/sway loops, 8 named presets) stored on text clips, Text sheet controls, undoable; one formula set drives preview overlay at the playhead and export drawtext expressions/stepped typewriter segments (Indic conjunct-safe clusters, in+out clamped to clip, unreadable data refuses export). Lyrics mode over manual captions (auto captions AI, skipped): current line highlighted (Matte Lemon default), prev/next dimmed, multi-line cues highlight line-by-line across the cue; Captions sheet controls, one undoable apply to all captions, preview + export share lyricsLinesFor. Local: text package 44/44 (347 assertions, was 35/231), app text_animation 10/10 incl. real-FFmpeg pixels (typewriter reveal, fade, scale, lyrics highlight+dim neighbours; distro FFmpeg locally, pinned LGPL in CI), analyze clean; editor-lyrics + text-animation + captions-lyrics phone screenshots from code (headless, synthetic). Device/screen-reader NOT RUN — docs/TEXT_ANIMATION_LYRICS.md. Percentage not re-credited in this slice |
+
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 Main now: `19c13d5214a8b26e994d60213744fdefcf20afcb` (merge of
 PR #123 audio depth 2, 2026-12-27). 0 open PRs at this recount.
@@ -165,7 +167,7 @@ Codeable now (no owner decision needed; ranked):
 2. Audio/captions depth remainder: manual beat markers /
    beat detection (waveform/loudness/extract + WebVTT import
    landed in #123).
-3. Text animation/lyrics (colour wheels + adjustment layers landed in this PR).
+3. Text animation/lyrics landed in this PR (colour wheels + adjustment layers merged before it); remaining text depth is word-level karaoke timing / animated sticker library.
 4. Batch/background/cover export.
 5. EN/PA/HI catalog coverage completion (keys still English).
 6. Packaging depth: universal macOS bundle, Linux pinned-deps
@@ -178,9 +180,8 @@ Codeable now (no owner decision needed; ranked):
 
 Next codeable slices, in order: (1) native
 decoder-texture/compositor spike (iOS/macOS first), (2)
-batch/background/cover export, (3) text animation/lyrics.
-(Colour wheels + adjustment layers, the previous item 1, is
-this PR; canvas depth #118, timeline completeness #121,
+batch/background/cover export.
+(Text animation/lyrics is this PR; canvas depth #118, timeline completeness #121,
 shader-preview parity #122 and audio depth 2 #123 are merged
 and credited in the ~64% recount above.) Each:
 branch + PR, merge only on all-green CI on the exact head,

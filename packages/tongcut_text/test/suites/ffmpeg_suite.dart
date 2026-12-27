@@ -42,16 +42,10 @@ void runFfmpegSuite(Harness h) {
       r"It\'s 10\:30\, 100%% sure\; \[ok\] \\ done \= yes",
     );
     // Gurmukhi passes through unchanged; only specials are escaped.
-    h.expectEq(
-      escapeDrawtextText('ਪੰਜਾਬੀ: 100% ਸੱਚ'),
-      r'ਪੰਜਾਬੀ\: 100%% ਸੱਚ',
-    );
+    h.expectEq(escapeDrawtextText('ਪੰਜਾਬੀ: 100% ਸੱਚ'), r'ਪੰਜਾਬੀ\: 100%% ਸੱਚ');
     h.expectEq(escapeDrawtextText('ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ'), 'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ');
     // Percent expansion syntax is neutralised, not passed through.
-    h.expectEq(
-      escapeDrawtextText('%{localtime}'),
-      r'%%{localtime}',
-    );
+    h.expectEq(escapeDrawtextText('%{localtime}'), r'%%{localtime}');
     // Plain option values keep % literal (paths).
     h.expectEq(
       escapeFilterOptionValue(r"C:\fonts\100%\it's.ttf"),
@@ -72,16 +66,18 @@ void runFfmpegSuite(Harness h) {
   });
 
   h.test('drawtext with stroke/shadow/background and left alignment', () {
-    final result = buildDrawtextFilter(layer(
-      content: 'ਪੰਜਾਬੀ',
-      alignment: TextAlignment.left,
-      stroke: TextStroke(widthPx: 4, color: TextColor.black),
-      shadow: TextShadow(offsetXPx: 3, offsetYPx: 3),
-      background: TextBackground(
-        color: const TextColor(0x99000000),
-        paddingPx: 10,
+    final result = buildDrawtextFilter(
+      layer(
+        content: 'ਪੰਜਾਬੀ',
+        alignment: TextAlignment.left,
+        stroke: TextStroke(widthPx: 4, color: TextColor.black),
+        shadow: TextShadow(offsetXPx: 3, offsetYPx: 3),
+        background: TextBackground(
+          color: const TextColor(0x99000000),
+          paddingPx: 10,
+        ),
       ),
-    ));
+    );
     h.expectTrue(result.filter.contains('text=ਪੰਜਾਬੀ:'));
     h.expectTrue(result.filter.contains('borderw=4:bordercolor=0x000000'));
     h.expectTrue(result.filter.contains('shadowx=3:shadowy=3'));
@@ -93,9 +89,11 @@ void runFfmpegSuite(Harness h) {
   });
 
   h.test('family font lookup and bold/italic warn honestly', () {
-    final result = buildDrawtextFilter(layer(
-      font: FontRef(family: 'Noto Sans Gurmukhi', weight: 700, italic: true),
-    ));
+    final result = buildDrawtextFilter(
+      layer(
+        font: FontRef(family: 'Noto Sans Gurmukhi', weight: 700, italic: true),
+      ),
+    );
     h.expectTrue(result.filter.contains('font=Noto Sans Gurmukhi'));
     h.expectEq(result.warnings.length, 2);
     h.expectTrue(result.warnings[0].contains('fontconfig'));
@@ -103,55 +101,63 @@ void runFfmpegSuite(Harness h) {
   });
 
   h.test('unrepresentable effects warn, never silently drop', () {
-    final result = buildDrawtextFilter(layer(
-      content: 'line one\nline two',
-      glow: TextGlow(radiusPx: 12, color: TextColor.matteLemon),
-      shadow: TextShadow(blurPx: 6),
-      background: TextBackground(
-        color: const TextColor(0x99000000),
-        cornerRadiusPx: 16,
+    final result = buildDrawtextFilter(
+      layer(
+        content: 'line one\nline two',
+        glow: TextGlow(radiusPx: 12, color: TextColor.matteLemon),
+        shadow: TextShadow(blurPx: 6),
+        background: TextBackground(
+          color: const TextColor(0x99000000),
+          cornerRadiusPx: 16,
+        ),
+        rotationDeg: 15,
+        letterSpacingPx: 2,
+        animationIn: TextAnimation(
+          type: TextAnimationType.pop,
+          duration: ms(300),
+        ),
+        animationOut: TextAnimation(
+          type: TextAnimationType.typewriter,
+          duration: ms(300),
+        ),
       ),
-      rotationDeg: 15,
-      letterSpacingPx: 2,
-      animationIn: TextAnimation(
-        type: TextAnimationType.pop,
-        duration: ms(300),
-      ),
-      animationOut: TextAnimation(
-        type: TextAnimationType.typewriter,
-        duration: ms(300),
-      ),
-    ));
+    );
     final joined = result.warnings.join('\n');
     h.expectTrue(joined.contains('glow'));
     h.expectTrue(joined.contains('shadow blur'));
     h.expectTrue(joined.contains('corner radius'));
     h.expectTrue(joined.contains('rotation'));
     h.expectTrue(joined.contains('letter spacing'));
-    h.expectTrue(joined.contains('pop animation'));
-    h.expectTrue(joined.contains('typewriter animation'));
+    // pop + typewriter are represented now, not warned: pop scales
+    // fontsize, typewriter chains stepped prefix segments.
+    h.expectFalse(joined.contains('pop animation'));
+    h.expectFalse(joined.contains('typewriter animation'));
+    h.expectTrue(result.filter.contains('fontsize=48*((0.2+0.8*'));
+    h.expectTrue(result.filter.contains('drawtext=text=line'));
     h.expectTrue(joined.contains('multi-line center alignment'));
-    h.expectEq(result.warnings.length, 8);
+    h.expectEq(result.warnings.length, 6);
   });
 
   h.test('fade in/out become alpha expression with easing', () {
-    final result = buildDrawtextFilter(layer(
-      opacity: 0.8,
-      animationIn: TextAnimation(
-        type: TextAnimationType.fade,
-        duration: ms(500),
-        easing: AnimationEasing.linear,
+    final result = buildDrawtextFilter(
+      layer(
+        opacity: 0.8,
+        animationIn: TextAnimation(
+          type: TextAnimationType.fade,
+          duration: ms(500),
+          easing: AnimationEasing.linear,
+        ),
+        animationOut: TextAnimation(
+          type: TextAnimationType.fade,
+          duration: ms(500),
+          easing: AnimationEasing.easeOut,
+        ),
       ),
-      animationOut: TextAnimation(
-        type: TextAnimationType.fade,
-        duration: ms(500),
-        easing: AnimationEasing.easeOut,
-      ),
-    ));
+    );
     h.expectTrue(
       result.filter.contains(
-        r'alpha=0.8*if(lt(t\,1.5)\,(((t-1)/0.5))\,1)'
-        r'*if(gt(t\,3)\,(1-pow(1-(((3.5-t)/0.5))\,2))\,1)',
+        r'alpha=0.8*(clip((t-1)/0.5\,0\,1))'
+        r'*(1-pow(1-(clip((3.5-t)/0.5\,0\,1))\,2))',
       ),
       result.filter,
     );
@@ -159,29 +165,36 @@ void runFfmpegSuite(Harness h) {
   });
 
   h.test('slide animations offset x/y expressions', () {
-    final up = buildDrawtextFilter(layer(
-      animationIn: TextAnimation(
-        type: TextAnimationType.slideUp,
-        duration: ms(500),
-        easing: AnimationEasing.linear,
-        slideDistancePx: 80,
+    final up = buildDrawtextFilter(
+      layer(
+        animationIn: TextAnimation(
+          type: TextAnimationType.slideUp,
+          duration: ms(500),
+          easing: AnimationEasing.linear,
+          slideDistancePx: 80,
+        ),
       ),
-    ));
+    );
     h.expectTrue(
       up.filter.contains(
-        r':y=(h-text_h)*0.5+if(lt(t\,1.5)\,(1-(((t-1)/0.5)))*80\,0):',
+        r':y=(h-text_h)*0.5+(((1-(clip((t-1)/0.5\,0\,1)))*80)):',
       ),
       up.filter,
     );
-    final leftOut = buildDrawtextFilter(layer(
-      animationOut: TextAnimation(
-        type: TextAnimationType.slideLeft,
-        duration: ms(500),
-        easing: AnimationEasing.linear,
+    final leftOut = buildDrawtextFilter(
+      layer(
+        animationOut: TextAnimation(
+          type: TextAnimationType.slideLeft,
+          duration: ms(500),
+          easing: AnimationEasing.linear,
+        ),
       ),
-    ));
+    );
     // Slide-left out ends displaced to the left (minus x offset).
-    h.expectTrue(leftOut.filter.contains(r':x=(w-text_w)*0.5-if(gt(t\,3)'));
+    h.expectTrue(
+      leftOut.filter.contains(r':x=(w-text_w)*0.5+(-((1-(clip((3.5-t)/0.5'),
+      leftOut.filter,
+    );
   });
 
   h.test('textfile mode avoids inline text escaping', () {
@@ -191,7 +204,8 @@ void runFfmpegSuite(Harness h) {
       textFilePath: '/tmp/my text.txt',
     );
     h.expectTrue(
-        result.filter.startsWith('drawtext=textfile=/tmp/my text.txt:'));
+      result.filter.startsWith('drawtext=textfile=/tmp/my text.txt:'),
+    );
     h.expectFalse(result.filter.contains('tricky'));
     h.expectThrows<ArgumentError>(
       () => buildDrawtextFilter(layer(), useTextFile: true),

@@ -10,6 +10,7 @@
 ///   [gurmukhiFontLicensingNote] (bundle Noto Sans Gurmukhi, SIL OFL 1.1).
 library;
 
+export 'src/animation.dart';
 export 'src/caption.dart';
 export 'src/ffmpeg_text.dart';
 export 'src/model.dart';

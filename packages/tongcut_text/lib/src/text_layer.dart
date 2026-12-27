@@ -1,9 +1,18 @@
 /// The free-form text overlay layer model.
 library;
 
+import 'animation.dart';
 import 'model.dart';
 
 const Object _unset = Object();
+
+TextLoopAnimation _loopFromJson(Object? name) {
+  if (name == null) return TextLoopAnimation.none;
+  for (final loop in TextLoopAnimation.values) {
+    if (loop.name == name) return loop;
+  }
+  throw FormatException('unknown loop animation: $name');
+}
 
 /// A timed text overlay: content (any script, incl. Gurmukhi/Punjabi),
 /// font reference, size, colour, stroke/shadow/glow/background, alignment,
@@ -35,6 +44,8 @@ class TextLayer {
     this.letterSpacingPx = 0,
     TextAnimation? animationIn,
     TextAnimation? animationOut,
+    this.loopAnimation = TextLoopAnimation.none,
+    this.loopPeriod = const Duration(milliseconds: 1600),
   })  : id = checkId('id', id),
         font = font ?? FontRef(family: 'Noto Sans'),
         animationIn = animationIn ?? TextAnimation.none,
@@ -52,6 +63,9 @@ class TextLayer {
     }
     if (!lineSpacingPx.isFinite || !letterSpacingPx.isFinite) {
       throw ArgumentError('line/letter spacing must be finite');
+    }
+    if (loopPeriod <= Duration.zero) {
+      throw ArgumentError.value(loopPeriod, 'loopPeriod', 'must be > 0');
     }
     final animTotal = this.animationIn.duration + this.animationOut.duration;
     if (animTotal > duration) {
@@ -102,6 +116,10 @@ class TextLayer {
       letterSpacingPx: (json['letterSpacingPx'] as num?)?.toDouble() ?? 0,
       animationIn: inJson == null ? null : TextAnimation.fromJson(inJson),
       animationOut: outJson == null ? null : TextAnimation.fromJson(outJson),
+      loopAnimation: _loopFromJson(json['loopAnimation']),
+      loopPeriod: Duration(
+        milliseconds: (json['loopPeriodMs'] as num?)?.toInt() ?? 1600,
+      ),
     );
   }
 
@@ -137,6 +155,16 @@ class TextLayer {
   final double letterSpacingPx;
   final TextAnimation animationIn;
   final TextAnimation animationOut;
+  final TextLoopAnimation loopAnimation;
+  final Duration loopPeriod;
+
+  /// In/out/loop as one set (shared preview/export evaluator).
+  TextAnimationSet get animationSet => TextAnimationSet(
+        animationIn: animationIn,
+        animationOut: animationOut,
+        loop: loopAnimation,
+        loopPeriod: loopPeriod,
+      );
 
   Duration get duration => end - start;
 
@@ -176,6 +204,8 @@ class TextLayer {
     double? letterSpacingPx,
     TextAnimation? animationIn,
     TextAnimation? animationOut,
+    TextLoopAnimation? loopAnimation,
+    Duration? loopPeriod,
   }) {
     return TextLayer(
       id: id,
@@ -200,6 +230,8 @@ class TextLayer {
       letterSpacingPx: letterSpacingPx ?? this.letterSpacingPx,
       animationIn: animationIn ?? this.animationIn,
       animationOut: animationOut ?? this.animationOut,
+      loopAnimation: loopAnimation ?? this.loopAnimation,
+      loopPeriod: loopPeriod ?? this.loopPeriod,
     );
   }
 
@@ -224,6 +256,8 @@ class TextLayer {
         'letterSpacingPx': letterSpacingPx,
         'animationIn': animationIn.toJson(),
         'animationOut': animationOut.toJson(),
+        'loopAnimation': loopAnimation.name,
+        'loopPeriodMs': loopPeriod.inMilliseconds,
       };
 
   @override
@@ -248,7 +282,9 @@ class TextLayer {
       other.lineSpacingPx == lineSpacingPx &&
       other.letterSpacingPx == letterSpacingPx &&
       other.animationIn == animationIn &&
-      other.animationOut == animationOut;
+      other.animationOut == animationOut &&
+      other.loopAnimation == loopAnimation &&
+      other.loopPeriod == loopPeriod;
 
   @override
   int get hashCode => Object.hashAll([
@@ -272,6 +308,8 @@ class TextLayer {
         letterSpacingPx,
         animationIn,
         animationOut,
+        loopAnimation,
+        loopPeriod,
       ]);
 
   @override

@@ -11,9 +11,14 @@
 /// Gurmukhi passes through unchanged (UTF-8 argv).
 ///
 /// Honesty rules: effects drawtext cannot represent (glow, rotation,
-/// letter spacing, rounded background corners, shadow blur, pop /
-/// typewriter animation, multi-line alignment) are returned as
-/// [FfmpegFilterResult.warnings], never silently dropped or faked.
+/// letter spacing, rounded background corners, shadow blur,
+/// multi-line alignment) are returned as [FfmpegFilterResult.warnings],
+/// never silently dropped or faked. In/out/loop animations (fade,
+/// slide, scale/pop, bounce, typewriter) ARE represented: fade/loop
+/// via `alpha=`, slides/bounce via `x=`/`y=` offsets, scale via a
+/// `fontsize=` expression, typewriter as a chain of stepped
+/// drawtext segments — the identical formulas the preview evaluator
+/// (animation.dart) applies.
 ///
 /// NOT RUN in S9: these strings are unit-tested only; no FFmpeg binary
 /// was executed and no text was rendered. For arbitrary user text,
@@ -21,6 +26,7 @@
 /// `useTextFile: true`), which sidesteps inline-text escaping entirely.
 library;
 
+import 'animation.dart';
 import 'caption.dart';
 import 'model.dart';
 import 'text_layer.dart';
@@ -94,20 +100,6 @@ String _num(double value) {
 
 String _seconds(Duration time) => _num(time.inMicroseconds / 1000000.0);
 
-/// Eased progress expression for progress expression [p] (0..1).
-String _eased(String p, AnimationEasing easing) {
-  switch (easing) {
-    case AnimationEasing.linear:
-      return '($p)';
-    case AnimationEasing.easeIn:
-      return 'pow($p,2)';
-    case AnimationEasing.easeOut:
-      return '(1-pow(1-($p),2))';
-    case AnimationEasing.easeInOut:
-      return 'if(lt($p,0.5),2*pow($p,2),1-pow(-2*($p)+2,2)/2)';
-  }
-}
-
 /// Builds a `drawtext=...` filter for [layer].
 ///
 /// Position: `x`/`y` expressions anchor the text box at
@@ -155,10 +147,6 @@ FfmpegFilterResult buildDrawtextFilter(
     );
   }
 
-  options
-    ..add('fontsize=${_num(layer.fontSizePx)}')
-    ..add('fontcolor=${layer.color.toFfmpeg()}');
-
   final stroke = layer.stroke;
   if (stroke != null && stroke.isVisible) {
     options
@@ -172,13 +160,17 @@ FfmpegFilterResult buildDrawtextFilter(
       ..add('shadowy=${_num(shadow.offsetYPx)}')
       ..add('shadowcolor=${shadow.color.toFfmpeg()}');
     if (shadow.blurPx > 0) {
-      warnings.add('shadow blur (${_num(shadow.blurPx)}px) is not '
-          'supported by drawtext and was omitted');
+      warnings.add(
+        'shadow blur (${_num(shadow.blurPx)}px) is not '
+        'supported by drawtext and was omitted',
+      );
     }
   }
   if (layer.glow != null && layer.glow!.isVisible) {
-    warnings.add('glow is not supported by drawtext and was omitted; '
-        'render it in the GPU preview/export path instead');
+    warnings.add(
+      'glow is not supported by drawtext and was omitted; '
+      'render it in the GPU preview/export path instead',
+    );
   }
   final background = layer.background;
   if (background != null && background.isVisible) {
@@ -187,30 +179,38 @@ FfmpegFilterResult buildDrawtextFilter(
       ..add('boxcolor=${background.color.toFfmpeg()}')
       ..add('boxborderw=${_num(background.paddingPx)}');
     if (background.cornerRadiusPx > 0) {
-      warnings.add('background corner radius '
-          '(${_num(background.cornerRadiusPx)}px) is not supported by '
-          'drawtext (square corners) and was omitted');
+      warnings.add(
+        'background corner radius '
+        '(${_num(background.cornerRadiusPx)}px) is not supported by '
+        'drawtext (square corners) and was omitted',
+      );
     }
   }
   if (layer.lineSpacingPx != 0) {
     options.add('line_spacing=${_num(layer.lineSpacingPx)}');
   }
   if (layer.letterSpacingPx != 0) {
-    warnings.add('letter spacing (${_num(layer.letterSpacingPx)}px) is '
-        'not supported by drawtext and was omitted');
+    warnings.add(
+      'letter spacing (${_num(layer.letterSpacingPx)}px) is '
+      'not supported by drawtext and was omitted',
+    );
   }
   if (layer.rotationDeg != 0) {
-    warnings.add('rotation (${_num(layer.rotationDeg)}deg) needs a '
-        'separate rotate step and was omitted from drawtext');
+    warnings.add(
+      'rotation (${_num(layer.rotationDeg)}deg) needs a '
+      'separate rotate step and was omitted from drawtext',
+    );
   }
   if (layer.isMultiline && layer.alignment != TextAlignment.left) {
-    warnings.add('multi-line ${layer.alignment.name} alignment inside '
-        'the text box is not emitted (drawtext text_align support '
-        'varies by FFmpeg version); box placement still follows '
-        'alignment');
+    warnings.add(
+      'multi-line ${layer.alignment.name} alignment inside '
+      'the text box is not emitted (drawtext text_align support '
+      'varies by FFmpeg version); box placement still follows '
+      'alignment',
+    );
   }
 
-  // --- position expressions (with slide offsets) ---
+  // --- position + animation expressions (shared with preview) ---
   final anchorX = switch (layer.alignment) {
     TextAlignment.left => 'w*${_num(layer.positionX)}',
     TextAlignment.center ||
@@ -219,79 +219,77 @@ FfmpegFilterResult buildDrawtextFilter(
     TextAlignment.right => 'w*${_num(layer.positionX)}-text_w',
   };
   final anchorY = '(h-text_h)*${_num(layer.positionY)}';
-  var xExpr = anchorX;
-  var yExpr = anchorY;
-
-  // --- alpha expression (opacity x fade in x fade out) ---
-  final alphaFactors = <String>[];
-  if (layer.opacity != 1.0) {
-    alphaFactors.add(_num(layer.opacity));
-  }
-
-  void applyAnimation(TextAnimation animation, {required bool isIn}) {
-    if (!animation.isActive) {
-      return;
-    }
-    final startS = _seconds(layer.start);
-    final endS = _seconds(layer.end);
-    final durS = _seconds(animation.duration);
-    // Progress 0..1 through this animation window.
-    final progress = isIn ? '((t-$startS)/$durS)' : '(($endS-t)/$durS)';
-    final window = isIn
-        ? 'lt(t,${_seconds(layer.start + animation.duration)})'
-        : 'gt(t,${_seconds(layer.end - animation.duration)})';
-    final eased = _eased(progress, animation.easing);
-    switch (animation.type) {
-      case TextAnimationType.none:
-        break;
-      case TextAnimationType.fade:
-        alphaFactors.add('if($window,$eased,1)');
-      case TextAnimationType.slideUp:
-      case TextAnimationType.slideDown:
-      case TextAnimationType.slideLeft:
-      case TextAnimationType.slideRight:
-        // Remaining offset shrinks to 0 as the animation completes.
-        // In-animation starts displaced opposite the travel direction;
-        // out-animation ends displaced along it.
-        final distance = _num(animation.slideDistancePx);
-        final remaining = 'if($window,(1-$eased)*$distance,0)';
-        final sign = switch (animation.type) {
-          TextAnimationType.slideUp => isIn ? '+' : '-',
-          TextAnimationType.slideDown => isIn ? '-' : '+',
-          TextAnimationType.slideLeft => isIn ? '+' : '-',
-          TextAnimationType.slideRight => isIn ? '-' : '+',
-          _ => '+',
-        };
-        final isVertical = animation.type == TextAnimationType.slideUp ||
-            animation.type == TextAnimationType.slideDown;
-        if (isVertical) {
-          yExpr = '$yExpr$sign$remaining';
-        } else {
-          xExpr = '$xExpr$sign$remaining';
-        }
-      case TextAnimationType.pop:
-      case TextAnimationType.typewriter:
-        warnings.add('${animation.type.name} animation '
-            '(${isIn ? 'in' : 'out'}) is not supported by drawtext and '
-            'was omitted');
-    }
-  }
-
-  applyAnimation(layer.animationIn, isIn: true);
-  applyAnimation(layer.animationOut, isIn: false);
-
-  if (alphaFactors.isNotEmpty) {
-    options.add('alpha=${alphaFactors.join('*').replaceAll(',', r'\,')}');
-  }
+  // Slide/bounce distances are authored on the 1080px reference
+  // canvas; this builder does not know the output height, so it
+  // emits them at reference scale (the app planner passes the real
+  // canvas height to buildTextAnimFfmpeg).
+  final anim = buildTextAnimFfmpeg(
+    layer.animationSet,
+    clipStart: layer.start,
+    clipDuration: layer.duration,
+    canvasHeightPx: textAnimReferenceHeightPx,
+  );
+  String esc(String expr) => expr.replaceAll(',', r'\,');
+  final alphaFactors = <String>[
+    if (layer.opacity != 1.0) _num(layer.opacity),
+    if (anim.alphaExpr != '1') anim.alphaExpr,
+  ];
+  // fontsize/fontcolor keep their legacy position (after text +
+  // font) and plain form when unanimated, so existing filter
+  // strings are byte-identical for clips without animation.
+  options.insertAll(2, [
+    anim.scaleExpr == '1'
+        ? 'fontsize=${_num(layer.fontSizePx)}'
+        : 'fontsize=${esc('${_num(layer.fontSizePx)}*(${anim.scaleExpr})')}',
+    'fontcolor=${layer.color.toFfmpeg()}',
+    if (alphaFactors.isNotEmpty) 'alpha=${esc(alphaFactors.join('*'))}',
+  ]);
+  final xExpr =
+      anim.xOffsetExpr == '0' ? anchorX : '$anchorX+(${anim.xOffsetExpr})';
+  final yExpr =
+      anim.yOffsetExpr == '0' ? anchorY : '$anchorY+(${anim.yOffsetExpr})';
   options
-    ..add('x=${xExpr.replaceAll(',', r'\,')}')
-    ..add('y=${yExpr.replaceAll(',', r'\,')}')
-    ..add(
-      'enable=gte(t\\,${_seconds(layer.start)})'
-      '*lt(t\\,${_seconds(layer.end)})',
-    );
+    ..add('x=${esc(xExpr)}')
+    ..add('y=${esc(yExpr)}');
 
-  return FfmpegFilterResult('drawtext=${options.join(':')}', warnings);
+  String enableExpr(Duration from, Duration to) =>
+      'enable=gte(t\\,${_seconds(from)})*lt(t\\,${_seconds(to)})';
+
+  final segments = useTextFile
+      ? null
+      : typewriterSegments(
+          layer.animationSet,
+          text: layer.content,
+          clipStart: layer.start,
+          clipDuration: layer.duration,
+        );
+  if (segments == null) {
+    if (useTextFile && layer.animationSet.hasTypewriter) {
+      warnings.add(
+        'typewriter animation needs inline text segments and was '
+        'omitted in textfile mode',
+      );
+    }
+    options.add(enableExpr(layer.start, layer.end));
+    return FfmpegFilterResult('drawtext=${options.join(':')}', warnings);
+  }
+  // Typewriter: one drawtext per stepped prefix, chained. The
+  // text= option is the first option built above; swap it per
+  // segment, everything else (font/alpha/position) is shared.
+  final filters = <String>[];
+  for (final segment in segments) {
+    final segmentOptions = [...options];
+    segmentOptions[0] = 'text=${escapeDrawtextText(segment.text)}';
+    segmentOptions.add(enableExpr(segment.start, segment.end));
+    filters.add('drawtext=${segmentOptions.join(':')}');
+  }
+  if (filters.isEmpty) {
+    // Nothing ever visible (empty reveal); emit a never-enabled
+    // drawtext so the chain stays valid.
+    options.add(enableExpr(layer.start, layer.start));
+    filters.add('drawtext=${options.join(':')}');
+  }
+  return FfmpegFilterResult(filters.join(','), warnings);
 }
 
 /// ASS numpad alignment for a caption style (1-3 bottom, 4-6 middle,
@@ -326,17 +324,17 @@ FfmpegFilterResult buildSubtitlesFilter({
     throw ArgumentError.value(filename, 'filename', 'must not be empty');
   }
   final warnings = <String>[];
-  final options = <String>[
-    'filename=${escapeFilterOptionValue(filename)}',
-  ];
+  final options = <String>['filename=${escapeFilterOptionValue(filename)}'];
   if (fontsDir != null && fontsDir.trim().isNotEmpty) {
     options.add('fontsdir=${escapeFilterOptionValue(fontsDir)}');
   }
   if (style != null) {
     var family = style.font.family;
     if (family.contains(',') || family.contains("'")) {
-      warnings.add('font family "$family" contains characters that '
-          'cannot appear in force_style and was sanitised');
+      warnings.add(
+        'font family "$family" contains characters that '
+        'cannot appear in force_style and was sanitised',
+      );
       family = family.replaceAll(',', ' ').replaceAll("'", '');
     }
     final fields = <String>[
@@ -361,8 +359,10 @@ FfmpegFilterResult buildSubtitlesFilter({
     final forceStyle = fields.join(',').replaceAll(r'\', r'\\');
     options.add("force_style='$forceStyle'");
     if (style.lineSpacingPx != 0) {
-      warnings.add('caption line spacing is not representable in '
-          'force_style and was omitted');
+      warnings.add(
+        'caption line spacing is not representable in '
+        'force_style and was omitted',
+      );
     }
   }
   return FfmpegFilterResult('subtitles=${options.join(':')}', warnings);

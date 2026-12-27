@@ -279,8 +279,10 @@ class TextStroke {
 
   bool get isVisible => widthPx > 0 && color.a > 0;
 
-  Map<String, Object?> toJson() =>
-      {'widthPx': widthPx, 'color': color.toJson()};
+  Map<String, Object?> toJson() => {
+        'widthPx': widthPx,
+        'color': color.toJson(),
+      };
 
   @override
   bool operator ==(Object other) =>
@@ -355,8 +357,10 @@ class TextGlow {
 
   bool get isVisible => radiusPx > 0 && color.a > 0;
 
-  Map<String, Object?> toJson() =>
-      {'radiusPx': radiusPx, 'color': color.toJson()};
+  Map<String, Object?> toJson() => {
+        'radiusPx': radiusPx,
+        'color': color.toJson(),
+      };
 
   @override
   bool operator ==(Object other) =>
@@ -407,8 +411,11 @@ class TextBackground {
   int get hashCode => Object.hash(color, paddingPx, cornerRadiusPx);
 }
 
-/// In/out animation kinds. [pop] and [typewriter] are preview-layer
-/// effects; the FFmpeg builder warns instead of approximating them.
+/// In/out animation kinds (TongCut's own presets; see animation.dart
+/// for the shared preview evaluator and FFmpeg expression builder).
+/// [pop] is the legacy name for a scale-in and evaluates exactly like
+/// [scale]; [bounce] hops with a decaying sine; [typewriter] reveals
+/// (in) or erases (out) grapheme clusters step by step.
 enum TextAnimationType {
   none,
   fade,
@@ -418,6 +425,8 @@ enum TextAnimationType {
   slideRight,
   pop,
   typewriter,
+  scale,
+  bounce,
 }
 
 enum AnimationEasing { linear, easeIn, easeOut, easeInOut }
@@ -456,8 +465,9 @@ class TextAnimation {
         json['type'] as String?,
         TextAnimationType.none,
       ),
-      duration:
-          Duration(milliseconds: (json['durationMs'] as num?)?.toInt() ?? 0),
+      duration: Duration(
+        milliseconds: (json['durationMs'] as num?)?.toInt() ?? 0,
+      ),
       easing: lookup(
         AnimationEasing.values,
         json['easing'] as String?,
@@ -473,7 +483,8 @@ class TextAnimation {
   final Duration duration;
   final AnimationEasing easing;
 
-  /// Travel distance for slide animations, in output pixels.
+  /// Travel distance for slide animations, in pixels on a 1080px-tall
+  /// reference canvas (preview/export scale it by canvas height).
   final double slideDistancePx;
 
   bool get isActive =>

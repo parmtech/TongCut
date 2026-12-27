@@ -8,6 +8,7 @@ import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_media/tongcut_media.dart' as media;
 import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_render/tongcut_render.dart';
+import 'package:tongcut_text/tongcut_text.dart' as textanim;
 import 'package:tongcut_track/tongcut_track.dart' as track;
 
 import 'adjustment_layer.dart';
@@ -16,6 +17,7 @@ import 'audio_fx.dart';
 import 'colour_grade.dart';
 import 'font_pack.dart';
 import 'motion_edit.dart';
+import 'text_animation.dart';
 import 'track_effects.dart';
 
 /// Turns a [core.Project] timeline into one FFmpeg export command
@@ -52,7 +54,9 @@ import 'track_effects.dart';
 /// (audio fades), `textX`/`textY` (fractions of canvas),
 /// `fontSizeFraction`, `textColorArgb`, `fontFile`, `fontId`
 /// (bundled OFL pack id, see font_pack.dart), `fontBold`, `textBox`,
-/// `stickerId` (own catalogue id; the sticker content is clip text,
+/// `textAnimation`/`lyrics` (own in/out/loop presets + lyrics
+/// highlight from manual captions, same formulas preview
+/// evaluates; unreadable data refuses export), `stickerId` (own catalogue id; the sticker content is clip text,
 /// drawn with drawtext like text clips), `stickerShapeId` (own SVG
 /// shape id; the caller rasterises the bundled artwork in-app to a
 /// transparent PNG passed via `stickerPngPaths`, composited here
@@ -223,12 +227,20 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
         );
       case core.TrackType.text:
       case core.TrackType.caption:
+        final animSet = textAnimationForClipOrNone(clip);
+        final lyrics = track.type == core.TrackType.caption
+            ? lyricsForClipOrNull(clip)
+            : null;
         layers.add(
           CompositeLayer(
             trackType: track.type,
             clipId: clip.id,
             label: clip.text ?? clip.label,
             kind: track.type == core.TrackType.caption ? 'caption' : 'text',
+            detail: [
+              if (animSet.isActive) describeTextAnimation(animSet),
+              if (lyrics != null && lyrics.enabled) 'lyrics highlight',
+            ].join('+'),
           ),
         );
       case core.TrackType.sticker:
@@ -1766,25 +1778,57 @@ ExportPlan planExport({
         (_propNum(clip, 'captionLineSpacingFraction', 0) * height).round();
     final lineHeight = (fontSize * 1.2).round() + lineSpacing;
     final lines = text.split('\n');
-    for (var i = 0; i < lines.length; i++) {
-      final line = lines[i];
-      if (line.isEmpty) {
-        y += fontSize;
-        continue;
-      }
-      final xExpr = switch (align) {
-        'center' || 'justify' => '(w-text_w)/2',
-        'right' => 'w-text_w-$marginX',
-        'left' => '$marginX',
-        _ => '$x',
-      };
-      final yExpr = switch (position) {
-        'top' => '${marginY + i * lineHeight}',
-        'center' =>
-          '(h-text_h)/2+${((i - (lines.length - 1) / 2) * lineHeight).round()}',
-        'bottom' => 'h-text_h-$marginY-${(lines.length - 1 - i) * lineHeight}',
-        _ => '$y',
-      };
+
+    // Text animation + lyrics (own presets): unreadable stored data
+    // refuses the export, never silently drops the animation.
+    final textanim.TextAnimationSet animSet;
+    final textanim.LyricsSettings? lyrics;
+    try {
+      animSet = textAnimationForClip(clip);
+      lyrics = track.type == core.TrackType.caption
+          ? lyricsForClip(clip)
+          : null;
+    } on FormatException catch (e) {
+      throw StateError(e.message);
+    }
+    final exportStart = exportTime(clip.start);
+    final exportEnd = exportTime(clip.end);
+    final exportDuration = exportEnd - exportStart;
+    final anim = textanim.buildTextAnimFfmpeg(
+      animSet,
+      clipStart: exportStart,
+      clipDuration: exportDuration,
+      canvasHeightPx: height.toDouble(),
+    );
+
+    String xExprFor() => switch (align) {
+      'center' || 'justify' => '(w-text_w)/2',
+      'right' => 'w-text_w-$marginX',
+      'left' => '$marginX',
+      _ => '$x',
+    };
+    String yExprFor(int i, int count, int legacyY) => switch (position) {
+      'top' => '${marginY + i * lineHeight}',
+      'center' =>
+        '(h-text_h)/2+${((i - (count - 1) / 2) * lineHeight).round()}',
+      'bottom' => 'h-text_h-$marginY-${(count - 1 - i) * lineHeight}',
+      _ => '$legacyY',
+    };
+
+    // One drawtext chain link. With no animation/lyrics this emits
+    // the exact legacy filter; animation adds alpha=/fontsize=
+    // expressions and x/y offsets from the shared formulas the
+    // preview overlay evaluates at the playhead.
+    void emit(
+      String line, {
+      required String xExpr,
+      required String yExpr,
+      String? fontColor,
+      double alphaMultiplier = 1,
+      required Duration segStart,
+      required Duration segEnd,
+    }) {
+      if (line.isEmpty || segEnd <= segStart) return;
       final buffer = StringBuffer('drawtext=');
       if (fontFile != null && fontFile.isNotEmpty) {
         buffer.write("fontfile='${escapeFilterQuoted(fontFile)}':");
@@ -1792,9 +1836,27 @@ ExportPlan planExport({
       buffer
         ..write("text='${escapeFilterQuoted(line)}'")
         ..write(':expansion=none')
-        ..write(':fontsize=$fontSize')
-        ..write(':fontcolor=$color')
-        ..write(':x=$xExpr:y=$yExpr');
+        ..write(
+          anim.scaleExpr == '1'
+              ? ':fontsize=$fontSize'
+              : ":fontsize='$fontSize*(${anim.scaleExpr})'",
+        )
+        ..write(':fontcolor=${fontColor ?? color}');
+      if (anim.alphaExpr != '1' || alphaMultiplier != 1) {
+        buffer.write(
+          ":alpha='${formatFilterNumber(alphaMultiplier)}*(${anim.alphaExpr})'",
+        );
+      }
+      final fullX = anim.xOffsetExpr == '0'
+          ? xExpr
+          : '$xExpr+(${anim.xOffsetExpr})';
+      final fullY = anim.yOffsetExpr == '0'
+          ? yExpr
+          : '$yExpr+(${anim.yOffsetExpr})';
+      // Animation offsets contain commas (clip(...)) — quote the
+      // expressions then; legacy unanimated x/y stay byte-identical.
+      String quoted(String expr) => expr.contains(',') ? "'$expr'" : expr;
+      buffer.write(':x=${quoted(fullX)}:y=${quoted(fullY)}');
       if (clip.properties['textBox'] == true) {
         final boxColor = clip.properties.containsKey('textBoxColorArgb')
             ? argbColor('textBoxColorArgb', 0x80000000)
@@ -1820,12 +1882,140 @@ ExportPlan planExport({
         );
       }
       buffer.write(
-        ":enable='between(t,${_seconds(exportTime(clip.start))},${_seconds(exportTime(clip.end))})'",
+        ":enable='between(t,${_seconds(segStart)},${_seconds(segEnd)})'",
       );
       final outLabel = 'vc${layer++}';
       chains.add('[$videoLabel]$buffer[$outLabel]');
       videoLabel = outLabel;
-      y += lineHeight;
+    }
+
+    final lyricsOn = lyrics != null && lyrics.enabled;
+    if (lyricsOn) {
+      // Lyrics highlight from manual captions: current line in the
+      // highlight colour, neighbours dimmed — the same
+      // lyricsLinesFor the preview overlay renders. A multi-line
+      // cue highlights line by line across its duration (one
+      // segment per line); a single-line cue shows prev/current/
+      // next caption lines around the anchor.
+      final highlight = lyrics.highlightColor.toFfmpeg();
+      final neighbours = captionNeighbours(track, clip);
+      final cueLines = lines
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
+      if (cueLines.length > 1) {
+        for (var seg = 0; seg < cueLines.length; seg++) {
+          final segStart =
+              exportStart +
+              Duration(
+                microseconds:
+                    (exportDuration.inMicroseconds * seg / cueLines.length)
+                        .round(),
+              );
+          final segEnd = seg == cueLines.length - 1
+              ? exportEnd
+              : exportStart +
+                    Duration(
+                      microseconds:
+                          (exportDuration.inMicroseconds *
+                                  (seg + 1) /
+                                  cueLines.length)
+                              .round(),
+                    );
+          final rendered = textanim.lyricsLinesFor(
+            settings: lyrics,
+            currentText: text,
+            previousText: neighbours.previous,
+            nextText: neighbours.next,
+            clipDuration: clip.duration,
+            localTime: Duration(
+              microseconds:
+                  (clip.duration.inMicroseconds * (seg + 0.5) / cueLines.length)
+                      .round(),
+            ),
+          );
+          var legacyY = y;
+          for (var i = 0; i < rendered.length; i++) {
+            emit(
+              rendered[i].text,
+              xExpr: xExprFor(),
+              yExpr: yExprFor(i, rendered.length, legacyY),
+              fontColor: rendered[i].highlighted ? highlight : null,
+              alphaMultiplier: rendered[i].highlighted ? 1 : lyrics.dimOpacity,
+              segStart: segStart,
+              segEnd: segEnd,
+            );
+            legacyY += lineHeight;
+          }
+        }
+      } else {
+        final rendered = textanim.lyricsLinesFor(
+          settings: lyrics,
+          currentText: text,
+          previousText: neighbours.previous,
+          nextText: neighbours.next,
+          clipDuration: clip.duration,
+          localTime: Duration.zero,
+        );
+        final gap = (lineHeight * 1.15).round();
+        for (final line in rendered) {
+          final offset = switch (line.role) {
+            textanim.LyricsLineRole.previous => -gap,
+            textanim.LyricsLineRole.current => 0,
+            textanim.LyricsLineRole.next => gap,
+          };
+          final baseY = yExprFor(0, 1, y);
+          emit(
+            line.text,
+            xExpr: xExprFor(),
+            yExpr: offset == 0
+                ? baseY
+                : '$baseY${offset > 0 ? '+' : ''}$offset',
+            fontColor: line.highlighted ? highlight : null,
+            alphaMultiplier: line.highlighted ? 1 : lyrics.dimOpacity,
+            segStart: exportStart,
+            segEnd: exportEnd,
+          );
+        }
+      }
+    } else if (animSet.hasTypewriter) {
+      // Stepped reveal/erase segments (same prefixes the preview
+      // shows), each line of the prefix at its legacy position.
+      final segments = textanim.typewriterSegments(
+        animSet,
+        text: text,
+        clipStart: exportStart,
+        clipDuration: exportDuration,
+      )!;
+      for (final segment in segments) {
+        final segLines = segment.text.split('\n');
+        var legacyY = y;
+        for (var i = 0; i < segLines.length; i++) {
+          emit(
+            segLines[i],
+            xExpr: xExprFor(),
+            yExpr: yExprFor(i, lines.length, legacyY),
+            segStart: segment.start,
+            segEnd: segment.end,
+          );
+          legacyY += lineHeight;
+        }
+      }
+    } else {
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].isEmpty) {
+          y += fontSize;
+          continue;
+        }
+        emit(
+          lines[i],
+          xExpr: xExprFor(),
+          yExpr: yExprFor(i, lines.length, y),
+          segStart: exportStart,
+          segEnd: exportEnd,
+        );
+        y += lineHeight;
+      }
     }
     compositedClipIds.add(clip.id);
   }
