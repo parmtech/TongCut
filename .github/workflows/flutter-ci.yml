@@ -73,7 +73,7 @@ jobs:
           # Cap the test VM heap + drop widget-creation tracking:
           # e2e_proof OOM-killed (143) repeatedly at default heap
           # on CI runners; same tests, bounded memory.
-          DART_VM_OPTIONS: '--old-gen-heap-size=768'
+          DART_VM_OPTIONS: '--old-gen-heap-size=256'
         run: |
           # --concurrency=1: default parallelism OOM-kills the
           # runner (exit 143) as the suite grows. Sharding files
