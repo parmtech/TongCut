@@ -3,6 +3,7 @@
 #include <dlfcn.h>
 #include <gio/gio.h>
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
