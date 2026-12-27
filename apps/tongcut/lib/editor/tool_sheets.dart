@@ -18,6 +18,7 @@ import 'audio_depth2.dart';
 import 'audio_fx.dart';
 import 'music_library.dart';
 import 'editor_controller.dart';
+import 'layer_anim_effects_sheet.dart';
 import 'text_animation.dart';
 import 'svg_sticker.dart';
 import 'track_effects_sheet.dart';
@@ -1756,6 +1757,10 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
             child: const Text('Clear clip effects'),
           ),
         ],
+        // Layer animation in/out/combo (every layer type) +
+        // video/body/photo effect libraries (own presets).
+        LayerAnimationSection(controller: controller),
+        EffectLibrarySection(controller: controller),
         // N4d: PiP overlay add + mask/chroma/blend/PiP/stabilize/
         // optical-flow for the selected clip (track_effects.dart).
         PipAddSection(controller: controller),

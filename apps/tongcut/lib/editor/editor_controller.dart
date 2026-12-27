@@ -18,6 +18,8 @@ import 'audio_depth2.dart';
 import 'audio_fx.dart';
 import 'caption_io.dart';
 import 'colour_grade.dart';
+import 'effect_library.dart';
+import 'layer_animation.dart';
 import 'ios_media.dart';
 import 'native_media_bridge.dart';
 import 'voice_recorder.dart';
@@ -2165,6 +2167,110 @@ class EditorController extends ChangeNotifier {
           '${duration.inSeconds}s (applied in export and in the '
           'shader preview; range denoise previews as a labelled '
           'FFmpeg graph still).',
+    );
+  }
+
+  /// Layer animation (in/out/combo) on the selected clip, one
+  /// undoable command. Applies to every layer type; the sheet
+  /// disables presets a layer cannot honour (rotation on
+  /// drawtext, visual-only on audio).
+  void setSelectedLayerAnimation(LayerAnimationSet set) {
+    final clip = selectedClip;
+    if (clip == null) {
+      _setStatus('Select a clip first, then set its animation.');
+      notifyListeners();
+      return;
+    }
+    updateClip(
+      clip.id,
+      properties: layerAnimationProperties(set),
+      commandLabel: 'Layer animation',
+      status: set.isActive
+          ? 'Animation on "${clip.label}": '
+                '${describeLayerAnimation(set)} (preview and export '
+                'share the same formulas).'
+          : 'Animation cleared on "${clip.label}".',
+    );
+  }
+
+  /// Effect-library stack on the selected clip.
+  List<AppliedLibraryEffect> get selectedLibraryEffects =>
+      libraryEffectsForClipOrEmpty(selectedClip);
+
+  /// Adds/replaces one library effect on the selected clip
+  /// (same id replaces strength, order kept), undoable.
+  void setSelectedLibraryEffect(String id, double strength) {
+    final clip = selectedClip;
+    if (clip == null) {
+      _setStatus('Select a clip first, then apply an effect.');
+      notifyListeners();
+      return;
+    }
+    final preset = libraryEffectById(id);
+    if (preset == null) return;
+    final stack = [...libraryEffectsForClipOrEmpty(clip)];
+    final index = stack.indexWhere((e) => e.id == id);
+    final applied = AppliedLibraryEffect(id: id, strength: strength);
+    if (index >= 0) {
+      stack[index] = applied;
+    } else {
+      stack.add(applied);
+    }
+    updateClip(
+      clip.id,
+      properties: libraryEffectsProperties(stack),
+      commandLabel: 'Library effect',
+      status:
+          '${preset.label} ${(strength * 100).round()}% on '
+          '"${clip.label}" (${stack.length} effect(s) stacked; '
+          'preview and export share the fragment).',
+    );
+  }
+
+  /// Removes one library effect (or all when [id] is null)
+  /// from the selected clip, undoable.
+  void removeSelectedLibraryEffect([String? id]) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    final stack = [
+      for (final e in libraryEffectsForClipOrEmpty(clip))
+        if (id != null && e.id != id) e,
+    ];
+    updateClip(
+      clip.id,
+      properties: libraryEffectsProperties(stack),
+      commandLabel: 'Library effect',
+      status: id == null
+          ? 'Library effects cleared on "${clip.label}".'
+          : '${libraryEffectById(id)?.label ?? id} removed from '
+                '"${clip.label}".',
+    );
+  }
+
+  /// Adds a timed effect-range clip carrying a library effect
+  /// stack at the playhead (whole frame for its range).
+  core.Clip addLibraryEffectRangeClip({
+    required String id,
+    double strength = 0.7,
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    final preset = libraryEffectById(id);
+    return _addGeneratedClip(
+      type: core.TrackType.effect,
+      trackName: 'Effects',
+      idPrefix: 'effect',
+      label: preset?.label ?? id,
+      duration: duration,
+      properties: {
+        'effect': 'library',
+        libraryEffectsProperty: [
+          AppliedLibraryEffect(id: id, strength: strength).toJson(),
+        ],
+      },
+      status:
+          '${preset?.label ?? id} range added at the playhead for '
+          '${duration.inSeconds}s (whole frame in export; preview '
+          'graph still at the playhead).',
     );
   }
 
@@ -4329,10 +4435,22 @@ class EditorController extends ChangeNotifier {
     // labelled — never a faked shader approximation. Advanced
     // colour grades the CPU reference honours stay on the CPU
     // still path.
+    var rangeNeedsGraphStill = false;
+    for (final track in project.timeline.tracks) {
+      if (track.type != core.TrackType.effect || track.hidden) continue;
+      final rangeClip = track.clipAt(_playhead);
+      if (rangeClip != null &&
+          (libraryEffectsForClipOrEmpty(rangeClip).isNotEmpty ||
+              layerAnimationForClipOrNone(rangeClip).isActive)) {
+        rangeNeedsGraphStill = true;
+      }
+    }
     final canvasNeedsGraphStill =
         project.canvas.backgroundKind != core.CanvasBackgroundKind.colour ||
         (!project.canvas.transformIsIdentity &&
-            motionNodeForClip(clip) != null);
+            motionNodeForClip(clip) != null) ||
+        libraryEffectsForClipOrEmpty(clip).isNotEmpty ||
+        rangeNeedsGraphStill;
     GpuPreviewProgram? previewProgram;
     if (_previewGraph != null) {
       try {
@@ -4382,7 +4500,12 @@ class EditorController extends ChangeNotifier {
             : compiled.filterComplex;
         // Mask/chroma/range post chain (export order) after the
         // base graph; mask/chroma reveal the canvas background.
-        final post = previewGraphStillPostFilters(project, _playhead);
+        final post = previewGraphStillPostFilters(
+          project,
+          _playhead,
+          width: target.width,
+          height: target.height,
+        );
         if (post.filters.isNotEmpty ||
             post.revealBackground ||
             post.adjustmentFragments.isNotEmpty) {
@@ -4464,7 +4587,7 @@ class EditorController extends ChangeNotifier {
               ? 'Preview frame could not be rendered by FFmpeg '
                     'graph still; export graph is unchanged.'
               : 'FFmpeg graph still (preview = export): '
-                    '${previewProgram?.unsupportedReasons.join('; ') ?? 'canvas ${project.canvas.backgroundKind.name} background / transform'}',
+                    '${previewProgram?.unsupportedReasons.join('; ') ?? (libraryEffectsForClipOrEmpty(clip).isNotEmpty || rangeNeedsGraphStill ? 'effect library / animated range effect' : 'canvas ${project.canvas.backgroundKind.name} background / transform')}',
         );
         if (!_disposed) notifyListeners();
         return;

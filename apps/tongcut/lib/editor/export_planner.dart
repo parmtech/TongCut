@@ -15,6 +15,8 @@ import 'adjustment_layer.dart';
 import 'audio_depth2.dart';
 import 'audio_fx.dart';
 import 'colour_grade.dart';
+import 'effect_library.dart';
+import 'layer_animation.dart';
 import 'font_pack.dart';
 import 'motion_edit.dart';
 import 'text_animation.dart';
@@ -167,14 +169,71 @@ class CompositeLayer {
       '${label.isEmpty ? clipId : label}';
 }
 
-/// N4d effect detail for a preview layer, fail-soft (unreadable
-/// effect data shows as `effects-unreadable`, export refuses).
+/// Effect detail for a preview layer, fail-soft (unreadable
+/// effect data shows as `effects-unreadable`, export refuses):
+/// N4d track effects + layer animation + effect-library stack.
 String _effectDetail(core.Clip clip) {
   try {
-    return trackEffectsForClip(clip).describe().join('+');
+    final anim = layerAnimationForClip(clip);
+    return [
+      ...trackEffectsForClip(clip).describe(),
+      if (anim.isActive) 'anim:${describeLayerAnimation(anim)}',
+      if (describeLibraryEffects(libraryEffectsForClip(clip)).isNotEmpty)
+        describeLibraryEffects(libraryEffectsForClip(clip)),
+    ].join('+');
   } on Object {
     return 'effects-unreadable';
   }
+}
+
+/// Library effect stack on [clip], refusing the export on
+/// unreadable data (never encode without an effect the
+/// project asked for).
+List<AppliedLibraryEffect> _libraryFor(core.Clip clip) {
+  try {
+    return libraryEffectsForClip(clip);
+  } on FormatException catch (e) {
+    throw StateError(e.message);
+  }
+}
+
+/// Layer animation on [clip], refusing the export on
+/// unreadable data.
+LayerAnimationSet _layerAnimFor(core.Clip clip) {
+  try {
+    return layerAnimationForClip(clip);
+  } on FormatException catch (e) {
+    throw StateError(e.message);
+  }
+}
+
+/// FFmpeg chains mixing [inputLabel] (before) with
+/// [effectedLabel] (after) by strength expression [kExpr]
+/// (in geq `T` seconds): maskedmerge with a generated gray
+/// mask, so an effect-range / adjustment layer can fade and
+/// pulse with its layer animation. k=0 is exactly the before
+/// frame, k=1 exactly the effected frame.
+List<String> strengthEnvelopeChains({
+  required String beforeLabel,
+  required String effectedLabel,
+  required String outputLabel,
+  required String scratchPrefix,
+  required int width,
+  required int height,
+  required int fps,
+  required double totalSeconds,
+  required String kExpr,
+}) {
+  final mask = '${scratchPrefix}mask';
+  return [
+    'color=c=white:s=${width}x$height:r=$fps'
+        ':d=${formatFilterNumber(totalSeconds)},format=gray'
+        ",geq=lum='255*clip($kExpr,0,1)'[$mask]",
+    '[$beforeLabel]format=yuv420p[${scratchPrefix}before]',
+    '[$effectedLabel]format=yuv420p[${scratchPrefix}after]',
+    '[${scratchPrefix}before][${scratchPrefix}after][$mask]'
+        'maskedmerge[$outputLabel]',
+  ];
 }
 
 bool _anySolo(core.Project project) =>
@@ -239,6 +298,8 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
             kind: track.type == core.TrackType.caption ? 'caption' : 'text',
             detail: [
               if (animSet.isActive) describeTextAnimation(animSet),
+              if (layerAnimationForClipOrNone(clip).isActive)
+                'anim:${describeLayerAnimation(layerAnimationForClipOrNone(clip))}',
               if (lyrics != null && lyrics.enabled) 'lyrics highlight',
             ].join('+'),
           ),
@@ -261,7 +322,10 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
               clipId: clip.id,
               label: clip.label,
               kind: 'sticker',
-              detail: 'svg-shape',
+              detail: [
+                'svg-shape',
+                if (_effectDetail(clip).isNotEmpty) _effectDetail(clip),
+              ].join('+'),
             ),
           );
         } else if ((clip.text ?? '').trim().isNotEmpty) {
@@ -271,6 +335,7 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
               clipId: clip.id,
               label: clip.text!.trim(),
               kind: 'sticker',
+              detail: _effectDetail(clip),
             ),
           );
         }
@@ -282,6 +347,7 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
               clipId: clip.id,
               label: clip.label,
               kind: 'audio',
+              detail: _effectDetail(clip),
             ),
           );
         }
@@ -298,9 +364,11 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
                 clipId: clip.id,
                 label: clip.label,
                 kind: 'adjustment',
-                detail:
-                    'opacity ${(settings.opacity * 100).round()}%'
-                    '${settings.grade.wheels.isIdentity ? '' : '+wheels'}',
+                detail: [
+                  'opacity ${(settings.opacity * 100).round()}%'
+                      '${settings.grade.wheels.isIdentity ? '' : '+wheels'}',
+                  if (_effectDetail(clip).isNotEmpty) _effectDetail(clip),
+                ].join('+'),
               ),
             );
           }
@@ -311,7 +379,15 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
               clipId: clip.id,
               label: clip.label,
               kind: 'effect',
-              detail: '${clip.properties['effect'] ?? ''}',
+              detail: [
+                if (describeLibraryEffects(libraryEffectsForClipOrEmpty(clip))
+                    .isNotEmpty)
+                  describeLibraryEffects(libraryEffectsForClipOrEmpty(clip))
+                else
+                  '${clip.properties['effect'] ?? ''}',
+                if (layerAnimationForClipOrNone(clip).isActive)
+                  'anim:${describeLayerAnimation(layerAnimationForClipOrNone(clip))}',
+              ].join('+'),
             ),
           );
         }
@@ -391,18 +467,32 @@ ShaderPreviewEffects previewShaderEffectsAt(
 }
 
 /// Post filters for the labelled FFmpeg graph-still preview: the
-/// base clip's chroma (+despill) / mask and the active range
-/// effect, in export order, to append after the compiled base
-/// graph when the shader cannot honour the graph (despill,
-/// denoise, grain, canvas blur/image background, ...). Returns
-/// the filter list and whether alpha must be composited over the
-/// canvas background colour (mask/chroma reveal it, as export).
+/// base clip's chroma (+despill) / mask, its effect-library
+/// stack, and the active range effect / adjustment layers, in
+/// export order, to append after the compiled base graph when
+/// the shader cannot honour the graph (despill, denoise, grain,
+/// canvas blur/image background, library effects, ...). Returns
+/// the linear filter list, whether alpha must be composited
+/// over the canvas background colour (mask/chroma reveal it, as
+/// export), and split/blend fragments (labels adj<i>in/out,
+/// chained in order by the caller) for adjustment layers,
+/// library stacks and layer-animation strength envelopes —
+/// the identical fragments export compiles, gated wide open
+/// because the still is already the frame at [time] (envelope
+/// strength is the evaluated constant at [time]).
 ({
   List<String> filters,
   bool revealBackground,
   List<String> adjustmentFragments,
 })
-previewGraphStillPostFilters(core.Project project, Duration time) {
+previewGraphStillPostFilters(
+  core.Project project,
+  Duration time, {
+  int? width,
+  int? height,
+}) {
+  final w = width ?? project.canvas.width;
+  final h = height ?? project.canvas.height;
   core.Track? base;
   for (final track in project.timeline.tracks) {
     if (track.type == core.TrackType.video) {
@@ -430,28 +520,78 @@ previewGraphStillPostFilters(core.Project project, Duration time) {
       reveal = true;
     }
   }
+  final fragments = <String>[];
+  var fragmentIndex = 0;
+  // Wraps the fragment built by [build] (input -> effected)
+  // with the clip's layer-animation strength envelope at
+  // [time] when animated; otherwise builds it directly.
+  void addFragment(
+    core.Clip clip,
+    List<String> Function(String input, String output, String scratch) build,
+  ) {
+    final i = fragmentIndex++;
+    final input = 'adj${i}in';
+    final output = 'adj${i}out';
+    final anim = layerAnimationForClipOrNone(clip);
+    if (!anim.isActive) {
+      fragments.addAll(build(input, output, 'adj$i'));
+      return;
+    }
+    final k = evaluateLayerAnimation(
+      anim,
+      clip.duration,
+      time - clip.start,
+    ).opacity;
+    fragments.add('[$input]split=2[adj${i}before][adj${i}fxin]');
+    fragments.addAll(build('adj${i}fxin', 'adj${i}fxout', 'adj${i}fx'));
+    fragments.addAll(
+      strengthEnvelopeChains(
+        beforeLabel: 'adj${i}before',
+        effectedLabel: 'adj${i}fxout',
+        outputLabel: output,
+        scratchPrefix: 'adj${i}env',
+        width: w,
+        height: h,
+        fps: project.fps,
+        totalSeconds: time.inMicroseconds / 1e6 + 2,
+        kExpr: formatFilterNumber(k),
+      ),
+    );
+  }
+
+  // Base clip library stack first (export applies it to the
+  // base segment before range/adjustment layers composite).
+  if (baseClip != null) {
+    final stack = libraryEffectsForClipOrEmpty(baseClip);
+    if (stack.isNotEmpty) {
+      final i = fragmentIndex++;
+      fragments.addAll(
+        libraryEffectChains(
+          stack,
+          inputLabel: 'adj${i}in',
+          outputLabel: 'adj${i}out',
+          scratchPrefix: 'adj$i',
+          width: w,
+          height: h,
+        ),
+      );
+    }
+  }
   var rangeDone = false;
-  final adjustmentFragments = <String>[];
-  var adjustmentIndex = 0;
   for (final track in project.timeline.tracks) {
     if (track.type != core.TrackType.effect || track.hidden) continue;
     final clip = track.clipAt(time);
     if (clip == null) continue;
     if (isAdjustmentClip(clip)) {
-      // Identical split/blend fragment export compiles, gated
-      // wide open: the still is already the frame at [time], so
-      // the layer is active for the whole still. Unreadable
-      // layers add nothing here — the preview program carries
-      // the unreadable reason and export refuses.
       final settings = adjustmentLayerForClipOrNull(clip);
       if (settings != null && !settings.isNoOp) {
-        final i = adjustmentIndex++;
-        adjustmentFragments.addAll(
-          adjustmentExportChains(
+        addFragment(
+          clip,
+          (input, output, scratch) => adjustmentExportChains(
             settings,
-            inputLabel: 'adj${i}in',
-            outputLabel: 'adj${i}out',
-            scratchPrefix: 'adj$i',
+            inputLabel: input,
+            outputLabel: output,
+            scratchPrefix: scratch,
             startSeconds: 0,
             endSeconds: 86400,
           ),
@@ -461,27 +601,48 @@ previewGraphStillPostFilters(core.Project project, Duration time) {
     }
     if (rangeDone) continue;
     rangeDone = true;
+    final stack = libraryEffectsForClipOrEmpty(clip);
+    final anim = layerAnimationForClipOrNone(clip);
+    if (stack.isNotEmpty) {
+      addFragment(
+        clip,
+        (input, output, scratch) => libraryEffectChains(
+          stack,
+          inputLabel: input,
+          outputLabel: output,
+          scratchPrefix: scratch,
+          width: w,
+          height: h,
+          enable: 'between(t,0,86400)',
+        ),
+      );
+      continue;
+    }
     final effect = clip.properties['effect'];
     final strength = _propNum(clip, 'effectStrength', 6);
-    if (effect == 'blur') {
-      filters.add(
-        'gblur=sigma=${formatFilterNumber(strength.clamp(0.1, 50).toDouble())}',
+    final linear = <String>[
+      if (effect == 'blur')
+        'gblur=sigma=${formatFilterNumber(strength.clamp(0.1, 50).toDouble())}'
+      else if (effect == 'denoise')
+        'nlmeans=s=${formatFilterNumber(strength.clamp(1, 30).toDouble())}'
+      else if (effect is String &&
+          FilterPreset.values.any((preset) => preset.name == effect))
+        ...colourFiltersForParams(FilterPreset.byName(effect).params),
+    ];
+    if (linear.isEmpty) continue;
+    if (anim.isActive) {
+      addFragment(
+        clip,
+        (input, output, scratch) => ['[$input]${linear.join(',')}[$output]'],
       );
-    } else if (effect == 'denoise') {
-      filters.add(
-        'nlmeans=s=${formatFilterNumber(strength.clamp(1, 30).toDouble())}',
-      );
-    } else if (effect is String &&
-        FilterPreset.values.any((preset) => preset.name == effect)) {
-      filters.addAll(
-        colourFiltersForParams(FilterPreset.byName(effect).params),
-      );
+    } else {
+      filters.addAll(linear);
     }
   }
   return (
     filters: filters,
     revealBackground: reveal,
-    adjustmentFragments: adjustmentFragments,
+    adjustmentFragments: fragments,
   );
 }
 
@@ -554,8 +715,14 @@ RenderGraph graphForClip({
     nodes.add(DenoiseNode(strength: denoise.toDouble()));
   }
   // N4b: keyframed/static layer transform (position/scale/
-  // rotation/opacity) as one motion node in the shared graph.
-  final motionNode = motionNodeForClip(clip);
+  // rotation/opacity) as one motion node in the shared graph,
+  // with layer animation (in/out/combo) merged into its tracks.
+  final MotionTransformNode? motionNode;
+  try {
+    motionNode = motionNodeForClip(clip);
+  } on FormatException catch (e) {
+    throw StateError(e.message);
+  }
   if (motionNode != null) nodes.add(motionNode);
   final volume = clip.baseValues[core.KeyframeProperty.volume] ?? 1.0;
   if (volume != 1.0) {
@@ -641,6 +808,28 @@ List<String> _chromaFilters(core.Clip clip, ClipTrackEffects fx) {
       'Pick a green/blue key colour or turn spill down in Effects.',
     );
   }
+}
+
+/// Volume filter for [clip]'s layer animation on an audio
+/// stream whose timestamps are clip-local (t=0 at clip start):
+/// the animation opacity component as a per-frame gain, the
+/// same envelope the preview mix gain applies. Empty when the
+/// clip has no animation. Visual-only presets warn (only their
+/// opacity component, if any, reaches the audio).
+String _layerAnimVolumeFilter(core.Clip clip, List<String> warnings) {
+  final set = _layerAnimFor(clip);
+  if (!set.isActive) return '';
+  if (layerAnimInVisualOnly(set.animationIn) ||
+      layerAnimOutVisualOnly(set.animationOut) ||
+      layerAnimComboVisualOnly(set.combo)) {
+    warnings.add(
+      'Layer animation on "${clip.label}" has visual-only '
+      'presets; only the fade/volume part applies to its audio.',
+    );
+  }
+  final expr = layerAnimExpressions(set, clip.duration, localVar: 't');
+  if (expr.opacity == '1' || expr.opacity == 'clip(1,0,1)') return '';
+  return "volume='${expr.opacity}':eval=frame";
 }
 
 /// Plans an export of [project] at [preset] to [tempOutputPath].
@@ -1172,9 +1361,11 @@ ExportPlan planExport({
       // (volume/fades, resample, processing).
       final fades = fadeFilters(clip).map((f) => ',$f').join();
       final fx = audioFxFilters(clip).map((f) => ',$f').join();
+      final animVolume = _layerAnimVolumeFilter(clip, warnings);
       filter = filter.replaceAll(
         '[aout]',
-        '$speedAudio$fades,aresample=48000,aformat=channel_layouts=stereo'
+        '$speedAudio$fades${animVolume.isEmpty ? '' : ',$animVolume'}'
+            ',aresample=48000,aformat=channel_layouts=stereo'
             '$fx$audioFormat[a$segment]',
       );
     } else {
@@ -1189,23 +1380,46 @@ ExportPlan planExport({
       if (fx.chromaKey != null) ..._chromaFilters(clip, fx),
       if (fx.mask != null) fx.mask!.toFfmpegGeqFilter(),
     ];
+    final segmentChains = <String>[];
     if (postFilters.isEmpty) {
-      chains.add(filter);
+      segmentChains.add(filter);
     } else if (fx.mask == null && fx.chromaKey == null) {
-      chains.add(filter.replaceAll('[v$segment]', '[vraw$segment]'));
-      chains.add('[vraw$segment]${postFilters.join(',')}[v$segment]');
+      segmentChains.add(filter.replaceAll('[v$segment]', '[vraw$segment]'));
+      segmentChains.add('[vraw$segment]${postFilters.join(',')}[v$segment]');
     } else {
-      chains.add(filter.replaceAll('[v$segment]', '[vraw$segment]'));
-      chains.add('[vraw$segment]${postFilters.join(',')}[vfg$segment]');
+      segmentChains.add(filter.replaceAll('[v$segment]', '[vraw$segment]'));
+      segmentChains.add('[vraw$segment]${postFilters.join(',')}[vfg$segment]');
       final bg = project.canvas.backgroundColorArgb & 0xFFFFFF;
-      chains.add(
+      segmentChains.add(
         'color=c=0x${bg.toRadixString(16).padLeft(6, '0')}'
         ':s=${width}x$height:r=${project.fps}'
         ':d=${_seconds(clip.duration)},format=rgba[vbg$segment]',
       );
-      chains.add(
+      segmentChains.add(
         '[vbg$segment][vfg$segment]overlay=0:0:eof_action=pass'
         ',format=yuv420p,fps=${project.fps}[v$segment]',
+      );
+    }
+    // Effect-library stack on the base clip, after the
+    // mask/chroma post chain (preview graph still compiles the
+    // identical fragment).
+    final libraryStack = _libraryFor(clip);
+    if (libraryStack.isEmpty) {
+      chains.addAll(segmentChains);
+    } else {
+      chains.addAll([
+        for (final chain in segmentChains)
+          chain.replaceAll('[v$segment]', '[vprelib$segment]'),
+      ]);
+      chains.addAll(
+        libraryEffectChains(
+          libraryStack,
+          inputLabel: 'vprelib$segment',
+          outputLabel: 'v$segment',
+          scratchPrefix: 'baselib$segment',
+          width: width,
+          height: height,
+        ),
       );
     }
     segmentDurations.add(clip.duration);
@@ -1314,6 +1528,8 @@ ExportPlan planExport({
     final volume = clip.baseValues[core.KeyframeProperty.volume] ?? 1.0;
     if (volume != 1.0) filters.add('volume=${formatFilterNumber(volume)}');
     filters.addAll(fadeFilters(clip));
+    final animVolume = _layerAnimVolumeFilter(clip, warnings);
+    if (animVolume.isNotEmpty) filters.add(animVolume);
     filters.add('aresample=48000');
     filters.add('aformat=channel_layouts=stereo');
     // N4e: EQ / noise reduction / voice effect, same chain and
@@ -1357,8 +1573,8 @@ ExportPlan planExport({
         (scaleAnimated || positionAnimatedEarly || rotationAnimated)) {
       throw StateError(
         'PiP on clip "${clip.label}" cannot combine with keyframed '
-        'scale/position/rotation yet. Clear the PiP placement or '
-        'the keyframes before exporting.',
+        'or animated scale/position/rotation yet. Clear the PiP '
+        'placement, keyframes or layer animation before exporting.',
       );
     }
     if (blendActive && fx.chromaKey != null) {
@@ -1377,8 +1593,8 @@ ExportPlan planExport({
             (pip?.rotationDegrees ?? 0) != 0)) {
       throw StateError(
         'Blend mode on clip "${clip.label}" needs a static, '
-        'unrotated overlay box. Clear rotation/keyframes or the '
-        'blend mode before exporting.',
+        'unrotated overlay box. Clear rotation/keyframes/layer '
+        'animation or the blend mode before exporting.',
       );
     }
     // Freeze reads one frame and loops it; reverse buffers the
@@ -1559,19 +1775,41 @@ ExportPlan planExport({
     filters.add('setsar=1');
     final ovLabel = 'ov$layer';
     final needsPost = post.isNotEmpty || needsCanvas;
+    // Effect-library stack on the overlay clip (preview
+    // outline labels it export-applied, like blend/PiP). With
+    // animated scale the stream size changes per frame, which
+    // split/blend library fragments cannot reinit through, so
+    // the stack runs after the fixed-canvas pad instead.
+    final libraryStack = _libraryFor(clip);
+    final libraryAfterPost = libraryStack.isNotEmpty && scaleAnimated;
+    final needsStage = needsPost || libraryStack.isNotEmpty;
     final lutFragment = grade.lutGraphFragment(
       inputLabel: 'ovgrade$layer',
-      outputLabel: needsPost ? 'ovlut$layer' : ovLabel,
+      outputLabel: needsStage ? 'ovlut$layer' : ovLabel,
       scratchPrefix: 'ovgrade${layer}lut',
     );
     final preLabel = lutFragment != null
         ? 'ovgrade$layer'
-        : (needsPost ? 'ovpre$layer' : ovLabel);
+        : (needsStage ? 'ovpre$layer' : ovLabel);
     chains.add('[$inputIndex:v]${filters.join(',')}[$preLabel]');
     var currentLabel = preLabel;
     if (lutFragment != null) {
       chains.add(lutFragment);
-      currentLabel = needsPost ? 'ovlut$layer' : ovLabel;
+      currentLabel = needsStage ? 'ovlut$layer' : ovLabel;
+    }
+    if (libraryStack.isNotEmpty && !libraryAfterPost) {
+      final libOut = needsPost ? 'ovlib$layer' : ovLabel;
+      chains.addAll(
+        libraryEffectChains(
+          libraryStack,
+          inputLabel: currentLabel,
+          outputLabel: libOut,
+          scratchPrefix: 'ovlib$layer',
+          width: pipW ?? even(baseW),
+          height: pipH ?? even(baseH),
+        ),
+      );
+      currentLabel = libOut;
     }
     if (needsPost) {
       final canvasFilters = <String>[
@@ -1581,7 +1819,22 @@ ExportPlan planExport({
               ':(ow-iw)/2:(oh-ih)/2:color=black@0:eval=frame',
         ...post,
       ];
-      chains.add('[$currentLabel]${canvasFilters.join(',')}[$ovLabel]');
+      final postOut = libraryAfterPost ? 'ovpost$layer' : ovLabel;
+      chains.add('[$currentLabel]${canvasFilters.join(',')}[$postOut]');
+      currentLabel = postOut;
+    }
+    if (libraryAfterPost) {
+      final canvas = overlayCanvasSize ?? even(math.max(baseW, baseH));
+      chains.addAll(
+        libraryEffectChains(
+          libraryStack,
+          inputLabel: currentLabel,
+          outputLabel: ovLabel,
+          scratchPrefix: 'ovlib$layer',
+          width: canvas,
+          height: canvas,
+        ),
+      );
     }
     final posXExpr = motionTrackExpression(
       tracks?.offsetX,
@@ -1800,6 +2053,31 @@ ExportPlan planExport({
       clipDuration: exportDuration,
       canvasHeightPx: height.toDouble(),
     );
+    // Layer animation (in/out/combo) composes with the text
+    // animation: offsets add, opacity/scale multiply. Rotation
+    // presets cannot burn into drawtext — refuse honestly
+    // (the sheet disables them for text layers). Library
+    // effects likewise do not apply to drawtext layers.
+    final layerAnim = _layerAnimFor(clip);
+    if (layerAnim.rotates) {
+      throw StateError(
+        'Layer animation on text clip "${clip.label}" rotates; '
+        'drawtext cannot rotate. Pick a non-rotation preset in '
+        'Effects > Animation before exporting.',
+      );
+    }
+    if (_libraryFor(clip).isNotEmpty) {
+      throw StateError(
+        'Effect-library effects on text clip "${clip.label}" '
+        'cannot apply to a drawtext layer. Remove them in '
+        'Effects before exporting.',
+      );
+    }
+    final layerExpr = layerAnimExpressions(
+      layerAnim,
+      exportDuration,
+      localVar: '(t-${_seconds(exportStart)})',
+    );
 
     String xExprFor() => switch (align) {
       'center' || 'justify' => '(w-text_w)/2',
@@ -1837,22 +2115,28 @@ ExportPlan planExport({
         ..write("text='${escapeFilterQuoted(line)}'")
         ..write(':expansion=none')
         ..write(
-          anim.scaleExpr == '1'
+          anim.scaleExpr == '1' && !layerAnim.isActive
               ? ':fontsize=$fontSize'
-              : ":fontsize='$fontSize*(${anim.scaleExpr})'",
+              : ":fontsize='$fontSize*(${anim.scaleExpr})"
+                    "${layerAnim.isActive ? '*(${layerExpr.scale})' : ''}'",
         )
         ..write(':fontcolor=${fontColor ?? color}');
-      if (anim.alphaExpr != '1' || alphaMultiplier != 1) {
+      if (anim.alphaExpr != '1' || alphaMultiplier != 1 || layerAnim.isActive) {
         buffer.write(
-          ":alpha='${formatFilterNumber(alphaMultiplier)}*(${anim.alphaExpr})'",
+          ":alpha='${formatFilterNumber(alphaMultiplier)}*(${anim.alphaExpr})"
+          "${layerAnim.isActive ? '*(${layerExpr.opacity})' : ''}'",
         );
       }
-      final fullX = anim.xOffsetExpr == '0'
+      var fullX = anim.xOffsetExpr == '0'
           ? xExpr
           : '$xExpr+(${anim.xOffsetExpr})';
-      final fullY = anim.yOffsetExpr == '0'
+      var fullY = anim.yOffsetExpr == '0'
           ? yExpr
           : '$yExpr+(${anim.yOffsetExpr})';
+      if (layerAnim.isActive) {
+        fullX = '$fullX+(${layerExpr.dx})*$width';
+        fullY = '$fullY+(${layerExpr.dy})*$height';
+      }
       // Animation offsets contain commas (clip(...)) — quote the
       // expressions then; legacy unanimated x/y stay byte-identical.
       String quoted(String expr) => expr.contains(',') ? "'$expr'" : expr;
@@ -2051,16 +2335,122 @@ ExportPlan planExport({
     final start = _seconds(exportTime(clip.start));
     final end = _seconds(exportTime(clip.end));
     final outLabel = 'vc${layer++}';
-    chains.add(
-      '[$inputIndex:v]scale=$size:$size,format=rgba,'
-      'setpts=PTS-STARTPTS+$start/TB[shape${clip.id.hashCode.abs()}]',
-    );
-    chains.add(
-      '[$videoLabel][shape${clip.id.hashCode.abs()}]'
-      "overlay=x=$x:y=$y:enable='between(t,$start,$end)'[$outLabel]",
-    );
+    if (_libraryFor(clip).isNotEmpty) {
+      throw StateError(
+        'Effect-library effects on sticker "${clip.label}" '
+        'cannot apply to a shape sticker. Remove them in '
+        'Effects before exporting.',
+      );
+    }
+    final layerAnim = _layerAnimFor(clip);
+    if (!layerAnim.isActive) {
+      chains.add(
+        '[$inputIndex:v]scale=$size:$size,format=rgba,'
+        'setpts=PTS-STARTPTS+$start/TB[shape${clip.id.hashCode.abs()}]',
+      );
+      chains.add(
+        '[$videoLabel][shape${clip.id.hashCode.abs()}]'
+        "overlay=x=$x:y=$y:enable='between(t,$start,$end)'[$outLabel]",
+      );
+    } else {
+      // Animated shape: scale/rotate/alpha expressions from
+      // the same formulas the preview paints, on a fixed
+      // transparent canvas (overlay resamples varying-size
+      // foregrounds — same rule as overlay clips).
+      final expr = layerAnimExpressions(
+        layerAnim,
+        exportTime(clip.end) - exportTime(clip.start),
+        localVar: '(t-$start)',
+      );
+      var maxScale = 1.0;
+      for (var i = 0; i <= 60; i++) {
+        final t = Duration(
+          microseconds: (clip.duration.inMicroseconds * i / 60).round(),
+        );
+        final scale = evaluateLayerAnimation(layerAnim, clip.duration, t).scale;
+        if (scale > maxScale) maxScale = scale;
+      }
+      final diag = layerAnim.rotates ? math.sqrt2 : 1.0;
+      var canvas = (size * maxScale * diag).ceil();
+      if (canvas.isOdd) canvas += 1;
+      final filters = <String>[
+        // Timestamp shift first: scale/geq expressions read
+        // export time (t/T), like the overlay chain.
+        'setpts=PTS-STARTPTS+$start/TB',
+        "scale=w='max(2,trunc($size*(${expr.scale})/2)*2)'"
+            ":h='max(2,trunc($size*(${expr.scale})/2)*2)':eval=frame",
+        'format=rgba',
+        'pad=$canvas:$canvas:(ow-iw)/2:(oh-ih)/2:color=black@0:eval=frame',
+        if (layerAnim.rotates)
+          "rotate='(${expr.rotationDeg})*${formatFilterNumber(math.pi / 180)}'"
+              ':ow=$canvas:oh=$canvas:c=none',
+        "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)'"
+            ":a='alpha(X,Y)*clip(${layerAnimExpressions(layerAnim, exportTime(clip.end) - exportTime(clip.start), localVar: '(T-$start)').opacity},0,1)'",
+      ];
+      chains.add(
+        '[$inputIndex:v]${filters.join(',')}'
+        '[shape${clip.id.hashCode.abs()}]',
+      );
+      final inset = (canvas - size) / 2;
+      chains.add(
+        '[$videoLabel][shape${clip.id.hashCode.abs()}]'
+        "overlay=x='${formatFilterNumber(x - inset)}+(${expr.dx})*$width'"
+        ":y='${formatFilterNumber(y - inset)}+(${expr.dy})*$height'"
+        ":enable='between(t,$start,$end)'[$outLabel]",
+      );
+    }
     videoLabel = outLabel;
     compositedClipIds.add(clip.id);
+  }
+
+  /// Runs [body] (which composites [clip] onto [videoLabel])
+  /// wrapped in the clip's layer-animation strength envelope
+  /// when animated: maskedmerge between the before frame and
+  /// the effected frame at the animation opacity, gated to
+  /// the clip range. No animation = body runs directly.
+  void withStrengthEnvelope(core.Clip clip, void Function() body) {
+    final anim = _layerAnimFor(clip);
+    if (!anim.isActive) {
+      body();
+      return;
+    }
+    final beforeLabel = 'envbefore$layer';
+    final fxLabel = 'envfx$layer';
+    chains.add('[$videoLabel]split=2[$beforeLabel][$fxLabel]');
+    videoLabel = fxLabel;
+    body();
+    if (videoLabel == fxLabel) {
+      // Body composited nothing (no-op layer): pass before.
+      final outLabel = 'vc${layer++}';
+      chains.add('[$beforeLabel]null[$outLabel]');
+      videoLabel = outLabel;
+      return;
+    }
+    final effectedLabel = videoLabel;
+    final outLabel = 'vc${layer++}';
+    final startSec = exportTime(clip.start).inMicroseconds / 1e6;
+    final endSec = exportTime(clip.end).inMicroseconds / 1e6;
+    final expr = layerAnimExpressions(
+      anim,
+      exportTime(clip.end) - exportTime(clip.start),
+      localVar: '(T-${formatFilterNumber(startSec)})',
+    );
+    chains.addAll(
+      strengthEnvelopeChains(
+        beforeLabel: beforeLabel,
+        effectedLabel: effectedLabel,
+        outputLabel: outLabel,
+        scratchPrefix: 'env$layer',
+        width: width,
+        height: height,
+        fps: project.fps,
+        totalSeconds: totalExport.inMicroseconds / 1e6,
+        kExpr:
+            'between(T,${formatFilterNumber(startSec)},'
+            '${formatFilterNumber(endSec)})*(${expr.opacity})',
+      ),
+    );
+    videoLabel = outLabel;
   }
 
   void compositeAdjustment(core.Track track, core.Clip clip) {
@@ -2069,24 +2459,55 @@ ExportPlan planExport({
     // nothing — identity already warned in validation.
     final settings = adjustmentLayerForClip(clip)!;
     if (settings.isNoOp) return;
-    final outLabel = 'vc${layer++}';
-    chains.addAll(
-      adjustmentExportChains(
-        settings,
-        inputLabel: videoLabel,
-        outputLabel: outLabel,
-        scratchPrefix: 'adj$layer',
-        startSeconds: exportTime(clip.start).inMicroseconds / 1e6,
-        endSeconds: exportTime(clip.end).inMicroseconds / 1e6,
-      ),
-    );
-    videoLabel = outLabel;
+    if (_libraryFor(clip).isNotEmpty) {
+      throw StateError(
+        'Effect-library effects on adjustment layer '
+        '"${clip.label}" cannot combine with its grade. Remove '
+        'them in Effects before exporting.',
+      );
+    }
+    withStrengthEnvelope(clip, () {
+      final outLabel = 'vc${layer++}';
+      chains.addAll(
+        adjustmentExportChains(
+          settings,
+          inputLabel: videoLabel,
+          outputLabel: outLabel,
+          scratchPrefix: 'adj$layer',
+          startSeconds: exportTime(clip.start).inMicroseconds / 1e6,
+          endSeconds: exportTime(clip.end).inMicroseconds / 1e6,
+        ),
+      );
+      videoLabel = outLabel;
+    });
     compositedClipIds.add(clip.id);
   }
 
   void compositeEffect(core.Track track, core.Clip clip) {
     if (isAdjustmentClip(clip)) {
       compositeAdjustment(track, clip);
+      return;
+    }
+    final libraryStack = _libraryFor(clip);
+    if (libraryStack.isNotEmpty) {
+      withStrengthEnvelope(clip, () {
+        final outLabel = 'vc${layer++}';
+        chains.addAll(
+          libraryEffectChains(
+            libraryStack,
+            inputLabel: videoLabel,
+            outputLabel: outLabel,
+            scratchPrefix: 'rangelib$layer',
+            width: width,
+            height: height,
+            enable:
+                'between(t,${_seconds(exportTime(clip.start))},'
+                '${_seconds(exportTime(clip.end))})',
+          ),
+        );
+        videoLabel = outLabel;
+      });
+      compositedClipIds.add(clip.id);
       return;
     }
     final effect = clip.properties['effect'];
@@ -2115,11 +2536,13 @@ ExportPlan planExport({
     }
     final enable =
         ":enable='between(t,${_seconds(exportTime(clip.start))},${_seconds(exportTime(clip.end))})'";
-    final outLabel = 'vc${layer++}';
-    chains.add(
-      '[$videoLabel]${filters.map((f) => '$f$enable').join(',')}[$outLabel]',
-    );
-    videoLabel = outLabel;
+    withStrengthEnvelope(clip, () {
+      final outLabel = 'vc${layer++}';
+      chains.add(
+        '[$videoLabel]${filters.map((f) => '$f$enable').join(',')}[$outLabel]',
+      );
+      videoLabel = outLabel;
+    });
     compositedClipIds.add(clip.id);
   }
 

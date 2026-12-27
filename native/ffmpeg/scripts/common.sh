@@ -130,7 +130,17 @@ tc_common_flags() {
     # stream in GIF (no audio) and audio-only (no video) exports —
     # an unconnected filtergraph output is an FFmpeg error. Covered
     # by the synthetic per-format export test.
-    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,asetpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,fade,hue,curves,lut3d,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,volume,amix,amerge,afade,adelay,apad,aresample,aformat,anull,null,color,anullsrc,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,loop,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse,nullsink,anullsink,drawbox
+    # Layer-animation/effect-library addition (all core LGPL):
+    # geq (mask alpha + strength-envelope mask), maskedmerge
+    # (effect strength envelope), deshake (stabilize),
+    # acrossfade (transition audio) — already emitted by the
+    # planner — plus the effect-library filters rgbashift,
+    # noise, pixelize, edgedetect, lutrgb, pseudocolor,
+    # lagfun, tmix, scroll. Covered by the layer-animation /
+    # effect-library real-FFmpeg pixel tests. NOTE: negate is a
+    # GPL filter (silently dropped by --disable-gpl); invert
+    # compiles to lutrgb negval instead.
+    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,asetpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,acrossfade,fade,hue,curves,lut3d,lutrgb,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,volume,amix,amerge,afade,adelay,apad,aresample,aformat,anull,null,color,anullsrc,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,loop,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse,nullsink,anullsink,drawbox,geq,maskedmerge,deshake,rgbashift,noise,pixelize,edgedetect,pseudocolor,lagfun,tmix,scroll
     --enable-swscale --enable-swresample --enable-avfilter
     --enable-avcodec --enable-avformat --enable-avutil
   )
@@ -151,6 +161,11 @@ tc_common_flags() {
 tc_assert_components() {
   local build="$1" cfg fail=0
   local -a expect=(CONFIG_SCALE_FILTER CONFIG_CROP_FILTER CONFIG_XFADE_FILTER CONFIG_OVERLAY_FILTER
+                   CONFIG_GEQ_FILTER CONFIG_MASKEDMERGE_FILTER CONFIG_DESHAKE_FILTER
+                   CONFIG_RGBASHIFT_FILTER CONFIG_NOISE_FILTER CONFIG_PIXELIZE_FILTER
+                   CONFIG_EDGEDETECT_FILTER CONFIG_LUTRGB_FILTER
+                   CONFIG_PSEUDOCOLOR_FILTER CONFIG_LAGFUN_FILTER CONFIG_TMIX_FILTER
+                   CONFIG_SCROLL_FILTER CONFIG_ACROSSFADE_FILTER
                    CONFIG_COLORBALANCE_FILTER CONFIG_GBLUR_FILTER CONFIG_NLMEANS_FILTER
                    CONFIG_AMIX_FILTER CONFIG_ADELAY_FILTER CONFIG_APAD_FILTER
                    CONFIG_ASETPTS_FILTER CONFIG_COLOR_FILTER CONFIG_ANULLSRC_FILTER
