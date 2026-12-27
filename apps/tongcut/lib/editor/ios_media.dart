@@ -437,6 +437,14 @@ class IosMediaGateway extends MediaGateway {
   }
 
   @override
+  Future<({int exitCode, String stderr})> runFfmpegCapture(List<String> args) {
+    return _serial(() async {
+      final result = await _run(args);
+      return (exitCode: result.exitCode, stderr: result.stderr);
+    });
+  }
+
+  @override
   ExportRun runExport(
     List<String> args, {
     required Duration totalDuration,

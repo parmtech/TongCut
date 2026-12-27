@@ -3,7 +3,8 @@ import 'dart:io';
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_text/tongcut_text.dart' as text;
 
-/// SRT import/export + caption style presets wired into the app (N4c).
+/// SRT + WebVTT import/export + caption style presets (N4c;
+/// WebVTT import/export added with audio-depth-2).
 ///
 /// `tongcut_text` was model-only (SRT parse/serialize, WebVTT export,
 /// own caption style presets, zero app imports). This file is the
@@ -214,4 +215,112 @@ Future<File> writeSrtFile(String path, String srt) async {
   final temp = File('${file.path}.tmp');
   await temp.writeAsString(srt, flush: true);
   return temp.rename(file.path);
+}
+
+/// Outcome alias: SRT and WebVTT imports share the fail-closed
+/// result shape (clips on success, named error + nothing on failure).
+typedef CaptionImportResult = SrtImportResult;
+
+/// Shared cue -> caption-clip conversion for both import formats:
+/// overlap rejection (the caption track is non-overlapping by
+/// construction; silently shifting a cue would corrupt its timing)
+/// plus the current style preset on every clip.
+CaptionImportResult _clipsFromCues(
+  List<text.CaptionCue> cues, {
+  required String formatName,
+  required String settingsKey,
+  required text.CaptionStylePreset preset,
+  required String Function(int cueIndex) idFor,
+}) {
+  if (cues.isEmpty) {
+    return SrtImportResult.rejected(
+      '$formatName import rejected: the file contains no cues. '
+      'Nothing was imported.',
+    );
+  }
+  final sorted = [...cues]..sort((a, b) => a.start.compareTo(b.start));
+  for (var i = 1; i < sorted.length; i++) {
+    if (sorted[i].start < sorted[i - 1].end) {
+      return SrtImportResult.rejected(
+        '$formatName import rejected: cue ${i + 1} '
+        '(${text.formatSrtTimestamp(sorted[i].start)}) overlaps cue $i '
+        '(ends ${text.formatSrtTimestamp(sorted[i - 1].end)}). '
+        'Caption clips cannot overlap; fix the file and retry. '
+        'Nothing was imported.',
+      );
+    }
+  }
+  final properties = captionStyleProperties(preset);
+  return SrtImportResult.ok([
+    for (var i = 0; i < sorted.length; i++)
+      core.Clip(
+        id: idFor(i),
+        start: sorted[i].start,
+        duration: sorted[i].duration,
+        label: sorted[i].lines.first,
+        text: sorted[i].text,
+        properties: {
+          ...properties,
+          if (sorted[i].settings != null) settingsKey: sorted[i].settings,
+          if (sorted[i].id != null) 'captionCueId': sorted[i].id,
+          if (sorted[i].speaker != null) 'captionSpeaker': sorted[i].speaker,
+        },
+      ),
+  ]);
+}
+
+/// Parses [source] as WebVTT and builds caption clips styled with
+/// [preset] — the `.vtt` twin of [captionClipsFromSrt], same
+/// fail-closed contract (line named, nothing imported on failure).
+CaptionImportResult captionClipsFromWebVtt(
+  String source, {
+  required text.CaptionStylePreset preset,
+  required String Function(int cueIndex) idFor,
+}) {
+  final List<text.CaptionCue> cues;
+  try {
+    cues = text.parseWebVtt(source);
+  } on text.WebVttParseException catch (e) {
+    return SrtImportResult.rejected(
+      'WebVTT import rejected at line ${e.lineNumber}: ${e.message}'
+      '${e.lineText == null ? '' : ' — "${e.lineText}"'}. '
+      'Nothing was imported.',
+    );
+  }
+  return _clipsFromCues(
+    cues,
+    formatName: 'WebVTT',
+    settingsKey: 'captionVttSettings',
+    preset: preset,
+    idFor: idFor,
+  );
+}
+
+/// WebVTT for the caption [clips] (any order; sorted by start),
+/// styled from [preset] (align/line cue settings + STYLE block),
+/// keeping cue ids and speakers recorded at import. Round-trips
+/// through [captionClipsFromWebVtt].
+String webVttFromCaptionClips(
+  List<core.Clip> clips, {
+  required text.CaptionStylePreset preset,
+}) {
+  final sorted = [...clips]..sort((a, b) => a.start.compareTo(b.start));
+  return text.exportWebVtt(
+    text.CaptionTrack(
+      id: 'captions',
+      name: 'Captions',
+      style: preset.style,
+      cues: [
+        for (final clip in sorted)
+          text.CaptionCue.text(
+            id: clip.properties['captionCueId'] as String?,
+            start: clip.start,
+            end: clip.end,
+            text: (clip.text ?? clip.label).trim(),
+            speaker: clip.properties['captionSpeaker'] as String?,
+          ),
+      ],
+    ),
+    includeStyleBlock: true,
+  );
 }

@@ -143,6 +143,9 @@ class _EditorScreenState extends State<EditorScreen> {
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? EditorController();
     _controller.addListener(_onChanged);
+    // Waveform peaks for clips already on the timeline (draft
+    // reopen); imports trigger their own generation.
+    _controller.ensureWaveformsForTimeline();
   }
 
   void _onChanged() {
@@ -588,6 +591,8 @@ class _EditorScreenState extends State<EditorScreen> {
         onRenameMarker: controller.renameMarker,
         onDeleteMarker: controller.deleteMarker,
         onClipActions: () => showClipSheet(context, controller),
+        waveformPeaksByClipId: controller.waveformPeaksByClipId,
+        waveformStatusByClipId: controller.waveformStatusByClipId,
       ),
     ];
   }

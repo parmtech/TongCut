@@ -10,6 +10,7 @@ import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_render/tongcut_render.dart';
 import 'package:tongcut_track/tongcut_track.dart' as track;
 
+import 'audio_depth2.dart';
 import 'audio_fx.dart';
 import 'colour_grade.dart';
 import 'font_pack.dart';
@@ -838,6 +839,28 @@ ExportPlan planExport({
         );
       }
     }
+  }
+  // Audio-depth-2 loudness: a target without a loudnorm
+  // measurement applies no gain and warns (never a guessed gain).
+  for (final track in project.timeline.tracks) {
+    if (track.hidden) continue;
+    for (final clip in track.clips) {
+      if (clipLoudnessNeedsMeasure(clip)) {
+        warnings.add(
+          'Loudness target ${clipLoudnessTargetLufs(clip)} LUFS on '
+          '"${clip.label}" has not been measured yet; no loudness '
+          'gain is applied in this export. Measure it in Audio > '
+          'Loudness first.',
+        );
+      }
+    }
+  }
+  if (projectLoudnessNeedsMeasure(project)) {
+    warnings.add(
+      'Project loudness target ${projectLoudnessTargetLufs(project)} '
+      'LUFS has not been measured yet; the final mix is exported '
+      'without loudness gain. Measure it in Audio > Loudness first.',
+    );
   }
   if (project.canvas.backgroundKind == core.CanvasBackgroundKind.image) {
     final path = project.canvas.backgroundImagePath!;
@@ -1895,14 +1918,23 @@ ExportPlan planExport({
       'unchanged in this export.',
     );
   }
+  // Project loudness: measured gain on the final mix, the same
+  // filter preview audio appends (preview = export). GIF sinks
+  // audio anyway, so the gain chain only labels a real output.
+  final projectLoudness = preset.container == ExportContainer.gif
+      ? null
+      : projectLoudnessFilter(project);
   chains.addAll(
     buildAudioMixChains(
       sources: mixAll,
-      outputSuffix: audioSink,
+      outputSuffix: projectLoudness == null ? audioSink : '[amixout]',
       prefix: 'mx',
       amixOptions: ':duration=first:dropout_transition=0',
     ),
   );
+  if (projectLoudness != null) {
+    chains.add('[amixout]$projectLoudness[afinal]');
+  }
 
   // Encoding tail from tongcut_export (one source for codec/
   // container rules: AAC vs Opus, hvc1, GIF, MP3/WAV, GPL refusal).
