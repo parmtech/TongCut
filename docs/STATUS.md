@@ -356,6 +356,12 @@ device behaviour stays NOT RUN until recorded.
   macOS route (Mac App Store vs Developer ID notarized DMG)
   undecided.
 
+- **10,000+ worldwide templates (later, owner note 2026-12-27)**:
+  templates must scale beyond the Punjabi starter set to 10k+
+  worldwide (categories/search/packs/download-on-demand,
+  architecture ready, content expansion later; current focus
+  unchanged). Detail: docs/ASSET_PACK.md roadmap backlog.
+
 Slice issues stay open until their device/CI gate is proven, even
 where model+tests merged.
 
