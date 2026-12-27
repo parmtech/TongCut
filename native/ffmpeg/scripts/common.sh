@@ -135,10 +135,12 @@ tc_common_flags() {
     # (effect strength envelope), deshake (stabilize),
     # acrossfade (transition audio) — already emitted by the
     # planner — plus the effect-library filters rgbashift,
-    # noise, pixelize, edgedetect, negate, lutrgb, pseudocolor,
+    # noise, pixelize, edgedetect, lutrgb, pseudocolor,
     # lagfun, tmix, scroll. Covered by the layer-animation /
-    # effect-library real-FFmpeg pixel tests.
-    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,asetpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,acrossfade,fade,hue,curves,lut3d,lutrgb,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,volume,amix,amerge,afade,adelay,apad,aresample,aformat,anull,null,color,anullsrc,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,loop,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse,nullsink,anullsink,drawbox,geq,maskedmerge,deshake,rgbashift,noise,pixelize,edgedetect,negate,pseudocolor,lagfun,tmix,scroll
+    # effect-library real-FFmpeg pixel tests. NOTE: negate is a
+    # GPL filter (silently dropped by --disable-gpl); invert
+    # compiles to lutrgb negval instead.
+    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,asetpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,acrossfade,fade,hue,curves,lut3d,lutrgb,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,volume,amix,amerge,afade,adelay,apad,aresample,aformat,anull,null,color,anullsrc,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,loop,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse,nullsink,anullsink,drawbox,geq,maskedmerge,deshake,rgbashift,noise,pixelize,edgedetect,pseudocolor,lagfun,tmix,scroll
     --enable-swscale --enable-swresample --enable-avfilter
     --enable-avcodec --enable-avformat --enable-avutil
   )
@@ -161,7 +163,7 @@ tc_assert_components() {
   local -a expect=(CONFIG_SCALE_FILTER CONFIG_CROP_FILTER CONFIG_XFADE_FILTER CONFIG_OVERLAY_FILTER
                    CONFIG_GEQ_FILTER CONFIG_MASKEDMERGE_FILTER CONFIG_DESHAKE_FILTER
                    CONFIG_RGBASHIFT_FILTER CONFIG_NOISE_FILTER CONFIG_PIXELIZE_FILTER
-                   CONFIG_EDGEDETECT_FILTER CONFIG_NEGATE_FILTER CONFIG_LUTRGB_FILTER
+                   CONFIG_EDGEDETECT_FILTER CONFIG_LUTRGB_FILTER
                    CONFIG_PSEUDOCOLOR_FILTER CONFIG_LAGFUN_FILTER CONFIG_TMIX_FILTER
                    CONFIG_SCROLL_FILTER CONFIG_ACROSSFADE_FILTER
                    CONFIG_COLORBALANCE_FILTER CONFIG_GBLUR_FILTER CONFIG_NLMEANS_FILTER

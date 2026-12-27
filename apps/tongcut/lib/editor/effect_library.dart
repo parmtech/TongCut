@@ -386,8 +386,10 @@ List<String>? _linearFilters(
   'video-sketch' => [
     'format=gray',
     'edgedetect=low=${_n(0.12 - 0.08 * s)}:high=${_n(0.35 - 0.2 * s)}',
-    'negate',
     'format=yuv420p',
+    // lutrgb negval, not negate (GPL filter, absent from the
+    // LGPL-clean pinned build).
+    'lutrgb=r=negval:g=negval:b=negval',
   ],
   'video-neon-edges' => [
     'edgedetect=mode=colormix:low=${_n(0.1 - 0.06 * s)}'
@@ -489,7 +491,7 @@ List<String> _fragmentChains(
   final enableArg = enable == null ? '' : ":enable='$enable'";
   // (processed-branch filters, blend mode, blend opacity).
   final (List<String> branch, String mode, double opacity) = switch (id) {
-    'video-invert' => (['negate'], 'normal', s),
+    'video-invert' => (['lutrgb=r=negval:g=negval:b=negval'], 'normal', s),
     'video-thermal' => (['pseudocolor=preset=turbo'], 'normal', s),
     'video-dream' => (
       ['gblur=sigma=${_n(4 + 16 * s)}'],
