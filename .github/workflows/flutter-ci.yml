@@ -53,11 +53,13 @@ jobs:
       # runners even one file per process; an 8 GiB swap file
       # gives the compiler/test processes headroom. Best-effort:
       # a runner that refuses swap still runs the tests.
-      # 16 GiB + 8 shards (canvas-depth head): shard 1 OOM-killed
-      # (exit 143 / runner lost communication) 5x in e2e_proof.
+      # 16 GiB swap (canvas-depth head) can exceed the runner's
+      # free disk and fill it, which kills test processes just
+      # the same (exit 143 in e2e_proof repeatedly). 4 GiB fits.
       - name: Add swap for test step
         run: |
-          sudo fallocate -l 16G /swapfile-tongcut || sudo dd if=/dev/zero of=/swapfile-tongcut bs=1M count=16384
+          df -h / || true
+          sudo fallocate -l 4G /swapfile-tongcut || sudo dd if=/dev/zero of=/swapfile-tongcut bs=1M count=4096
           sudo chmod 600 /swapfile-tongcut
           sudo mkswap /swapfile-tongcut
           sudo swapon /swapfile-tongcut || true
