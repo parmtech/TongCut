@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/editor/editor_controller.dart';
+import 'package:tongcut/editor/media_gateway.dart';
 import 'package:tongcut/editor/music_library.dart';
 import 'package:tongcut/editor/tool_sheets.dart';
 import 'package:tongcut/editor/track_effects.dart';
@@ -664,6 +665,74 @@ void main() {
     await capture(tester, 'tongcut-effects-track-phone-from-code', 3.0);
   }, skip: skip != null);
 
+  // Shader-preview parity slice: editor stage with a synthetic
+  // green-screen frame (labelled sample clip) where the GPU
+  // shader itself applies circle mask + chroma key + blur +
+  // range blur — the preview frame is the shader output, not an
+  // outline over the raw clip. Headless render, not a device
+  // screenshot; device GPU execution NOT RUN.
+  testWidgets('editor effects preview phone', (tester) async {
+    final png = await tester.runAsync(() async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.drawRect(
+        const Rect.fromLTWH(0, 0, 320, 240),
+        Paint()..color = const Color(0xFF00C853),
+      );
+      canvas.drawRect(
+        const Rect.fromLTWH(90, 50, 140, 140),
+        Paint()..color = const Color(0xFFE8E277),
+      );
+      canvas.drawCircle(
+        const Offset(160, 105),
+        34,
+        Paint()..color = const Color(0xFF8D5A3B),
+      );
+      canvas.drawRect(
+        const Rect.fromLTWH(125, 140, 70, 50),
+        Paint()..color = const Color(0xFF37474F),
+      );
+      final image = await recorder.endRecording().toImage(320, 240);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      return bytes!.buffer.asUint8List();
+    });
+    final controller = EditorController(gateway: _ScreenshotGateway(png!));
+    addTearDown(controller.dispose);
+    await tester.runAsync(() async {
+      await controller.importFile('/synthetic/green-screen-sample.mp4');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    controller.setCanvasRatio(core.CanvasSettings.horizontal16x9());
+    controller.selectClip(controller.videoTrack!.clips.first.id);
+    controller.setSelectedEffectParams(blurSigma: 1.5);
+    controller.setSelectedTrackEffects(
+      ClipTrackEffects(
+        mask: colour.CircleMask(radiusX: 0.42, radiusY: 0.42, feather: 0.06),
+        chromaKey: colour.ChromaKey(
+          keyColor: const colour.RgbColor(0, 200, 83),
+          similarity: 0.15,
+          blend: 0.1,
+          spill: 0,
+        ),
+      ),
+    );
+    controller.addEffectClip(effect: 'blur', strength: 3);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await pump(tester, phone, EditorScreen(controller: controller));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('preview-stage')), findsOneWidget);
+    await capture(
+      tester,
+      'tongcut-editor-effects-preview-phone-from-code',
+      3.0,
+    );
+  }, skip: skip != null);
+
   // Settings slice: real Settings screen from actual code, phone
   // + desktop, with a synthetic drafts/cache tree for storage.
   for (final (name, size, ratio) in [
@@ -915,4 +984,76 @@ void main() {
     expect(find.byKey(const Key('clip-sheet')), findsOneWidget);
     await capture(tester, 'tongcut-clip-sheet-phone-from-code', 3.0);
   }, skip: skip != null);
+}
+
+/// Fake gateway for the effects-preview capture: probe + still
+/// frame are synthetic (labelled sample clip in the UI).
+class _ScreenshotGateway extends MediaGateway {
+  _ScreenshotGateway(this.framePng);
+
+  final Uint8List framePng;
+
+  @override
+  String? get exportVideoEncoder => null;
+
+  @override
+  Future<String> probeJson(String path) async => jsonEncode({
+    'streams': [
+      {
+        'index': 0,
+        'codec_name': 'h264',
+        'codec_type': 'video',
+        'width': 320,
+        'height': 240,
+        'pix_fmt': 'yuv420p',
+        'r_frame_rate': '30/1',
+        'avg_frame_rate': '30/1',
+        'duration': '6.000000',
+        'disposition': {'attached_pic': 0},
+      },
+      {
+        'index': 1,
+        'codec_name': 'aac',
+        'codec_type': 'audio',
+        'sample_rate': '48000',
+        'channels': 2,
+        'duration': '6.000000',
+        'disposition': {'attached_pic': 0},
+      },
+    ],
+    'format': {'format_name': 'mov,mp4', 'duration': '6.000000'},
+  });
+
+  @override
+  Future<Uint8List?> extractFrame(
+    String path, {
+    required Duration at,
+    int maxWidth = 480,
+  }) async => framePng;
+
+  @override
+  Future<String> generateSampleClip(
+    String outputPath, {
+    Duration duration = const Duration(seconds: 6),
+    int width = 320,
+    int height = 240,
+    int fps = 30,
+  }) async => outputPath;
+
+  @override
+  Future<EncoderProbeResult> probeEncoders() async => const EncoderProbeResult(
+    encoders: {EncoderKind.h264, EncoderKind.aac},
+    hardwareAccelerated: false,
+    source: 'screenshot fake probe',
+  );
+
+  @override
+  Future<String> pickH264Encoder() async => 'libopenh264';
+
+  @override
+  ExportRun runExport(
+    List<String> args, {
+    required Duration totalDuration,
+    void Function(double progress)? onProgress,
+  }) => ExportRun(Future.value(0), () {});
 }

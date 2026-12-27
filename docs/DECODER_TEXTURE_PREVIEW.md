@@ -20,6 +20,23 @@ iOS-macOS Metal) running the same shader math over the decoder
 texture, with measured parity against export. That is a future
 slice with its own device gates; it is not claimed here.
 
+Feasibility audit (shader-preview parity slice): iOS/macOS
+identity-graph texture is feasible only as native plugin work
+(AVPlayer + AVPlayerItemVideoOutput copyPixelBuffer feeding a
+FlutterTexture CVPixelBuffer, method channel, seek/rotation/
+lifecycle, device proof); effected graphs need a native Metal
+compositor. Desktop has no standard Flutter decoder texture —
+identity preview would need a native plugin wrapping Media
+Foundation (Windows) or GStreamer/VAAPI (Linux) into the
+embedder external-texture registrar, and effected preview a
+native GL/D3D compositor. No Dart-only route exists on any
+platform; the labelled FFmpeg-still fallback stays until that
+native work lands and is device-proven. The shader itself now
+carries blur/mask/chroma/range/vignette/sharpen with measured
+parity (docs/PREVIEW_PARITY.md), which narrows — but does not
+remove — the still-frame limitation: preview is still-based,
+not live decoder playback, on effected graphs.
+
 ## What landed
 
 - `apps/tongcut/lib/preview/frame_source.dart` — frame-source
@@ -57,8 +74,8 @@ slice with its own device gates; it is not claimed here.
 | Platform | Decoder texture | Fallback |
 |---|---|---|
 | Android | Implemented (MediaPlayer → SurfaceProducer), identity graphs only. Compile/CI evidence only; device playback/seek/rotation **NOT RUN** | FFmpeg still → GPU shader / CPU reference, reason labelled |
-| iOS / macOS | **Not implemented** — AVPlayerItemVideoOutput/Metal gate open | FFmpeg still path, reason labelled |
-| Windows / Linux | Not implemented | FFmpeg still path, reason labelled |
+| iOS / macOS | **Not implemented** — native AVPlayerItemVideoOutput/FlutterTexture plugin + Metal compositor for effected graphs required (audit above) | FFmpeg still → shader path, reason labelled |
+| Windows / Linux | Not implemented — native Media Foundation / GStreamer-VAAPI decoder-texture plugin + GL/D3D compositor required (audit above) | FFmpeg still → shader path, reason labelled |
 
 ## Tests
 

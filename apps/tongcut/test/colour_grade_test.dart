@@ -303,7 +303,10 @@ void main() {
         expect(graph, contains(name), reason: name);
       }
       // Preview graph is the same graph: grade node present, hash
-      // matches the export plan hash, advanced routes to CPU.
+      // matches the export plan hash. This grade carries grain
+      // (temporal FFmpeg noise), so neither shader nor CPU can
+      // honour it: the app routes it to the labelled FFmpeg
+      // graph still (preview = export), never a faked still.
       final clip = project.timeline.tracks.single.clips.single;
       final previewGraph = graphForClip(
         project: project,
@@ -315,14 +318,15 @@ void main() {
       expect(previewGraph.graphHash, plan.graphHashes.single);
       expect(previewGraph.nodes.whereType<ColourGradeNode>(), hasLength(1));
       final program = buildGpuPreviewProgram(previewGraph);
-      expect(program.cpuCanHonour, isTrue);
+      expect(program.cpuCanHonour, isFalse);
+      expect(program.unsupportedReasons.join(' '), contains('grain'));
       expect(
         decideGpuFallback(
           program: program,
           shaderLoaded: true,
           hasSourceFrame: true,
         ).path,
-        GpuPreviewPath.cpuReference,
+        GpuPreviewPath.unsupported,
       );
     });
 

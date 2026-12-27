@@ -40,11 +40,11 @@
 /// sheet labels it NOT RUN instead of faking attachment. Manual
 /// keyframes (Edit sheet, N4b) are the honest tracking substitute.
 ///
-/// Preview honesty: the GPU shader preview does not apply
-/// mask/chroma/blend/stabilize/optical-flow to the frame (same
-/// class as blur/denoise/range effects). The preview stage lists
-/// these layers with their effect detail and draws the mask/PiP
-/// outline at the export geometry, labelled export-applied; it
+/// Preview honesty: base-clip mask/chroma apply in the GPU
+/// shader preview (measured parity, docs/PREVIEW_PARITY.md);
+/// chroma despill previews as a labelled FFmpeg graph still.
+/// Overlay blend/PiP/stabilize/optical-flow are listed/outlined
+/// at export geometry, labelled export-applied; the preview
 /// never shows the un-effected frame as if it were the result.
 library;
 

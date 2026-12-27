@@ -282,6 +282,12 @@ class EditorController extends ChangeNotifier {
   /// The exact render graph export compiles for the preview clip.
   RenderGraph? get previewGraph => _previewGraph;
 
+  /// Base-clip mask/chroma + active range effect at the playhead,
+  /// from the identical stored state export compiles, for the
+  /// shader preview program (previewShaderEffectsAt).
+  ShaderPreviewEffects get previewShaderEffects =>
+      previewShaderEffectsAt(project, _playhead);
+
   /// Preview frame pixels for the CPU reference (advanced colour
   /// grade still preview, N4a).
   RgbaImage? get previewCpuFrame => _previewCpuFrame;
@@ -1831,8 +1837,9 @@ class EditorController extends ChangeNotifier {
       properties: {'effect': effect, 'effectStrength': strength},
       status:
           'Effect "$effect" added at the playhead for '
-          '${duration.inSeconds}s (applied in export; preview lists '
-          'the layer, shader frame does not apply range effects yet).',
+          '${duration.inSeconds}s (applied in export and in the '
+          'shader preview; range denoise previews as a labelled '
+          'FFmpeg graph still).',
     );
   }
 
@@ -2254,8 +2261,9 @@ class EditorController extends ChangeNotifier {
   //
   // Settings live in clip properties (see track_effects.dart) and
   // are written as one undoable command. Export compiles them into
-  // the filtergraph; the preview stage lists/outlines them (the
-  // shader frame does not apply them yet — labelled in Effects).
+  // the filtergraph; the shader preview applies base-clip
+  // mask/chroma (despill previews as a labelled FFmpeg graph
+  // still), and the stage outlines overlay blend/PiP/stabilize.
 
   /// Track effects saved on [clip], identity when none or
   /// unreadable (fail closed in the editor; export refuses
@@ -3398,6 +3406,15 @@ class EditorController extends ChangeNotifier {
             ),
             graph: _previewGraph!,
           );
+    // Mask/chroma/range effects live outside the base graph; a
+    // raw decoder texture would show the un-effected clip.
+    if (decision.usesDecoderTexture && !previewShaderEffects.isIdentity) {
+      decision = const PreviewFrameSourceDecision(
+        PreviewFrameSourceKind.ffmpegStillShader,
+        'FFmpeg still → shader: mask/chroma/range effect active, '
+        'a decoder texture cannot apply it (preview = export).',
+      );
+    }
     if (decision.usesDecoderTexture && transitionAtPlayhead != null) {
       decision = const PreviewFrameSourceDecision(
         PreviewFrameSourceKind.ffmpegStillShader,
@@ -3448,14 +3465,35 @@ class EditorController extends ChangeNotifier {
       _previewTexturePath = null;
       unawaited(decoderTextureSession.dispose());
     }
-    // Canvas blur/image backgrounds (and canvas+motion) cannot be
-    // drawn by the GPU shader: render the still through the
-    // identical export graph with FFmpeg instead, labelled.
+    // Graphs the GPU shader cannot honour within tolerance
+    // (canvas blur/image background, canvas+motion, denoise,
+    // chroma despill, grade grain, text, ...) render the still
+    // through the identical export graph with FFmpeg instead,
+    // labelled — never a faked shader approximation. Advanced
+    // colour grades the CPU reference honours stay on the CPU
+    // still path.
     final canvasNeedsGraphStill =
         project.canvas.backgroundKind != core.CanvasBackgroundKind.colour ||
         (!project.canvas.transformIsIdentity &&
             motionNodeForClip(clip) != null);
-    if (canvasNeedsGraphStill && _previewGraph != null) {
+    GpuPreviewProgram? previewProgram;
+    if (_previewGraph != null) {
+      try {
+        previewProgram = buildGpuPreviewProgram(
+          _previewGraph!,
+          timeSeconds: previewLocalSeconds,
+          effects: previewShaderEffects,
+        );
+      } on Object {
+        previewProgram = null;
+      }
+    }
+    final shaderCannotHonour =
+        previewProgram != null &&
+        !previewProgram.supported &&
+        !previewProgram.cpuCanHonour;
+    if ((canvasNeedsGraphStill || shaderCannotHonour) &&
+        _previewGraph != null) {
       final graph = _previewGraph!;
       final target =
           _previewDescriptor?.target ??
@@ -3479,12 +3517,30 @@ class EditorController extends ChangeNotifier {
       try {
         final compiled = compileGraph(stillGraph, target);
         final bgPath = project.canvas.backgroundImagePath;
-        final filter =
+        var filter =
             bgPath != null &&
                 project.canvas.backgroundKind == core.CanvasBackgroundKind.image
             ? '[1:v]${canvasImageBackgroundFilter(graph.canvas, target)}'
                   '[canvasbg];${compiled.filterComplex}'
             : compiled.filterComplex;
+        // Mask/chroma/range post chain (export order) after the
+        // base graph; mask/chroma reveal the canvas background.
+        final post = previewGraphStillPostFilters(project, _playhead);
+        if (post.filters.isNotEmpty || post.revealBackground) {
+          final raw = filter.replaceAll('[vout]', '[vstillraw]');
+          final postChain = post.filters.join(',');
+          if (post.revealBackground) {
+            final bg = project.canvas.backgroundColorArgb & 0xFFFFFF;
+            filter =
+                '$raw;[vstillraw]'
+                '${postChain.isEmpty ? 'format=rgba' : postChain}'
+                '[vstillfg];color=c=0x${bg.toRadixString(16).padLeft(6, '0')}'
+                ':s=${target.width}x${target.height},format=rgba[vstillbg];'
+                '[vstillbg][vstillfg]overlay=0:0,format=rgba[vout]';
+          } else {
+            filter = '$raw;[vstillraw]$postChain,format=rgba[vout]';
+          }
+        }
         final localSeconds = local.inMicroseconds / 1e6;
         final frame = await gateway.extractGraphFrame([
           '-v',
@@ -3525,18 +3581,16 @@ class EditorController extends ChangeNotifier {
         _previewFrameSource = PreviewFrameSourceDecision(
           PreviewFrameSourceKind.ffmpegStillShader,
           frame == null
-              ? 'Canvas preview frame could not be rendered by '
-                    'FFmpeg; export graph is unchanged.'
-              : 'FFmpeg graph still: canvas '
-                    '${project.canvas.backgroundKind.name} background / '
-                    'transform rendered by the identical export graph '
-                    '(preview = export).',
+              ? 'Preview frame could not be rendered by FFmpeg '
+                    'graph still; export graph is unchanged.'
+              : 'FFmpeg graph still (preview = export): '
+                    '${previewProgram?.unsupportedReasons.join('; ') ?? 'canvas ${project.canvas.backgroundKind.name} background / transform'}',
         );
         if (!_disposed) notifyListeners();
         return;
       } on Object {
         // Fall through to the shader still path; the shader
-        // program itself reports the canvas limitation honestly.
+        // program itself reports the limitation honestly.
       }
     }
     _previewFrameSource = decision;
