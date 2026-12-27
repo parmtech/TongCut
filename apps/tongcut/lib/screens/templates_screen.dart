@@ -416,10 +416,28 @@ class _TemplateCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             const SizedBox(height: TcSpacing.sm),
-            FilledButton(
-              key: Key('use-template-${template.id}'),
-              onPressed: onUse,
-              child: const Text('Use template'),
+            // Full card width + single-line label: 'Use template'
+            // must never wrap to two lines in the narrow card.
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: Key('use-template-${template.id}'),
+                onPressed: onUse,
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TcSpacing.sm,
+                    vertical: TcSpacing.sm,
+                  ),
+                ),
+                child: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'Use template',
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ),
+              ),
             ),
           ],
         ),
