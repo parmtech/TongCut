@@ -1,6 +1,6 @@
 # TongCut — Device Matrix (honest evidence record)
 
-Updated: 2026-12-26 (main `2d9bc038`: STATUS refresh #107 on top of decoder-texture preview #106 / chip contrast #105 / N4d #104; scale-only keyframe export fix + pixel proof landed after this header's base; still no real-device run). Rule: a cell says **NOT RUN** unless a real run
+Updated: 2026-12-27 (main `dabae11a`: #108 scale-keyframe fix, #109 packaging, #110 settings, #111 proxy, #112 assets 148, #113 SVG stickers, #114 music/templates, #115 wrap fix, #116 share/music-loop merged on host/CI evidence; still no real-device run — every cell below remains NOT RUN). Rule: a cell says **NOT RUN** unless a real run
 happened and is recorded with date + build + result. CI runner builds are
 build evidence, not device evidence. Nothing below claims a real-device
 test that did not happen.

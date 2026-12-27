@@ -1,7 +1,8 @@
 # TongCut release checklist — cross-platform
 
-Updated 2026-12-26 against main `730044cb` (PR #106 merged,
-CI 13/13 on exact head `76ca0ece`; 0 open PRs at this refresh).
+Updated 2026-12-27 against main `dabae11a` (PR #116 merged,
+CI 15/15 on exact head `2dd6a3f3`; 0 open PRs at this refresh;
+honest overall ~62%, docs/STATUS.md).
 TongCut is a cross-platform Flutter app (Android, iPhone/iPad,
 Windows, Mac, Linux), own code and own assets only, AI skipped
 for now. **No signed production build exists for any platform,
@@ -44,8 +45,8 @@ on the owner's explicit go-ahead, per store/platform.**
   artefacts stay labelled UNSIGNED.
 - [x] Listing/privacy drafts exist (`release/store/`,
   docs/STORE_LISTINGS.md, docs/PRIVACY.md, release/SIGNING.md,
-  docs/RELEASE.md); starter-pack licence manifest complete
-  (64 own assets, SHA-256, MIT, no UNKNOWN) and OFL font
+  docs/RELEASE.md); own-pack licence manifest complete
+  (148 own assets, SHA-256, MIT, no UNKNOWN) and OFL font
   licences bundled in-app; no CapCut code or assets.
 
 ## CI secret names (values owner-set in GitHub secrets / vault)
@@ -81,7 +82,7 @@ Linux GPG signing key if AppImage/Flatpak signing is chosen.
 
 - [ ] Release candidate cut from a named commit with CI green
   on that exact head (all check-runs success, tally recorded).
-  Current main `730044cb` is not a release candidate.
+  Current main `dabae11a` is not a release candidate.
 - [ ] Version/build numbers bumped consistently on every
   platform (pubspec is still `1.0.0+1`; release workflow takes
   build_name/build_number inputs — never reuse an uploaded
@@ -110,9 +111,8 @@ Linux GPG signing key if AppImage/Flatpak signing is chosen.
   platform (Linux deps still come from CI distro packages),
   licence gate green on the shipped binaries; codec patent
   licensing reviewed by owner/counsel.
-- [ ] Known bug fixed or explicitly waived by owner:
-  scale-only keyframes do not shrink the exported picture
-  (docs/E2E_PROOF.md).
+- [x] Known bug fixed: scale-only keyframes now shrink the
+  exported picture (#108, pixel proof; device run NOT RUN).
 
 ## Signing (none done yet)
 

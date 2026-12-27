@@ -1,22 +1,22 @@
 # TongCut feature matrix — cross-platform truth record
 
-Updated 2026-12-26 against main `730044cb` (merge of PR #106
-decoder-texture preview, CI 13/13 on exact head `76ca0ece`;
-N1–N6 pro-tools/desktop/export/e2e slices #95–#102, N4d #104
-and chip contrast #105 merged before it; 0 open PRs at this
-refresh). The current product is the Flutter app in
+Updated 2026-12-27 against main `dabae11a` (merge of PR #116
+share/music-loop, CI 15/15 on exact head `2dd6a3f3`; since the
+58% recount at `2d9bc038`: #108 scale-keyframe fix, #109
+packaging, #110 settings, #111 proxy, #112 assets 148, #113
+SVG stickers, #114 music/templates, #115 wrap fix, #116
+share/loop; 0 open PRs at this refresh). The current product is the Flutter app in
 `apps/tongcut` for Android, iPhone/iPad, Windows, Mac and Linux,
 with own code and own assets only (CapCut-inspired UX, no CapCut
 code or assets). AI features are skipped for now by owner
 decision; hooks may exist, no AI feature is claimed.
 
-Honest overall completion is **~58%** (2026-12-26 recount,
-range 55–61%; method and layer scores in docs/STATUS.md),
-up from ~44% at main `55974f38`. The rise is the N-series
-wiring: every `tongcut_*` package is now an app dependency
-(colour/motion/text/l10n/track joined in #97/#99/#100/#104),
-desktop FFmpeg is bundled (#96), export breadth landed (#98)
-and an e2e pixel/audio proof runs in CI (#102). What still
+Honest overall completion is **~62%** (2026-12-27 recount,
+range 59–65%; method and layer scores in docs/STATUS.md),
+up from ~58% at main `2d9bc038` and ~44% at main `55974f38`.
+The latest rise is settings/proxy/assets-148/SVG/music/
+templates/share wiring (#108–#116) on host/CI evidence only.
+What still
 caps the number: beauty is not applied to real footage (no
 model bundled), effected preview is still-based, and the
 entire real-device/signed/store layer is NOT RUN. Exact
@@ -42,10 +42,10 @@ docs/DEVICE_MATRIX.md.
 | Area | State | Truth |
 |---|---|---|
 | Android app + bundled LGPL FFmpeg (arm64-v8a) | Wired | FFmpeg/ffprobe staged in APK, gallery/Files picker import (copy to app-private), MediaStore Movies/TongCut publish, `h264_mediacodec` export. Proven: CI packaging contents + x86_64 emulator (API 34) launch/ffmpeg/MediaCodec synthetic export/publish + N6 emulator e2e edit→export. Real device NOT RUN; picker UI not automated |
-| iOS app + bundled LGPL FFmpeg | Wired | Device-arm64 + sim-arm64 dynamic XCFrameworks, in-process fftools, `h264_videotoolbox` export, PHPicker/Files import (no Photos read permission), Photos add-only save, privacy manifests + licence notices in app. Proven: unsigned device packaging contents + simulator XCTest. Real iPhone/iPad NOT RUN; HEVC end-to-end NOT RUN (compiled/probe-recognised only); iPad layout NOT RUN; iOS release workflow job does not stage FFmpeg frameworks yet |
+| iOS app + bundled LGPL FFmpeg | Wired | Device-arm64 + sim-arm64 dynamic XCFrameworks, in-process fftools, `h264_videotoolbox` export, PHPicker/Files import (no Photos read permission), Photos add-only save, privacy manifests + licence notices in app. Proven: unsigned device packaging contents + simulator XCTest. Real iPhone/iPad NOT RUN; HEVC end-to-end NOT RUN (compiled/probe-recognised only); iPad layout NOT RUN; iOS release job stages XCFrameworks since #109 but the release workflow itself has NOT RUN |
 | Linux desktop | Wired (CI-proven) | Bundled pinned LGPL FFmpeg inside the app bundle since N2 (resolver prefers bundled, fail-closed staging, CI verifies in-bundle binaries clean-env); host import→edit→preview→export proven with synthetic media incl. N6 pixel/audio asserts; Linux bundle headless launch smoke under Xvfb in CI. No real-desktop GUI / clean-machine run recorded |
 | Windows | Wired (CI-proven) | Bundled LGPL FFmpeg (MSYS2 UCRT64, MF/D3D11VA + NVENC/QSV/AMF compiled in) staged beside `tongcut.exe`, in-bundle verify in CI; unsigned CI release build. No Windows app run/export on a real machine recorded; MF/NVENC/QSV/AMF hardware encode NOT PROVEN (GPU-less runner) |
-| macOS | Wired (CI-proven, deps incomplete) | Bundled FFmpeg in `Contents/Resources/ffmpeg`, in-bundle verify in CI; unsigned CI release build, ad-hoc signed staged binaries only. Bundle is native+VideoToolbox only — no libopenh264/kvazaar/libvpx/SVT-AV1/Opus/MP3/libass until pinned macOS deps land, so the export dialog honestly refuses those formats there. No macOS run on a real Mac; sandboxed-app helper spawn NOT RUN; Developer ID/notarization NOT RUN |
+| macOS | Wired (CI-proven) | Bundled FFmpeg in `Contents/Resources/ffmpeg` with pinned deps (libopenh264/kvazaar/libvpx/SVT-AV1/Opus/MP3/libass/dav1d/webp) since #109, in-bundle verify in CI; unsigned CI release build, host-arch only (universal bundle NOT RUN). No macOS run on a real Mac; sandboxed-app helper spawn NOT RUN; Developer ID/notarization NOT RUN |
 | Encoder ladder | Wired (probe-gated) | LGPL-clean FFmpeg only (no libx264/libx265 in bundled builds); availability by trial encode, never by listing. H.264 hardware-first with OpenH264 fallback; H.265 Kvazaar software fallback; VP9/AV1 software paths. Device hardware encode NOT PROVEN — see native/ffmpeg/ENCODER_MATRIX.md |
 | Signed builds / stores / beta | NOT RUN | No signed production build on any platform, no store submission, no beta distributed, `release-builds.yml` dispatch-only and never run as a release build. Configs and listing drafts only — see docs/RELEASE_CHECKLIST.md |
 
@@ -63,7 +63,7 @@ docs/DEVICE_MATRIX.md.
 
 | Tool | Wired in app | Model-only / not done |
 |---|---|---|
-| Edit / timeline | Split at playhead, trim handles, drag reorder, magnet snapping, zoom, scrub, undo/redo, autosave drafts; keyframes (position/scale/rotation/opacity, graph, easings), speed presets + 5-point custom curves with ripple, xfade-equivalent transitions, PiP overlay transform (N4b/N4d) | Ripple delete, duplicate, replace clip, freeze/reverse UI, markers UI — absent. **Known bug: scale-only keyframes do not shrink the exported picture** (fixed-canvas composite only when rotation/opacity also animated; docs/E2E_PROOF.md) |
+| Edit / timeline | Split at playhead, trim handles, drag reorder, magnet snapping, zoom, scrub, undo/redo, autosave drafts; keyframes (position/scale/rotation/opacity, graph, easings), speed presets + 5-point custom curves with ripple, xfade-equivalent transitions, PiP overlay transform (N4b/N4d) | Ripple delete, duplicate, replace clip, freeze/reverse UI, markers UI — absent. (Scale-only keyframe export bug fixed in #108 with pixel proof.) |
 | Filters / colour | Filter presets + own pack filters (24, applied via shared grade with `packFilterId` recorded) + Adjust (12 sliders) / 6-band HSL / master+R/G/B curves / bundled + imported `.cube` LUTs, in shared graph + export; advanced parts via labelled CPU-reference still preview (N4a) | Colour wheels, adjustment layers — not wired. Pack-filter grade mapping approximates hue via temperature/tint (labelled); CPU still vs FFmpeg export close, not pixel-identical |
 | Audio | Add from bin, volume/fades (linear/smooth curves, crossfade-into-next), mute/solo, preview-audio mix synced to playhead (M1), 3-band EQ, noise reduction, voice presets, voice/music ducking, voiceover recording code (Android/iOS/macOS native, honest refusal on Linux/Windows), own-music auto-loop to timeline end + beat-grid trim from recorded/set BPM — one preview=export compiler (N4e) | Loudness normalisation, beat detection/markers, waveform UI, audio extract — none wired. Real microphone capture NOT RUN on any device |
 | Text | Text clips: bundled OFL fonts incl. Gurmukhi/Devanagari, bold, box, size, position, colour, duration; drawn in preview at export position, burned via drawtext; caption style presets add stroke/shadow/box/anchors; 12 own pack text styles (Punjabi/Hindi/wedding/business/reel) apply in the Text sheet and record `textStyleId` | Text animation, lyrics mode — not wired |
@@ -111,9 +111,9 @@ preview=export beauty parity: all NOT RUN.
 
 | Area | State | Truth |
 |---|---|---|
-| Own asset pack 1.1.0 | Wired | 148 own/generated assets (20 templates, 24 transitions, 24 filters, 60 stickers, 12 text styles, 4 music loops, 4 LUTs; 829,697 asset bytes) with per-asset licence manifest (SHA-256, MIT, no UNKNOWN; expansion records dated 2026-12-27, K4 records unchanged). 144 bundled byte-identical into the app (music canonical-only) and drift-tested; templates/filters/transitions/word stickers/text styles apply in UI. Shape SVGs render in preview + export (in-app rasterised PNG overlay); shaped-transition preview blends generically (export exact xfade) — docs/ASSET_PACK.md |
+| Own asset pack 1.1.0 | Wired | 148 own/generated assets (20 templates, 24 transitions, 24 filters, 60 stickers, 12 text styles, 4 music loops, 4 LUTs; 829,697 asset bytes) with per-asset licence manifest (SHA-256, MIT, no UNKNOWN; expansion records dated 2026-12-27, K4 records unchanged). 148/148 bundled byte-identical into the app since #114 (music included) and drift-tested; templates/filters/transitions/word stickers/text styles apply in UI. Shape SVGs render in preview + export (in-app rasterised PNG overlay); shaped-transition preview blends generically (export exact xfade) — docs/ASSET_PACK.md |
 | Font pack | Wired | Bundled OFL fonts (Noto Sans/Gurmukhi/Devanagari + Bebas Neue, licences in-app) used by text/sticker/caption rendering and drawtext |
-| Larger/premium packs, user templates | Not done | Pack expanded once (148, above); no user save/share or downloadable packs; licence record needed for anything beyond the own pack |
+| Larger/premium packs, user templates | Partial | Save-own-template + export/import/share file wired (#114/#116, device NOT RUN); no downloadable/premium packs beyond the 148 own assets; licence record needed for anything beyond the own pack |
 
 ## Explicitly not claimed
 
