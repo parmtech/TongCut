@@ -1,4 +1,4 @@
-# TongCut status — 2026-12-27 (main `70239b97`: S0–S18 + I1–I4 + J1–J4 + K1–K4 + L1/L2/L3 + M1–M3 (#92–#94) + N-series (#95–#106) + STATUS refresh (#107) + scale-keyframe fix (#108) + packaging (#109) + settings (#110) + proxy (#111) + assets 148 (#112) + SVG stickers (#113) + music/templates (#114) + wrap fix (#115) + share/music-loop (#116) + canvas depth (#118) + template backlog (#119) + template-button wrap fix (#120) merged; 0 open PRs at this recount; honest overall ~62%, see recount below)
+# TongCut status — 2026-12-27 (main `19c13d52`: S0–S18 + I1–I4 + J1–J4 + K1–K4 + L1/L2/L3 + M1–M3 (#92–#94) + N-series (#95–#106) + STATUS refresh (#107) + scale-keyframe fix (#108) + packaging (#109) + settings (#110) + proxy (#111) + assets 148 (#112) + SVG stickers (#113) + music/templates (#114) + wrap fix (#115) + share/music-loop (#116) + canvas depth (#118) + template backlog (#119, no credit) + template-button wrap fix (#120, no credit) + timeline completeness (#121) + shader-preview parity (#122) + audio depth 2 (#123) merged; 0 open PRs at this recount; honest overall ~64%, see recount below)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4). Own code/assets, CapCut-inspired UX only. AI skipped,
@@ -74,47 +74,48 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | Template canvas label wrap fix | #115 | `9:16` canvas label stays on one line on template cards (M3-observed wrap); cosmetic, no feature claim |
 | Native share sheet + music auto-loop/beat trim | #116 | Share completed export file + template file: Android ACTION_SEND chooser via FileProvider (androidx.core 1.13.1 pinned), iOS UIActivityViewController (iPad popover), macOS NSSharingServicePicker; Windows/Linux honest folder+clipboard fallback stated in result (no native sheet wired there). Music: Audio-sheet loop-to-timeline-end (default on) + beat-grid trim toggles, selected-clip BPM/loop/beat-trim; repeats are real clips (preview=export), grid from recorded/set BPM, no beat detection. Exact tallies in PR from CI on exact head; screenshots from code (audio music + loop controls, your-templates Share, editor, phone); real-device share sheet/destinations NOT RUN — docs/SHARE_MUSIC_LOOP.md |
 | Canvas depth | #118 | Canvas sheet: ratio incl. original/custom, crop insets, quarter+fine rotate, flip, zoom/pan, background colour/blur-fill/image (missing image refuses export), frame border solid/double — undoable model with pre-slice JSON defaults, canvas stage in the shared preview/export render graph (shader/CPU geometry for colour backgrounds; blur/image and canvas+motion preview as labelled FFmpeg graph still; decoder texture disabled for non-plain canvas). Local: core 75/75 (406 assertions), render 98/98 (344), app depth_canvas 10/10 incl. real-FFmpeg quadrant pixel checks, gpu_preview 6/6, frame_source 17/17, widget 14/14, compositing 4/4, motion 9/9; analyze clean; canvas sheet screenshots from code phone+desktop. Device NOT RUN — docs/CANVAS.md |
-| Timeline completeness | (this PR) | Ripple delete/trim, duplicate (ripple insert), replace media keeping timing/effects (wrong-kind/too-short/missing-media refused honestly), freeze frame at playhead (loop-held frame, silent audio), reverse (`reverse`/`areverse` in the one preview=export graph; labelled still preview at the exact reversed instant; variable-curve+reverse refused), markers add/name/jump/delete (chips + ruler ticks) — timeline toolbar + Clip sheet, every op one undoable command; reversed split/trim source windows and preview-audio reversed-seek segment fixed; `loop` filter added to pinned LGPL allowlist with configure asserts (reverse/areverse already enabled, now asserted). Local: core 84/84 (469 assertions, was 75/406), render 101/101 (356, was 98/344), app timeline_completeness 8/8 incl. real-FFmpeg reversed+frozen export (blue→red order, held green, 5.0s duration, freeze segment silent RMS), timeline 12/12, compositing 4/4, preview_audio 11/11, frame_source 17/17, editor_tools 13/13, motion_wiring 9/9, widget 14/14, e2e_flow 5/5; analyze clean; editor timeline + clip sheet phone screenshots from code (synthetic clips labelled). Device/bundled-FFmpeg-rebuild/screen-reader NOT RUN — docs/TIMELINE_COMPLETENESS.md |
-| Shader-preview parity | (this PR) | GPU shader now carries per-clip blur (13x13 Gaussian taps), base-clip mask shapes (SDF alpha, canvas coordinates) + chroma key without despill, range-effect blur/preset, and grade vignette (YUV cos^4 model) + sharpen (luma unsharp) when they are the grade's only advanced parts; denoise, chroma despill, grade grain and canvas blur/image backgrounds preview as a labelled FFmpeg graph still (identical export graph + mask/chroma/range post chain), advanced grades stay on labelled CPU still, decoder texture disabled while mask/chroma/range active. Measured CPU-reference (= shader math) vs FFmpeg on synthetic 320x240 frame, tolerance mean abs diff ≤4.0/255: blur σ2 2.325 / σ6 3.908, mask circle 1.252 / rect 1.506 / linear 1.142, chroma 1.504, vignette50 1.769, sharpen50 1.639, range blur σ4 0.570, range preset 0.752 (maxima 4–112, edge/YUV420-dominated); despill model 2.785 mean / 108 max and grain model 17.354 mean stay on graph still. iOS/macOS/desktop decoder-texture feasibility audited: native plugin + compositor required, no Dart route, labelled fallback kept. Local: render 109/109 (406 assertions, was 101/356), app gpu_preview 8/8 + preview_parity 5/5, parity tool PASS, editor effects-preview phone screenshot from code (synthetic green-screen sample, headless). Device GPU/decoder/fps NOT RUN — docs/PREVIEW_PARITY.md. Percentage not re-credited in this slice |
+| Timeline completeness | #121 | Ripple delete/trim, duplicate (ripple insert), replace media keeping timing/effects (wrong-kind/too-short/missing-media refused honestly), freeze frame at playhead (loop-held frame, silent audio), reverse (`reverse`/`areverse` in the one preview=export graph; labelled still preview at the exact reversed instant; variable-curve+reverse refused), markers add/name/jump/delete (chips + ruler ticks) — timeline toolbar + Clip sheet, every op one undoable command; reversed split/trim source windows and preview-audio reversed-seek segment fixed; `loop` filter added to pinned LGPL allowlist with configure asserts (reverse/areverse already enabled, now asserted). Local: core 84/84 (469 assertions, was 75/406), render 101/101 (356, was 98/344), app timeline_completeness 8/8 incl. real-FFmpeg reversed+frozen export (blue→red order, held green, 5.0s duration, freeze segment silent RMS), timeline 12/12, compositing 4/4, preview_audio 11/11, frame_source 17/17, editor_tools 13/13, motion_wiring 9/9, widget 14/14, e2e_flow 5/5; analyze clean; editor timeline + clip sheet phone screenshots from code (synthetic clips labelled). Device/bundled-FFmpeg-rebuild/screen-reader NOT RUN — docs/TIMELINE_COMPLETENESS.md |
+| Shader-preview parity | #122 | GPU shader now carries per-clip blur (13x13 Gaussian taps), base-clip mask shapes (SDF alpha, canvas coordinates) + chroma key without despill, range-effect blur/preset, and grade vignette (YUV cos^4 model) + sharpen (luma unsharp) when they are the grade's only advanced parts; denoise, chroma despill, grade grain and canvas blur/image backgrounds preview as a labelled FFmpeg graph still (identical export graph + mask/chroma/range post chain), advanced grades stay on labelled CPU still, decoder texture disabled while mask/chroma/range active. Measured CPU-reference (= shader math) vs FFmpeg on synthetic 320x240 frame, tolerance mean abs diff ≤4.0/255: blur σ2 2.325 / σ6 3.908, mask circle 1.252 / rect 1.506 / linear 1.142, chroma 1.504, vignette50 1.769, sharpen50 1.639, range blur σ4 0.570, range preset 0.752 (maxima 4–112, edge/YUV420-dominated); despill model 2.785 mean / 108 max and grain model 17.354 mean stay on graph still. iOS/macOS/desktop decoder-texture feasibility audited: native plugin + compositor required, no Dart route, labelled fallback kept. Local: render 109/109 (406 assertions, was 101/356), app gpu_preview 8/8 + preview_parity 5/5, parity tool PASS, editor effects-preview phone screenshot from code (synthetic green-screen sample, headless). Device GPU/decoder/fps NOT RUN — docs/PREVIEW_PARITY.md. Credited in the ~64% recount below |
 
-| Audio depth 2: waveform/loudness/extract + WebVTT | (this PR) | Timeline waveform peaks from real FFmpeg PCM decode (50 buckets/s min/max, sampled-content-hash disk cache, generating/unavailable labelled, trim/reverse sliced); loudness normalisation per clip + project (loudnorm analysis pass -> exact measured gain, true-peak capped, identical `volume=<gain>dB` in preview mix + export, unmeasured target warns and applies nothing); extract video-clip audio to audio track (original muted, props inherited, undoable) or WAV file; WebVTT import (path/picker/paste, ids/speakers kept, line-named rejection) + export (style block) alongside SRT; fade curves re-verified numerically on real FFmpeg (qsin/tri midpoint RMS ratio). Local: core 85/85 (475 assertions, was 84/469), text 35/35 (229, was 32/208), app audio_depth2 10/10 incl. real-FFmpeg loudnorm measure->gain->re-measure near -14 LUFS, waveform amplitude, extract ffprobe, fade RMS; analyze clean; audio sheet loudness/extract phone screenshots from code (synthetic clip labelled). Device/screen-reader NOT RUN — docs/AUDIO_DEPTH2.md. Percentage not re-credited in this slice |
+| Audio depth 2: waveform/loudness/extract + WebVTT | #123 | Timeline waveform peaks from real FFmpeg PCM decode (50 buckets/s min/max, sampled-content-hash disk cache, generating/unavailable labelled, trim/reverse sliced); loudness normalisation per clip + project (loudnorm analysis pass -> exact measured gain, true-peak capped, identical `volume=<gain>dB` in preview mix + export, unmeasured target warns and applies nothing); extract video-clip audio to audio track (original muted, props inherited, undoable) or WAV file; WebVTT import (path/picker/paste, ids/speakers kept, line-named rejection) + export (style block) alongside SRT; fade curves re-verified numerically on real FFmpeg (qsin/tri midpoint RMS ratio). Local: core 85/85 (475 assertions, was 84/469), text 35/35 (229, was 32/208), app audio_depth2 10/10 incl. real-FFmpeg loudnorm measure->gain->re-measure near -14 LUFS, waveform amplitude, extract ffprobe, fade RMS; analyze clean; audio sheet loudness/extract phone screenshots from code (synthetic clip labelled). Device/screen-reader NOT RUN — docs/AUDIO_DEPTH2.md. Credited in the ~64% recount below |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
-Main now: `dabae11aa15f6272fec04cb349ab554203d101b6` (merge of
-PR #116 share/music-loop, 2026-12-27; CI 15/15 success on exact
-PR head `2dd6a3f3`). 0 open PRs at this recount. CI claims
-always name the head; do not quote a run for any other commit.
+Main now: `19c13d5214a8b26e994d60213744fdefcf20afcb` (merge of
+PR #123 audio depth 2, 2026-12-27). 0 open PRs at this recount.
+CI claims always name the head; do not quote a run for any other
+commit. This recount is docs-only and credits no new code.
 
-## Honest completion recount (2026-12-27, main `dabae11a`)
+## Honest completion recount (2026-12-27, main `19c13d52`)
 
-**~62% overall (range 59–65%)** against the blueprint premium
-scope plus device/store gates, up from ~58% (55–61%) at main
-`2d9bc038` (#107) and ~44% (42–46%) at main `55974f38`. Same
-method as the 58% recount: four weighted layers, each scored
-only on executed evidence (host/CI/emulator/simulator as stated;
-a wired feature with no device run scores in code/integration,
-never in the device/store layer). Since the 58% recount:
-scale-keyframe fix (#108), iOS-release staging + macOS pinned
-deps (#109), real Settings (#110), generated proxies (#111),
-own assets 64→148 (#112), SVG sticker rendering (#113), music
-browser/bundling + save-own-template (#114), label-wrap fix
-(#115), native share sheet + music auto-loop/beat-grid trim
-(#116). No real-device, signed, beta or store run happened in
-that span, so the device/store layer does not move.
+**~64% overall (range 61–67%)** against the blueprint premium
+scope plus device/store gates, up from ~62% (59–65%) at main
+`dabae11a` (#116), ~58% (55–61%) at main `2d9bc038` (#107) and
+~44% (42–46%) at main `55974f38`. Same method as the 58%/62%
+recounts: four weighted layers, each scored only on executed
+evidence (host/CI/emulator/simulator as stated; a wired feature
+with no device run scores in code/integration, never in the
+device/store layer). Since the 62% recount, credited here and
+only as evidenced in the rows/PRs above: canvas depth (#118),
+timeline completeness (#121), shader-preview parity (#122) and
+audio depth 2 — waveform/loudness/extract + WebVTT (#123).
+#119 (10,000+ template backlog, docs) and #120 (template-button
+wrap fix) are merged but earn **no** percentage credit. No
+real-device, signed, beta or store run happened in that span,
+so the device/store layer does not move.
 
 | Layer | Weight | Score | Why |
 |---|---|---|---|
-| Feature code depth | 35% | ~81% (was ~75%) | Settings, generated proxies, 148-asset pack, SVG stickers, bundled music + own templates, share sheet and music loop/beat trim close named 58%-recount drags; scale-keyframe bug fixed. Drag: beauty has no model and is not applied to real footage (largest single gap), colour wheels/adjustment layers, text animation/lyrics, effect libraries, batch/background/cover export; audio waveform/loudness/extract + WebVTT import landed in this PR (not yet credited in the 62% recount); timeline ripple/duplicate/replace/freeze/reverse/markers landed in this PR (not yet credited in the 62% recount); 148 own assets is still starter depth vs a premium library |
-| App integration (preview=export) | 30% | ~70% (was ~65%) | Proxy files feed preview while export stays original (guarded), SVG stickers render at export geometry, music repeats are real clips (preview=export), share/export/settings defaults wired end to end on host/CI. Drag: effected preview is still FFmpeg-still based (no native compositor over decoder texture; iOS/macOS/desktop decoder texture absent), denoise/despill/grain preview as FFmpeg graph still and beauty is not applied in shader preview (labelled), preview fps unmeasured; blur/mask/chroma/range/vignette/sharpen now shader-carried with measured parity (not yet credited in the 62% recount) |
-| Platform engines + packaging | 15% | ~73% (was ~70%) | #109 merged the iOS release-job XCFramework staging/verify and macOS pinned-deps bundle that the 58% wording already anticipated, so only +3 is credited — no double-count. Drag: `release-builds.yml` itself NOT RUN (dispatch-only, signing owner-gated), universal arm64+x86_64 macOS bundle unbuilt, Linux deps still CI distro packages, hardware encode unproven on real GPUs, no clean-machine GUI run |
+| Feature code depth | 35% | ~84% (was ~81%) | +3, one point each for the three feature slices closing named 62%-recount drags: canvas depth (#118: ratio/original/custom, crop, quarter+fine rotate, flip, zoom/pan, colour/blur/image background, frame — host pixel proof), timeline completeness (#121: ripple delete/trim, duplicate, replace, freeze, reverse, markers — real-FFmpeg reversed+frozen export), audio depth 2 (#123: waveform peaks, loudness normalisation, extract, WebVTT import/export alongside SRT). Preview parity (#122) is credited under integration, not double-counted here. Drag: beauty has no model and is not applied to real footage (largest single gap), colour wheels/adjustment layers, text animation/lyrics, effect libraries, manual beat markers/detection, batch/background/cover export; 148 own assets is still starter depth vs a premium library |
+| App integration (preview=export) | 30% | ~73% (was ~70%) | +3: +2 for shader-preview parity (#122: blur, base mask, chroma-without-despill, range blur/preset, vignette+sharpen shader-carried with measured CPU-reference vs FFmpeg mean abs diff ≤3.91/255 against a stated 4.0 tolerance on a synthetic frame), +1 collectively for canvas/timeline/audio riding the one preview=export graph (#118 canvas stage, #121 reverse/freeze graph + labelled still at the exact instant, #123 identical measured loudness gain in preview mix and export). Drag: effected preview is still partly FFmpeg-still based (denoise/despill/grain and canvas blur/image backgrounds on labelled graph still, advanced grades on labelled CPU still; no native compositor over decoder texture; iOS/macOS/desktop decoder texture absent), beauty is not applied in shader preview (labelled), range-effect preview is base-frame while export is whole-frame, preview fps unmeasured |
+| Platform engines + packaging | 15% | ~73% (unchanged) | No packaging/engine proof landed since #116: #121 only adds the `loop` filter to the pinned LGPL allowlist with configure asserts (bundled-FFmpeg rebuild on device NOT RUN) and #123 adds a capture gateway — neither is engine or packaging evidence, so no credit. Drag: `release-builds.yml` itself NOT RUN (dispatch-only, signing owner-gated), universal arm64+x86_64 macOS bundle unbuilt, Linux deps still CI distro packages, hardware encode unproven on real GPUs, no clean-machine GUI run |
 | Device / store / release proof | 20% | ~10% (unchanged) | Configs, drafts, validator (660/0 at #109) and fail-closed release workflow exist. No real-device run (9/9 classes NOT RUN), no signed build, no beta, no submission — this layer is almost entirely NOT RUN and caps the overall number |
 
-Weighted: 0.35×81 + 0.30×70 + 0.15×73 + 0.20×10 = 62.3 ≈ **62%**.
+Weighted: 0.35×84 + 0.30×73 + 0.15×73 + 0.20×10 = 64.25 ≈ **64%**.
 The ±3 range is layer-score judgement, not measurement error.
-Code+integration alone would read ~76%; quoting that as overall
+Code+integration alone would read ~79%; quoting that as overall
 would hide the unrun device/store layer, so it is not quoted.
 Even perfect code/integration/packaging with the device/store
-layer at ~10% would cap overall at ~82% — the remaining ~38
+layer at ~10% would cap overall at ~82% — the remaining ~36
 points cannot be closed by code alone. "19/19 slices merged"
 remains slice-count complete, not product complete. Feature
 truth per area: docs/FEATURE_MATRIX.md; release gates:
@@ -159,8 +160,9 @@ Codeable now (no owner decision needed; ranked):
    remaining is iOS/macOS/desktop decoder texture (native
    plugin) and a native-compositor spike for effected live
    preview.
-2. Audio/captions depth remainder: manual beat markers
-   (waveform/loudness/extract + WebVTT import landed in this PR).
+2. Audio/captions depth remainder: manual beat markers /
+   beat detection (waveform/loudness/extract + WebVTT import
+   landed in #123).
 3. Colour wheels + adjustment layers; text animation/lyrics.
 4. Batch/background/cover export.
 5. EN/PA/HI catalog coverage completion (keys still English).
@@ -175,9 +177,9 @@ Codeable now (no owner decision needed; ranked):
 Next codeable slices, in order: (1) colour wheels + adjustment
 layers, (2) native decoder-texture/compositor spike (iOS/macOS
 first), (3) batch/background/cover export.
-(Audio waveform/loudness/extract + WebVTT import, the previous
-item 1, is this PR; shader-preview parity and timeline
-completeness landed before it, canvas depth in #118.) Each:
+(Canvas depth #118, timeline completeness #121, shader-preview
+parity #122 and audio depth 2 #123 are merged and credited in
+the ~64% recount above.) Each:
 branch + PR, merge only on all-green CI on the exact head,
 device behaviour stays NOT RUN until recorded.
 
@@ -207,8 +209,8 @@ device behaviour stays NOT RUN until recorded.
   Captions sheets write undoable timeline clips/properties that
   preview layers and the export planner consume (78/78 app tests
   incl. real-FFmpeg synthetic sticker+caption+range-effect
-  export). Shader range effects are not implemented and are
-  labelled as such in the UI.
+  export). Shader range effects were not implemented at L1;
+  range blur/preset are shader-carried since #122 (see below).
 - Preview audio playback (M1, #92, merged): play renders the
   audible mix from the playhead with the export FFmpeg rules
   (mute/solo/hidden, clip volume + volume keyframes, fades,
@@ -257,6 +259,15 @@ device behaviour stays NOT RUN until recorded.
   browser + save-own-template, native share sheet + music
   auto-loop/beat-grid trim — host/CI evidence as recorded per
   row above; every device behaviour in that list is NOT RUN.
+- Since the 62% recount (#118/#121/#122/#123): canvas depth
+  with host pixel proof, timeline ripple/duplicate/replace/
+  freeze/reverse/markers with real-FFmpeg export proof,
+  shader-preview parity measured on a synthetic frame (mean
+  abs diff ≤3.91/255, tolerance 4.0; denoise/despill/grain
+  stay on labelled FFmpeg graph still), waveform/loudness/
+  extract + WebVTT with real-FFmpeg loudnorm re-measure —
+  host/CI evidence as recorded per row above; every device
+  behaviour in that list is NOT RUN. #119/#120 earn no credit.
 - Decoder-texture preview (#106): Android identity-graph
   selection/fallback logic host-proven (23/0/0), CI 13/13 on
   exact head `76ca0ece`; device playback NOT RUN.
@@ -271,7 +282,8 @@ device behaviour stays NOT RUN until recorded.
    device NOT RUN). iOS: K1 bundles FFmpeg in-process +
    PHPicker/Files import + Photos save, simulator-proven in CI;
    real iPhone/iPad NOT RUN, picker UI not automated.
-3. Real GPU/device preview frame vs export parity. Decoder-texture
+3. Real GPU/device preview frame vs export parity (#122 parity
+   is CPU-reference vs FFmpeg on a synthetic frame, headless). Decoder-texture
    frame source: Android identity-graph implementation landed
    (compile/CI + host selection tests only; device playback/seek
    NOT RUN), effected graphs still take the FFmpeg-still shader
@@ -324,11 +336,9 @@ device behaviour stays NOT RUN until recorded.
     based with no native GL/Metal compositor over the decoder
     texture and no iOS/macOS/desktop decoder texture; colour
     wheels/adjustment
-    layers, text animation/lyrics, effect libraries, loudness/
-    waveform/beat-detect/extract, timeline
-    ripple/duplicate/replace/freeze/reverse/markers,
-    batch/background/cover export, WebVTT
-    import — absent or model-only as listed in
+    layers, text animation/lyrics, effect libraries, manual
+    beat markers/beat detection, batch/background/cover
+    export — absent or model-only as listed in
     docs/FEATURE_MATRIX.md. Real microphone capture, language
     persistence and picker flows on hardware: NOT RUN.
 

@@ -1,21 +1,24 @@
 # TongCut feature matrix — cross-platform truth record
 
-Updated 2026-12-27 against main `dabae11a` (merge of PR #116
-share/music-loop, CI 15/15 on exact head `2dd6a3f3`; since the
-58% recount at `2d9bc038`: #108 scale-keyframe fix, #109
-packaging, #110 settings, #111 proxy, #112 assets 148, #113
-SVG stickers, #114 music/templates, #115 wrap fix, #116
-share/loop; 0 open PRs at this refresh). The current product is the Flutter app in
-`apps/tongcut` for Android, iPhone/iPad, Windows, Mac and Linux,
-with own code and own assets only (CapCut-inspired UX, no CapCut
-code or assets). AI features are skipped for now by owner
-decision; hooks may exist, no AI feature is claimed.
+Updated 2026-12-27 against main `19c13d52` (merge of PR #123
+audio depth 2; since the ~62% recount at `dabae11a` (#116):
+canvas depth (#118), template backlog (#119, no credit),
+template-button wrap fix (#120, no credit), timeline
+completeness (#121), shader-preview parity (#122), audio
+depth 2 (#123); 0 open PRs at this refresh). The current
+product is the Flutter app in `apps/tongcut` for Android,
+iPhone/iPad, Windows, Mac and Linux, with own code and own
+assets only (CapCut-inspired UX, no CapCut code or assets).
+AI features are skipped for now by owner decision; hooks may
+exist, no AI feature is claimed.
 
-Honest overall completion is **~62%** (2026-12-27 recount,
-range 59–65%; method and layer scores in docs/STATUS.md),
-up from ~58% at main `2d9bc038` and ~44% at main `55974f38`.
-The latest rise is settings/proxy/assets-148/SVG/music/
-templates/share wiring (#108–#116) on host/CI evidence only.
+Honest overall completion is **~64%** (2026-12-27 recount,
+range 61–67%; method and layer scores in docs/STATUS.md),
+up from ~62% at main `dabae11a`, ~58% at main `2d9bc038` and
+~44% at main `55974f38`. The latest rise is canvas depth
+(#118), timeline completeness (#121), shader-preview parity
+(#122) and audio depth 2 (#123) on host/CI evidence only;
+#119/#120 earn no credit.
 What still
 caps the number: beauty is not applied to real footage (no
 model bundled), effected preview is still-based, and the
@@ -63,22 +66,22 @@ docs/DEVICE_MATRIX.md.
 
 | Tool | Wired in app | Model-only / not done |
 |---|---|---|
-| Edit / timeline | Split at playhead, trim handles (+ ripple-trim toggle), drag reorder, magnet snapping, zoom, scrub, undo/redo, autosave drafts; keyframes (position/scale/rotation/opacity, graph, easings), speed presets + 5-point custom curves with ripple, xfade-equivalent transitions, PiP overlay transform (N4b/N4d); ripple delete, duplicate (ripple insert), replace media keeping timing/effects (wrong-kind/too-short/missing refused), freeze frame at playhead (held frame, silent audio), reverse (`reverse`/`areverse` export, labelled still preview), markers add/name/jump/delete with ruler ticks — all undoable, timeline toolbar + Clip sheet (docs/TIMELINE_COMPLETENESS.md) | Reverse buffers whole clip in memory (no chunked reverse); variable speed curve + reverse refused; markers timeline-absolute (ripple does not move them, same-track only); device NOT RUN |
+| Edit / timeline | Split at playhead, trim handles (+ ripple-trim toggle), drag reorder, magnet snapping, zoom, scrub, undo/redo, autosave drafts; keyframes (position/scale/rotation/opacity, graph, easings), speed presets + 5-point custom curves with ripple, xfade-equivalent transitions, PiP overlay transform (N4b/N4d); ripple delete, duplicate (ripple insert), replace media keeping timing/effects (wrong-kind/too-short/missing refused), freeze frame at playhead (held frame, silent audio), reverse (`reverse`/`areverse` export, labelled still preview), markers add/name/jump/delete with ruler ticks — all undoable, timeline toolbar + Clip sheet (#121, docs/TIMELINE_COMPLETENESS.md) | Reverse buffers whole clip in memory (no chunked reverse); variable speed curve + reverse refused; markers timeline-absolute (ripple does not move them, same-track only); device NOT RUN |
 | Filters / colour | Filter presets + own pack filters (24, applied via shared grade with `packFilterId` recorded) + Adjust (12 sliders) / 6-band HSL / master+R/G/B curves / bundled + imported `.cube` LUTs, in shared graph + export; vignette/sharpen shader-carried, other advanced parts via labelled CPU-reference still preview, grain via labelled FFmpeg graph still (N4a + parity slice) | Colour wheels, adjustment layers — not wired. Pack-filter grade mapping approximates hue via temperature/tint (labelled); CPU still vs FFmpeg export close, not pixel-identical |
-| Audio | Add from bin, volume/fades (linear/smooth curves, crossfade-into-next), mute/solo, preview-audio mix synced to playhead (M1), 3-band EQ, noise reduction, voice presets, voice/music ducking, voiceover recording code (Android/iOS/macOS native, honest refusal on Linux/Windows), own-music auto-loop to timeline end + beat-grid trim from recorded/set BPM — one preview=export compiler (N4e); timeline waveform peaks (FFmpeg PCM decode, hash-cached, generating state labelled), loudness normalisation per clip + project (loudnorm measure -> exact measured gain, preview=export), extract audio to track/WAV file (docs/AUDIO_DEPTH2.md) | Beat detection/markers not wired. Real microphone capture + device waveform/loudness/extract NOT RUN |
+| Audio | Add from bin, volume/fades (linear/smooth curves, crossfade-into-next), mute/solo, preview-audio mix synced to playhead (M1), 3-band EQ, noise reduction, voice presets, voice/music ducking, voiceover recording code (Android/iOS/macOS native, honest refusal on Linux/Windows), own-music auto-loop to timeline end + beat-grid trim from recorded/set BPM — one preview=export compiler (N4e); timeline waveform peaks (FFmpeg PCM decode, hash-cached, generating state labelled), loudness normalisation per clip + project (loudnorm measure -> exact measured gain, preview=export), extract audio to track/WAV file (#123, docs/AUDIO_DEPTH2.md) | Beat detection/markers not wired. Real microphone capture + device waveform/loudness/extract NOT RUN |
 | Text | Text clips: bundled OFL fonts incl. Gurmukhi/Devanagari, bold, box, size, position, colour, duration; drawn in preview at export position, burned via drawtext; caption style presets add stroke/shadow/box/anchors; 12 own pack text styles (Punjabi/Hindi/wedding/business/reel) apply in the Text sheet and record `textStyleId` | Text animation, lyrics mode — not wired |
 | Stickers | Own word/symbol glyph catalogue + 24 pack word stickers (8 Punjabi, 4 Hindi, 12 English; glyph-verified in bundled fonts), size/duration, media-less drawtext in export | 36 own SVG shape stickers rendered in Stickers sheet + editor/photo preview, composited into video export (in-app rasterised PNG + FFmpeg overlay) and drawn in photo PNG export; no animated stickers; device NOT RUN |
-| Effects | Per-clip blur/denoise + timed effect-range clips composited in export; masks (circle/rect/linear, feather), chroma key, blend modes, PiP, stabilization (`deshake`), optical-flow slow-mo (`minterpolate`) per-clip in export (N4d); base mask/chroma (no despill), per-clip blur and range blur/preset apply in shader preview with measured parity (docs/PREVIEW_PARITY.md) | Video/body/photo effect libraries, animation in/out/combo — none; denoise, chroma despill and range denoise preview as labelled FFmpeg graph still; overlay blend/PiP/stabilize outlined in preview, export-applied |
+| Effects | Per-clip blur/denoise + timed effect-range clips composited in export; masks (circle/rect/linear, feather), chroma key, blend modes, PiP, stabilization (`deshake`), optical-flow slow-mo (`minterpolate`) per-clip in export (N4d); base mask/chroma (no despill), per-clip blur and range blur/preset apply in shader preview with measured parity (#122, docs/PREVIEW_PARITY.md) | Video/body/photo effect libraries, animation in/out/combo — none; denoise, chroma despill and range denoise preview as labelled FFmpeg graph still; overlay blend/PiP/stabilize outlined in preview, export-applied |
 | Captions | Manual caption clips; SRT + WebVTT import (path/picker/paste, strict line-named rejection) + SRT/WebVTT export (ids/speakers/style block kept); 7 style presets in preview + drawtext export (N4c, docs/AUDIO_DEPTH2.md) | Per-cue styling absent. Auto captions are AI: skipped |
 | Beauty | Panel: presets, 28 sliders, swatches, before/after hold+split, per-clip settings saved undoable | Preview is a labelled synthetic CPU face, not the user's clip; export warns "saved but not applied"; no landmark model bundled (see Beauty below) |
-| Canvas | Wired | Ratio incl. original/custom, crop/rotate (quarter+fine)/flip/zoom-pan, background colour/blur-fill/image, frame border (solid/double) — undoable, preview=export graph, host pixel proof; blur/image preview is a labelled FFmpeg graph still; device NOT RUN — docs/CANVAS.md |
+| Canvas | Wired | Ratio incl. original/custom, crop/rotate (quarter+fine)/flip/zoom-pan, background colour/blur-fill/image, frame border (solid/double) — undoable, preview=export graph, host pixel proof; blur/image preview is a labelled FFmpeg graph still; device NOT RUN — #118, docs/CANVAS.md |
 
 ## Preview and export
 
 | Area | State | Truth |
 |---|---|---|
 | Preview frame source | Wired (identity texture + still fallback) | Android decoder texture (MediaPlayer/MediaCodec → SurfaceProducer) for visually-identity graphs only; effected graphs take the FFmpeg-still GPU-shader/CPU-reference path with the reason labelled, never the raw clip (#106). Flutter shaders cannot sample external textures, so effected live-video preview needs a native GL/Metal compositor — not started. iOS/macOS/desktop decoder texture not implemented. Device playback/seek/fps NOT RUN |
-| GPU shader preview | Wired (headless-proven) | One fragment shader driven by uniforms from the same render graph export uses (colour, canvas geometry, motion, per-clip blur, base mask/chroma-no-despill, range blur/preset, grade vignette/sharpen — measured mean abs diff ≤3.91/255 vs FFmpeg on synthetic frame, tolerance 4.0; docs/PREVIEW_PARITY.md); compiles/paints headless in widget tests; CPU-reference fallback labelled; denoise/despill/grain/canvas-blur preview as labelled FFmpeg graph still. Real GPU/device frame, preview fps, thermal: NOT RUN |
+| GPU shader preview | Wired (headless-proven) | One fragment shader driven by uniforms from the same render graph export uses (colour, canvas geometry, motion, per-clip blur, base mask/chroma-no-despill, range blur/preset, grade vignette/sharpen — measured mean abs diff ≤3.91/255 vs FFmpeg on synthetic frame, tolerance 4.0; #122, docs/PREVIEW_PARITY.md); compiles/paints headless in widget tests; CPU-reference fallback labelled; denoise/despill/grain/canvas-blur preview as labelled FFmpeg graph still. Real GPU/device frame, preview fps, thermal: NOT RUN |
 | Preview/export parity | Measured on host only | CPU-reference vs FFmpeg: colour-only mean abs diff ~1.0/255, full graph ~6.3–6.6/255; N6 asserts preview graph hash = export graph hash and pixel/audio content of the export. No device GPU frame vs export parity anywhere |
 | Export dialog | Wired (broad) | MP4·H.264/H.265, MOV·H.264/H.265, WebM·VP9, MP4·AV1, GIF, MP3/WAV audio-only; 720p/1080p/2K/4K, fps 24–60, MP3 bitrate, size estimate, live encoder-probe capability verdict with refused presets disabled + reason; progress/cancel, temp→final, gallery/Photos publish on mobile (N5a); Share button shares the completed file via native sheet (Android/iOS/macOS) or honest folder fallback (Windows/Linux), device NOT RUN. No batch, background, or cover export; audio-only still composites then sinks the video graph |
 | E2E proof | Wired in CI | N6 host proof (pixel/audio asserts, fails instead of skipping in CI) + Android-emulator app-binary edit→export + Linux headless launch smoke. iOS simulator/macOS/Windows app-binary e2e NOT RUN; emulator/Xvfb are not device evidence |
