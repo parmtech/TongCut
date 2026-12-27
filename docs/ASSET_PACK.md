@@ -145,3 +145,28 @@ Save-own-template landed with sanitised snapshots (user media →
 placeholder slots, no device paths, bundled music kept as a bundle
 reference), Your-templates list/use/export-file/import/delete.
 Detail + NOT RUN list: docs/MUSIC_TEMPLATES.md.
+
+## Roadmap backlog — 10,000+ worldwide templates (owner note 2026-12-27)
+
+Owner direction: templates are not Punjabi-only long term — the
+catalogue must grow to **10,000+ templates worldwide**, later on.
+Current focus is unchanged (canvas/timeline/parity/device gates);
+this is a recorded backlog item, not current scope, and no
+10k catalogue exists or is claimed today (20 bundled templates).
+
+Architecture requirements when expansion starts:
+- Template system must scale to 10k+ entries: indexed catalogue
+  (id/category/language/region/occasion/canvas/tags), fast
+  search + filters, virtualised grid (no loading all assets).
+- Categories worldwide: cultures/languages/regions, occasions
+  (wedding, birthday, business, travel, sports, festivals…),
+  formats (reel/short/long/photo), styles — Punjabi set is the
+  first pack, not the ceiling.
+- Packs + download-on-demand: small bundled starter pack stays
+  offline; larger packs downloadable per category/language,
+  cached, removable, size shown before download; core editing
+  never requires a download or account.
+- Every template still own/generated or licence-recorded in the
+  manifest before it lands; no third-party/CapCut templates.
+- Catalogue updates must not break saved drafts/user templates
+  (stable ids, versioned pack format, migrations).
