@@ -226,6 +226,35 @@ void registerCommandsSuite(Harness h) {
     h.expectEq(session.project.fps, 60);
     h.expectEq(session.project.timeline.trackById('t1'), null);
   });
+  h.test('timeline-completeness commands undo/redo exactly', () {
+    final session = EditorSession(baseProject());
+    final commands = <Command>[
+      const DuplicateClipCommand('b', 'b-copy', ripple: true),
+      const TrimClipCommand('a', endDelta: Duration(seconds: -1), ripple: true),
+      const ReplaceClipMediaCommand('b', 'media-new', clipLabel: 'New B'),
+      const SetClipReversedCommand('b', true),
+      const SetClipFreezeFrameCommand('c',
+          freeze: true, atSource: Duration(seconds: 21)),
+      AddMarkerCommand(
+          TimelineMarker(id: 'm1', time: const Duration(seconds: 2))),
+      UpdateMarkerCommand(TimelineMarker(
+          id: 'm1', time: const Duration(seconds: 2), label: 'Hook')),
+      const RemoveMarkerCommand('m1'),
+      const RemoveClipCommand('b-copy', ripple: true),
+    ];
+    for (final command in commands) {
+      session.execute(command);
+    }
+    final timeline = session.project.timeline;
+    h.expectEq(timeline.clipById('b')!.mediaId, 'media-new');
+    h.expectEq(timeline.clipById('b')!.reversed, true);
+    h.expectEq(timeline.clipById('c')!.freezeFrame, true);
+    h.expectEq(timeline.markers.length, 0);
+    while (session.undo()) {}
+    h.expectEq(session.project, baseProject(), 'undo all = exact start');
+    while (session.redo()) {}
+    h.expectEq(session.project.timeline.clipById('b')!.reversed, true);
+  });
 }
 
 Keyframe _kf() => Keyframe(time: const Duration(seconds: 1), value: 0.5);

@@ -30,6 +30,8 @@ class SourceClip {
     this.hasAudio = true,
     this.fps = 30,
     this.timelineDuration,
+    this.reversed = false,
+    this.freezeFrame = false,
   });
 
   /// Path/URI passed to FFmpeg as `-i <inputPath>`.
@@ -57,6 +59,15 @@ class SourceClip {
   /// so a slowed clip is not cut off by its own background.
   final Duration? timelineDuration;
 
+  /// Play the trimmed source window backwards (`reverse`/`areverse`
+  /// in the compiler; both buffer the whole window in memory).
+  final bool reversed;
+
+  /// Hold the single frame at [sourceIn] for [timelineDuration]
+  /// (audio is silence). [duration] is then just the one-frame
+  /// source read; the hold length is [timelineDuration].
+  final bool freezeFrame;
+
   /// Effective timeline length: [timelineDuration] or [duration].
   Duration get effectiveTimelineDuration => timelineDuration ?? duration;
 
@@ -69,6 +80,8 @@ class SourceClip {
         'hasAudio': hasAudio,
         'fps': fps,
         'timelineDurationMs': timelineDuration?.inMilliseconds,
+        'reversed': reversed,
+        'freezeFrame': freezeFrame,
       };
 
   factory SourceClip.fromJson(Map<String, Object?> json) => SourceClip(
@@ -82,6 +95,8 @@ class SourceClip {
         timelineDuration: json['timelineDurationMs'] == null
             ? null
             : Duration(milliseconds: _optInt(json, 'timelineDurationMs', 0)),
+        reversed: _optBool(json, 'reversed', false),
+        freezeFrame: _optBool(json, 'freezeFrame', false),
       );
 }
 

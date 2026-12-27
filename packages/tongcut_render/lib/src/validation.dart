@@ -116,6 +116,16 @@ ValidationReport validateGraph(RenderGraph graph) {
   if (finite('source', 'fps', source.fps) && source.fps <= 0) {
     error('source', 'fps must be > 0, got ${source.fps}');
   }
+  if (source.reversed && source.freezeFrame) {
+    error('source', 'reversed and freezeFrame are mutually exclusive');
+  }
+  if (source.reversed) {
+    warn(
+      'source',
+      'reverse buffers the whole trimmed window in memory '
+          'before emitting; long/high-resolution clips are heavy',
+    );
+  }
 
   // --- Canvas -------------------------------------------------------------
   final canvas = graph.canvas;

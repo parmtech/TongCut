@@ -414,4 +414,145 @@ void registerTimelineSuite(Harness h) {
     h.expectEq(original.clipCount, 3);
     h.expectEq(original.clipById('b')!.duration, sec(4));
   });
+  h.test('ripple delete closes gap, plain delete keeps it', () {
+    final rippled = threeClipTimeline().removeClip('b', ripple: true);
+    h.expectEq(rippled.clipById('c')!.start, sec(4));
+    h.expectEq(rippled.duration, sec(8));
+    final plain = threeClipTimeline().removeClip('b');
+    h.expectEq(plain.clipById('c')!.start, sec(8));
+  });
+
+  h.test('ripple trim end shifts following clips both ways', () {
+    final shorter = threeClipTimeline().trimClipEnd('a', sec(-1), ripple: true);
+    h.expectEq(shorter.clipById('a')!.duration, sec(3));
+    h.expectEq(shorter.clipById('b')!.start, sec(3));
+    h.expectEq(shorter.clipById('c')!.start, sec(7));
+    final longer = threeClipTimeline().trimClipEnd('a', sec(1), ripple: true);
+    h.expectEq(longer.clipById('b')!.start, sec(5));
+    h.expectEq(longer.duration, sec(13));
+    // Non-ripple extend into a neighbour still refuses.
+    h.expectThrows<ArgumentError>(
+        () => threeClipTimeline().trimClipEnd('a', sec(1)));
+  });
+
+  h.test('ripple trim start anchors start, shifts following', () {
+    final t = threeClipTimeline().trimClipStart('b', sec(1), ripple: true);
+    final b = t.clipById('b')!;
+    h.expectEq(b.start, sec(4), 'start anchored');
+    h.expectEq(b.duration, sec(3));
+    h.expectEq(b.sourceIn, sec(11), 'source head trimmed');
+    h.expectEq(t.clipById('c')!.start, sec(7), 'following pulled left');
+    final extended =
+        threeClipTimeline().trimClipStart('b', sec(-2), ripple: true);
+    h.expectEq(extended.clipById('b')!.duration, sec(6));
+    h.expectEq(extended.clipById('b')!.sourceIn, sec(8));
+    h.expectEq(extended.clipById('c')!.start, sec(10));
+  });
+
+  h.test('ripple duplicate inserts copy and shifts following', () {
+    final t = threeClipTimeline().duplicateClip('b', 'b-copy', ripple: true);
+    h.expectListEq([for (final c in t.trackById('v1')!.clips) c.id],
+        ['a', 'b', 'b-copy', 'c']);
+    final copy = t.clipById('b-copy')!;
+    h.expectEq(copy.start, sec(8));
+    h.expectEq(copy.sourceIn, sec(10), 'same source window');
+    h.expectEq(t.clipById('c')!.start, sec(12));
+    h.expectEq(t.duration, sec(16));
+    h.expectThrows<ArgumentError>(() => threeClipTimeline()
+        .duplicateClip('b', 'x', atStart: sec(20), ripple: true));
+    // Plain duplicate into the packed neighbour still refuses.
+    h.expectThrows<ArgumentError>(
+        () => threeClipTimeline().duplicateClip('b', 'x'));
+  });
+
+  h.test('replace media keeps timing, effects, keyframes', () {
+    final rich = Timeline(tracks: [
+      Track(id: 'v', type: TrackType.video, clips: [
+        Clip(
+          id: 'a',
+          mediaId: 'old',
+          label: 'Old',
+          start: sec(2),
+          duration: sec(4),
+          sourceIn: sec(3),
+          speed: 2,
+          properties: const {'filter': 'warm'},
+          baseValues: const {KeyframeProperty.opacity: 0.5},
+        ),
+      ]),
+    ]);
+    final t = rich.replaceClipMedia('a', 'new', label: 'New');
+    final a = t.clipById('a')!;
+    h.expectEq(a.mediaId, 'new');
+    h.expectEq(a.label, 'New');
+    h.expectEq(a.start, sec(2));
+    h.expectEq(a.duration, sec(4));
+    h.expectEq(a.sourceIn, sec(3), 'sourceIn kept by default');
+    h.expectEq(a.speed, 2.0);
+    h.expectEq(a.properties['filter'], 'warm');
+    h.expectEq(a.baseValues[KeyframeProperty.opacity], 0.5);
+  });
+
+  h.test('reverse and freeze are exclusive, media-only states', () {
+    final t = threeClipTimeline().setClipReversed('b', true);
+    h.expectEq(t.clipById('b')!.reversed, true);
+    final frozen = t.setClipFreezeFrame('b', freeze: true, atSource: sec(12));
+    h.expectEq(frozen.clipById('b')!.freezeFrame, true);
+    h.expectEq(frozen.clipById('b')!.reversed, false, 'freeze clears reverse');
+    h.expectEq(frozen.clipById('b')!.sourceIn, sec(12));
+    h.expectEq(frozen.clipById('b')!.duration, sec(4), 'duration kept');
+    h.expectThrows<StateError>(
+        () => frozen.setClipReversed('b', true), 'unfreeze');
+    final thawed = frozen.setClipFreezeFrame('b', freeze: false);
+    h.expectEq(thawed.clipById('b')!.freezeFrame, false);
+    h.expectEq(thawed.clipById('b')!.sourceIn, sec(12), 'resumes at instant');
+    final text = Timeline(tracks: [
+      Track(id: 't', type: TrackType.text, clips: [
+        Clip(id: 'x', start: Duration.zero, duration: sec(2), text: 'hi'),
+      ]),
+    ]);
+    h.expectThrows<StateError>(() => text.setClipReversed('x', true));
+    h.expectThrows<StateError>(
+        () => text.setClipFreezeFrame('x', freeze: true));
+  });
+
+  h.test('reversed split/trim keep the shown source window', () {
+    // Window 10..14s played backwards: head shows 14, tail shows 10.
+    final clip = Clip(
+      id: 'r',
+      mediaId: 'm',
+      start: Duration.zero,
+      duration: sec(4),
+      sourceIn: sec(10),
+      reversed: true,
+    );
+    final (left, right) = clip.splitAt(sec(1), newClipId: 'r2');
+    h.expectEq(left.sourceIn, sec(13), 'left plays 14..13 backwards');
+    h.expectEq(left.duration, sec(1));
+    h.expectEq(right.sourceIn, sec(10), 'right plays 13..10 backwards');
+    h.expectEq(right.duration, sec(3));
+    final headTrim = clip.trimStart(sec(1));
+    h.expectEq(headTrim.sourceIn, sec(10), 'head trim drops window end');
+    h.expectEq(headTrim.duration, sec(3));
+    final tailTrim = clip.trimEnd(sec(-1));
+    h.expectEq(tailTrim.sourceIn, sec(11), 'tail trim drops window start');
+    h.expectEq(tailTrim.duration, sec(3));
+    h.expectThrows<ArgumentError>(
+        () => clip.trimEnd(sec(11)), 'needs source before the media start');
+  });
+
+  h.test('markers rename, jump next/previous', () {
+    var t = threeClipTimeline()
+        .addMarker(TimelineMarker(id: 'm1', time: sec(2), label: 'Intro'))
+        .addMarker(TimelineMarker(id: 'm2', time: sec(8), label: 'Drop'));
+    t = t.updateMarker(TimelineMarker(id: 'm1', time: sec(3), label: 'Hook'));
+    h.expectEq(t.markers.first.label, 'Hook');
+    h.expectEq(t.markers.first.time, sec(3));
+    h.expectEq(t.nextMarker(sec(3))!.id, 'm2', 'strictly after');
+    h.expectEq(t.previousMarker(sec(3)), null);
+    h.expectEq(t.previousMarker(sec(9))!.id, 'm2');
+    h.expectEq(t.nextMarker(sec(9)), null);
+    h.expectThrows<ArgumentError>(
+        () => t.updateMarker(TimelineMarker(id: 'ghost', time: sec(1))));
+  });
 }

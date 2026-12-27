@@ -2515,6 +2515,14 @@ class EditorController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (clip.reversed && !curve.isConstant) {
+      _setStatus(
+        'Variable speed curves do not combine with a reversed '
+        'clip yet; un-reverse it or use a constant speed.',
+      );
+      notifyListeners();
+      return;
+    }
     final span = sourceSpanForClip(clip);
     final updated = applySpeedCurveToClip(
       clip,
@@ -2666,22 +2674,470 @@ class EditorController extends ChangeNotifier {
     _refreshPreview();
   }
 
-  /// Deletes one clip (undoable).
-  void deleteClip(String clipId) {
+  /// Deletes one clip (undoable). With [ripple] later clips on
+  /// the same track shift left to close the gap.
+  void deleteClip(String clipId, {bool ripple = false}) {
     final clip = timeline.clipById(clipId);
     if (clip == null) return;
+    try {
+      _session.execute(
+        core.TransformProjectCommand(
+          ripple ? 'Ripple delete ${clip.label}' : 'Delete ${clip.label}',
+          (p) => p
+              .copyWith(timeline: p.timeline.removeClip(clipId, ripple: ripple))
+              .touched(_clock()),
+        ),
+      );
+    } on Object catch (e) {
+      _setStatus('Delete rejected: $e');
+      notifyListeners();
+      return;
+    }
+    _pruneSelection();
+    _setStatus(
+      ripple
+          ? 'Ripple-deleted "${clip.label}"; following clips '
+                'shifted left (undoable).'
+          : 'Deleted "${clip.label}" (undoable).',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  String _freshClipId(String base) {
+    var n = 1;
+    while (timeline.clipById('$base-$n') != null) {
+      n++;
+    }
+    return '$base-$n';
+  }
+
+  /// Duplicates the selected clip immediately after itself,
+  /// rippling following clips right (undoable). The copy keeps
+  /// source window, speed, keyframes and effects.
+  void duplicateSelectedClip() {
+    final clip = selectedClip;
+    if (clip == null) {
+      _setStatus('Select a clip to duplicate.');
+      notifyListeners();
+      return;
+    }
+    final newId = _freshClipId('${clip.id}-copy');
+    try {
+      _session.execute(
+        core.TransformProjectCommand(
+          'Duplicate ${clip.label}',
+          (p) => p
+              .copyWith(
+                timeline: p.timeline.duplicateClip(
+                  clip.id,
+                  newId,
+                  ripple: true,
+                ),
+              )
+              .touched(_clock()),
+        ),
+      );
+    } on Object catch (e) {
+      _setStatus('Duplicate rejected: $e');
+      notifyListeners();
+      return;
+    }
+    _selectedClipId = newId;
+    _setStatus(
+      'Duplicated "${clip.label}"; following clips shifted '
+      'right (undoable).',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Replaces the selected clip's media with bin asset [mediaId],
+  /// keeping timing, speed, keyframes and effects (undoable).
+  /// Refuses honestly when the asset is missing, the wrong kind
+  /// for the track, or too short for the clip's source window —
+  /// never a silent clamp or a broken link.
+  void replaceSelectedClipMedia(String mediaId) {
+    final clip = selectedClip;
+    if (clip == null) {
+      _setStatus('Select a clip, then replace its media.');
+      notifyListeners();
+      return;
+    }
+    final asset = _bin[mediaId];
+    if (asset == null) {
+      _setStatus(
+        'Replace rejected: that media is not in the bin '
+        '(broken link). Import it first.',
+      );
+      notifyListeners();
+      return;
+    }
+    final located = timeline.locateClip(clip.id);
+    final trackType = located?.$1.type;
+    final needsVideo =
+        trackType == core.TrackType.video ||
+        trackType == core.TrackType.overlay;
+    final needsAudio = trackType == core.TrackType.audio;
+    if (needsVideo && asset.kind == media.MediaKind.audio) {
+      _setStatus(
+        'Replace rejected: "${asset.displayName}" is audio-only; '
+        'this clip needs video or an image.',
+      );
+      notifyListeners();
+      return;
+    }
+    if (needsAudio && !asset.probe.hasAudio) {
+      _setStatus(
+        'Replace rejected: "${asset.displayName}" has no audio '
+        'stream for this audio clip.',
+      );
+      notifyListeners();
+      return;
+    }
+    if (clip.mediaId == null) {
+      _setStatus(
+        'Replace rejected: "${clip.label}" is a generated clip '
+        'with no media to replace.',
+      );
+      notifyListeners();
+      return;
+    }
+    final assetDuration = asset.duration;
+    final neededEnd = clip.freezeFrame
+        ? clip.sourceIn + const Duration(milliseconds: 1)
+        : clip.sourceIn + clip.sourceDuration;
+    if (assetDuration != null && assetDuration < neededEnd) {
+      _setStatus(
+        'Replace rejected: "${asset.displayName}" is '
+        '${(assetDuration.inMicroseconds / 1e6).toStringAsFixed(1)}s '
+        'but the clip reads source up to '
+        '${(neededEnd.inMicroseconds / 1e6).toStringAsFixed(1)}s. '
+        'Trim the clip first or pick longer media.',
+      );
+      notifyListeners();
+      return;
+    }
+    try {
+      _session.execute(
+        core.TransformProjectCommand(
+          'Replace media of ${clip.label}',
+          (p) => p
+              .copyWith(
+                timeline: p.timeline.replaceClipMedia(
+                  clip.id,
+                  mediaId,
+                  label: asset.displayName,
+                ),
+              )
+              .touched(_clock()),
+        ),
+      );
+    } on Object catch (e) {
+      _setStatus('Replace rejected: $e');
+      notifyListeners();
+      return;
+    }
+    _setStatus(
+      'Replaced "${clip.label}" media with '
+      '"${asset.displayName}"; timing and effects kept (undoable).',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Toggles reverse playback on the selected clip (undoable).
+  /// Export/preview-audio use FFmpeg reverse/areverse over the
+  /// trimmed window; preview picture is the labelled still path
+  /// mapped to the exact reversed source instant.
+  void toggleSelectedReverse() {
+    final clip = selectedClip;
+    if (clip == null) {
+      _setStatus('Select a clip to reverse.');
+      notifyListeners();
+      return;
+    }
+    final asset = clip.mediaId == null ? null : _bin[clip.mediaId];
+    if (clip.mediaId != null && asset == null) {
+      _setStatus(
+        'Reverse rejected: media for "${clip.label}" is not in '
+        'the bin (broken link). Re-import it first.',
+      );
+      notifyListeners();
+      return;
+    }
+    if (asset != null && asset.kind == media.MediaKind.image) {
+      _setStatus(
+        'Reverse rejected: "${clip.label}" is a still image; '
+        'there is no motion to reverse.',
+      );
+      notifyListeners();
+      return;
+    }
+    try {
+      final stored = speedCurveForClip(clip);
+      if (!clip.reversed && stored != null && !stored.isConstant) {
+        _setStatus(
+          'Reverse rejected: "${clip.label}" has a variable '
+          'speed curve; reset it to a constant speed first.',
+        );
+        notifyListeners();
+        return;
+      }
+    } on Object {
+      _setStatus(
+        'Reverse rejected: speed curve on "${clip.label}" is '
+        'unreadable; reset it in Edit > Speed.',
+      );
+      notifyListeners();
+      return;
+    }
+    try {
+      _session.execute(
+        core.TransformProjectCommand(
+          clip.reversed ? 'Un-reverse ${clip.label}' : 'Reverse ${clip.label}',
+          (p) => p
+              .copyWith(
+                timeline: p.timeline.setClipReversed(clip.id, !clip.reversed),
+              )
+              .touched(_clock()),
+        ),
+      );
+    } on Object catch (e) {
+      _setStatus('Reverse rejected: $e');
+      notifyListeners();
+      return;
+    }
+    _setStatus(
+      clip.reversed
+          ? '"${clip.label}" plays forwards again (undoable).'
+          : '"${clip.label}" reversed (undoable). Export buffers '
+                'the clip in memory to reverse it; preview shows '
+                'the exact reversed frame as a labelled still.',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Source instant shown at clip-local [local] (freeze/reverse/
+  /// speed aware) — the one mapping preview and freeze share.
+  Duration sourceInstantAt(core.Clip clip, Duration local) {
+    if (clip.freezeFrame) return clip.sourceIn;
+    final clamped = local.isNegative
+        ? Duration.zero
+        : local > clip.duration
+        ? clip.duration
+        : local;
+    Duration offset;
+    try {
+      final stored = speedCurveForClip(clip);
+      offset = stored == null
+          ? Duration(
+              microseconds: (clamped.inMicroseconds * clip.speed).round(),
+            )
+          : Duration(
+              microseconds:
+                  (stored.curve.timelineToSource(
+                            clamped.inMicroseconds / 1e6,
+                            stored.sourceSpan.inMicroseconds / 1e6,
+                          ) *
+                          1e6)
+                      .round(),
+            );
+    } on Object {
+      offset = Duration(
+        microseconds: (clamped.inMicroseconds * clip.speed).round(),
+      );
+    }
+    if (!clip.reversed) return clip.sourceIn + offset;
+    // Reversed: local 0 shows the window end. Step one frame
+    // back from the exact end so the still lands inside media.
+    final asset = clip.mediaId == null ? null : _bin[clip.mediaId];
+    final fps = asset?.probe.video?.fps ?? project.fps.toDouble();
+    final frame = Duration(microseconds: (1e6 / fps).round());
+    final instant = clip.sourceIn + clip.sourceDuration - offset - frame;
+    return instant < clip.sourceIn ? clip.sourceIn : instant;
+  }
+
+  /// Freezes the selected clip on the frame under the playhead,
+  /// or unfreezes it when already frozen (undoable). Duration
+  /// and position are kept; frozen audio is silent.
+  void toggleSelectedFreeze() {
+    final clip = selectedClip;
+    if (clip == null) {
+      _setStatus('Select a clip to freeze.');
+      notifyListeners();
+      return;
+    }
+    if (clip.freezeFrame) {
+      _session.execute(
+        core.TransformProjectCommand(
+          'Unfreeze ${clip.label}',
+          (p) => p
+              .copyWith(
+                timeline: p.timeline.setClipFreezeFrame(clip.id, freeze: false),
+              )
+              .touched(_clock()),
+        ),
+      );
+      _setStatus(
+        '"${clip.label}" unfrozen; playback resumes from the '
+        'held frame (undoable).',
+      );
+      notifyListeners();
+      _refreshPreview();
+      return;
+    }
+    final asset = clip.mediaId == null ? null : _bin[clip.mediaId];
+    if (clip.mediaId != null && asset == null) {
+      _setStatus(
+        'Freeze rejected: media for "${clip.label}" is not in '
+        'the bin (broken link). Re-import it first.',
+      );
+      notifyListeners();
+      return;
+    }
+    if (asset != null && asset.kind == media.MediaKind.image) {
+      _setStatus('Freeze rejected: "${clip.label}" is already a still image.');
+      notifyListeners();
+      return;
+    }
+    if (_playhead < clip.start || _playhead >= clip.end) {
+      _setStatus(
+        'Move the playhead inside "${clip.label}" to freeze '
+        'that frame.',
+      );
+      notifyListeners();
+      return;
+    }
+    final atSource = sourceInstantAt(clip, _playhead - clip.start);
+    try {
+      _session.execute(
+        core.TransformProjectCommand(
+          'Freeze ${clip.label}',
+          (p) => p
+              .copyWith(
+                timeline: p.timeline.setClipFreezeFrame(
+                  clip.id,
+                  freeze: true,
+                  atSource: atSource,
+                ),
+              )
+              .touched(_clock()),
+        ),
+      );
+    } on Object catch (e) {
+      _setStatus('Freeze rejected: $e');
+      notifyListeners();
+      return;
+    }
+    _setStatus(
+      'Froze "${clip.label}" on the playhead frame for its '
+      'whole duration; its audio is silent (undoable).',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  // --- markers ----------------------------------------------------------
+
+  /// Adds a named marker at the playhead (undoable).
+  void addMarkerAtPlayhead({String label = ''}) {
+    var n = timeline.markers.length + 1;
+    while (timeline.markers.any((m) => m.id == 'marker-$n')) {
+      n++;
+    }
+    final marker = core.TimelineMarker(
+      id: 'marker-$n',
+      time: _playhead,
+      label: label.trim().isEmpty ? 'Marker $n' : label.trim(),
+    );
     _session.execute(
       core.TransformProjectCommand(
-        'Delete ${clip.label}',
+        'Add marker',
         (p) => p
-            .copyWith(timeline: p.timeline.removeClip(clipId))
+            .copyWith(timeline: p.timeline.addMarker(marker))
             .touched(_clock()),
       ),
     );
-    _pruneSelection();
-    _setStatus('Deleted "${clip.label}" (undoable).');
+    _setStatus(
+      'Marker "${marker.label}" at '
+      '${(_playhead.inMicroseconds / 1e6).toStringAsFixed(1)}s '
+      '(undoable).',
+    );
     notifyListeners();
-    _refreshPreview();
+  }
+
+  /// Renames a marker (undoable); empty names are refused.
+  void renameMarker(String markerId, String label) {
+    final marker = timeline.markers.where((m) => m.id == markerId).firstOrNull;
+    if (marker == null) return;
+    if (label.trim().isEmpty) {
+      _setStatus('Marker name must not be empty.');
+      notifyListeners();
+      return;
+    }
+    _session.execute(
+      core.TransformProjectCommand(
+        'Rename marker',
+        (p) => p
+            .copyWith(
+              timeline: p.timeline.updateMarker(
+                marker.copyWith(label: label.trim()),
+              ),
+            )
+            .touched(_clock()),
+      ),
+    );
+    _setStatus('Marker renamed to "${label.trim()}" (undoable).');
+    notifyListeners();
+  }
+
+  /// Deletes a marker (undoable).
+  void deleteMarker(String markerId) {
+    final marker = timeline.markers.where((m) => m.id == markerId).firstOrNull;
+    if (marker == null) return;
+    _session.execute(
+      core.TransformProjectCommand(
+        'Delete marker',
+        (p) => p
+            .copyWith(timeline: p.timeline.removeMarker(markerId))
+            .touched(_clock()),
+      ),
+    );
+    _setStatus('Marker "${marker.label}" deleted (undoable).');
+    notifyListeners();
+  }
+
+  /// Jumps the playhead to a marker.
+  void jumpToMarker(String markerId) {
+    final marker = timeline.markers.where((m) => m.id == markerId).firstOrNull;
+    if (marker == null) return;
+    setPlayhead(marker.time);
+    _setStatus('Jumped to marker "${marker.label}".');
+    notifyListeners();
+  }
+
+  /// Jumps to the next marker after the playhead (wraps to first).
+  void jumpToNextMarker() {
+    if (timeline.markers.isEmpty) {
+      _setStatus('No markers yet; add one at the playhead.');
+      notifyListeners();
+      return;
+    }
+    final next = timeline.nextMarker(_playhead) ?? timeline.markers.first;
+    jumpToMarker(next.id);
+  }
+
+  /// Jumps to the previous marker before the playhead (wraps).
+  void jumpToPreviousMarker() {
+    if (timeline.markers.isEmpty) {
+      _setStatus('No markers yet; add one at the playhead.');
+      notifyListeners();
+      return;
+    }
+    final prev = timeline.previousMarker(_playhead) ?? timeline.markers.last;
+    jumpToMarker(prev.id);
   }
 
   /// Mute/solo/hidden flags on one track (undoable). Export and
@@ -2922,28 +3378,9 @@ class EditorController extends ChangeNotifier {
     }
     _previewClipId = clip.id;
     final local = _playhead - clip.start;
-    // N4b: inside a speed curve the source frame is the curve's
-    // inverse mapping, not local * average speed.
-    Duration sourceOffset;
-    try {
-      final stored = speedCurveForClip(clip);
-      sourceOffset = stored == null
-          ? Duration(microseconds: (local.inMicroseconds * clip.speed).round())
-          : Duration(
-              microseconds:
-                  (stored.curve.timelineToSource(
-                            local.inMicroseconds / 1e6,
-                            stored.sourceSpan.inMicroseconds / 1e6,
-                          ) *
-                          1e6)
-                      .round(),
-            );
-    } on Object {
-      sourceOffset = Duration(
-        microseconds: (local.inMicroseconds * clip.speed).round(),
-      );
-    }
-    final sourceTime = clip.sourceIn + sourceOffset;
+    // One mapping for speed curve / reverse / freeze, shared
+    // with freeze-at-playhead (sourceInstantAt).
+    final sourceTime = sourceInstantAt(clip, local);
     // Decoder-texture selection: hardware texture only for a
     // visually-identity graph on a platform that implements it;
     // otherwise the FFmpeg still feeds the shader, reason stated
@@ -3033,6 +3470,8 @@ class EditorController extends ChangeNotifier {
           hasAudio: false,
           fps: graph.source.fps,
           timelineDuration: graph.source.timelineDuration,
+          reversed: graph.source.reversed,
+          freezeFrame: graph.source.freezeFrame,
         ),
         canvas: graph.canvas,
         nodes: graph.nodes,

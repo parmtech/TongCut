@@ -827,4 +827,92 @@ void main() {
       await capture(tester, 'tongcut-your-templates-$name-from-code', ratio);
     }, skip: skip != null);
   }
+  testWidgets('editor timeline completeness phone', (tester) async {
+    // Synthetic clips (labelled in the project name): one reversed,
+    // one freeze frame, named markers — the timeline toolbar,
+    // marker chips/ticks and clip badges render from real state.
+    final project = core.Project(
+      id: 'design-timeline',
+      name: 'Sample project (synthetic clips)',
+      canvas: core.CanvasSettings.vertical9x16(),
+      fps: 30,
+      timeline: core.Timeline(
+        tracks: [
+          core.Track(
+            id: 'track-video',
+            type: core.TrackType.video,
+            name: 'Video',
+            clips: [
+              core.Clip(
+                id: 'sample1',
+                start: Duration.zero,
+                duration: const Duration(seconds: 4),
+                mediaId: 'sample-media',
+                label: 'Opening',
+                reversed: true,
+              ),
+              core.Clip(
+                id: 'sample2',
+                start: const Duration(seconds: 4),
+                duration: const Duration(seconds: 3),
+                mediaId: 'sample-media',
+                label: 'Held frame',
+                sourceIn: const Duration(seconds: 2),
+                freezeFrame: true,
+              ),
+              core.Clip(
+                id: 'sample3',
+                start: const Duration(seconds: 7),
+                duration: const Duration(seconds: 4),
+                mediaId: 'sample-media',
+                label: 'Closing',
+              ),
+            ],
+          ),
+          core.Track(
+            id: 'track-audio',
+            type: core.TrackType.audio,
+            name: 'Audio',
+          ),
+        ],
+        markers: [
+          core.TimelineMarker(
+            id: 'mk-hook',
+            time: const Duration(seconds: 2),
+            label: 'Hook',
+          ),
+          core.TimelineMarker(
+            id: 'mk-drop',
+            time: const Duration(seconds: 7),
+            label: 'Drop',
+          ),
+        ],
+      ),
+      createdAt: t0,
+      modifiedAt: t0,
+    );
+    final controller = EditorController(project: project);
+    addTearDown(controller.dispose);
+    controller.selectClip('sample1');
+    controller.setPlayhead(const Duration(seconds: 2));
+    await pump(tester, phone, EditorScreen(controller: controller));
+    expect(find.byKey(const Key('timeline-actions')), findsOneWidget);
+    expect(find.byKey(const Key('marker-mk-hook')), findsOneWidget);
+    await capture(tester, 'tongcut-editor-timeline-phone-from-code', 3.0);
+    // Clip sheet over the same editor: duplicate/ripple/reverse/
+    // freeze, replace media, markers.
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('clip-actions-button')),
+      80,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('timeline-actions')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('clip-actions-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('clip-sheet')), findsOneWidget);
+    await capture(tester, 'tongcut-clip-sheet-phone-from-code', 3.0);
+  }, skip: skip != null);
 }

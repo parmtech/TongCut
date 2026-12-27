@@ -164,6 +164,7 @@ class TrimClipCommand extends TimelineCommand {
     this.clipId, {
     this.startDelta = Duration.zero,
     this.endDelta = Duration.zero,
+    this.ripple = false,
   });
 
   /// Clip to trim.
@@ -175,8 +176,11 @@ class TrimClipCommand extends TimelineCommand {
   /// Tail movement (positive extends).
   final Duration endDelta;
 
+  /// Shift later clips on the track so adjacency is preserved.
+  final bool ripple;
+
   @override
-  String get label => 'Trim clip';
+  String get label => ripple ? 'Ripple trim clip' : 'Trim clip';
 
   @override
   String get mergeKey => 'trim:$clipId';
@@ -185,10 +189,10 @@ class TrimClipCommand extends TimelineCommand {
   Timeline applyToTimeline(Timeline timeline) {
     var result = timeline;
     if (startDelta != Duration.zero) {
-      result = result.trimClipStart(clipId, startDelta);
+      result = result.trimClipStart(clipId, startDelta, ripple: ripple);
     }
     if (endDelta != Duration.zero) {
-      result = result.trimClipEnd(clipId, endDelta);
+      result = result.trimClipEnd(clipId, endDelta, ripple: ripple);
     }
     return result;
   }
@@ -244,7 +248,8 @@ class ReorderClipCommand extends TimelineCommand {
 /// Duplicates a clip.
 class DuplicateClipCommand extends TimelineCommand {
   /// Creates the command.
-  const DuplicateClipCommand(this.clipId, this.newClipId, {this.atStart});
+  const DuplicateClipCommand(this.clipId, this.newClipId,
+      {this.atStart, this.ripple = false});
 
   /// Clip to duplicate.
   final String clipId;
@@ -255,12 +260,15 @@ class DuplicateClipCommand extends TimelineCommand {
   /// Placement, or null for immediately after the original.
   final Duration? atStart;
 
+  /// Insert after the original, shifting later clips right.
+  final bool ripple;
+
   @override
   String get label => 'Duplicate clip';
 
   @override
-  Timeline applyToTimeline(Timeline timeline) =>
-      timeline.duplicateClip(clipId, newClipId, atStart: atStart);
+  Timeline applyToTimeline(Timeline timeline) => timeline
+      .duplicateClip(clipId, newClipId, atStart: atStart, ripple: ripple);
 }
 
 /// Changes a clip's playback speed.
@@ -369,6 +377,124 @@ class RemoveTransitionCommand extends TimelineCommand {
   @override
   Timeline applyToTimeline(Timeline timeline) =>
       timeline.removeTransition(transitionId);
+}
+
+/// Replaces a clip's media, keeping timing/effects.
+class ReplaceClipMediaCommand extends TimelineCommand {
+  /// Creates the command.
+  const ReplaceClipMediaCommand(this.clipId, this.newMediaId,
+      {this.sourceIn, this.clipLabel});
+
+  /// Clip whose media changes.
+  final String clipId;
+
+  /// New media asset id (null clears media).
+  final String? newMediaId;
+
+  /// Optional new source offset.
+  final Duration? sourceIn;
+
+  /// Optional new display label.
+  final String? clipLabel;
+
+  @override
+  String get label => 'Replace clip media';
+
+  @override
+  Timeline applyToTimeline(Timeline timeline) => timeline.replaceClipMedia(
+        clipId,
+        newMediaId,
+        sourceIn: sourceIn,
+        label: clipLabel,
+      );
+}
+
+/// Sets/clears reverse playback on a clip.
+class SetClipReversedCommand extends TimelineCommand {
+  /// Creates the command.
+  const SetClipReversedCommand(this.clipId, this.reversed);
+
+  /// Clip to reverse/un-reverse.
+  final String clipId;
+
+  /// New reverse state.
+  final bool reversed;
+
+  @override
+  String get label => reversed ? 'Reverse clip' : 'Un-reverse clip';
+
+  @override
+  Timeline applyToTimeline(Timeline timeline) =>
+      timeline.setClipReversed(clipId, reversed);
+}
+
+/// Freezes/unfreezes a clip on one source frame.
+class SetClipFreezeFrameCommand extends TimelineCommand {
+  /// Creates the command.
+  const SetClipFreezeFrameCommand(this.clipId,
+      {required this.freeze, this.atSource});
+
+  /// Clip to freeze/unfreeze.
+  final String clipId;
+
+  /// New freeze state.
+  final bool freeze;
+
+  /// Source instant to hold when freezing.
+  final Duration? atSource;
+
+  @override
+  String get label => freeze ? 'Freeze frame' : 'Unfreeze clip';
+
+  @override
+  Timeline applyToTimeline(Timeline timeline) =>
+      timeline.setClipFreezeFrame(clipId, freeze: freeze, atSource: atSource);
+}
+
+/// Adds a timeline marker.
+class AddMarkerCommand extends TimelineCommand {
+  /// Creates the command.
+  const AddMarkerCommand(this.marker);
+
+  /// Marker to add.
+  final TimelineMarker marker;
+
+  @override
+  String get label => 'Add marker';
+
+  @override
+  Timeline applyToTimeline(Timeline timeline) => timeline.addMarker(marker);
+}
+
+/// Renames/moves/recolours a timeline marker.
+class UpdateMarkerCommand extends TimelineCommand {
+  /// Creates the command.
+  const UpdateMarkerCommand(this.marker);
+
+  /// Replacement marker (same id).
+  final TimelineMarker marker;
+
+  @override
+  String get label => 'Edit marker';
+
+  @override
+  Timeline applyToTimeline(Timeline timeline) => timeline.updateMarker(marker);
+}
+
+/// Removes a timeline marker.
+class RemoveMarkerCommand extends TimelineCommand {
+  /// Creates the command.
+  const RemoveMarkerCommand(this.markerId);
+
+  /// Marker to remove.
+  final String markerId;
+
+  @override
+  String get label => 'Delete marker';
+
+  @override
+  Timeline applyToTimeline(Timeline timeline) =>
+      timeline.removeMarker(markerId);
 }
 
 /// Renames the project.
