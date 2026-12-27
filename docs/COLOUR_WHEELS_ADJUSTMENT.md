@@ -85,7 +85,7 @@ real-device runs NOT RUN — evidence below is local/CI only.
   (wheels JSON/identity/filter order, CPU band selectivity,
   CPU routing, adjustment opacity mix, grain/unreadable/LUT
   routing).
-- `apps/tongcut` `test/colour_wheels_adjustment_test.dart`:
+- `apps/tongcut` `test/wheels_adjustment_test.dart`:
   11/11, including real-FFmpeg pixel proof on synthetic clips
   (distro FFmpeg, libx264): lift-red wheels push a dark
   frame's red channel up; an exposure layer at opacity 0.5
