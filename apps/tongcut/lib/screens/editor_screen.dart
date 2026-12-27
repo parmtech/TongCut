@@ -584,23 +584,27 @@ class _EditorScreenState extends State<EditorScreen> {
                 ? null
                 : _shareExport,
           ),
-          IconButton(
-            key: const Key('export-queue-button'),
-            icon: Badge(
-              isLabelVisible: controller.exportQueue.jobs.any(
-                (j) =>
-                    j.state == ExportJobState.queued ||
-                    j.state == ExportJobState.running ||
-                    j.state == ExportJobState.paused,
+          // Phone app bar is full (overflow at 390px): the queue
+          // is reachable there via the status-bar Queue button
+          // while active and the queued snackbar action.
+          if (!layout.isPhone)
+            IconButton(
+              key: const Key('export-queue-button'),
+              icon: Badge(
+                isLabelVisible: controller.exportQueue.jobs.any(
+                  (j) =>
+                      j.state == ExportJobState.queued ||
+                      j.state == ExportJobState.running ||
+                      j.state == ExportJobState.paused,
+                ),
+                label: Text(
+                  '${controller.exportQueue.jobs.where((j) => j.state == ExportJobState.queued || j.state == ExportJobState.running || j.state == ExportJobState.paused).length}',
+                ),
+                child: const Icon(Icons.queue_outlined),
               ),
-              label: Text(
-                '${controller.exportQueue.jobs.where((j) => j.state == ExportJobState.queued || j.state == ExportJobState.running || j.state == ExportJobState.paused).length}',
-              ),
-              child: const Icon(Icons.queue_outlined),
+              tooltip: 'Export queue (batch / background / cover)',
+              onPressed: () => showExportQueuePanel(context, controller),
             ),
-            tooltip: 'Export queue (batch / background / cover)',
-            onPressed: () => showExportQueuePanel(context, controller),
-          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: TcSpacing.sm),
             child: layout.isPhone
