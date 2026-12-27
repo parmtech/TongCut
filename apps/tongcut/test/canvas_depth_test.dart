@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -369,6 +370,8 @@ void main() {
       final plan = _plan(canvas, source, out, encoder: encoder);
       final run = await Process.run(_ffmpeg, plan.args);
       expect(run.exitCode, 0, reason: '${run.stderr}');
+      // PNG via image2: the pinned LGPL build has no rawvideo
+      // muxer (allowlist); image2 is the proven frame route.
       final frame = await Process.run(_ffmpeg, [
         '-v',
         'error',
@@ -379,17 +382,22 @@ void main() {
         '-frames:v',
         '1',
         '-f',
-        'rawvideo',
-        '-pix_fmt',
-        'rgb24',
+        'image2',
+        '-vcodec',
+        'png',
         '-',
       ], stdoutEncoding: null);
       expect(frame.exitCode, 0, reason: '${frame.stderr}');
-      return frame.stdout as List<int>;
+      final codec = await ui.instantiateImageCodec(
+        Uint8List.fromList(frame.stdout as List<int>),
+      );
+      final image = (await codec.getNextFrame()).image;
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      return data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     }
 
     List<int> px(List<int> raw, int w, int x, int y) {
-      final i = (y * w + x) * 3;
+      final i = (y * w + x) * 4;
       return raw.sublist(i, i + 3);
     }
 
