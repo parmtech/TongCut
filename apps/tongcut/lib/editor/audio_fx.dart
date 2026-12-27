@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:tongcut_core/tongcut_core.dart' as core;
 
+import 'audio_depth2.dart' show clipLoudnessFilter;
+
 /// N4e audio depth: one compiler for per-clip audio processing,
 /// shared by the preview-audio mix (preview_audio.dart) and the
 /// export planner (export_planner.dart) so preview = export for
@@ -20,6 +22,9 @@ import 'package:tongcut_core/tongcut_core.dart' as core;
 /// - `duckAmountDb`: 0..24 — this clip is sidechain-compressed
 ///   under the mix of every non-ducking audible source (the
 ///   voiceover / talking-video bus) via `sidechaincompress`.
+/// - `loudnessTargetLufs` / `loudnessGainDb`: measured loudness
+///   normalisation (audio_depth2.dart) — exact linear gain from a
+///   loudnorm analysis pass, applied last in this chain.
 /// - `audioRole`: `voice` (never ducked; a ducking trigger) or
 ///   `music` (label only). `voiceover: true` marks a clip the
 ///   voiceover recorder placed.
@@ -165,6 +170,10 @@ List<String> audioFxFilters(core.Clip clip) {
     }
     filters.addAll(preset.filters);
   }
+  // Measured loudness gain last, so it corrects the processed
+  // clip level; identical in preview mix and export.
+  final loudness = clipLoudnessFilter(clip);
+  if (loudness != null) filters.add(loudness);
   return filters;
 }
 

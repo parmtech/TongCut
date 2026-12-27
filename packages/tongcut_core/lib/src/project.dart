@@ -171,7 +171,9 @@ class Project {
     required this.createdAt,
     required this.modifiedAt,
     this.fps = 30,
-  }) : mediaAssets = List.unmodifiable(mediaAssets) {
+    Map<String, Object?> properties = const {},
+  })  : mediaAssets = List.unmodifiable(mediaAssets),
+        properties = Map.unmodifiable(properties) {
     if (id.isEmpty) throw ArgumentError.value(id, 'id', 'Must not be empty');
     if (fps < 1 || fps > 240) {
       throw ArgumentError.value(fps, 'fps', 'Must be within 1..240');
@@ -232,6 +234,13 @@ class Project {
   /// 1..240 so imported projects never fail to load on fps alone).
   final int fps;
 
+  /// JSON-safe project-level feature bag (like clip properties):
+  /// whole-project settings that are not timeline state, e.g. the
+  /// project loudness target/measured gain. Serialized only when
+  /// non-empty, so older schema-v1 files load unchanged and files
+  /// without project properties stay byte-identical in shape.
+  final Map<String, Object?> properties;
+
   /// Timeline duration.
   Duration get duration => timeline.duration;
 
@@ -265,6 +274,7 @@ class Project {
     DateTime? createdAt,
     DateTime? modifiedAt,
     int? fps,
+    Map<String, Object?>? properties,
   }) {
     return Project(
       id: id ?? this.id,
@@ -275,6 +285,7 @@ class Project {
       createdAt: createdAt ?? this.createdAt,
       modifiedAt: modifiedAt ?? this.modifiedAt,
       fps: fps ?? this.fps,
+      properties: properties ?? this.properties,
     );
   }
 
@@ -312,6 +323,7 @@ class Project {
         'modifiedAt': modifiedAt.toUtc().toIso8601String(),
         'mediaAssets': [for (final asset in mediaAssets) asset.toJson()],
         'timeline': timeline.toJson(),
+        if (properties.isNotEmpty) 'properties': properties,
       };
 
   /// Parses [toJson] output. Throws [FormatException] on bad input.
@@ -329,6 +341,9 @@ class Project {
           MediaAsset.fromJson(asMap(raw, 'project.mediaAssets[]')),
       ],
       timeline: Timeline.fromJson(asMap(json['timeline'], 'project.timeline')),
+      properties: json['properties'] == null
+          ? const {}
+          : asMap(json['properties'], 'project.properties'),
     );
   }
 
@@ -342,6 +357,7 @@ class Project {
       other.createdAt == createdAt &&
       other.modifiedAt == modifiedAt &&
       other.fps == fps &&
+      mapEquals(other.properties, properties) &&
       listEquals(other.mediaAssets, mediaAssets);
 
   @override
@@ -353,6 +369,7 @@ class Project {
         createdAt,
         modifiedAt,
         fps,
+        deepHash(properties),
         Object.hashAll(mediaAssets),
       );
 

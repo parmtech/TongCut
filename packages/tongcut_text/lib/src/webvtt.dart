@@ -1,4 +1,5 @@
-/// WebVTT export (export only in S9; no WebVTT parser).
+/// WebVTT import + export (export S9; parser added with the
+/// audio-depth-2 slice so .vtt captions import like .srt).
 library;
 
 import 'caption.dart';
@@ -102,4 +103,179 @@ String exportWebVtt(
     buffer.writeln();
   }
   return buffer.toString();
+}
+
+/// WebVTT parse failure, with the 1-based line that caused it so
+/// importers can name it and import nothing (fail closed, like SRT).
+class WebVttParseException implements Exception {
+  WebVttParseException(this.lineNumber, this.message, [this.lineText]);
+
+  final int lineNumber;
+  final String message;
+  final String? lineText;
+
+  @override
+  String toString() => 'WebVTT parse error at line $lineNumber: $message'
+      '${lineText == null ? '' : ' — "$lineText"'}';
+}
+
+final _vttTimestamp = RegExp(
+  r'^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})$',
+);
+
+Duration _parseVttTimestamp(String raw, int lineNumber, String line) {
+  final match = _vttTimestamp.firstMatch(raw.trim());
+  if (match == null) {
+    throw WebVttParseException(
+      lineNumber,
+      'bad WebVTT timestamp "$raw" (want MM:SS.mmm or HH:MM:SS.mmm)',
+      line,
+    );
+  }
+  return Duration(
+    hours: int.parse(match.group(1) ?? '0'),
+    minutes: int.parse(match.group(2)!),
+    seconds: int.parse(match.group(3)!),
+    milliseconds: int.parse(match.group(4)!),
+  );
+}
+
+String _unescapeVttText(String text) => text
+    .replaceAll('&nbsp;', '\u00A0')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
+
+/// Parses WebVTT [source] into cues (the import half S9 deferred).
+///
+/// Handles the shapes real files carry: optional BOM, `WEBVTT`
+/// header text, `NOTE` / `STYLE` / `REGION` blocks (skipped — style
+/// stays the project's caption preset), cue identifiers, cue
+/// settings (preserved verbatim in [CaptionCue.settings]), voice
+/// spans (`<v Speaker>…</v>` → [CaptionCue.speaker]) and inline
+/// markup/timestamp tags (stripped to plain text, entities
+/// unescaped — captions render as plain text in preview/export).
+/// Anything malformed throws [WebVttParseException] naming the
+/// line; callers import nothing on failure.
+List<CaptionCue> parseWebVtt(String source) {
+  final text = source.startsWith('\uFEFF') ? source.substring(1) : source;
+  final lines =
+      text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+  if (lines.isEmpty ||
+      !(lines.first == 'WEBVTT' ||
+          lines.first.startsWith('WEBVTT ') ||
+          lines.first.startsWith('WEBVTT\t'))) {
+    throw WebVttParseException(
+      1,
+      'missing WEBVTT header',
+      lines.isEmpty ? null : lines.first,
+    );
+  }
+  final cues = <CaptionCue>[];
+  var i = 1;
+  // Header metadata lines run until the first blank line.
+  while (i < lines.length && lines[i].trim().isNotEmpty) {
+    i++;
+  }
+  while (i < lines.length) {
+    while (i < lines.length && lines[i].trim().isEmpty) {
+      i++;
+    }
+    if (i >= lines.length) break;
+    final blockStart = i;
+    final block = <String>[];
+    while (i < lines.length && lines[i].trim().isNotEmpty) {
+      block.add(lines[i]);
+      i++;
+    }
+    final first = block.first.trim();
+    if (first == 'NOTE' ||
+        first.startsWith('NOTE ') ||
+        first.startsWith('NOTE\t') ||
+        first == 'STYLE' ||
+        first == 'REGION') {
+      continue;
+    }
+    var cursor = 0;
+    String? id;
+    if (!block.first.contains('-->')) {
+      id = block.first.trim();
+      cursor = 1;
+      if (block.length < 2) {
+        throw WebVttParseException(
+          blockStart + 1,
+          'cue identifier without a timing line',
+          block.first,
+        );
+      }
+    }
+    final timingLine = block[cursor];
+    final timingLineNumber = blockStart + cursor + 1;
+    final arrow = timingLine.indexOf('-->');
+    if (arrow < 0) {
+      throw WebVttParseException(
+        timingLineNumber,
+        'expected a cue timing line (start --> end)',
+        timingLine,
+      );
+    }
+    final start = _parseVttTimestamp(
+      timingLine.substring(0, arrow),
+      timingLineNumber,
+      timingLine,
+    );
+    final rest = timingLine.substring(arrow + 3).trim();
+    final restParts = rest.split(RegExp(r'\s+'));
+    final end = _parseVttTimestamp(
+      restParts.first,
+      timingLineNumber,
+      timingLine,
+    );
+    if (end <= start) {
+      throw WebVttParseException(
+        timingLineNumber,
+        'cue end is not after its start',
+        timingLine,
+      );
+    }
+    final settings =
+        restParts.length > 1 ? restParts.sublist(1).join(' ') : null;
+    final payload = block.sublist(cursor + 1);
+    if (payload.isEmpty) {
+      throw WebVttParseException(
+        timingLineNumber,
+        'cue has no text',
+        timingLine,
+      );
+    }
+    String? speaker;
+    final plainLines = <String>[];
+    for (final rawLine in payload) {
+      var line = rawLine;
+      final voice = RegExp(r'<v(?:\.[^ >]*)?\s+([^>]*)>').firstMatch(line);
+      if (voice != null) {
+        speaker ??= _unescapeVttText(voice.group(1)!.trim());
+      }
+      line = line.replaceAll(RegExp(r'<[^>]*>'), '');
+      plainLines.add(_unescapeVttText(line).trimRight());
+    }
+    if (plainLines.every((l) => l.trim().isEmpty)) {
+      throw WebVttParseException(
+        timingLineNumber,
+        'cue text is empty after removing markup',
+        timingLine,
+      );
+    }
+    cues.add(
+      CaptionCue(
+        id: (id == null || id.isEmpty) ? null : id,
+        start: start,
+        end: end,
+        lines: plainLines,
+        speaker: (speaker == null || speaker.isEmpty) ? null : speaker,
+        settings: settings,
+      ),
+    );
+  }
+  return cues;
 }

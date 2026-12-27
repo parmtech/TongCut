@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_core/tongcut_core.dart';
 
 import '../design/tokens.dart';
+import '../editor/audio_depth2.dart' show WaveformPeaks;
 import 'demo_timeline.dart';
 
 /// Formats a timeline position as `m:ss.s` (e.g. `0:06.5`).
@@ -47,6 +48,8 @@ class TimelineWidget extends StatefulWidget {
     this.onRenameMarker,
     this.onDeleteMarker,
     this.onClipActions,
+    this.waveformPeaksByClipId = const {},
+    this.waveformStatusByClipId = const {},
   });
 
   /// Defaults to [demoTimeline] when null.
@@ -78,6 +81,15 @@ class TimelineWidget extends StatefulWidget {
 
   /// Opens the editor clip sheet (replace media etc.), if wired.
   final VoidCallback? onClipActions;
+
+  /// Real decoded peaks per clip id (source window already sliced
+  /// by the controller), painted inside audio/video clips.
+  final Map<String, WaveformPeaks> waveformPeaksByClipId;
+
+  /// Honest per-clip waveform state label while peaks are not
+  /// ready ('waveform generating…' / 'waveform unavailable'),
+  /// keyed by clip id. Absent = nothing to say (no audio).
+  final Map<String, String> waveformStatusByClipId;
 
   @override
   State<TimelineWidget> createState() => _TimelineWidgetState();
@@ -1066,6 +1078,8 @@ class _TimelineWidgetState extends State<TimelineWidget> {
             '${formatTimelineTime(clip.end)}'
             '${clip.reversed ? ', reversed' : ''}'
             '${clip.freezeFrame ? ', freeze frame' : ''}'
+            '${widget.waveformPeaksByClipId[clip.id] != null ? ', waveform shown' : ''}'
+            '${widget.waveformStatusByClipId[clip.id] != null ? ', ${widget.waveformStatusByClipId[clip.id]}' : ''}'
             '${track.locked ? ', track locked' : ''}',
         child: Stack(
           children: [
@@ -1088,29 +1102,56 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                       width: selected ? 2.5 : 1,
                     ),
                   ),
-                  child: Row(
+                  child: Stack(
                     children: [
-                      if (clip.reversed)
-                        const Icon(
-                          Icons.swap_horiz,
-                          size: 13,
-                          color: TcColors.matteLemon,
-                        ),
-                      if (clip.freezeFrame)
-                        const Icon(
-                          Icons.ac_unit,
-                          size: 13,
-                          color: TcColors.matteLemon,
-                        ),
-                      Flexible(
-                        child: Text(
-                          clip.label,
-                          style: TcType.caption.copyWith(
-                            color: TcColors.textPrimary,
+                      if (widget.waveformPeaksByClipId[clip.id] != null &&
+                          !widget.waveformPeaksByClipId[clip.id]!.isEmpty)
+                        Positioned.fill(
+                          child: CustomPaint(
+                            key: Key('waveform-${clip.id}'),
+                            painter: _WaveformPainter(
+                              widget.waveformPeaksByClipId[clip.id]!,
+                            ),
                           ),
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
                         ),
+                      if (widget.waveformStatusByClipId[clip.id] != null)
+                        Positioned(
+                          right: 2,
+                          bottom: 0,
+                          child: Text(
+                            widget.waveformStatusByClipId[clip.id]!,
+                            key: Key('waveform-status-${clip.id}'),
+                            style: TcType.caption.copyWith(
+                              fontSize: 9,
+                              color: TcColors.matteLemon,
+                            ),
+                          ),
+                        ),
+                      Row(
+                        children: [
+                          if (clip.reversed)
+                            const Icon(
+                              Icons.swap_horiz,
+                              size: 13,
+                              color: TcColors.matteLemon,
+                            ),
+                          if (clip.freezeFrame)
+                            const Icon(
+                              Icons.ac_unit,
+                              size: 13,
+                              color: TcColors.matteLemon,
+                            ),
+                          Flexible(
+                            child: Text(
+                              clip.label,
+                              style: TcType.caption.copyWith(
+                                color: TcColors.textPrimary,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -1167,4 +1208,38 @@ class _TimelineWidgetState extends State<TimelineWidget> {
       ),
     );
   }
+}
+
+/// Paints min/max peaks as Matte Lemon verticals on the clip's
+/// carbon/track-colour body: one column per pixel, bucket chosen
+/// by x proportion so any zoom shows the same real peaks.
+class _WaveformPainter extends CustomPainter {
+  const _WaveformPainter(this.peaks);
+
+  final WaveformPeaks peaks;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (peaks.isEmpty || size.width <= 0 || size.height <= 0) return;
+    final paint = Paint()
+      ..color = TcColors.matteLemon.withValues(alpha: 0.85)
+      ..strokeWidth = 1;
+    final centre = size.height / 2;
+    final half = size.height / 2 - 2;
+    final columns = size.width.floor();
+    for (var x = 0; x < columns; x++) {
+      final bucket = (x / size.width * peaks.bucketCount).floor().clamp(
+        0,
+        peaks.bucketCount - 1,
+      );
+      final top = centre - peaks.maxs[bucket].clamp(0.0, 1.0) * half;
+      var bottom = centre - peaks.mins[bucket].clamp(-1.0, 0.0) * half;
+      if (bottom - top < 1) bottom = top + 1;
+      canvas.drawLine(Offset(x + 0.5, top), Offset(x + 0.5, bottom), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WaveformPainter oldDelegate) =>
+      !identical(oldDelegate.peaks, peaks);
 }

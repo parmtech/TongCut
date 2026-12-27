@@ -13,6 +13,7 @@ import 'package:tongcut_render/tongcut_render.dart';
 import 'package:tongcut_text/tongcut_text.dart' as text;
 
 import 'android_media.dart';
+import 'audio_depth2.dart';
 import 'audio_fx.dart';
 import 'caption_io.dart';
 import 'colour_grade.dart';
@@ -60,6 +61,7 @@ class EditorController extends ChangeNotifier {
     PreviewPlatform? previewPlatform,
     this.proxyCacheDir,
     this.injectedProxyManager,
+    this.waveformCacheDir,
   }) : decoderTextureSession =
            decoderTextureSession ?? MethodChannelDecoderTextureSession(),
        previewPlatform = previewPlatform ?? currentPreviewPlatform(),
@@ -106,6 +108,9 @@ class EditorController extends ChangeNotifier {
 
   /// Injected proxy manager (tests), if any.
   final ProxyManager? injectedProxyManager;
+
+  /// Waveform peaks cache directory provided by the shell, if any.
+  final Directory? waveformCacheDir;
   ProxyManager? _proxyManager;
 
   /// Generated-proxy manager (proxy slice). Cache lives in
@@ -161,6 +166,85 @@ class EditorController extends ChangeNotifier {
   void _maybeGenerateProxy(media.ProbedMediaAsset asset) {
     if (!_proxyEditingEnabled || !proxyEligible(asset)) return;
     unawaited(proxyManager.ensureProxy(asset));
+  }
+
+  // --- Audio-depth-2 waveforms --------------------------------------
+  //
+  // Peaks generate in the background through the same gateway
+  // (bundled FFmpeg) and cache by sampled-content hash; the
+  // timeline paints ready peaks and labels generating/failed
+  // honestly. Generation never blocks editing or export.
+  WaveformStore? _waveformStore;
+
+  WaveformStore get waveformStore => _waveformStore ??= WaveformStore(
+    cacheDir:
+        waveformCacheDir ??
+        Directory('${Directory.systemTemp.path}/tongcut-waveform-cache'),
+    runFfmpeg: (args) =>
+        gateway.runExport(args, totalDuration: Duration.zero).done,
+    onChanged: () {
+      if (!_disposed) notifyListeners();
+    },
+  );
+
+  /// Starts waveform generation for every bin asset with audio
+  /// that a timeline clip uses (idempotent; cached peaks return
+  /// immediately). Called on import/place and by the editor shell
+  /// when a draft opens.
+  void ensureWaveformsForTimeline() {
+    final usedMedia = {
+      for (final track in timeline.tracks)
+        for (final clip in track.clips)
+          if (clip.mediaId != null) clip.mediaId!,
+    };
+    for (final asset in _bin.values) {
+      if (!asset.probe.hasAudio || !usedMedia.contains(asset.id)) continue;
+      unawaited(waveformStore.ensure(asset.id, asset.uri));
+    }
+  }
+
+  void _ensureWaveform(media.ProbedMediaAsset asset) {
+    if (!asset.probe.hasAudio) return;
+    unawaited(waveformStore.ensure(asset.id, asset.uri));
+  }
+
+  /// Sliced ready peaks per clip id for the timeline painter
+  /// (source window + reverse honoured; freeze = no peaks).
+  Map<String, WaveformPeaks> get waveformPeaksByClipId {
+    final out = <String, WaveformPeaks>{};
+    for (final track in timeline.tracks) {
+      for (final clip in track.clips) {
+        if (clip.mediaId == null || clip.freezeFrame) continue;
+        final entry = waveformStore.entryFor(clip.mediaId!);
+        if (entry == null || !entry.isReady) continue;
+        final sliced = entry.peaks!.sliceForClip(
+          sourceIn: clip.sourceIn,
+          sourceDuration: clip.sourceDuration,
+          reversed: clip.reversed,
+        );
+        if (!sliced.isEmpty) out[clip.id] = sliced;
+      }
+    }
+    return out;
+  }
+
+  /// Honest generating/failed label per clip id for the timeline.
+  Map<String, String> get waveformStatusByClipId {
+    final out = <String, String>{};
+    for (final track in timeline.tracks) {
+      for (final clip in track.clips) {
+        if (clip.mediaId == null || clip.freezeFrame) continue;
+        final asset = _bin[clip.mediaId];
+        if (asset == null || !asset.probe.hasAudio) continue;
+        final entry = waveformStore.entryFor(clip.mediaId!);
+        if (entry == null || entry.status == WaveformStatus.generating) {
+          out[clip.id] = 'waveform generating…';
+        } else if (entry.status == WaveformStatus.failed) {
+          out[clip.id] = 'waveform unavailable';
+        }
+      }
+    }
+    return out;
   }
 
   bool _recordingVoiceover = false;
@@ -387,6 +471,7 @@ class EditorController extends ChangeNotifier {
       }
       _bin[id] = asset;
       _maybeGenerateProxy(asset);
+      _ensureWaveform(asset);
       _warnings = [
         for (final issue in validation.issues)
           if (!issue.isError) issue.message,
@@ -573,6 +658,7 @@ class EditorController extends ChangeNotifier {
           importedAt: _clock().toUtc(),
         );
     _bin[asset.id] = asset;
+    _ensureWaveform(asset);
     final duration = track.duration;
     final audioTrack = timeline.tracks
         .where((t) => t.type == core.TrackType.audio)
@@ -1626,12 +1712,30 @@ class EditorController extends ChangeNotifier {
   /// error, overlapping cues, or a clash with existing caption
   /// clips imports nothing and [status] says why (fail closed).
   /// Returns how many cues were imported.
-  int importSrt(String source) {
-    final result = captionClipsFromSrt(
+  int importSrt(String source) => _importCaptionResult(
+    captionClipsFromSrt(
       source,
       preset: captionStylePreset,
       idFor: (_) => _toolClipId('caption'),
-    );
+    ),
+    formatName: 'SRT',
+  );
+
+  /// Imports WebVTT [source] as caption clips — same fail-closed,
+  /// one-undoable-command contract as [importSrt].
+  int importWebVtt(String source) => _importCaptionResult(
+    captionClipsFromWebVtt(
+      source,
+      preset: captionStylePreset,
+      idFor: (_) => _toolClipId('caption'),
+    ),
+    formatName: 'WebVTT',
+  );
+
+  int _importCaptionResult(
+    CaptionImportResult result, {
+    required String formatName,
+  }) {
     if (!result.isOk) {
       _setStatus(result.error!);
       notifyListeners();
@@ -1642,7 +1746,7 @@ class EditorController extends ChangeNotifier {
       for (final other in existing) {
         if (clip.start < other.end && other.start < clip.end) {
           _setStatus(
-            'SRT import rejected: cue at '
+            '$formatName import rejected: cue at '
             '${text.formatSrtTimestamp(clip.start)} overlaps the '
             'existing caption "${other.label}". Delete or move it '
             'first; nothing was imported.',
@@ -1653,7 +1757,7 @@ class EditorController extends ChangeNotifier {
       }
     }
     _session.execute(
-      core.TransformProjectCommand('Import SRT captions', (p) {
+      core.TransformProjectCommand('Import $formatName captions', (p) {
         var tl = p.timeline;
         var track = tl.tracks
             .where((t) => t.type == core.TrackType.caption)
@@ -1679,7 +1783,7 @@ class EditorController extends ChangeNotifier {
     );
     _selectedClipId = result.clips.first.id;
     _setStatus(
-      'Imported ${result.clips.length} caption cue(s) from SRT '
+      'Imported ${result.clips.length} caption cue(s) from $formatName '
       '(manual captions, style "${captionStylePreset.name}"; '
       'undoable).',
     );
@@ -1746,6 +1850,69 @@ class EditorController extends ChangeNotifier {
       return true;
     } on Object catch (e) {
       _setStatus('SRT export failed: $e');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Imports the `.vtt` file at [path]. Unreadable files import
+  /// nothing and [status] names the failure.
+  Future<int> importWebVttFile(String path) async {
+    final String source;
+    try {
+      source = await readSrtFile(path);
+    } on Object catch (e) {
+      _setStatus('WebVTT import failed: $e. Nothing was imported.');
+      notifyListeners();
+      return 0;
+    }
+    return importWebVtt(source);
+  }
+
+  /// Picks a `.vtt` file with the system picker (mobile) and
+  /// imports it; path/paste cover desktop, like SRT.
+  Future<int> importWebVttFromPicker() async {
+    final bridge = nativeBridge;
+    if (bridge == null) {
+      _setStatus(
+        'File picker is not available here; enter a .vtt path '
+        'or paste WebVTT text.',
+      );
+      notifyListeners();
+      return 0;
+    }
+    final paths = await bridge.pickMedia(gallery: false);
+    if (paths.isEmpty) return 0;
+    return importWebVttFile(paths.first);
+  }
+
+  /// WebVTT for the current caption track ('' when empty), styled
+  /// from the current preset with cue ids/speakers kept.
+  String exportWebVtt() {
+    final clips = clipsOfType(core.TrackType.caption);
+    return clips.isEmpty
+        ? ''
+        : webVttFromCaptionClips(clips, preset: captionStylePreset);
+  }
+
+  /// Writes the caption track to the `.vtt` file at [path].
+  Future<bool> exportWebVttFile(String path) async {
+    final vtt = exportWebVtt();
+    if (vtt.isEmpty) {
+      _setStatus('No caption clips to export as WebVTT yet.');
+      notifyListeners();
+      return false;
+    }
+    try {
+      final file = await writeSrtFile(path, vtt);
+      _setStatus(
+        'Exported ${clipsOfType(core.TrackType.caption).length} '
+        'caption cue(s) to ${file.path}.',
+      );
+      notifyListeners();
+      return true;
+    } on Object catch (e) {
+      _setStatus('WebVTT export failed: $e');
       notifyListeners();
       return false;
     }
@@ -2112,6 +2279,441 @@ class EditorController extends ChangeNotifier {
     );
   }
 
+  // --- Audio-depth-2 loudness + extract ------------------------------
+  //
+  // Loudness: target first, then a real loudnorm analysis pass
+  // stores the measured gain; the shared chain applies it as
+  // volume=<gain>dB in preview mix and export alike. Changing a
+  // target clears the old measurement (it no longer describes the
+  // target), and an unmeasured target applies nothing + warns in
+  // both planners.
+
+  bool _measuringLoudness = false;
+
+  /// True while a loudnorm analysis pass is running.
+  bool get measuringLoudness => _measuringLoudness;
+
+  /// Sets/clears the selected clip's loudness target (LUFS).
+  /// One undoable command; clears any previous measurement.
+  void setSelectedLoudnessTarget(double? targetLufs) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    updateClip(
+      clip.id,
+      properties: {
+        'loudnessTargetLufs': targetLufs,
+        'loudnessMeasuredLufs': null,
+        'loudnessTruePeakDb': null,
+        'loudnessGainDb': null,
+      },
+      commandLabel: 'Set loudness target',
+      status: targetLufs == null
+          ? 'Loudness normalisation off on "${clip.label}".'
+          : 'Loudness target ${targetLufs.toStringAsFixed(0)} LUFS on '
+                '"${clip.label}" — measure it to apply the exact gain '
+                '(preview and export).',
+    );
+  }
+
+  /// Measures the selected clip's played window with loudnorm and
+  /// stores the exact gain (undoable). Returns false with the
+  /// reason in [status] when there is nothing measurable.
+  Future<bool> measureSelectedLoudness() async {
+    final clip = selectedClip;
+    if (clip == null) return false;
+    final target = clipLoudnessTargetLufs(clip);
+    if (target == null) {
+      _setStatus(
+        'Pick a loudness target for "${clip.label}" first, then measure.',
+      );
+      notifyListeners();
+      return false;
+    }
+    final asset = clip.mediaId == null ? null : _bin[clip.mediaId];
+    if (asset == null || !asset.probe.hasAudio) {
+      _setStatus('"${clip.label}" has no audio in the media bin to measure.');
+      notifyListeners();
+      return false;
+    }
+    _measuringLoudness = true;
+    notifyListeners();
+    try {
+      final capture = await gateway.runFfmpegCapture(
+        loudnormMeasureArgs(
+          asset.uri,
+          start: clip.sourceIn,
+          duration: clip.freezeFrame ? clip.duration : clip.sourceDuration,
+          targetLufs: target,
+        ),
+      );
+      final measurement = capture.exitCode == 0
+          ? parseLoudnormMeasurement(capture.stderr)
+          : null;
+      if (measurement == null) {
+        _setStatus(
+          'Loudness measurement failed for "${clip.label}" '
+          '(silent or undecodable audio); no gain applied.',
+        );
+        return false;
+      }
+      final gain = measurement.gainDbFor(target);
+      updateClip(
+        clip.id,
+        properties: {
+          'loudnessMeasuredLufs': measurement.integratedLufs,
+          'loudnessTruePeakDb': measurement.truePeakDb,
+          'loudnessGainDb': gain,
+        },
+        commandLabel: 'Measure loudness',
+        status:
+            '"${clip.label}" measured '
+            '${measurement.integratedLufs.toStringAsFixed(1)} LUFS '
+            '(true peak ${measurement.truePeakDb.toStringAsFixed(1)} dBTP); '
+            'applying ${gain >= 0 ? '+' : ''}${gain.toStringAsFixed(1)} dB '
+            'toward ${target.toStringAsFixed(0)} LUFS in preview and export.',
+      );
+      return true;
+    } on MediaGatewayException catch (e) {
+      _setStatus('Loudness measurement failed: ${e.message}');
+      return false;
+    } finally {
+      _measuringLoudness = false;
+      notifyListeners();
+    }
+  }
+
+  /// Sets/clears the whole-project loudness target (LUFS), stored
+  /// in project properties; one undoable command.
+  void setProjectLoudnessTarget(double? targetLufs) {
+    _session.execute(
+      core.TransformProjectCommand('Set project loudness target', (p) {
+        final properties = {...p.properties};
+        if (targetLufs == null) {
+          properties.remove('loudnessTargetLufs');
+        } else {
+          properties['loudnessTargetLufs'] = targetLufs;
+        }
+        properties.remove('loudnessMeasuredLufs');
+        properties.remove('loudnessTruePeakDb');
+        properties.remove('loudnessGainDb');
+        return p.copyWith(properties: properties).touched(_clock());
+      }),
+    );
+    _setStatus(
+      targetLufs == null
+          ? 'Project loudness normalisation off.'
+          : 'Project loudness target ${targetLufs.toStringAsFixed(0)} LUFS '
+                '— measure the mix to apply the exact final-mix gain.',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Measures the whole audible mix (rendered with the preview
+  /// planner, so the measurement describes what preview/export
+  /// play) and stores the project gain (undoable).
+  Future<bool> measureProjectLoudness() async {
+    final target = projectLoudnessTargetLufs(project);
+    if (target == null) {
+      _setStatus('Pick a project loudness target first, then measure.');
+      notifyListeners();
+      return false;
+    }
+    final mixPath =
+        '${Directory.systemTemp.path}/tongcut-loudness-mix-'
+        '${_clock().microsecondsSinceEpoch}.wav';
+    final plan = planPreviewAudio(
+      project: project,
+      bin: _bin,
+      from: Duration.zero,
+      outputPath: mixPath,
+    );
+    if (plan.isSilent) {
+      _setStatus('Nothing audible to measure for project loudness.');
+      notifyListeners();
+      return false;
+    }
+    _measuringLoudness = true;
+    notifyListeners();
+    try {
+      final code = await gateway
+          .runExport(plan.args, totalDuration: plan.duration)
+          .done;
+      if (code != 0) {
+        _setStatus('Project loudness mix render failed (exit $code).');
+        return false;
+      }
+      final capture = await gateway.runFfmpegCapture(
+        loudnormMeasureArgs(mixPath, targetLufs: target),
+      );
+      final measurement = capture.exitCode == 0
+          ? parseLoudnormMeasurement(capture.stderr)
+          : null;
+      if (measurement == null) {
+        _setStatus(
+          'Project loudness measurement failed (silent mix?); '
+          'no gain applied.',
+        );
+        return false;
+      }
+      final gain = measurement.gainDbFor(target);
+      _session.execute(
+        core.TransformProjectCommand('Measure project loudness', (p) {
+          return p
+              .copyWith(
+                properties: {
+                  ...p.properties,
+                  'loudnessMeasuredLufs': measurement.integratedLufs,
+                  'loudnessTruePeakDb': measurement.truePeakDb,
+                  'loudnessGainDb': gain,
+                },
+              )
+              .touched(_clock());
+        }),
+      );
+      _setStatus(
+        'Project mix measured '
+        '${measurement.integratedLufs.toStringAsFixed(1)} LUFS '
+        '(true peak ${measurement.truePeakDb.toStringAsFixed(1)} dBTP); '
+        'applying ${gain >= 0 ? '+' : ''}${gain.toStringAsFixed(1)} dB '
+        'on the final mix in preview and export.',
+      );
+      notifyListeners();
+      _refreshPreview();
+      return true;
+    } on MediaGatewayException catch (e) {
+      _setStatus('Project loudness measurement failed: ${e.message}');
+      return false;
+    } finally {
+      _measuringLoudness = false;
+      notifyListeners();
+      final mix = File(mixPath);
+      if (mix.existsSync()) {
+        try {
+          mix.deleteSync();
+        } on FileSystemException {
+          // Temp cleanup only; a leftover mix file is harmless.
+        }
+      }
+    }
+  }
+
+  bool _extractingAudio = false;
+
+  /// True while an audio extraction render is running.
+  bool get extractingAudio => _extractingAudio;
+
+  /// Extracts the selected (video) clip's audio to a WAV file at
+  /// [outputPath] — the exact played window, speed/reverse
+  /// honoured, volume/fades/EQ not baked in. Returns the path or
+  /// null with the reason in [status].
+  Future<String?> extractSelectedAudioToFile(String outputPath) async {
+    final clip = selectedClip;
+    if (clip == null) return null;
+    final asset = clip.mediaId == null ? null : _bin[clip.mediaId];
+    if (asset == null || !asset.probe.hasAudio) {
+      _setStatus('"${clip.label}" has no audio stream to extract.');
+      notifyListeners();
+      return null;
+    }
+    if (clip.freezeFrame) {
+      _setStatus(
+        '"${clip.label}" is a freeze frame (silent); nothing to extract.',
+      );
+      notifyListeners();
+      return null;
+    }
+    _extractingAudio = true;
+    notifyListeners();
+    try {
+      final tempPath = '$outputPath.part.wav';
+      await File(outputPath).parent.create(recursive: true);
+      final code = await gateway
+          .runExport(
+            extractAudioArgs(
+              source: asset.uri,
+              outputWav: tempPath,
+              sourceIn: clip.sourceIn,
+              sourceDuration: clip.sourceDuration,
+              speed: clip.speed,
+              reversed: clip.reversed,
+            ),
+            totalDuration: clip.duration,
+          )
+          .done;
+      final temp = File(tempPath);
+      if (code != 0 || !temp.existsSync() || temp.lengthSync() == 0) {
+        if (temp.existsSync()) temp.deleteSync();
+        _setStatus(
+          'Audio extraction failed for "${clip.label}" (exit $code); '
+          'nothing was written.',
+        );
+        return null;
+      }
+      await temp.rename(outputPath);
+      _setStatus(
+        'Extracted audio from "${clip.label}" to $outputPath '
+        '(played window; volume/fades/EQ not baked in).',
+      );
+      return outputPath;
+    } on MediaGatewayException catch (e) {
+      _setStatus('Audio extraction failed: ${e.message}');
+      return null;
+    } finally {
+      _extractingAudio = false;
+      notifyListeners();
+    }
+  }
+
+  /// Extracts the selected clip's audio onto the audio track at
+  /// the clip's timeline position (same start/duration, inheriting
+  /// its editable volume/fades/EQ/ducking/loudness properties) and
+  /// mutes the original clip's own audio so it is not doubled —
+  /// all one undoable command. The WAV lands beside the drafts
+  /// cache / temp extracts dir and joins the media bin.
+  Future<bool> extractSelectedAudioToTrack() async {
+    final clip = selectedClip;
+    if (clip == null) return false;
+    final track = trackOfClip(clip.id);
+    if (track?.type == core.TrackType.audio) {
+      _setStatus(
+        '"${clip.label}" is already an audio clip; extract applies '
+        'to video clips.',
+      );
+      notifyListeners();
+      return false;
+    }
+    final dir = Directory(
+      '${(waveformCacheDir ?? Directory.systemTemp).path}/extracts',
+    );
+    await dir.create(recursive: true);
+    final outputPath =
+        '${dir.path}/extract-${clip.id}-${_clock().microsecondsSinceEpoch}.wav';
+    final written = await extractSelectedAudioToFile(outputPath);
+    if (written == null) return false;
+    // Probe the extracted WAV so the bin asset is real.
+    final media.ProbedMediaAsset asset;
+    try {
+      final json = await gateway.probeJson(written);
+      var freshId = 'media-${++_mediaCounter}';
+      while (_bin.containsKey(freshId) || project.mediaById(freshId) != null) {
+        freshId = 'media-${++_mediaCounter}';
+      }
+      asset = media.FfprobeParser.parseAsset(
+        json,
+        id: freshId,
+        uri: written,
+        importedAt: _clock().toUtc(),
+      );
+    } on Object catch (e) {
+      _setStatus('Extracted audio could not be probed: $e');
+      notifyListeners();
+      return false;
+    }
+    if (!asset.probe.hasAudio) {
+      _setStatus('Extracted file has no audio stream; nothing placed.');
+      notifyListeners();
+      return false;
+    }
+    _bin[asset.id] = asset;
+    _ensureWaveform(asset);
+    final audioProps = <String, Object?>{
+      for (final key in const [
+        'fadeInMs',
+        'fadeOutMs',
+        'fadeCurve',
+        'eqLowDb',
+        'eqMidDb',
+        'eqHighDb',
+        'noiseReduction',
+        'voiceFx',
+        'duckAmountDb',
+        'audioRole',
+        'loudnessTargetLufs',
+        'loudnessMeasuredLufs',
+        'loudnessTruePeakDb',
+        'loudnessGainDb',
+      ])
+        if (clip.properties[key] != null) key: clip.properties[key],
+      'extractedFromClipId': clip.id,
+    };
+    final newClipId = _toolClipId('extract');
+    final coreAsset = core.MediaAsset.fromJson(asset.toCoreMediaJson());
+    var placedStart = clip.start;
+    _session.execute(
+      core.TransformProjectCommand('Extract audio', (p) {
+        var next = p.mediaById(asset.id) == null ? p.addMedia(coreAsset) : p;
+        var tl = next.timeline;
+        var audioTrack = tl.tracks
+            .where((t) => t.type == core.TrackType.audio)
+            .firstOrNull;
+        if (audioTrack == null) {
+          audioTrack = core.Track(
+            id: 'track-audio',
+            type: core.TrackType.audio,
+            name: 'Audio',
+          );
+          tl = tl.addTrack(audioTrack);
+        }
+        placedStart = _placementStart(audioTrack, clip.start, clip.duration);
+        tl = tl.addClip(
+          audioTrack.id,
+          core.Clip(
+            id: newClipId,
+            start: placedStart,
+            duration: clip.duration,
+            mediaId: asset.id,
+            label: '${clip.label} (audio)',
+            baseValues: {
+              core.KeyframeProperty.volume:
+                  clip.baseValues[core.KeyframeProperty.volume] ?? 1.0,
+            },
+            properties: audioProps,
+          ),
+        );
+        // Mute the original's own audio so it is not doubled; the
+        // extracted clip carries the editable audio properties.
+        final located = tl.locateClip(clip.id);
+        if (located != null) {
+          final (ownerTrack, current) = located;
+          tl = core.Timeline(
+            tracks: [
+              for (final t in tl.tracks)
+                if (t.id == ownerTrack.id)
+                  t.copyWith(
+                    clips: [
+                      for (final c in t.clips)
+                        c.id == clip.id
+                            ? current.copyWith(
+                                baseValues: {
+                                  ...current.baseValues,
+                                  core.KeyframeProperty.volume: 0,
+                                },
+                              )
+                            : c,
+                    ],
+                  )
+                else
+                  t,
+            ],
+            transitions: tl.transitions,
+            markers: tl.markers,
+          );
+        }
+        return next.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _selectedClipId = newClipId;
+    _setStatus(
+      'Extracted "${clip.label}" audio to the audio track at '
+      '${_formatDuration(placedStart)}; the original clip is muted '
+      'so audio is not doubled (undo restores both).',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return true;
+  }
+
   // --- N4e voiceover recording -------------------------------------
   //
   // Real mic capture where the platform build carries it
@@ -2183,6 +2785,7 @@ class EditorController extends ChangeNotifier {
         return false;
       }
       _bin[id] = asset;
+      _ensureWaveform(asset);
       final duration =
           asset.duration ?? recording.duration ?? const Duration(seconds: 3);
       final clipId = 'clip-${++_clipCounter}';

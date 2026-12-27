@@ -250,6 +250,11 @@ class AndroidMediaGateway extends MediaGateway {
       (await _delegate()).probeEncoders();
 
   @override
+  Future<({int exitCode, String stderr})> runFfmpegCapture(
+    List<String> args,
+  ) async => (await _delegate()).runFfmpegCapture(args);
+
+  @override
   ExportRun runExport(
     List<String> args, {
     required Duration totalDuration,

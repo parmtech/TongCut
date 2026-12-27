@@ -83,6 +83,15 @@ abstract class MediaGateway {
     required Duration totalDuration,
     void Function(double progress)? onProgress,
   });
+
+  /// Runs FFmpeg with [args] and captures stderr (loudnorm
+  /// measurement JSON is printed there). Default: honest refusal —
+  /// platform gateways override with their bundled FFmpeg.
+  Future<({int exitCode, String stderr})> runFfmpegCapture(
+    List<String> args,
+  ) async => throw MediaGatewayException(
+    'FFmpeg capture is not available on this platform gateway.',
+  );
 }
 
 /// A running export process.
@@ -572,6 +581,14 @@ class ProcessMediaGateway extends MediaGateway {
     } on MediaGatewayException {
       return const EncoderProbeResult.unknown();
     }
+  }
+
+  @override
+  Future<({int exitCode, String stderr})> runFfmpegCapture(
+    List<String> args,
+  ) async {
+    final result = await _run(ffmpeg, args);
+    return (exitCode: result.exitCode, stderr: result.stderr as String);
   }
 
   @override

@@ -645,6 +645,46 @@ void main() {
     await capture(tester, 'tongcut-audio-eq-duck-phone-from-code', 3.0);
   }, skip: skip != null);
 
+  // Audio-depth-2: loudness + extract inside the Audio sheet,
+  // phone size. The synthetic clip carries a measured loudness
+  // state (target + measured gain) so chips/status show applied
+  // values, not defaults.
+  testWidgets('audio waveform loudness phone', (tester) async {
+    final controller = await pumpEditorWithClip(tester, phone);
+    controller.setSelectedLoudnessTarget(-14);
+    controller.updateClip(
+      controller.selectedClipId!,
+      properties: const {
+        'loudnessMeasuredLufs': -23.5,
+        'loudnessTruePeakDb': -8,
+        'loudnessGainDb': 7,
+      },
+      commandLabel: 'Measure loudness',
+      status: 'measured',
+    );
+    controller.setProjectLoudnessTarget(-16);
+    await tapTool(tester, 'Audio');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('audio-loudness-measure')),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('audio-loudness-status')), findsOneWidget);
+    await capture(
+      tester,
+      'tongcut-audio-waveform-loudness-phone-from-code',
+      3.0,
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('audio-extract-track')),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'tongcut-audio-extract-phone-from-code', 3.0);
+  }, skip: skip != null);
+
   // N4d track effects inside the Effects sheet, phone size: the
   // synthetic clip carries a real mask/chroma/stabilize set so
   // chips/sliders show applied state, not defaults.

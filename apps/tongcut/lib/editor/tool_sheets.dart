@@ -14,6 +14,7 @@ import '../l10n/app_locale.dart';
 import '../timeline/timeline_widget.dart' show formatTimelineTime;
 import '../preview/preview_audio.dart'
     show PreviewAudioPlayer, defaultPreviewAudioPlayer;
+import 'audio_depth2.dart';
 import 'audio_fx.dart';
 import 'music_library.dart';
 import 'editor_controller.dart';
@@ -177,7 +178,7 @@ class _SheetScaffold extends StatelessWidget {
 }
 
 class _Note extends StatelessWidget {
-  const _Note(this.text);
+  const _Note(this.text, {super.key});
   final String text;
 
   @override
@@ -341,6 +342,11 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
   bool _loopMusicToEnd = true;
   bool _beatTrimMusic = false;
   double? _bpmDraft;
+  late final TextEditingController _extractPath = TextEditingController(
+    text:
+        '${Platform.environment['HOME'] ?? Directory.systemTemp.path}'
+        '/tongcut-extracted-audio.wav',
+  );
 
   Future<InstalledMusic> _installMusic(BundledMusicTrack track) async {
     final installer = widget.musicInstaller;
@@ -403,6 +409,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
 
   @override
   void dispose() {
+    _extractPath.dispose();
     _musicPlayer.stop();
     super.dispose();
   }
@@ -804,6 +811,145 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
               onPressed: () => controller.resetSelectedAudioFx(),
               icon: const Icon(Icons.restart_alt),
               label: const Text('Reset EQ / noise / voice / ducking'),
+            ),
+          ),
+          const SizedBox(height: TcSpacing.sm),
+          const Text('Loudness normalisation', style: TcType.title),
+          const _Note(
+            'Pick a target, then Measure: a loudnorm analysis pass '
+            'measures this clip and the exact gain (true-peak '
+            'capped) applies in preview and export. An unmeasured '
+            'target applies nothing and warns.',
+          ),
+          Wrap(
+            spacing: TcSpacing.xs,
+            runSpacing: TcSpacing.xs,
+            children: [
+              ChoiceChip(
+                key: const Key('audio-loudness-off'),
+                label: const Text('Off'),
+                selected: clipLoudnessTargetLufs(clip) == null,
+                onSelected: (_) => controller.setSelectedLoudnessTarget(null),
+              ),
+              for (final target in loudnessTargets)
+                ChoiceChip(
+                  key: Key('audio-loudness-${target.lufs.toStringAsFixed(0)}'),
+                  label: Text(target.label),
+                  selected: clipLoudnessTargetLufs(clip) == target.lufs,
+                  onSelected: (_) =>
+                      controller.setSelectedLoudnessTarget(target.lufs),
+                ),
+              FilledButton.icon(
+                key: const Key('audio-loudness-measure'),
+                onPressed:
+                    clipLoudnessTargetLufs(clip) == null ||
+                        controller.measuringLoudness
+                    ? null
+                    : () => controller.measureSelectedLoudness(),
+                icon: const Icon(Icons.graphic_eq, size: 18),
+                label: Text(
+                  controller.measuringLoudness
+                      ? 'Measuring…'
+                      : 'Measure clip loudness',
+                ),
+              ),
+            ],
+          ),
+          _Note(
+            clipLoudnessGainDb(clip) != null
+                ? 'Measured ${clip.properties['loudnessMeasuredLufs']} LUFS; '
+                      'gain ${clipLoudnessGainDb(clip)!.toStringAsFixed(1)} dB '
+                      'applied in preview and export.'
+                : clipLoudnessTargetLufs(clip) != null
+                ? 'Target set, not measured yet — no gain applied.'
+                : 'Waveform peaks paint on timeline clips once '
+                      'generated (cached by content hash).',
+            key: const Key('audio-loudness-status'),
+          ),
+          const Text('Project loudness (final mix)', style: TcType.title),
+          Wrap(
+            spacing: TcSpacing.xs,
+            runSpacing: TcSpacing.xs,
+            children: [
+              ChoiceChip(
+                key: const Key('audio-project-loudness-off'),
+                label: const Text('Off'),
+                selected: projectLoudnessTargetLufs(controller.project) == null,
+                onSelected: (_) => controller.setProjectLoudnessTarget(null),
+              ),
+              for (final target in loudnessTargets)
+                ChoiceChip(
+                  key: Key(
+                    'audio-project-loudness-${target.lufs.toStringAsFixed(0)}',
+                  ),
+                  label: Text(target.label),
+                  selected:
+                      projectLoudnessTargetLufs(controller.project) ==
+                      target.lufs,
+                  onSelected: (_) =>
+                      controller.setProjectLoudnessTarget(target.lufs),
+                ),
+              FilledButton.icon(
+                key: const Key('audio-project-loudness-measure'),
+                onPressed:
+                    projectLoudnessTargetLufs(controller.project) == null ||
+                        controller.measuringLoudness
+                    ? null
+                    : () => controller.measureProjectLoudness(),
+                icon: const Icon(Icons.equalizer, size: 18),
+                label: const Text('Measure project mix'),
+              ),
+            ],
+          ),
+          _Note(
+            projectLoudnessGainDb(controller.project) != null
+                ? 'Project gain '
+                      '${projectLoudnessGainDb(controller.project)!.toStringAsFixed(1)} dB '
+                      'on the final mix in preview and export.'
+                : 'Project target applies to the whole final mix.',
+            key: const Key('audio-project-loudness-status'),
+          ),
+          const SizedBox(height: TcSpacing.sm),
+          const Text('Extract audio', style: TcType.title),
+          const _Note(
+            'Render this clip\'s played audio window to WAV and '
+            'place it on the audio track (original muted so audio '
+            'is not doubled), or save it as a file. Volume/fades/EQ '
+            'stay editable on the extracted clip.',
+          ),
+          Wrap(
+            spacing: TcSpacing.xs,
+            runSpacing: TcSpacing.xs,
+            children: [
+              FilledButton.icon(
+                key: const Key('audio-extract-track'),
+                onPressed: controller.extractingAudio
+                    ? null
+                    : () => controller.extractSelectedAudioToTrack(),
+                icon: const Icon(Icons.call_split, size: 18),
+                label: const Text('Extract to audio track'),
+              ),
+            ],
+          ),
+          TextField(
+            key: const Key('audio-extract-path'),
+            controller: _extractPath,
+            decoration: const InputDecoration(
+              labelText: 'Extract WAV to (.wav)',
+            ),
+          ),
+          const SizedBox(height: TcSpacing.xs),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              key: const Key('audio-extract-file'),
+              onPressed: controller.extractingAudio
+                  ? null
+                  : () => controller.extractSelectedAudioToFile(
+                      _extractPath.text,
+                    ),
+              icon: const Icon(Icons.audio_file_outlined, size: 18),
+              label: const Text('Extract to WAV file'),
             ),
           ),
           if (track?.type == core.TrackType.audio) ...[
@@ -1538,8 +1684,12 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
   late final TextEditingController _srtPath;
   late final TextEditingController _srtPaste;
   late final TextEditingController _srtExportPath;
+  late final TextEditingController _vttPath;
+  late final TextEditingController _vttPaste;
+  late final TextEditingController _vttExportPath;
   int _seconds = 3;
   String? _srtPreview;
+  String? _vttPreview;
 
   core.Clip? get _editing {
     final clip = controller.selectedClip;
@@ -1557,6 +1707,9 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
     _srtPaste = TextEditingController();
     final home = Platform.environment['HOME'] ?? Directory.systemTemp.path;
     _srtExportPath = TextEditingController(text: '$home/tongcut-captions.srt');
+    _vttPath = TextEditingController();
+    _vttPaste = TextEditingController();
+    _vttExportPath = TextEditingController(text: '$home/tongcut-captions.vtt');
   }
 
   @override
@@ -1565,6 +1718,9 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
     _srtPath.dispose();
     _srtPaste.dispose();
     _srtExportPath.dispose();
+    _vttPath.dispose();
+    _vttPaste.dispose();
+    _vttExportPath.dispose();
     super.dispose();
   }
 
@@ -1816,6 +1972,120 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
           SelectableText(
             _srtPreview!,
             key: const Key('srt-export-preview-text'),
+            style: TcType.caption,
+          ),
+        ],
+        const Divider(),
+        const Text('WebVTT import', style: TcType.title),
+        const _Note(
+          'Import a .vtt file as caption clips at their authored '
+          'times (cue ids and speakers kept). Malformed or '
+          'overlapping cues are rejected with the line named — '
+          'nothing is imported on failure.',
+        ),
+        TextField(
+          key: const Key('vtt-import-path'),
+          controller: _vttPath,
+          decoration: const InputDecoration(
+            labelText: 'WebVTT file path (.vtt)',
+            hintText: '/home/you/captions.vtt',
+          ),
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        Wrap(
+          spacing: TcSpacing.sm,
+          children: [
+            FilledButton(
+              key: const Key('vtt-import-file'),
+              onPressed: () async {
+                final navigator = Navigator.of(context);
+                final imported = await controller.importWebVttFile(
+                  _vttPath.text,
+                );
+                if (imported > 0 && mounted) navigator.pop();
+              },
+              child: const Text('Import WebVTT file'),
+            ),
+            OutlinedButton(
+              key: const Key('vtt-import-pick'),
+              onPressed: controller.canPickMedia
+                  ? () async {
+                      final navigator = Navigator.of(context);
+                      final imported = await controller
+                          .importWebVttFromPicker();
+                      if (imported > 0 && mounted) navigator.pop();
+                    }
+                  : null,
+              child: const Text('Pick .vtt file'),
+            ),
+          ],
+        ),
+        TextField(
+          key: const Key('vtt-paste-field'),
+          controller: _vttPaste,
+          maxLines: 5,
+          decoration: const InputDecoration(
+            labelText: 'Paste WebVTT text',
+            hintText: 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello',
+          ),
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        FilledButton(
+          key: const Key('vtt-import-paste'),
+          onPressed: () {
+            final imported = controller.importWebVtt(_vttPaste.text);
+            if (imported > 0) Navigator.of(context).pop();
+          },
+          child: const Text('Import pasted WebVTT'),
+        ),
+        const Divider(),
+        const Text('WebVTT export', style: TcType.title),
+        _Note(
+          captionCount == 0
+              ? 'No caption clips yet — add or import captions first.'
+              : '$captionCount caption cue(s) will be written as '
+                    'WebVTT with the current style block, cue ids '
+                    'and speakers.',
+        ),
+        TextField(
+          key: const Key('vtt-export-path'),
+          controller: _vttExportPath,
+          decoration: const InputDecoration(
+            labelText: 'Export WebVTT to (.vtt)',
+          ),
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        Wrap(
+          spacing: TcSpacing.sm,
+          children: [
+            FilledButton(
+              key: const Key('vtt-export-file'),
+              onPressed: captionCount == 0
+                  ? null
+                  : () async {
+                      final navigator = Navigator.of(context);
+                      final ok = await controller.exportWebVttFile(
+                        _vttExportPath.text,
+                      );
+                      if (ok && mounted) navigator.pop();
+                    },
+              child: const Text('Export WebVTT file'),
+            ),
+            OutlinedButton(
+              key: const Key('vtt-export-preview'),
+              onPressed: captionCount == 0
+                  ? null
+                  : () =>
+                        setState(() => _vttPreview = controller.exportWebVtt()),
+              child: const Text('Preview WebVTT'),
+            ),
+          ],
+        ),
+        if (_vttPreview != null) ...[
+          const SizedBox(height: TcSpacing.sm),
+          SelectableText(
+            _vttPreview!,
+            key: const Key('vtt-export-preview-text'),
             style: TcType.caption,
           ),
         ],

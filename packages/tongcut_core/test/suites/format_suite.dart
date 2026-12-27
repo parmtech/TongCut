@@ -47,6 +47,24 @@ void registerFormatSuite(Harness h) {
     );
   });
 
+  h.test('project properties round-trip; absent means empty', () {
+    final base = richProject();
+    h.expectEq(base.properties.isEmpty, true);
+    h.expectEq(
+      (jsonDecode(format.encodeToString(base)) as Map)['project']
+          .containsKey('properties'),
+      false,
+    );
+    final withProps = base.copyWith(
+      properties: const {'loudnessTargetLufs': -14, 'loudnessGainDb': 3.5},
+    );
+    final restored = format.decodeString(format.encodeToString(withProps));
+    h.expectEq(restored, withProps);
+    h.expectEq(restored.properties['loudnessTargetLufs'], -14);
+    h.expectEq(restored.properties['loudnessGainDb'], 3.5);
+    h.expectEq(withProps == base, false);
+  });
+
   h.test('v0 pre-release shape migrates to v1', () {
     final v0 = {
       'id': 'old-1',

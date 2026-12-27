@@ -1,5 +1,5 @@
 /// TongCut text layer (S9): text/caption/sticker models (incl.
-/// Gurmukhi/Punjabi content), SRT parse+serialize, WebVTT export, own
+/// Gurmukhi/Punjabi content), SRT parse+serialize, WebVTT parse+export, own
 /// caption style presets, and an FFmpeg drawtext/subtitles filter-args
 /// builder with escaping.
 ///
@@ -25,6 +25,5 @@ const List<String> textNotRun = [
   'FFmpeg execution of built drawtext/subtitles filters',
   'Punjabi font asset bundling and licence verification '
       '(recommended: Noto Sans Gurmukhi, SIL OFL 1.1)',
-  'WebVTT parsing (export only)',
   'sticker asset decoding/compositing',
 ];

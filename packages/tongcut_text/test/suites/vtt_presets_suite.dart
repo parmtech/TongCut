@@ -115,4 +115,60 @@ void runVttPresetsSuite(Harness h) {
     final track = sampleTrack().withStyle(lemon.style);
     h.expectEq(track.style, lemon.style);
   });
+
+  h.test('WebVTT parse: header, NOTE/STYLE skip, ids, voice, settings', () {
+    const source = 'WEBVTT - TongCut test\n'
+        '\n'
+        'NOTE this is a comment\n'
+        'spanning two lines\n'
+        '\n'
+        'STYLE\n'
+        '::cue { color: lime }\n'
+        '\n'
+        'intro\n'
+        '00:00:01.000 --> 00:00:03.500 align:center line:90%\n'
+        '<v Raman>ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ</v>\n'
+        'ਪੰਜਾਬੀ ਕੈਪਸ਼ਨ\n'
+        '\n'
+        '00:04.000 --> 00:06.250\n'
+        '5 &lt; 6 &amp; <i>seven</i>\n';
+    final cues = parseWebVtt(source);
+    h.expectEq(cues.length, 2);
+    h.expectEq(cues[0].id, 'intro');
+    h.expectEq(cues[0].start, ms(1000));
+    h.expectEq(cues[0].end, ms(3500));
+    h.expectEq(cues[0].speaker, 'Raman');
+    h.expectEq(cues[0].settings, 'align:center line:90%');
+    h.expectEq(cues[0].text, 'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ\nਪੰਜਾਬੀ ਕੈਪਸ਼ਨ');
+    h.expectEq(cues[1].start, ms(4000));
+    h.expectEq(cues[1].end, ms(6250));
+    h.expectEq(cues[1].text, '5 < 6 & seven');
+  });
+
+  h.test('WebVTT export -> parse round-trips cues', () {
+    final cues = parseWebVtt(exportWebVtt(sampleTrack()));
+    h.expectEq(cues.length, 2);
+    h.expectEq(cues[0].id, 'intro');
+    h.expectEq(cues[0].speaker, 'Raman');
+    h.expectEq(cues[0].start, ms(1000));
+    h.expectEq(cues[0].end, ms(3500));
+    h.expectEq(cues[1].text, '5 < 6 & 7 > 2');
+  });
+
+  h.test('WebVTT parse rejects malformed files with the line named', () {
+    void bad(String source, int line) {
+      try {
+        parseWebVtt(source);
+        h.expectTrue(false, 'should have thrown for line $line');
+      } on WebVttParseException catch (e) {
+        h.expectEq(e.lineNumber, line);
+      }
+    }
+
+    bad('not a vtt file\n', 1);
+    bad('WEBVTT\n\n00:00:02.000 --> 00:00:01.000\nbackwards\n', 3);
+    bad('WEBVTT\n\nxx --> 00:00:01.000\nbad time\n', 3);
+    bad('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n', 3);
+    bad('WEBVTT\n\nlonely-id\n', 3);
+  });
 }

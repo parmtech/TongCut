@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_media/tongcut_media.dart' as media;
 
+import '../editor/audio_depth2.dart';
 import '../editor/audio_fx.dart';
 
 /// Preview audio playback (M1).
@@ -99,6 +101,12 @@ class PreviewAudioPlan {
 /// gain, so they are not folded in here.
 double previewClipGainAt(core.Clip clip, Duration localTime) {
   var gain = clip.valueAt(core.KeyframeProperty.volume, localTime);
+  // Measured loudness gain is part of the audible gain (the same
+  // volume=<gain>dB the mix chain applies).
+  final loudnessDb = clipLoudnessGainDb(clip);
+  if (loudnessDb != null) {
+    gain *= math.pow(10, loudnessDb / 20).toDouble();
+  }
   final fadeInMs = _propNum(clip, 'fadeInMs', 0);
   final fadeOutMs = _propNum(clip, 'fadeOutMs', 0);
   final localMs = localTime.inMicroseconds / 1000;
@@ -325,6 +333,12 @@ PreviewAudioPlan planPreviewAudio({
       chains.add('[$inputIndex:a]${filters.join(',')}[$label]');
       labels.add(label);
       mixSources.add(AudioMixSource(label, duckAmountDb: duckAmountDbOf(clip)));
+      if (clipLoudnessNeedsMeasure(clip)) {
+        warnings.add(
+          'Preview audio: loudness target on "${clip.label}" is '
+          'not measured yet; no loudness gain applied.',
+        );
+      }
       segments.add(
         PreviewAudioSegment(
           trackId: track.id,
@@ -357,13 +371,26 @@ PreviewAudioPlan planPreviewAudio({
       'to duck under; levels unchanged.',
     );
   }
+  // Project loudness gain on the final mix — identical filter
+  // to export's, so preview loudness matches the exported file.
+  final projectLoudness = projectLoudnessFilter(project);
+  if (projectLoudnessNeedsMeasure(project)) {
+    warnings.add(
+      'Preview audio: project loudness target '
+      '${projectLoudnessTargetLufs(project)} LUFS is not measured '
+      'yet; no loudness gain applied.',
+    );
+  }
   chains.addAll(
     buildAudioMixChains(
       sources: mixSources,
-      outputSuffix: '[pafinal]',
+      outputSuffix: projectLoudness == null ? '[pafinal]' : '[pamixout]',
       prefix: 'pamx',
     ),
   );
+  if (projectLoudness != null) {
+    chains.add('[pamixout]$projectLoudness[pafinal]');
+  }
   return PreviewAudioPlan(
     from: start,
     duration: duration,
