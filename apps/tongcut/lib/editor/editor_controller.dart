@@ -25,6 +25,7 @@ import 'media_gateway.dart';
 import 'svg_sticker.dart';
 import 'motion_edit.dart';
 import 'music_library.dart';
+import 'music_loop.dart';
 import 'track_effects.dart';
 import '../preview/frame_source.dart';
 import '../preview/proxy_media.dart';
@@ -226,6 +227,7 @@ class EditorController extends ChangeNotifier {
 
   bool _disposed = false;
   ExportJob? _activeJob;
+  String? _lastExportedFilePath;
   ExportRun? _activeRun;
   CapabilityReport? _capability;
   EncoderProbeResult? _encoderProbe;
@@ -321,6 +323,12 @@ class EditorController extends ChangeNotifier {
   /// (decoder texture vs FFmpeg-still shader fallback).
   PreviewFrameSourceDecision? get previewFrameSource => _previewFrameSource;
   ExportJob? get activeJob => _activeJob;
+
+  /// Path of the most recent completed export file on this device
+  /// (the share sheet shares exactly this file; null until an
+  /// export completes — a partial/running export is never
+  /// shareable).
+  String? get lastExportedFilePath => _lastExportedFilePath;
   CapabilityReport? get capability => _capability;
 
   core.Clip? get selectedClip =>
@@ -525,7 +533,22 @@ class EditorController extends ChangeNotifier {
   /// `bundledMusicId` so templates can re-install the loop from the
   /// bundle instead of carrying a device path. Re-adding the same
   /// loop reuses its bin asset.
-  void addBundledMusic(BundledMusicTrack track, String installedPath) {
+  ///
+  /// [loopToTimelineEnd] repeats the loop back to back until the
+  /// timeline end (or the next audio clip, whichever comes first),
+  /// the last repeat trimmed to land exactly there — real repeated
+  /// clips, so preview audio and export mix them identically.
+  /// [beatTrim] additionally snaps the covered end down to a whole
+  /// number of beats at the track's BPM (or, without looping, snaps
+  /// the single clip's duration to the nearest beat, never past
+  /// the loop's own length). Grid maths from the recorded BPM —
+  /// no beat detection is claimed.
+  void addBundledMusic(
+    BundledMusicTrack track,
+    String installedPath, {
+    bool loopToTimelineEnd = false,
+    bool beatTrim = false,
+  }) {
     final existing = _bin.values
         .where((a) => a.uri == installedPath)
         .firstOrNull;
@@ -545,51 +568,350 @@ class EditorController extends ChangeNotifier {
         );
     _bin[asset.id] = asset;
     final duration = track.duration;
-    final clipId = 'clip-${++_clipCounter}';
-    final coreAsset = core.MediaAsset.fromJson(asset.toCoreMediaJson());
-    final playhead = _playhead;
-    late Duration placedStart;
-    _session.execute(
-      core.TransformProjectCommand('Add music ${track.name}', (p) {
-        var next = p.mediaById(asset.id) == null ? p.addMedia(coreAsset) : p;
-        var tl = next.timeline;
-        var audioTrack = tl.tracks
-            .where((t) => t.type == core.TrackType.audio)
-            .firstOrNull;
-        if (audioTrack == null) {
-          audioTrack = core.Track(
-            id: 'track-audio',
-            type: core.TrackType.audio,
-            name: 'Audio',
-          );
-          tl = tl.addTrack(audioTrack);
+    final audioTrack = timeline.tracks
+        .where((t) => t.type == core.TrackType.audio)
+        .firstOrNull;
+    final placedStart = _placementStart(audioTrack, _playhead, duration);
+    // Plan the segments against the current timeline: looping
+    // covers up to the timeline end, stopping before the next
+    // audio clip so repeats never overlap existing audio.
+    final List<MusicLoopSegment> segments;
+    var beatNote = '';
+    if (loopToTimelineEnd) {
+      var target = timeline.duration;
+      for (final clip in audioTrack?.clips ?? const <core.Clip>[]) {
+        if (clip.start > placedStart && clip.start < target) {
+          target = clip.start;
         }
-        placedStart = _placementStart(audioTrack, playhead, duration);
-        tl = tl.addClip(
-          audioTrack.id,
-          core.Clip(
-            id: clipId,
+      }
+      if (target <= placedStart) {
+        segments = [
+          MusicLoopSegment(index: 0, start: placedStart, duration: duration),
+        ];
+        beatNote =
+            ' Nothing to loop over yet (the timeline ends at or '
+            'before the playhead), so one loop was placed.';
+      } else {
+        try {
+          final plan = planMusicLoop(
             start: placedStart,
-            duration: duration,
-            mediaId: asset.id,
-            label: track.name,
-            properties: {
-              'bundledMusicId': track.id,
-              'audioRole': 'music',
-              'musicBpm': track.bpm,
-              'musicLicence': track.licence,
-            },
-          ),
+            segmentDuration: duration,
+            targetEnd: target,
+            bpm: track.bpm,
+            beatTrim: beatTrim,
+          );
+          segments = plan.segments;
+          if (beatTrim) {
+            beatNote = plan.beatTrimApplied
+                ? ' End beat-trimmed to ${plan.beats} beats at '
+                      '${track.bpm} BPM.'
+                : ' Beat trim kept the exact end (less than one '
+                      'beat to spare at ${track.bpm} BPM).';
+          }
+        } on ArgumentError catch (e) {
+          _setStatus('Could not loop "${track.name}": ${e.message}');
+          notifyListeners();
+          return;
+        }
+      }
+    } else if (beatTrim) {
+      var snapped = snapDurationToBeatGrid(duration, track.bpm);
+      if (snapped > duration) {
+        // Never extend past the loop's own source length.
+        snapped = snapDurationToBeatGrid(
+          duration,
+          track.bpm,
+          mode: BeatSnap.floor,
         );
-        return next.copyWith(timeline: tl).touched(_clock());
-      }),
-    );
-    _selectedClipId = clipId;
+      }
+      segments = [
+        MusicLoopSegment(index: 0, start: placedStart, duration: snapped),
+      ];
+      beatNote =
+          ' Beat-trimmed to ${wholeBeatsIn(snapped, track.bpm)} '
+          'beats at ${track.bpm} BPM.';
+    } else {
+      segments = [
+        MusicLoopSegment(index: 0, start: placedStart, duration: duration),
+      ];
+    }
+    final clipIds = [
+      for (var i = 0; i < segments.length; i++) 'clip-${++_clipCounter}',
+    ];
+    final coreAsset = core.MediaAsset.fromJson(asset.toCoreMediaJson());
+    try {
+      _session.execute(
+        core.TransformProjectCommand('Add music ${track.name}', (p) {
+          var next = p.mediaById(asset.id) == null ? p.addMedia(coreAsset) : p;
+          var tl = next.timeline;
+          var trackOnTimeline = tl.tracks
+              .where((t) => t.type == core.TrackType.audio)
+              .firstOrNull;
+          if (trackOnTimeline == null) {
+            trackOnTimeline = core.Track(
+              id: 'track-audio',
+              type: core.TrackType.audio,
+              name: 'Audio',
+            );
+            tl = tl.addTrack(trackOnTimeline);
+          }
+          for (final segment in segments) {
+            tl = tl.addClip(
+              trackOnTimeline.id,
+              core.Clip(
+                id: clipIds[segment.index],
+                start: segment.start,
+                duration: segment.duration,
+                mediaId: asset.id,
+                label: track.name,
+                properties: {
+                  'bundledMusicId': track.id,
+                  'audioRole': 'music',
+                  'musicBpm': track.bpm,
+                  'musicLicence': track.licence,
+                  'musicSourceSeconds': track.seconds,
+                  if (segments.length > 1) 'musicLoopIndex': segment.index,
+                },
+              ),
+            );
+          }
+          return next.copyWith(timeline: tl).touched(_clock());
+        }),
+      );
+    } on ArgumentError catch (e) {
+      _setStatus('Could not add "${track.name}": ${e.message}');
+      notifyListeners();
+      return;
+    }
+    _selectedClipId = clipIds.first;
+    final covered = segments.last.end - placedStart;
     _setStatus(
-      'Added own music loop "${track.name}" '
-      '(${track.bpm} BPM, ${_formatDuration(duration)}) at '
-      '${_formatDuration(placedStart)} — duplicate it to cover a '
-      'longer timeline.',
+      segments.length > 1
+          ? 'Added own music "${track.name}" (${track.bpm} BPM) '
+                'looped ${segments.length}x from '
+                '${_formatDuration(placedStart)} covering '
+                '${_formatDuration(covered)} to the timeline end.'
+                '$beatNote'
+          : 'Added own music loop "${track.name}" '
+                '(${track.bpm} BPM, '
+                '${_formatDuration(segments.single.duration)}) at '
+                '${_formatDuration(placedStart)}.$beatNote'
+                '${loopToTimelineEnd ? '' : ' Turn on "Loop to end of timeline" to repeat it.'}',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// BPM recorded on [clip] (`musicBpm`), or null when none/usable.
+  double? musicBpmOf(core.Clip clip) {
+    final bpm = clip.properties['musicBpm'];
+    return bpm is num && isUsableBpm(bpm) ? bpm.toDouble() : null;
+  }
+
+  /// Sets (or clears, with null) the BPM used for beat-grid trim
+  /// on the selected clip — for imported music, whose BPM TongCut
+  /// does not detect. Marking a BPM also marks the clip as music.
+  void setSelectedMusicBpm(double? bpm) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    if (bpm != null && !isUsableBpm(bpm)) {
+      _setStatus(
+        'BPM must be between ${minMusicBpm.round()} and '
+        '${maxMusicBpm.round()}; "${clip.label}" unchanged.',
+      );
+      notifyListeners();
+      return;
+    }
+    updateClip(
+      clip.id,
+      properties: {'musicBpm': bpm, if (bpm != null) 'audioRole': 'music'},
+      commandLabel: 'Set music BPM',
+      status: bpm == null
+          ? 'BPM cleared on "${clip.label}".'
+          : '"${clip.label}" set to ${bpm.round()} BPM for '
+                'beat-grid trim (grid anchored at the clip start; '
+                'no beat detection).',
+    );
+  }
+
+  /// Repeats the selected audio/music clip back to back until the
+  /// timeline end (or the next clip on its track), last repeat
+  /// trimmed to land exactly there; [beatTrim] snaps the covered
+  /// end down to whole beats at the clip's recorded BPM. One
+  /// undoable command. Repeats copy the clip's properties/volume
+  /// but not its keyframe tracks (a trimmed repeat could not hold
+  /// them); the original clip keeps everything.
+  void loopSelectedMusicToTimelineEnd({bool beatTrim = false}) {
+    final clip = selectedClip;
+    final track = clip == null ? null : trackOfClip(clip.id);
+    if (clip == null || track == null || track.type != core.TrackType.audio) {
+      _setStatus('Select a music/audio clip first, then loop it.');
+      notifyListeners();
+      return;
+    }
+    var target = timeline.duration;
+    for (final other in track.clips) {
+      if (other.start > clip.start && other.start < target) {
+        target = other.start;
+      }
+    }
+    if (target <= clip.end && !beatTrim) {
+      _setStatus(
+        '"${clip.label}" already reaches '
+        '${target <= clip.end ? 'the next clip / timeline end' : ''} '
+        'at ${_formatDuration(clip.end)}; nothing to loop.',
+      );
+      notifyListeners();
+      return;
+    }
+    final bpm = musicBpmOf(clip);
+    if (beatTrim && bpm == null) {
+      _setStatus(
+        'Beat trim needs a BPM on "${clip.label}" — set one in '
+        'the Audio sheet first (TongCut does not detect beats).',
+      );
+      notifyListeners();
+      return;
+    }
+    final MusicLoopPlan plan;
+    try {
+      plan = planMusicLoop(
+        start: clip.start,
+        segmentDuration: clip.duration,
+        targetEnd: target <= clip.start ? clip.end : target,
+        bpm: bpm,
+        beatTrim: beatTrim,
+      );
+    } on ArgumentError catch (e) {
+      _setStatus('Could not loop "${clip.label}": ${e.message}');
+      notifyListeners();
+      return;
+    }
+    if (plan.segments.length == 1 &&
+        plan.segments.single.duration == clip.duration) {
+      _setStatus(
+        '"${clip.label}" already covers to '
+        '${_formatDuration(clip.end)}; nothing to loop.',
+      );
+      notifyListeners();
+      return;
+    }
+    final repeatIds = [
+      for (var i = 1; i < plan.segments.length; i++) 'clip-${++_clipCounter}',
+    ];
+    try {
+      _session.execute(
+        core.TransformProjectCommand('Loop music ${clip.label}', (p) {
+          var tl = p.timeline;
+          final first = plan.segments.first;
+          if (first.duration != clip.duration) {
+            tl = tl.trimClipEnd(clip.id, first.duration - clip.duration);
+          }
+          for (var i = 1; i < plan.segments.length; i++) {
+            final segment = plan.segments[i];
+            tl = tl.addClip(
+              track.id,
+              clip.copyWith(
+                id: repeatIds[i - 1],
+                start: segment.start,
+                duration: segment.duration,
+                keyframeTracks: const [],
+                properties: {
+                  ...clip.properties,
+                  'musicLoopIndex': segment.index,
+                },
+              ),
+            );
+          }
+          return p.copyWith(timeline: tl).touched(_clock());
+        }),
+      );
+    } on ArgumentError catch (e) {
+      _setStatus('Could not loop "${clip.label}": ${e.message}');
+      notifyListeners();
+      return;
+    }
+    _setStatus(
+      '"${clip.label}" looped ${plan.segments.length}x covering '
+      '${_formatDuration(plan.covered)} to '
+      '${_formatDuration(plan.end)}'
+      '${beatTrim ? (plan.beatTrimApplied ? ', beat-trimmed to ${plan.beats} beats at ${bpm!.round()} BPM' : ' (beat trim kept the exact end)') : ''}. '
+      'Preview and export mix the repeats identically.',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  /// Snaps the selected music clip's duration to the nearest whole
+  /// number of beats at its recorded BPM, never extending past the
+  /// next clip or the source length when known
+  /// (`musicSourceSeconds`). One undoable command.
+  void beatTrimSelectedMusic() {
+    final clip = selectedClip;
+    final track = clip == null ? null : trackOfClip(clip.id);
+    if (clip == null || track == null || track.type != core.TrackType.audio) {
+      _setStatus('Select a music/audio clip first, then beat-trim it.');
+      notifyListeners();
+      return;
+    }
+    final bpm = musicBpmOf(clip);
+    if (bpm == null) {
+      _setStatus(
+        'Beat trim needs a BPM on "${clip.label}" — set one in '
+        'the Audio sheet first (TongCut does not detect beats).',
+      );
+      notifyListeners();
+      return;
+    }
+    var snapped = snapDurationToBeatGrid(clip.duration, bpm);
+    // Cap: next clip on the track, and the source media length.
+    var cap = snapped;
+    for (final other in track.clips) {
+      if (other.start > clip.start) {
+        final room = other.start - clip.start;
+        if (room < cap) cap = room;
+      }
+    }
+    final sourceSeconds = clip.properties['musicSourceSeconds'];
+    if (sourceSeconds is num) {
+      final roomSeconds =
+          (sourceSeconds.toDouble() - clip.sourceIn.inMicroseconds / 1e6) /
+          clip.speed;
+      final room = Duration(microseconds: (roomSeconds * 1e6).round());
+      if (room < cap) cap = room;
+    }
+    if (snapped > cap) {
+      snapped = snapDurationToBeatGrid(cap, bpm, mode: BeatSnap.floor);
+    }
+    if (snapped <= Duration.zero || snapped == clip.duration) {
+      _setStatus(
+        snapped == clip.duration
+            ? '"${clip.label}" is already '
+                  '${wholeBeatsIn(clip.duration, bpm)} beats at '
+                  '${bpm.round()} BPM.'
+            : 'No whole beat at ${bpm.round()} BPM fits before '
+                  'the next clip/source end; "${clip.label}" '
+                  'unchanged.',
+      );
+      notifyListeners();
+      return;
+    }
+    try {
+      _session.execute(
+        core.TransformProjectCommand('Beat-trim ${clip.label}', (p) {
+          final tl = p.timeline.trimClipEnd(clip.id, snapped - clip.duration);
+          return p.copyWith(timeline: tl).touched(_clock());
+        }),
+      );
+    } on ArgumentError catch (e) {
+      _setStatus('Could not beat-trim "${clip.label}": ${e.message}');
+      notifyListeners();
+      return;
+    }
+    _setStatus(
+      '"${clip.label}" beat-trimmed to '
+      '${wholeBeatsIn(snapped, bpm)} beats '
+      '(${_formatDuration(snapped)}) at ${bpm.round()} BPM.',
     );
     notifyListeners();
     _refreshPreview();
@@ -2894,6 +3216,7 @@ class EditorController extends ChangeNotifier {
       if (target.existsSync()) target.deleteSync();
       temp.renameSync(finalOutputPath);
       exportQueue.complete(job.id);
+      _lastExportedFilePath = finalOutputPath;
       exportQueue.acknowledgeFileAction(job.id);
       _setStatus('Export complete: $finalOutputPath');
       // Mobile: also publish the finished file to the gallery

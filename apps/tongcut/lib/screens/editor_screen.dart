@@ -20,6 +20,7 @@ import '../editor/tool_sheets.dart';
 import '../l10n/app_locale.dart';
 import '../settings/app_settings.dart';
 import '../preview/gpu_preview.dart';
+import '../share/share_sheet.dart';
 import '../timeline/timeline_widget.dart';
 
 /// One editor tool entry. Tools whose feature UI is not wired yet say
@@ -103,7 +104,12 @@ String _ratioLabel(core.CanvasSettings canvas) => switch (canvas.ratio) {
 /// bundled LGPL FFmpeg, the system gallery/Photos/file picker for
 /// import, and publish finished exports to the gallery/Photos.
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key, this.controller, this.onSaveAsTemplate});
+  const EditorScreen({
+    super.key,
+    this.controller,
+    this.onSaveAsTemplate,
+    this.shareService,
+  });
 
   /// Injectable for tests; the app creates a real one.
   final EditorController? controller;
@@ -113,12 +119,19 @@ class EditorScreen extends StatefulWidget {
   /// (editor opened without a draft store behind it).
   final Future<String> Function(String name)? onSaveAsTemplate;
 
+  /// Share-sheet service for the finished export file; injected
+  /// in tests. Null uses the platform service (native sheet on
+  /// Android/iOS/macOS, honest folder fallback on Windows/Linux).
+  final ShareService? shareService;
+
   @override
   State<EditorScreen> createState() => _EditorScreenState();
 }
 
 class _EditorScreenState extends State<EditorScreen> {
   late final EditorController _controller;
+  late final ShareService _shareService =
+      widget.shareService ?? PlatformShareService();
   late final bool _ownsController;
 
   @override
@@ -306,13 +319,43 @@ class _EditorScreenState extends State<EditorScreen> {
       container: selection.format.container,
       audioBitrateKbps: selection.audioBitrateKbps,
     );
+    var exported = false;
     if (_controller.canPublishToGallery) {
-      await _controller.exportToGallery(preset: preset);
+      exported = await _controller.exportToGallery(preset: preset);
     } else if (selection.outputPath.isNotEmpty) {
-      await _controller.exportTo(
+      exported = await _controller.exportTo(
         finalOutputPath: selection.outputPath,
         preset: preset,
       );
+    }
+    if (exported && mounted && _controller.lastExportedFilePath != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Export complete.'),
+          action: SnackBarAction(
+            key: const Key('share-export-snackbar'),
+            label: 'Share',
+            onPressed: _shareExport,
+          ),
+        ),
+      );
+    }
+  }
+
+  /// Shares the last completed export file through the platform
+  /// share sheet (Android/iOS/macOS) or the honest folder fallback
+  /// (Windows/Linux). The result message states what happened.
+  Future<void> _shareExport() async {
+    final path = _controller.lastExportedFilePath;
+    if (path == null) return;
+    final result = await _shareService.shareFile(
+      path,
+      subject: _controller.project.name,
+      text: 'Made with TongCut',
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.message)));
     }
   }
 
@@ -444,6 +487,19 @@ class _EditorScreenState extends State<EditorScreen> {
             icon: const Icon(Icons.redo),
             tooltip: context.tr(L10nKey.redo),
             onPressed: controller.canRedo ? controller.redo : null,
+          ),
+          IconButton(
+            key: const Key('share-export-button'),
+            icon: const Icon(Icons.share_outlined),
+            tooltip: controller.lastExportedFilePath == null
+                ? 'Share exported file (export first)'
+                : _shareService.hasNativeShareSheet
+                ? 'Share exported file'
+                : 'Share exported file (opens folder — no native '
+                      'share sheet on ${_shareService.platform.label} yet)',
+            onPressed: controller.lastExportedFilePath == null
+                ? null
+                : _shareExport,
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: TcSpacing.sm),

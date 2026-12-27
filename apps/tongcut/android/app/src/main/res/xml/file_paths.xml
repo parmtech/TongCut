@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Share sheet (au.parmtech.tongcut/share): FileProvider roots for
+     finished export/template files only. App-private files/cache
+     and the app-specific external folder — never shared storage,
+     so sharing needs no storage permission and exposes nothing
+     beyond the one file the user chose to share. -->
+<paths>
+    <files-path name="files" path="." />
+    <cache-path name="cache" path="." />
+    <external-files-path name="external_files" path="." />
+</paths>

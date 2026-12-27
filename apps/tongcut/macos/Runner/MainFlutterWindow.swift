@@ -11,6 +11,9 @@ class MainFlutterWindow: NSWindow {
   private var voiceRecorder: AVAudioRecorder?
   private var voiceFile: URL?
   private var voiceRecorderChannel: FlutterMethodChannel?
+  // Share sheet (au.parmtech.tongcut/share): NSSharingServicePicker
+  // for a finished export/template file.
+  private var shareChannel: FlutterMethodChannel?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -201,6 +204,66 @@ class MainFlutterWindow: NSWindow {
       default:
         result(FlutterMethodNotImplemented)
       }
+    }
+
+    // Share sheet: NSSharingServicePicker anchored to the content
+    // view. Result is true once the picker is shown (the user may
+    // dismiss it — that is not claimed as a completed share).
+    let share = FlutterMethodChannel(
+      name: "au.parmtech.tongcut/share",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    shareChannel = share
+    share.setMethodCallHandler { [weak self] call, result in
+      guard let self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard call.method == "shareFile" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let args = call.arguments as? [String: Any] ?? [:]
+      guard let path = args["path"] as? String, !path.isEmpty else {
+        result(
+          FlutterError(
+            code: "share", message: "No file path given", details: nil
+          )
+        )
+        return
+      }
+      let size =
+        (try? FileManager.default.attributesOfItem(atPath: path)[.size]
+          as? Int) ?? 0
+      guard FileManager.default.fileExists(atPath: path), size > 0 else {
+        result(
+          FlutterError(
+            code: "share",
+            message: "File does not exist or is empty: \(path)",
+            details: nil
+          )
+        )
+        return
+      }
+      guard let view = self.contentView else {
+        result(
+          FlutterError(
+            code: "share",
+            message: "No window content view to anchor the share picker",
+            details: nil
+          )
+        )
+        return
+      }
+      var items: [Any] = [URL(fileURLWithPath: path)]
+      if let text = args["text"] as? String, !text.isEmpty {
+        items.append(text)
+      }
+      let picker = NSSharingServicePicker(items: items)
+      picker.show(
+        relativeTo: view.bounds, of: view, preferredEdge: .minY
+      )
+      result(true)
     }
 
     super.awakeFromNib()

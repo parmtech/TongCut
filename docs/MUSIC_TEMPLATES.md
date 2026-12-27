@@ -35,9 +35,9 @@ Audio sheet gains **Own music library**
   music-role clip (`bundledMusicId`/`audioRole: music` recorded,
   one undoable command), entering the media bin + project media
   like imported audio, so preview mix and export include it with
-  the same EQ/fade/ducking rules. One loop is 4 s; duplicate the
-  clip to cover a longer timeline (stated in the status line —
-  automatic looping/beat-sync is not claimed).
+  the same EQ/fade/ducking rules. One loop is 4 s. (Superseded:
+  auto-loop to timeline end + beat-grid trim landed in the
+  share/loop slice — docs/SHARE_MUSIC_LOOP.md.)
 
 ## Save own template + share/export file
 
@@ -62,9 +62,10 @@ Audio sheet gains **Own music library**
   and snapshots smuggling non-bundled media references are
   refused), **Delete**. Importing never overwrites an existing
   template (new id assigned).
-- There is no native share sheet in the app yet, so sharing is the
-  exported file itself (send it by any means; the receiver imports
-  it). That limit is stated in the UI copy, not hidden.
+- At this slice there was no native share sheet, so sharing was
+  the exported file itself. (Superseded: native share sheet on
+  Android/iOS/macOS + honest Windows/Linux fallback landed in
+  the share/loop slice — docs/SHARE_MUSIC_LOOP.md.)
 
 ## Proven (executed, exact)
 
@@ -85,6 +86,7 @@ Your templates (phone + desktop), captured headlessly.
 - Real-device music preview playback, add/export audibility, and
   template save/use/import on Android/iOS/desktop devices — NOT
   RUN (host/CI evidence only).
-- Native share sheet (export is a file + path), automatic music
-  looping to timeline length, beat detection/sync, larger music
-  catalogue — not in this slice.
+- Native share sheet, automatic music looping to timeline
+  length and beat-grid trim were not in this slice (landed
+  later, docs/SHARE_MUSIC_LOOP.md; device share NOT RUN there).
+  Beat detection and a larger music catalogue remain not done.

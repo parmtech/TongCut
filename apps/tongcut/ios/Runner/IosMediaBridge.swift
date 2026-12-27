@@ -26,6 +26,9 @@ final class IosMediaBridge: NSObject {
   private var previewPlayer: AVAudioPlayer?
   // N4e voiceover recorder (au.parmtech.tongcut/voice_recorder).
   private let voiceRecorderChannel: FlutterMethodChannel
+  // Share sheet (au.parmtech.tongcut/share): UIActivityViewController
+  // for a finished export/template file.
+  private let shareChannel: FlutterMethodChannel
   private var voiceRecorder: AVAudioRecorder?
   private var voiceFile: URL?
   private weak var presenter: UIViewController?
@@ -44,6 +47,10 @@ final class IosMediaBridge: NSObject {
       name: "au.parmtech.tongcut/voice_recorder",
       binaryMessenger: messenger
     )
+    shareChannel = FlutterMethodChannel(
+      name: "au.parmtech.tongcut/share",
+      binaryMessenger: messenger
+    )
     super.init()
     channel.setMethodCallHandler { [weak self] call, result in
       self?.handle(call, result: result)
@@ -53,6 +60,9 @@ final class IosMediaBridge: NSObject {
     }
     voiceRecorderChannel.setMethodCallHandler { [weak self] call, result in
       self?.handleVoiceRecorder(call, result: result)
+    }
+    shareChannel.setMethodCallHandler { [weak self] call, result in
+      self?.handleShare(call, result: result)
     }
   }
 
@@ -93,6 +103,75 @@ final class IosMediaBridge: NSObject {
       publishPhoto(args: args, result: result)
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  // MARK: - Share sheet
+
+  /// Presents UIActivityViewController for one finished file.
+  /// Result is true once presented (the user may cancel — that is
+  /// not claimed as a completed share). iPad gets a popover anchor
+  /// on the presenter view, without which presentation crashes.
+  private func handleShare(
+    _ call: FlutterMethodCall, result: @escaping FlutterResult
+  ) {
+    guard call.method == "shareFile" else {
+      result(FlutterMethodNotImplemented)
+      return
+    }
+    let args = call.arguments as? [String: Any] ?? [:]
+    guard let path = args["path"] as? String, !path.isEmpty else {
+      result(
+        FlutterError(code: "share", message: "No file path given", details: nil)
+      )
+      return
+    }
+    let url = URL(fileURLWithPath: path)
+    let size =
+      (try? FileManager.default.attributesOfItem(atPath: path)[.size]
+        as? Int) ?? 0
+    guard FileManager.default.fileExists(atPath: path), size > 0 else {
+      result(
+        FlutterError(
+          code: "share",
+          message: "File does not exist or is empty: \(path)",
+          details: nil
+        )
+      )
+      return
+    }
+    guard let presenter = topViewController() else {
+      result(
+        FlutterError(
+          code: "share",
+          message: "No view controller to present the share sheet from",
+          details: nil
+        )
+      )
+      return
+    }
+    var items: [Any] = [url]
+    if let text = args["text"] as? String, !text.isEmpty {
+      items.append(text)
+    }
+    let sheet = UIActivityViewController(
+      activityItems: items, applicationActivities: nil
+    )
+    if let subject = args["subject"] as? String, !subject.isEmpty {
+      sheet.setValue(subject, forKey: "subject")
+    }
+    if let popover = sheet.popoverPresentationController {
+      popover.sourceView = presenter.view
+      popover.sourceRect = CGRect(
+        x: presenter.view.bounds.midX,
+        y: presenter.view.bounds.midY,
+        width: 0,
+        height: 0
+      )
+      popover.permittedArrowDirections = []
+    }
+    presenter.present(sheet, animated: true) {
+      result(true)
     }
   }
 
