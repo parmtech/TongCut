@@ -216,17 +216,31 @@ class Clip {
       duration: offset,
       keyframeTracks: windowed(Duration.zero, offset),
     );
+    // Reversed clips read [sourceIn, sourceOut] backwards: the left
+    // half plays the *end* of the source window, the right half the
+    // beginning, so each half keeps the window it actually shows.
+    final leftClip = reversed && !freezeFrame
+        ? left.copyWith(
+            sourceIn: sourceIn +
+                Duration(
+                    microseconds:
+                        (rightDuration.inMicroseconds * speed).round()),
+          )
+        : left;
     final right = copyWith(
       id: newClipId,
       start: start + offset,
       duration: rightDuration,
       sourceIn: freezeFrame
           ? sourceIn
-          : sourceIn +
-              Duration(microseconds: (offset.inMicroseconds * speed).round()),
+          : reversed
+              ? sourceIn
+              : sourceIn +
+                  Duration(
+                      microseconds: (offset.inMicroseconds * speed).round()),
       keyframeTracks: windowed(offset, rightDuration),
     );
-    return (left, right);
+    return (leftClip, right);
   }
 
   /// Moves the clip's head by [delta] (positive = trim in, negative =
@@ -246,7 +260,9 @@ class Clip {
     if (newStart.isNegative) {
       throw ArgumentError('Trimming start by $delta moves clip before 0');
     }
-    final newSourceIn = freezeFrame
+    // Reversed: the head shows the end of the source window, so
+    // trimming/extending the head moves sourceOut, not sourceIn.
+    final newSourceIn = (freezeFrame || reversed)
         ? sourceIn
         : sourceIn +
             Duration(microseconds: (delta.inMicroseconds * speed).round());
@@ -278,8 +294,22 @@ class Clip {
         'Trimming end by $delta leaves non-positive duration',
       );
     }
+    // Reversed: the tail shows the start of the source window, so
+    // trimming the tail advances sourceIn (extending rewinds it,
+    // never before the media start).
+    var newSourceIn = sourceIn;
+    if (reversed && !freezeFrame) {
+      newSourceIn = sourceIn -
+          Duration(microseconds: (delta.inMicroseconds * speed).round());
+      if (newSourceIn.isNegative) {
+        throw ArgumentError(
+          'Trimming end by $delta needs source before the media start',
+        );
+      }
+    }
     return copyWith(
       duration: newDuration,
+      sourceIn: newSourceIn,
       keyframeTracks: [
         for (final track in keyframeTracks.values)
           if (track.isNotEmpty) track.window(Duration.zero, newDuration),

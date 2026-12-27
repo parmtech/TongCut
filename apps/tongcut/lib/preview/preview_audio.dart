@@ -281,16 +281,16 @@ PreviewAudioPlan planPreviewAudio({
         );
         filters.add('asetpts=PTS-STARTPTS');
         filters.add('areverse');
+        // areverse output time u plays source (sourceOut - u);
+        // clip-local time t plays source (sourceOut - t*speed),
+        // so the segment is u in [localStart*speed,
+        // (localStart+segDuration)*speed] of the reversed span.
         final revStart = Duration(
-          microseconds:
-              ((clip.duration - (localStart + segDuration)).inMicroseconds *
-                      clip.speed)
-                  .round(),
+          microseconds: (localStart.inMicroseconds * clip.speed).round(),
         );
         final revEnd = Duration(
-          microseconds:
-              ((clip.duration - localStart).inMicroseconds * clip.speed)
-                  .round(),
+          microseconds: ((localStart + segDuration).inMicroseconds * clip.speed)
+              .round(),
         );
         filters.add('atrim=start=${_sec(revStart)}:end=${_sec(revEnd)}');
         filters.add('asetpts=PTS-STARTPTS');

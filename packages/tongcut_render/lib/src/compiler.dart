@@ -294,6 +294,23 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
     ':end=${formatFilterNumber(endSec)}',
   );
   video.add('setpts=PTS-STARTPTS');
+  if (source.freezeFrame) {
+    // Hold the one trimmed frame for the whole timeline duration:
+    // loop repeats it, setpts rebuilds CFR timestamps at source
+    // fps (the planner's fps= then conforms to project fps).
+    // `loop` is a native LGPL filter, enabled in the pinned build
+    // (native/ffmpeg/scripts/common.sh asserts CONFIG_LOOP_FILTER).
+    final holdSeconds = source.effectiveTimelineDuration.inMicroseconds / 1e6;
+    final frames = (holdSeconds * source.fps).round();
+    if (frames > 1) {
+      video.add('loop=loop=${frames - 1}:size=1:start=0');
+      video.add('setpts=N/(${formatFilterNumber(source.fps)}*TB)');
+    }
+  } else if (source.reversed) {
+    // Buffers the whole trimmed window before emitting (documented
+    // memory cost; the editor warns on long clips).
+    video.add('reverse');
+  }
 
   // Frame dimensions as the chain progresses (for concrete scale /
   // drawtext geometry). Starts at source size; crop and compositing
@@ -766,6 +783,15 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
       'atrim=start=${formatFilterNumber(startSec)}'
           ':end=${formatFilterNumber(endSec)}',
       'asetpts=PTS-STARTPTS',
+      if (source.freezeFrame) ...[
+        // A held frame is silent for the whole hold, however short
+        // the source audio after the frozen instant is.
+        'volume=0',
+        'apad',
+        'atrim=0:${formatFilterNumber(source.effectiveTimelineDuration.inMicroseconds / 1e6)}',
+        'asetpts=PTS-STARTPTS',
+      ] else if (source.reversed)
+        'areverse',
     ];
     final audioNodes = graph.nodesOfType<AudioNode>();
     if (audioNodes.isNotEmpty) {

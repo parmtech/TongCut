@@ -363,14 +363,21 @@ RenderGraph graphForClip({
       width: asset.probe.displayWidth ?? project.canvas.width,
       height: asset.probe.displayHeight ?? project.canvas.height,
       // The graph reads source media; clip speed / speed curve is
-      // applied as a timestamp retime in the planner.
+      // applied as a timestamp retime in the planner. A freeze
+      // frame reads exactly one source frame; the compiler loops
+      // it for the clip's timeline duration (audio silent).
       duration: clip.freezeFrame
-          ? clip.duration
+          ? Duration(
+              microseconds: (1e6 / (asset.probe.video?.fps ?? project.fps))
+                  .ceil(),
+            )
           : (speedCurveForClip(clip)?.sourceSpan ?? clip.sourceDuration),
       timelineDuration: clip.duration,
       sourceIn: clip.sourceIn,
       hasAudio: asset.probe.hasAudio,
       fps: asset.probe.video?.fps ?? project.fps.toDouble(),
+      reversed: clip.reversed,
+      freezeFrame: clip.freezeFrame,
     ),
     canvas: renderCanvasFor(project, width: canvasWidth, height: canvasHeight),
     nodes: nodes,
@@ -557,11 +564,26 @@ ExportPlan planExport({
         );
       }
       if (stored != null && !stored.isConstant) {
+        if (clip.reversed) {
+          throw StateError(
+            'Clip "${clip.label}" is reversed with a variable '
+            'speed curve; preview cannot map that exactly. '
+            'Un-reverse it or reset the curve to a constant '
+            'speed in Edit > Speed before exporting.',
+          );
+        }
         warnings.add(
           'Speed curve on clip "${clip.label}": video retimes '
           'through the curve; audio uses the average speed '
           '${clip.speed.toStringAsFixed(2)}x, so audio sync drifts '
           'within the clip.',
+        );
+      }
+      if (clip.reversed && clip.duration > const Duration(seconds: 30)) {
+        warnings.add(
+          'Reversed clip "${clip.label}" is '
+          '${clip.duration.inSeconds}s: FFmpeg reverse buffers '
+          'the whole clip in memory before exporting it.',
         );
       }
     }
@@ -1028,6 +1050,9 @@ ExportPlan planExport({
       'atrim=start=${_seconds(clip.sourceIn)}'
           ':end=${_seconds(clip.sourceIn + (clip.freezeFrame ? clip.duration : clip.sourceDuration))}',
       'asetpts=PTS-STARTPTS',
+      // Freeze = silence; reverse = areverse (same rules as the
+      // base graph and the preview-audio mix).
+      if (clip.freezeFrame) 'volume=0' else if (clip.reversed) 'areverse',
       if (clip.speed != 1.0 && !clip.freezeFrame) _atempoChain(clip.speed),
     ];
     final volume = clip.baseValues[core.KeyframeProperty.volume] ?? 1.0;
@@ -1100,15 +1125,35 @@ ExportPlan planExport({
         'blend mode before exporting.',
       );
     }
+    // Freeze reads one frame and loops it; reverse buffers the
+    // trimmed window. Both re-anchor timestamps at the export
+    // start afterwards (same semantics as the base graph).
+    final overlayFps = asset.probe.video?.fps ?? project.fps.toDouble();
+    final freezeFrames = (clip.duration.inMicroseconds / 1e6 * overlayFps)
+        .round();
     final filters = <String>[
       'trim=start=${_seconds(clip.sourceIn)}'
-          ':end=${_seconds(clip.sourceIn + (clip.freezeFrame ? clip.duration : (storedCurve?.sourceSpan ?? clip.sourceDuration)))}',
-      if (storedCurve != null && !clip.freezeFrame)
+          ':end=${_seconds(clip.sourceIn + (clip.freezeFrame ? Duration(microseconds: (1e6 / overlayFps).ceil()) : (storedCurve?.sourceSpan ?? clip.sourceDuration)))}',
+      if (clip.freezeFrame) ...[
+        'setpts=PTS-STARTPTS',
+        if (freezeFrames > 1) 'loop=loop=${freezeFrames - 1}:size=1:start=0',
+        'setpts=N/(${formatFilterNumber(overlayFps)}*TB)'
+            '+${_seconds(startExport)}/TB',
+      ] else if (clip.reversed) ...[
+        if (storedCurve != null)
+          speedCurveSetptsFilter(storedCurve)
+        else if (clip.speed == 1.0)
+          'setpts=PTS-STARTPTS'
+        else
+          'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}',
+        'reverse',
+        'setpts=PTS-STARTPTS+${_seconds(startExport)}/TB',
+      ] else if (storedCurve != null)
         speedCurveSetptsFilter(
           storedCurve,
           startOffsetSeconds: startExport.inMicroseconds / 1e6,
         )
-      else if (clip.freezeFrame || clip.speed == 1.0)
+      else if (clip.speed == 1.0)
         'setpts=PTS-STARTPTS+${_seconds(startExport)}/TB'
       else
         'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}'

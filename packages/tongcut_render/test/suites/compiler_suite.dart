@@ -287,4 +287,64 @@ void registerCompilerSuite(Harness h) {
     );
     h.expectEq(validateGraph(bad).errors.length, 2);
   });
+  h.test('reversed source compiles reverse/areverse + warning', () {
+    final graph = RenderGraph(
+      source: const SourceClip(
+        inputPath: '/tmp/in.mp4',
+        width: 640,
+        height: 360,
+        duration: Duration(seconds: 4),
+        sourceIn: Duration(seconds: 2),
+        reversed: true,
+      ),
+      canvas: bareGraph().canvas,
+    );
+    final compiled = compileGraph(graph, const RenderTarget(640, 360));
+    h.expectTrue(compiled.filterComplex.contains('trim=start=2:end=6'));
+    h.expectTrue(compiled.filterComplex.contains(',reverse'));
+    h.expectTrue(compiled.filterComplex.contains(',areverse'));
+    h.expectTrue(compiled.warnings.any((w) => w.message.contains('buffers')));
+    final restored = RenderGraph.fromJson(graph.toJson());
+    h.expectEq(restored.graphHash, graph.graphHash);
+    h.expectEq(restored.source.reversed, true);
+  });
+
+  h.test('freeze source loops one frame, audio silent for hold', () {
+    final graph = RenderGraph(
+      source: const SourceClip(
+        inputPath: '/tmp/in.mp4',
+        width: 640,
+        height: 360,
+        duration: Duration(milliseconds: 34),
+        sourceIn: Duration(seconds: 5),
+        fps: 30,
+        timelineDuration: Duration(seconds: 2),
+        freezeFrame: true,
+      ),
+      canvas: bareGraph().canvas,
+    );
+    final compiled = compileGraph(graph, const RenderTarget(640, 360));
+    h.expectTrue(compiled.filterComplex.contains('loop=loop=59:size=1:start=0'),
+        compiled.filterComplex);
+    h.expectTrue(compiled.filterComplex.contains('setpts=N/(30*TB)'));
+    h.expectTrue(compiled.filterComplex.contains('volume=0,apad,atrim=0:2'));
+    h.expectFalse(compiled.filterComplex.contains('reverse'));
+  });
+
+  h.test('reversed+freeze graph is refused', () {
+    final graph = RenderGraph(
+      source: const SourceClip(
+        inputPath: '/tmp/in.mp4',
+        width: 640,
+        height: 360,
+        duration: Duration(seconds: 1),
+        reversed: true,
+        freezeFrame: true,
+      ),
+      canvas: bareGraph().canvas,
+    );
+    h.expectFalse(validateGraph(graph).isValid);
+    h.expectThrows<RenderValidationException>(
+        () => compileGraph(graph, const RenderTarget(640, 360)));
+  });
 }

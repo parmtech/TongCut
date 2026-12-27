@@ -14,6 +14,7 @@ import '../editor/colour_sheet.dart';
 import '../editor/editor_controller.dart';
 import '../editor/export_dialog.dart';
 import '../editor/font_pack.dart';
+import '../editor/clip_sheet.dart';
 import '../editor/motion_sheet.dart';
 import '../editor/svg_sticker.dart';
 import '../editor/track_effects.dart';
@@ -576,6 +577,17 @@ class _EditorScreenState extends State<EditorScreen> {
         onSelectionChanged: controller.selectClip,
         onPlayheadChanged: controller.setPlayhead,
         initialSelectedClipId: controller.selectedClipId,
+        onDuplicateClip: controller.duplicateSelectedClip,
+        onRippleDeleteClip: () {
+          final clip = controller.selectedClip;
+          if (clip != null) controller.deleteClip(clip.id, ripple: true);
+        },
+        onToggleReverse: controller.toggleSelectedReverse,
+        onToggleFreeze: controller.toggleSelectedFreeze,
+        onAddMarker: (label) => controller.addMarkerAtPlayhead(label: label),
+        onRenameMarker: controller.renameMarker,
+        onDeleteMarker: controller.deleteMarker,
+        onClipActions: () => showClipSheet(context, controller),
       ),
     ];
   }

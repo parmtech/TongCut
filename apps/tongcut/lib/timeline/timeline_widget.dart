@@ -39,6 +39,14 @@ class TimelineWidget extends StatefulWidget {
     this.onSelectionChanged,
     this.onPlayheadChanged,
     this.initialSelectedClipId,
+    this.onDuplicateClip,
+    this.onRippleDeleteClip,
+    this.onToggleReverse,
+    this.onToggleFreeze,
+    this.onAddMarker,
+    this.onRenameMarker,
+    this.onDeleteMarker,
+    this.onClipActions,
   });
 
   /// Defaults to [demoTimeline] when null.
@@ -56,6 +64,20 @@ class TimelineWidget extends StatefulWidget {
   /// Externally-driven selection (controlled mode): adopted when it
   /// changes between builds, e.g. after import selects the new clip.
   final String? initialSelectedClipId;
+
+  /// Editor-wired clip actions (controller-validated: media bin,
+  /// image/curve guards). Null = core timeline ops directly
+  /// (demo timeline / widget tests).
+  final VoidCallback? onDuplicateClip;
+  final VoidCallback? onRippleDeleteClip;
+  final VoidCallback? onToggleReverse;
+  final VoidCallback? onToggleFreeze;
+  final ValueChanged<String>? onAddMarker;
+  final void Function(String markerId, String label)? onRenameMarker;
+  final ValueChanged<String>? onDeleteMarker;
+
+  /// Opens the editor clip sheet (replace media etc.), if wired.
+  final VoidCallback? onClipActions;
 
   @override
   State<TimelineWidget> createState() => _TimelineWidgetState();
@@ -76,6 +98,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
   late String _status;
   Duration? _snapTime;
   int _splitCounter = 0;
+  bool _rippleTrim = false;
 
   // Drag state. Every move is applied to the snapshot taken at pointer
   // down, so a drag is deterministic and never accumulates error.
@@ -172,6 +195,258 @@ class _TimelineWidgetState extends State<TimelineWidget> {
     } on StateError catch (e) {
       setState(() => _status = 'Split rejected: ${e.message}');
     }
+  }
+
+  // --- clip actions (duplicate / ripple delete / reverse / freeze) ------
+
+  Clip? get _selected =>
+      _selectedClipId == null ? null : _timeline.clipById(_selectedClipId!);
+
+  void _runCore(Timeline Function() op, String okStatus) {
+    try {
+      _apply(op(), okStatus);
+    } on ArgumentError catch (e) {
+      setState(() => _status = 'Edit rejected: ${e.message}');
+    } on StateError catch (e) {
+      setState(() => _status = 'Edit rejected: ${e.message}');
+    }
+  }
+
+  void _duplicate() {
+    final clip = _selected;
+    if (clip == null) {
+      setState(() => _status = 'Select a clip to duplicate');
+      return;
+    }
+    if (widget.onDuplicateClip != null) {
+      widget.onDuplicateClip!();
+      return;
+    }
+    var n = 1;
+    while (_timeline.clipById('${clip.id}-copy-$n') != null) {
+      n++;
+    }
+    final newId = '${clip.id}-copy-$n';
+    _runCore(
+      () => _timeline.duplicateClip(clip.id, newId, ripple: true),
+      'Duplicated "${clip.label}" (following clips shifted right)',
+    );
+    if (_timeline.clipById(newId) != null) _select(newId);
+  }
+
+  void _rippleDelete() {
+    final clip = _selected;
+    if (clip == null) {
+      setState(() => _status = 'Select a clip to ripple-delete');
+      return;
+    }
+    if (widget.onRippleDeleteClip != null) {
+      widget.onRippleDeleteClip!();
+      return;
+    }
+    _runCore(
+      () => _timeline.removeClip(clip.id, ripple: true),
+      'Ripple-deleted "${clip.label}" (gap closed)',
+    );
+  }
+
+  void _toggleReverse() {
+    final clip = _selected;
+    if (clip == null) {
+      setState(() => _status = 'Select a clip to reverse');
+      return;
+    }
+    if (widget.onToggleReverse != null) {
+      widget.onToggleReverse!();
+      return;
+    }
+    _runCore(
+      () => _timeline.setClipReversed(clip.id, !clip.reversed),
+      clip.reversed
+          ? '"${clip.label}" plays forwards again'
+          : '"${clip.label}" reversed',
+    );
+  }
+
+  void _toggleFreeze() {
+    final clip = _selected;
+    if (clip == null) {
+      setState(() => _status = 'Select a clip to freeze');
+      return;
+    }
+    if (widget.onToggleFreeze != null) {
+      widget.onToggleFreeze!();
+      return;
+    }
+    if (!clip.freezeFrame &&
+        (_playhead < clip.start || _playhead >= clip.end)) {
+      setState(
+        () => _status =
+            'Move the playhead inside "${clip.label}" to freeze that frame',
+      );
+      return;
+    }
+    final local = _playhead - clip.start;
+    final atSource = clip.freezeFrame
+        ? clip.sourceIn
+        : clip.reversed
+        ? clip.sourceIn +
+              clip.sourceDuration -
+              Duration(
+                microseconds: (local.inMicroseconds * clip.speed).round(),
+              )
+        : clip.sourceIn +
+              Duration(
+                microseconds: (local.inMicroseconds * clip.speed).round(),
+              );
+    _runCore(
+      () => _timeline.setClipFreezeFrame(
+        clip.id,
+        freeze: !clip.freezeFrame,
+        atSource: atSource,
+      ),
+      clip.freezeFrame
+          ? '"${clip.label}" unfrozen'
+          : 'Froze "${clip.label}" on the playhead frame',
+    );
+  }
+
+  // --- markers ------------------------------------------------------------
+
+  Future<void> _addMarker() async {
+    final label = await _markerNameDialog(
+      title: 'Add marker at ${formatTimelineTime(_playhead)}',
+      initial: 'Marker ${_timeline.markers.length + 1}',
+    );
+    if (label == null || !mounted) return;
+    if (widget.onAddMarker != null) {
+      widget.onAddMarker!(label);
+      return;
+    }
+    var n = _timeline.markers.length + 1;
+    while (_timeline.markers.any((m) => m.id == 'marker-$n')) {
+      n++;
+    }
+    _runCore(
+      () => _timeline.addMarker(
+        TimelineMarker(id: 'marker-$n', time: _playhead, label: label),
+      ),
+      'Marker "$label" added at ${formatTimelineTime(_playhead)}',
+    );
+  }
+
+  Future<void> _editMarker(TimelineMarker marker) async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        final field = TextEditingController(text: marker.label);
+        return AlertDialog(
+          title: Text(
+            'Marker at ${formatTimelineTime(marker.time)}',
+            style: TcType.title,
+          ),
+          content: TextField(
+            key: const Key('marker-name-field'),
+            controller: field,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Marker name'),
+          ),
+          actions: [
+            TextButton(
+              key: const Key('marker-delete'),
+              onPressed: () => Navigator.of(context).pop('delete'),
+              child: const Text('Delete'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('marker-save'),
+              onPressed: () =>
+                  Navigator.of(context).pop('save:${field.text.trim()}'),
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+    if (result == null || !mounted) return;
+    if (result == 'delete') {
+      if (widget.onDeleteMarker != null) {
+        widget.onDeleteMarker!(marker.id);
+      } else {
+        _runCore(
+          () => _timeline.removeMarker(marker.id),
+          'Marker "${marker.label}" deleted',
+        );
+      }
+      return;
+    }
+    final label = result.substring('save:'.length);
+    if (label.isEmpty) {
+      setState(() => _status = 'Marker name must not be empty');
+      return;
+    }
+    if (widget.onRenameMarker != null) {
+      widget.onRenameMarker!(marker.id, label);
+    } else {
+      _runCore(
+        () => _timeline.updateMarker(marker.copyWith(label: label)),
+        'Marker renamed to "$label"',
+      );
+    }
+  }
+
+  Future<String?> _markerNameDialog({
+    required String title,
+    required String initial,
+  }) async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        final field = TextEditingController(text: initial);
+        return AlertDialog(
+          title: Text(title, style: TcType.title),
+          content: TextField(
+            key: const Key('marker-name-field'),
+            controller: field,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Marker name'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('marker-save'),
+              onPressed: () => Navigator.of(context).pop(field.text.trim()),
+              child: const Text('Add'),
+            ),
+          ],
+        );
+      },
+    );
+    if (result == null || result.isEmpty) return null;
+    return result;
+  }
+
+  void _jumpMarker({required bool next}) {
+    if (_timeline.markers.isEmpty) {
+      setState(() => _status = 'No markers yet — add one at the playhead');
+      return;
+    }
+    final marker = next
+        ? _timeline.nextMarker(_playhead) ?? _timeline.markers.first
+        : _timeline.previousMarker(_playhead) ?? _timeline.markers.last;
+    setState(() {
+      _playhead = marker.time;
+      _status =
+          'Marker "${marker.label}" at '
+          '${formatTimelineTime(marker.time)}';
+    });
+    widget.onPlayheadChanged?.call(marker.time);
   }
 
   // --- snapping ----------------------------------------------------------
@@ -272,7 +547,11 @@ class _TimelineWidgetState extends State<TimelineWidget> {
           if (newStart.isNegative) newStart = Duration.zero;
           final snapped = _snap(newStart);
           if (snapped != null) newStart = snapped;
-          final next = base.trimClipStart(clip.id, newStart - clip.start);
+          final next = base.trimClipStart(
+            clip.id,
+            newStart - clip.start,
+            ripple: _rippleTrim,
+          );
           setState(() => _snapTime = snapped);
           _apply(
             next,
@@ -285,7 +564,11 @@ class _TimelineWidgetState extends State<TimelineWidget> {
           var newEnd = clip.end + delta;
           final snapped = _snap(newEnd);
           if (snapped != null) newEnd = snapped;
-          final next = base.trimClipEnd(clip.id, newEnd - clip.end);
+          final next = base.trimClipEnd(
+            clip.id,
+            newEnd - clip.end,
+            ripple: _rippleTrim,
+          );
           setState(() => _snapTime = snapped);
           _apply(
             next,
@@ -416,6 +699,8 @@ class _TimelineWidgetState extends State<TimelineWidget> {
               ],
             ),
           ),
+          _actionRow(),
+          if (_timeline.markers.isNotEmpty) _markerRow(),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -497,6 +782,150 @@ class _TimelineWidgetState extends State<TimelineWidget> {
     );
   }
 
+  Widget _actionButton({
+    required Key key,
+    required IconData icon,
+    required String label,
+    required VoidCallback onPressed,
+    bool selected = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(right: TcSpacing.xs),
+      child: selected
+          ? FilledButton.tonalIcon(
+              key: key,
+              onPressed: onPressed,
+              icon: Icon(icon, size: 15),
+              label: Text(label),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
+            )
+          : OutlinedButton.icon(
+              key: key,
+              onPressed: onPressed,
+              icon: Icon(icon, size: 15),
+              label: Text(label),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+    );
+  }
+
+  Widget _actionRow() {
+    final clip = _selected;
+    return SizedBox(
+      height: 36,
+      child: ListView(
+        key: const Key('timeline-actions'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: TcSpacing.md),
+        children: [
+          _actionButton(
+            key: const Key('ripple-trim-toggle'),
+            icon: Icons.waves,
+            label: _rippleTrim ? 'Ripple trim on' : 'Ripple trim',
+            selected: _rippleTrim,
+            onPressed: () => setState(() {
+              _rippleTrim = !_rippleTrim;
+              _status = _rippleTrim
+                  ? 'Ripple trim on: trimming shifts following clips'
+                  : 'Ripple trim off: trimming leaves gaps';
+            }),
+          ),
+          _actionButton(
+            key: const Key('duplicate-button'),
+            icon: Icons.content_copy,
+            label: 'Duplicate',
+            onPressed: _duplicate,
+          ),
+          _actionButton(
+            key: const Key('ripple-delete-button'),
+            icon: Icons.delete_sweep_outlined,
+            label: 'Ripple delete',
+            onPressed: _rippleDelete,
+          ),
+          _actionButton(
+            key: const Key('reverse-button'),
+            icon: Icons.swap_horiz,
+            label: (clip?.reversed ?? false) ? 'Un-reverse' : 'Reverse',
+            selected: clip?.reversed ?? false,
+            onPressed: _toggleReverse,
+          ),
+          _actionButton(
+            key: const Key('freeze-button'),
+            icon: Icons.ac_unit,
+            label: (clip?.freezeFrame ?? false) ? 'Unfreeze' : 'Freeze',
+            selected: clip?.freezeFrame ?? false,
+            onPressed: _toggleFreeze,
+          ),
+          _actionButton(
+            key: const Key('add-marker-button'),
+            icon: Icons.bookmark_add_outlined,
+            label: 'Marker',
+            onPressed: _addMarker,
+          ),
+          _actionButton(
+            key: const Key('prev-marker-button'),
+            icon: Icons.skip_previous,
+            label: 'Prev marker',
+            onPressed: () => _jumpMarker(next: false),
+          ),
+          _actionButton(
+            key: const Key('next-marker-button'),
+            icon: Icons.skip_next,
+            label: 'Next marker',
+            onPressed: () => _jumpMarker(next: true),
+          ),
+          if (widget.onClipActions != null)
+            _actionButton(
+              key: const Key('clip-actions-button'),
+              icon: Icons.tune,
+              label: 'Clip',
+              onPressed: widget.onClipActions!,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _markerRow() {
+    return SizedBox(
+      height: 34,
+      child: ListView(
+        key: const Key('marker-row'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: TcSpacing.md),
+        children: [
+          for (final marker in _timeline.markers)
+            Padding(
+              padding: const EdgeInsets.only(right: TcSpacing.xs),
+              child: InputChip(
+                key: Key('marker-${marker.id}'),
+                avatar: const Icon(Icons.bookmark, size: 14),
+                label: Text(
+                  '${marker.label} ${formatTimelineTime(marker.time)}',
+                ),
+                onPressed: () {
+                  setState(() {
+                    _playhead = marker.time;
+                    _status =
+                        'Marker "${marker.label}" at '
+                        '${formatTimelineTime(marker.time)}';
+                  });
+                  widget.onPlayheadChanged?.call(marker.time);
+                },
+                onDeleted: () => _editMarker(marker),
+                deleteIcon: const Icon(Icons.edit, size: 14),
+                deleteButtonTooltipMessage: 'Rename or delete marker',
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _trackHeader(Track track) {
     final (icon, _) = _trackStyle(track.type);
     return SizedBox(
@@ -568,6 +997,22 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                 top: 4,
                 child: Text('${s}s', style: TcType.caption),
               ),
+            for (final marker in _timeline.markers)
+              Positioned(
+                left: _x(marker.time),
+                top: 0,
+                child: Semantics(
+                  label:
+                      'Marker ${marker.label} at '
+                      '${formatTimelineTime(marker.time)}',
+                  child: Container(
+                    key: Key('marker-tick-${marker.id}'),
+                    width: 2,
+                    height: _rulerHeight,
+                    color: Color(marker.colorArgb),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -618,7 +1063,10 @@ class _TimelineWidgetState extends State<TimelineWidget> {
         selected: selected,
         label:
             '${clip.label}, ${formatTimelineTime(clip.start)} to '
-            '${formatTimelineTime(clip.end)}${track.locked ? ', track locked' : ''}',
+            '${formatTimelineTime(clip.end)}'
+            '${clip.reversed ? ', reversed' : ''}'
+            '${clip.freezeFrame ? ', freeze frame' : ''}'
+            '${track.locked ? ', track locked' : ''}',
         child: Stack(
           children: [
             Positioned.fill(
@@ -640,11 +1088,31 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                       width: selected ? 2.5 : 1,
                     ),
                   ),
-                  child: Text(
-                    clip.label,
-                    style: TcType.caption.copyWith(color: TcColors.textPrimary),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
+                  child: Row(
+                    children: [
+                      if (clip.reversed)
+                        const Icon(
+                          Icons.swap_horiz,
+                          size: 13,
+                          color: TcColors.matteLemon,
+                        ),
+                      if (clip.freezeFrame)
+                        const Icon(
+                          Icons.ac_unit,
+                          size: 13,
+                          color: TcColors.matteLemon,
+                        ),
+                      Flexible(
+                        child: Text(
+                          clip.label,
+                          style: TcType.caption.copyWith(
+                            color: TcColors.textPrimary,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

@@ -342,22 +342,54 @@ class Timeline {
 
   /// Trims a clip's head by [delta] (see [Clip.trimStart]).
   /// Throws if the result would overlap the previous clip.
-  Timeline trimClipStart(String clipId, Duration delta) {
+  ///
+  /// With [ripple] the clip keeps its timeline start (only its
+  /// source window and length change) and every later clip on the
+  /// track shifts by `-delta`, so adjacency after the clip is
+  /// preserved instead of a gap opening/closing. Markers and other
+  /// tracks do not move (markers are timeline-absolute).
+  Timeline trimClipStart(String clipId, Duration delta, {bool ripple = false}) {
     final (track, clip) = _requireClip(clipId);
     _requireUnlocked(track, 'trim clip');
     final trimmed = clip.trimStart(delta);
-    _requireNoOverlap(track, trimmed);
-    return _replaceClip(track, trimmed);
+    if (!ripple) {
+      _requireNoOverlap(track, trimmed);
+      return _replaceClip(track, trimmed);
+    }
+    final anchored = trimmed.copyWith(start: clip.start);
+    return _replaceTrack(track.copyWith(clips: [
+      for (final c in track.clips)
+        if (c.id == clipId)
+          anchored
+        else if (c.start >= clip.end)
+          c.copyWith(start: c.start - delta)
+        else
+          c,
+    ]));
   }
 
   /// Trims a clip's tail by [delta] (see [Clip.trimEnd]).
   /// Throws if the result would overlap the next clip.
-  Timeline trimClipEnd(String clipId, Duration delta) {
+  ///
+  /// With [ripple] every later clip on the track shifts by [delta]
+  /// so adjacency after the clip is preserved.
+  Timeline trimClipEnd(String clipId, Duration delta, {bool ripple = false}) {
     final (track, clip) = _requireClip(clipId);
     _requireUnlocked(track, 'trim clip');
     final trimmed = clip.trimEnd(delta);
-    _requireNoOverlap(track, trimmed);
-    return _replaceClip(track, trimmed);
+    if (!ripple) {
+      _requireNoOverlap(track, trimmed);
+      return _replaceClip(track, trimmed);
+    }
+    return _replaceTrack(track.copyWith(clips: [
+      for (final c in track.clips)
+        if (c.id == clipId)
+          trimmed
+        else if (c.start >= clip.end)
+          c.copyWith(start: c.start + delta)
+        else
+          c,
+    ]));
   }
 
   /// Moves a clip to [newStart], optionally onto another track of the
@@ -432,34 +464,113 @@ class Timeline {
   /// Duplicates a clip. By default the copy goes immediately after the
   /// original; pass [atStart] to place it elsewhere on the same track.
   /// Throws if the destination overlaps an existing clip.
-  Timeline duplicateClip(String clipId, String newClipId, {Duration? atStart}) {
+  ///
+  /// With [ripple] (the editor's Duplicate action) the copy is
+  /// inserted immediately after the original and every later clip
+  /// on the track shifts right by the copy's duration, so a packed
+  /// track duplicates without overlap. [ripple] and [atStart] are
+  /// mutually exclusive.
+  Timeline duplicateClip(String clipId, String newClipId,
+      {Duration? atStart, bool ripple = false}) {
     final (track, clip) = _requireClip(clipId);
     _requireUnlocked(track, 'duplicate clip');
     if (clipById(newClipId) != null) {
       throw ArgumentError('Clip id "$newClipId" already exists');
     }
-    final copy = clip.duplicate(newClipId, atStart: atStart);
-    if (track.overlaps(copy)) {
-      throw ArgumentError(
-        'Duplicating clip "$clipId" at ${copy.start} overlaps another '
-        'clip on track "${track.id}"; pass atStart to place it elsewhere',
-      );
+    if (ripple && atStart != null) {
+      throw ArgumentError('duplicateClip: ripple and atStart conflict');
     }
-    return _replaceTrack(track.copyWith(clips: [...track.clips, copy]));
+    final copy = clip.duplicate(newClipId, atStart: atStart);
+    if (!ripple) {
+      if (track.overlaps(copy)) {
+        throw ArgumentError(
+          'Duplicating clip "$clipId" at ${copy.start} overlaps another '
+          'clip on track "${track.id}"; pass atStart to place it elsewhere',
+        );
+      }
+      return _replaceTrack(track.copyWith(clips: [...track.clips, copy]));
+    }
+    return _replaceTrack(track.copyWith(clips: [
+      for (final c in track.clips)
+        if (c.start >= clip.end)
+          c.copyWith(start: c.start + clip.duration)
+        else
+          c,
+      copy,
+    ]));
   }
 
-  /// Replaces a clip's media reference, keeping timing/effects.
-  /// Optionally resets [sourceIn] for the new media.
+  /// Replaces a clip's media reference, keeping timing, speed,
+  /// keyframes, properties (effects) and base values exactly.
+  /// Optionally resets [sourceIn] / [label] for the new media.
+  /// Whether the new media is long enough / the right kind is the
+  /// caller's (media layer's) check — core has no probe data.
   Timeline replaceClipMedia(
     String clipId,
     String? newMediaId, {
     Duration? sourceIn,
+    String? label,
   }) {
     final (track, clip) = _requireClip(clipId);
     _requireUnlocked(track, 'replace clip media');
     return _replaceClip(
       track,
-      clip.copyWith(mediaId: newMediaId, sourceIn: sourceIn ?? clip.sourceIn),
+      clip.copyWith(
+        mediaId: newMediaId,
+        sourceIn: sourceIn ?? clip.sourceIn,
+        label: label ?? clip.label,
+      ),
+    );
+  }
+
+  /// Sets/clears reverse playback on a media clip. Reverse and
+  /// freeze are mutually exclusive states: reversing a freeze frame
+  /// is refused (unfreeze first) rather than silently dropping the
+  /// freeze. Generated clips (no media) cannot reverse.
+  Timeline setClipReversed(String clipId, bool reversed) {
+    final (track, clip) = _requireClip(clipId);
+    _requireUnlocked(track, 'reverse clip');
+    if (clip.mediaId == null) {
+      throw StateError(
+        'Clip "${clip.label}" has no media to reverse.',
+      );
+    }
+    if (reversed && clip.freezeFrame) {
+      throw StateError(
+        'Clip "${clip.label}" is a freeze frame; unfreeze it '
+        'before reversing.',
+      );
+    }
+    return _replaceClip(track, clip.copyWith(reversed: reversed));
+  }
+
+  /// Freezes a media clip on the source frame at [atSource]
+  /// (default: its current [Clip.sourceIn]) for its whole timeline
+  /// duration, or unfreezes it (playback resumes from the frozen
+  /// instant). Freezing clears reverse — direction is meaningless
+  /// for a held frame, and the held instant is what the user saw.
+  Timeline setClipFreezeFrame(
+    String clipId, {
+    required bool freeze,
+    Duration? atSource,
+  }) {
+    final (track, clip) = _requireClip(clipId);
+    _requireUnlocked(track, 'freeze clip');
+    if (clip.mediaId == null) {
+      throw StateError(
+        'Clip "${clip.label}" has no media to freeze.',
+      );
+    }
+    if (!freeze) {
+      return _replaceClip(track, clip.copyWith(freezeFrame: false));
+    }
+    final at = atSource ?? clip.sourceIn;
+    if (at.isNegative) {
+      throw ArgumentError.value(at, 'atSource', 'Must be >= 0');
+    }
+    return _replaceClip(
+      track,
+      clip.copyWith(freezeFrame: true, reversed: false, sourceIn: at),
     );
   }
 
@@ -602,6 +713,39 @@ class Timeline {
       markers: [...markers, marker],
       pruneTransitions: false,
     );
+  }
+
+  /// Replaces a marker (rename / move / recolour) by id.
+  /// Throws if it does not exist.
+  Timeline updateMarker(TimelineMarker marker) {
+    if (!markers.any((m) => m.id == marker.id)) {
+      throw ArgumentError('Marker "${marker.id}" not found');
+    }
+    return _rebuild(
+      tracks: tracks,
+      markers: [
+        for (final m in markers)
+          if (m.id == marker.id) marker else m,
+      ],
+      pruneTransitions: false,
+    );
+  }
+
+  /// First marker strictly after [time], or null (marker jump).
+  TimelineMarker? nextMarker(Duration time) {
+    for (final marker in markers) {
+      if (marker.time > time) return marker;
+    }
+    return null;
+  }
+
+  /// Last marker strictly before [time], or null (marker jump).
+  TimelineMarker? previousMarker(Duration time) {
+    TimelineMarker? result;
+    for (final marker in markers) {
+      if (marker.time < time) result = marker;
+    }
+    return result;
   }
 
   /// Removes a marker by id. Throws if it does not exist.

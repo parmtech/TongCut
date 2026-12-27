@@ -96,6 +96,11 @@ bool graphIsVisualIdentity(RenderGraph graph) {
   // background, frame border) changes the picture; a raw texture
   // would show the untransformed clip as if it were the result.
   if (!canvas.isPlain) return false;
+  // Reverse/freeze change which source frame a timeline instant
+  // shows and how it moves; a forward decoder texture would play
+  // the wrong direction / unfreeze. Still path maps the exact
+  // source instant (labelled still-based preview).
+  if (source.reversed || source.freezeFrame) return false;
   for (final node in graph.nodes) {
     final identity = switch (node) {
       AudioNode() => true,
