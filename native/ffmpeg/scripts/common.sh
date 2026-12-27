@@ -119,11 +119,15 @@ tc_common_flags() {
     # compositing integration test): asetpts/adelay/apad (audio mix
     # timing), color/anullsrc (gap + background segments),
     # colorchannelmixer (overlay/transform opacity).
+    # Canvas-depth addition: drawbox (LGPL) draws the frame border
+    # in the shared preview/export graph; covered by the canvas
+    # pixel tests. (hstack/vstack are NOT enabled: test fixtures
+    # must not use them against the pinned build.)
     # N5a export additions: nullsink/anullsink sink the unused
     # stream in GIF (no audio) and audio-only (no video) exports —
     # an unconnected filtergraph output is an FFmpeg error. Covered
     # by the synthetic per-format export test.
-    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,asetpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,fade,hue,curves,lut3d,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,volume,amix,amerge,afade,adelay,apad,aresample,aformat,anull,null,color,anullsrc,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse,nullsink,anullsink
+    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,asetpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,fade,hue,curves,lut3d,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,volume,amix,amerge,afade,adelay,apad,aresample,aformat,anull,null,color,anullsrc,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse,nullsink,anullsink,drawbox
     --enable-swscale --enable-swresample --enable-avfilter
     --enable-avcodec --enable-avformat --enable-avutil
   )
@@ -147,7 +151,7 @@ tc_assert_components() {
                    CONFIG_COLORBALANCE_FILTER CONFIG_GBLUR_FILTER CONFIG_NLMEANS_FILTER
                    CONFIG_AMIX_FILTER CONFIG_ADELAY_FILTER CONFIG_APAD_FILTER
                    CONFIG_ASETPTS_FILTER CONFIG_COLOR_FILTER CONFIG_ANULLSRC_FILTER
-                   CONFIG_COLORCHANNELMIXER_FILTER)
+                   CONFIG_COLORCHANNELMIXER_FILTER CONFIG_DRAWBOX_FILTER)
   local dep
   for dep in ${TC_DEPS:-}; do
     case "$dep" in
