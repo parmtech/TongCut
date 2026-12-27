@@ -8,6 +8,7 @@ library;
 import 'dart:io';
 
 import 'harness.dart';
+import 'suites/animation_suite.dart';
 import 'suites/ffmpeg_suite.dart';
 import 'suites/model_suite.dart';
 import 'suites/srt_suite.dart';
@@ -19,5 +20,6 @@ void main() {
   runSrtSuite(h);
   runVttPresetsSuite(h);
   runFfmpegSuite(h);
+  runAnimationSuite(h);
   exitCode = h.report();
 }

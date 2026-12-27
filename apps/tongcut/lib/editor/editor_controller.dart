@@ -28,6 +28,7 @@ import 'svg_sticker.dart';
 import 'motion_edit.dart';
 import 'music_library.dart';
 import 'music_loop.dart';
+import 'text_animation.dart';
 import 'track_effects.dart';
 import '../preview/frame_source.dart';
 import '../preview/proxy_media.dart';
@@ -1631,6 +1632,7 @@ class EditorController extends ChangeNotifier {
     bool bold = false,
     bool box = false,
     String? textStyleId,
+    text.TextAnimationSet? animation,
   }) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) {
@@ -1654,6 +1656,7 @@ class EditorController extends ChangeNotifier {
         'fontBold': bold,
         'textBox': box,
         'textStyleId': ?textStyleId,
+        if (animation != null) ...textAnimationProperties(animation),
       },
       status:
           'Text added at the playhead (undoable; '
@@ -1746,6 +1749,100 @@ class EditorController extends ChangeNotifier {
       'Caption style "${preset.name}" applied to '
       '${clips.length} caption clip(s) (undoable; preview and '
       'export use the same style).',
+    );
+    notifyListeners();
+    _refreshPreview();
+  }
+
+  // --- Text animation + lyrics highlight ---------------------------
+  //
+  // Own in/out/loop presets (tongcut_text) stored on the clip; the
+  // preview overlay evaluates them at the playhead and export emits
+  // drawtext expressions/segments from the same formulas. Lyrics
+  // mode restyles manual captions only (auto captions are AI,
+  // skipped): current line highlighted, neighbours dimmed.
+
+  /// Animation set on the selected text/caption clip (none when the
+  /// selection is not a text/caption clip or carries no animation).
+  text.TextAnimationSet get selectedTextAnimation {
+    final clip = selectedClip;
+    if (clip == null) return text.TextAnimationSet.none;
+    return textAnimationForClipOrNone(clip);
+  }
+
+  /// Sets [set] on clip [clipId] (one undoable command). An inactive
+  /// set removes the stored animation.
+  void setClipTextAnimation(String clipId, text.TextAnimationSet set) {
+    final located = project.timeline.locateClip(clipId);
+    if (located == null) return;
+    final (_, clip) = located;
+    updateClip(
+      clipId,
+      properties: {textAnimationProperty: set.isActive ? set.toJson() : null},
+      commandLabel: 'Text animation',
+      status:
+          'Text animation on "${clip.label}": '
+          '${describeTextAnimation(set)} (undoable; preview and '
+          'export share the same animation).',
+    );
+  }
+
+  /// Lyrics settings currently applied to captions, if any.
+  text.LyricsSettings? get lyricsSettings {
+    for (final clip in clipsOfType(core.TrackType.caption)) {
+      final settings = lyricsForClipOrNull(clip);
+      if (settings != null) return settings;
+    }
+    return null;
+  }
+
+  /// Applies [settings] to every caption clip (one undoable
+  /// command). Disabled settings are stored too, so re-enabling
+  /// restores the user's highlight colour/dim choices. With no
+  /// caption clips yet, explains instead of storing silently.
+  void applyLyricsSettings(text.LyricsSettings settings) {
+    final clips = clipsOfType(core.TrackType.caption);
+    if (clips.isEmpty) {
+      _setStatus(
+        'Lyrics mode needs caption clips first — add or import '
+        'manual captions, then apply lyrics highlight.',
+      );
+      notifyListeners();
+      return;
+    }
+    _session.execute(
+      core.TransformProjectCommand('Lyrics highlight', (p) {
+        final tl = core.Timeline(
+          tracks: [
+            for (final track in p.timeline.tracks)
+              if (track.type == core.TrackType.caption)
+                track.copyWith(
+                  clips: [
+                    for (final clip in track.clips)
+                      clip.copyWith(
+                        properties: {
+                          ...clip.properties,
+                          lyricsProperty: settings.toJson(),
+                        },
+                      ),
+                  ],
+                )
+              else
+                track,
+          ],
+          transitions: p.timeline.transitions,
+          markers: p.timeline.markers,
+        );
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _setStatus(
+      settings.enabled
+          ? 'Lyrics highlight on for ${clips.length} caption clip(s) '
+                '(undoable; current line highlighted, neighbours '
+                'dimmed in preview and export).'
+          : 'Lyrics highlight off for ${clips.length} caption '
+                'clip(s) (undoable).',
     );
     notifyListeners();
     _refreshPreview();

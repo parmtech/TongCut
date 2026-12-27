@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_l10n/tongcut_l10n.dart';
+import 'package:tongcut_text/tongcut_text.dart' as textanim;
 
 import '../beauty/beauty_panel.dart';
 import '../design/theme.dart';
@@ -18,6 +19,7 @@ import '../editor/clip_sheet.dart';
 import '../editor/motion_sheet.dart';
 import '../editor/svg_sticker.dart';
 import '../editor/track_effects.dart';
+import '../editor/text_animation.dart';
 import '../editor/tool_sheets.dart';
 import '../l10n/app_locale.dart';
 import '../settings/app_settings.dart';
@@ -698,7 +700,7 @@ class _PreviewStage extends StatelessWidget {
                 // over the frame at their export position/size/font,
                 // so the preview shows the same layers export burns in.
                 for (final overlay in _overlayClipsAt(controller))
-                  _overlayPositioned(overlay, constraints),
+                  _overlayPositioned(controller, overlay, constraints),
                 // Blend/PiP/stabilize outline for active layers at
                 // export geometry. Base-clip mask/chroma apply in
                 // the shader frame itself (despill: labelled
@@ -894,7 +896,11 @@ double _overlayNum(core.Clip clip, String key, double fallback) {
 /// styles add alignment (left/centre/right), vertical position
 /// (top/centre/bottom), box colour and stroke/shadow; clips without
 /// those properties keep the legacy top-left anchor.
-Widget _overlayPositioned(core.Clip overlay, BoxConstraints constraints) {
+Widget _overlayPositioned(
+  EditorController controller,
+  core.Clip overlay,
+  BoxConstraints constraints,
+) {
   // Own SVG shape sticker: paint the bundled artwork at the same
   // anchor/size export overlays its rasterised PNG.
   final shapeId = overlay.properties['stickerShapeId'];
@@ -949,6 +955,144 @@ Widget _overlayPositioned(core.Clip overlay, BoxConstraints constraints) {
     _ => Alignment.bottomLeft,
   };
   final styled = align != null || position != null;
+  // Text animation + lyrics: evaluate the same formulas export
+  // emits as drawtext expressions/segments, at the playhead.
+  final animSet = textAnimationForClipOrNone(overlay);
+  final track = controller.trackOfClip(overlay.id);
+  final lyrics = track?.type == core.TrackType.caption
+      ? lyricsForClipOrNull(overlay)
+      : null;
+  final lyricsOn = lyrics != null && lyrics.enabled;
+  final localTime = controller.playhead - overlay.start;
+  final frame = textanim.evaluateTextAnimation(
+    animSet,
+    clipDuration: overlay.duration,
+    localTime: localTime,
+    text: overlay.text ?? overlay.label,
+  );
+  final baseColor = Color(
+    _overlayNum(overlay, 'textColorArgb', 0xFFFFFFFF).toInt(),
+  );
+  TextStyle styleFor(Color color) => TextStyle(
+    fontSize: fontSize,
+    height:
+        1.2 +
+        _overlayNum(overlay, 'captionLineSpacingFraction', 0) *
+            constraints.maxHeight /
+            (fontSize == 0 ? 1 : fontSize),
+    color: color,
+    fontWeight: overlay.properties['fontBold'] == true
+        ? FontWeight.w700
+        : FontWeight.w400,
+    fontFamily: fontForText(
+      overlay.text ?? overlay.label,
+      fontId: overlay.properties['fontId'] as String?,
+      bold: overlay.properties['fontBold'] == true,
+    ).family,
+    fontFamilyFallback: const [
+      'Noto Sans Gurmukhi',
+      'Noto Sans Devanagari',
+      'Noto Sans',
+    ],
+    shadows: [
+      if (strokeWidth > 0)
+        // Preview approximation of the export drawtext
+        // border: offset shadows in the stroke colour.
+        for (final offset in [
+          Offset(strokeWidth, 0),
+          Offset(-strokeWidth, 0),
+          Offset(0, strokeWidth),
+          Offset(0, -strokeWidth),
+        ])
+          Shadow(
+            offset: offset,
+            color: Color(
+              _overlayNum(
+                overlay,
+                'captionStrokeColorArgb',
+                0xFF000000,
+              ).toInt(),
+            ),
+          ),
+      if (shadowX != 0 || shadowY != 0)
+        Shadow(
+          offset: Offset(shadowX, shadowY),
+          color: Color(
+            _overlayNum(overlay, 'captionShadowColorArgb', 0x99000000).toInt(),
+          ),
+        ),
+    ],
+  );
+
+  final Widget content;
+  if (lyricsOn && track != null) {
+    final neighbours = captionNeighbours(track, overlay);
+    final rendered = textanim.lyricsLinesFor(
+      settings: lyrics,
+      currentText: overlay.text ?? overlay.label,
+      previousText: neighbours.previous,
+      nextText: neighbours.next,
+      clipDuration: overlay.duration,
+      localTime: localTime,
+    );
+    final currentIndex = rendered.indexWhere((l) => l.highlighted);
+    final lineHeightPx = fontSize * 1.2;
+    // Keep the highlighted line on the caption anchor (export draws
+    // it there, neighbours offset by one line gap).
+    final anchorShift = switch (position) {
+      'top' => -currentIndex * lineHeightPx,
+      'center' => ((rendered.length - 1) / 2 - currentIndex) * lineHeightPx,
+      _ => (rendered.length - 1 - currentIndex) * lineHeightPx,
+    };
+    content = Transform.translate(
+      offset: Offset(0, anchorShift),
+      child: Column(
+        key: Key('preview-lyrics-${overlay.id}'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: switch (align) {
+          'center' || 'justify' => CrossAxisAlignment.center,
+          'right' => CrossAxisAlignment.end,
+          _ => CrossAxisAlignment.start,
+        },
+        children: [
+          for (final line in rendered)
+            Text(
+              line.text,
+              key: Key('preview-lyrics-${line.role.name}-${overlay.id}'),
+              textAlign: textAlign,
+              style: styleFor(
+                line.highlighted
+                    ? Color(lyrics.highlightColor.argb)
+                    : baseColor.withValues(alpha: lyrics.dimOpacity),
+              ),
+            ),
+        ],
+      ),
+    );
+  } else {
+    final fullText = overlay.text ?? overlay.label;
+    final displayText = frame.visibleClusters == null
+        ? fullText
+        : textanim.textClusterPrefix(fullText, frame.visibleClusters!);
+    content = Text(
+      displayText,
+      textAlign: textAlign,
+      style: styleFor(baseColor),
+    );
+  }
+
+  final scaleAlignment = Alignment(
+    switch (align) {
+      'center' || 'justify' => 0.0,
+      'right' => 1.0,
+      _ => -1.0,
+    },
+    switch (position) {
+      'center' => 0.0,
+      'bottom' => 1.0,
+      _ => -1.0,
+    },
+  );
   return Positioned(
     left: styled
         ? marginX
@@ -970,74 +1114,32 @@ Widget _overlayPositioned(core.Clip overlay, BoxConstraints constraints) {
         : null,
     child: Align(
       alignment: styled ? alignment : Alignment.centerLeft,
-      child: Container(
-        key: Key('preview-overlay-${overlay.id}'),
-        padding: overlay.properties['textBox'] == true
-            ? const EdgeInsets.symmetric(horizontal: 8, vertical: 4)
-            : EdgeInsets.zero,
-        color: overlay.properties['textBox'] == true
-            ? Color(
-                _overlayNum(overlay, 'textBoxColorArgb', 0x80000000).toInt(),
-              )
-            : null,
-        child: Text(
-          overlay.text ?? overlay.label,
-          textAlign: textAlign,
-          style: TextStyle(
-            fontSize: fontSize,
-            height:
-                1.2 +
-                _overlayNum(overlay, 'captionLineSpacingFraction', 0) *
-                    constraints.maxHeight /
-                    (fontSize == 0 ? 1 : fontSize),
-            color: Color(
-              _overlayNum(overlay, 'textColorArgb', 0xFFFFFFFF).toInt(),
-            ),
-            fontWeight: overlay.properties['fontBold'] == true
-                ? FontWeight.w700
-                : FontWeight.w400,
-            fontFamily: fontForText(
-              overlay.text ?? overlay.label,
-              fontId: overlay.properties['fontId'] as String?,
-              bold: overlay.properties['fontBold'] == true,
-            ).family,
-            fontFamilyFallback: const [
-              'Noto Sans Gurmukhi',
-              'Noto Sans Devanagari',
-              'Noto Sans',
-            ],
-            shadows: [
-              if (strokeWidth > 0)
-                // Preview approximation of the export drawtext
-                // border: offset shadows in the stroke colour.
-                for (final offset in [
-                  Offset(strokeWidth, 0),
-                  Offset(-strokeWidth, 0),
-                  Offset(0, strokeWidth),
-                  Offset(0, -strokeWidth),
-                ])
-                  Shadow(
-                    offset: offset,
-                    color: Color(
+      child: Transform.translate(
+        offset: Offset(
+          frame.offsetXFraction * constraints.maxHeight,
+          frame.offsetYFraction * constraints.maxHeight,
+        ),
+        child: Opacity(
+          opacity: frame.opacity,
+          child: Transform.scale(
+            scale: frame.scale,
+            alignment: scaleAlignment,
+            child: Container(
+              key: Key('preview-overlay-${overlay.id}'),
+              padding: overlay.properties['textBox'] == true
+                  ? const EdgeInsets.symmetric(horizontal: 8, vertical: 4)
+                  : EdgeInsets.zero,
+              color: overlay.properties['textBox'] == true
+                  ? Color(
                       _overlayNum(
                         overlay,
-                        'captionStrokeColorArgb',
-                        0xFF000000,
+                        'textBoxColorArgb',
+                        0x80000000,
                       ).toInt(),
-                    ),
-                  ),
-              if (shadowX != 0 || shadowY != 0)
-                Shadow(
-                  offset: Offset(shadowX, shadowY),
-                  color: Color(
-                    _overlayNum(
-                      overlay,
-                      'captionShadowColorArgb',
-                      0x99000000,
-                    ).toInt(),
-                  ),
-                ),
-            ],
+                    )
+                  : null,
+              child: content,
+            ),
           ),
         ),
       ),
