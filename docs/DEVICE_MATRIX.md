@@ -1,6 +1,6 @@
 # TongCut — Device Matrix (honest evidence record)
 
-Updated: 2026-12-27 (main `dabae11a`: #108 scale-keyframe fix, #109 packaging, #110 settings, #111 proxy, #112 assets 148, #113 SVG stickers, #114 music/templates, #115 wrap fix, #116 share/music-loop merged on host/CI evidence; still no real-device run — every cell below remains NOT RUN). Rule: a cell says **NOT RUN** unless a real run
+Updated: 2026-12-27 (main `19c13d52`: since the ~62% recount at `dabae11a` (#116), canvas depth #118, template backlog #119, template-button wrap fix #120, timeline completeness #121, shader-preview parity #122 and audio depth 2 #123 merged on host/CI evidence only — canvas/timeline/preview-parity/audio device behaviour, GPU shader execution, waveform/loudness/extract and screen-reader traversal all NOT RUN; still no real-device run — every cell below remains NOT RUN, device/store layer unchanged at ~10%). Rule: a cell says **NOT RUN** unless a real run
 happened and is recorded with date + build + result. CI runner builds are
 build evidence, not device evidence. Nothing below claims a real-device
 test that did not happen.
@@ -28,6 +28,7 @@ test that did not happen.
 | Mobile drafts directory + photo export | Local flutter 135 pass / 0 fail / 15 skip + CI 12/12 on exact head `46ac4a8d` (M2, PR #94, main `55974f38`) | Host/CI evidence only; real-device drafts/photo publish **NOT RUN** |
 | Design screenshots from code | Local headless capture harness (M3, PR #93) | 15 headless renders of real screens; not device screenshots, no device behaviour proven |
 | Android decoder-texture preview (MediaPlayer → SurfaceProducer, identity graphs only) | Host selection/fallback tests + CI compile (decoder-texture slice) | Compile/host evidence only; real-device playback/seek/rotation **NOT RUN** — docs/DECODER_TEXTURE_PREVIEW.md |
+| Canvas depth / timeline completeness / shader-preview parity / audio depth 2 (#118/#121/#122/#123) | Local host + CI evidence as recorded in docs/STATUS.md rows (host pixel/export/parity/loudnorm proofs, headless screenshots from code) | Host/CI evidence only; real-device canvas/timeline/GPU-preview/waveform/loudness/extract/WebVTT behaviour and preview fps **NOT RUN** — docs/CANVAS.md, docs/TIMELINE_COMPLETENESS.md, docs/PREVIEW_PARITY.md, docs/AUDIO_DEPTH2.md |
 
 ## Real-device matrix — all NOT RUN until recorded
 

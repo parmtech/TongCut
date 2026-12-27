@@ -1,8 +1,11 @@
 # TongCut release checklist — cross-platform
 
-Updated 2026-12-27 against main `dabae11a` (PR #116 merged,
-CI 15/15 on exact head `2dd6a3f3`; 0 open PRs at this refresh;
-honest overall ~62%, docs/STATUS.md).
+Updated 2026-12-27 against main `19c13d52` (PR #123 audio
+depth 2 merged; since the ~62% recount at `dabae11a`: canvas
+depth #118, timeline completeness #121, shader-preview
+parity #122, audio depth 2 #123 — host/CI evidence only,
+device/store unchanged; #119/#120 earn no credit; 0 open PRs
+at this refresh; honest overall ~64%, docs/STATUS.md).
 TongCut is a cross-platform Flutter app (Android, iPhone/iPad,
 Windows, Mac, Linux), own code and own assets only, AI skipped
 for now. **No signed production build exists for any platform,
@@ -82,7 +85,7 @@ Linux GPG signing key if AppImage/Flatpak signing is chosen.
 
 - [ ] Release candidate cut from a named commit with CI green
   on that exact head (all check-runs success, tally recorded).
-  Current main `dabae11a` is not a release candidate.
+  Current main `19c13d52` is not a release candidate.
 - [ ] Version/build numbers bumped consistently on every
   platform (pubspec is still `1.0.0+1`; release workflow takes
   build_name/build_number inputs — never reuse an uploaded
