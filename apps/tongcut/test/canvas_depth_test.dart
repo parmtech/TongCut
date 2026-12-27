@@ -321,6 +321,8 @@ void main() {
       if (encoder == null) return; // pixel tests skip below
       source = '${dir.path}/quadrants.mp4';
       // 320x240 quadrants: TL red, TR green, BL blue, BR yellow.
+      // drawbox only: the pinned LGPL FFmpeg filter allowlist has
+      // no hstack/vstack.
       var r = await Process.run(_ffmpeg, [
         '-v',
         'error',
@@ -328,23 +330,12 @@ void main() {
         '-f',
         'lavfi',
         '-i',
-        'color=c=red:s=160x120:r=30:d=2',
-        '-f',
-        'lavfi',
-        '-i',
-        'color=c=green:s=160x120:r=30:d=2',
-        '-f',
-        'lavfi',
-        '-i',
-        'color=c=blue:s=160x120:r=30:d=2',
-        '-f',
-        'lavfi',
-        '-i',
-        'color=c=yellow:s=160x120:r=30:d=2',
-        '-filter_complex',
-        '[0][1]hstack[top];[2][3]hstack[bot];[top][bot]vstack,format=yuv420p[v]',
-        '-map',
-        '[v]',
+        'color=c=red:s=320x240:r=30:d=2',
+        '-vf',
+        'drawbox=x=160:y=0:w=160:h=120:color=green:t=fill,'
+            'drawbox=x=0:y=120:w=160:h=120:color=blue:t=fill,'
+            'drawbox=x=160:y=120:w=160:h=120:color=yellow:t=fill,'
+            'format=yuv420p',
         '-c:v',
         encoder,
         source,
