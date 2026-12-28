@@ -31,7 +31,15 @@ uniform vec4 uMaskB;
 uniform vec4 uMaskC;
 uniform vec4 uChromaA;
 uniform vec4 uChromaB;
-uniform sampler2D uTexture;
+uniform vec4 uGrade;
+uniform vec4 uGradeB;
+uniform vec4 uDenoise;
+uniform vec4 uCanvasBg;
+uniform vec4 uCanvasBgB;
+uniform sampler2D uTex0Source;
+uniform sampler2D uTex1PreLut;
+uniform sampler2D uTex2PostLut;
+uniform sampler2D uTex3Background;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -105,10 +113,100 @@ vec3 applyStages(vec3 rgb, float fromStage, float toStage) {
   return rgb;
 }
 
+// Baked grade LUT sample. The Dart side bakes the composed
+// point-operation grade (adjustment / HSL / curves / wheels /
+// .cube LUT, in export order) into a size^3 lattice packed as a
+// (size*size) x size strip: x = blueSlice*size + red, y = green.
+// Hardware bilinear interpolates red/green inside a slice; blue
+// mixes the two neighbouring slices. uGradeB.w is the lattice
+// size. Interpolation error vs the exact point math is measured
+// in docs/PREVIEW_PARITY.md.
+vec3 samplePreLut(vec3 rgb) {
+  float size = uGradeB.w;
+  vec3 scaled = clamp(rgb, 0.0, 1.0) * (size - 1.0);
+  float b0 = floor(scaled.b);
+  float bf = scaled.b - b0;
+  float b1 = min(b0 + 1.0, size - 1.0);
+  vec2 uv0 = vec2((b0 * size + scaled.r + 0.5) / (size * size),
+      (scaled.g + 0.5) / size);
+  vec2 uv1 = vec2((b1 * size + scaled.r + 0.5) / (size * size),
+      (scaled.g + 0.5) / size);
+  return mix(texture(uTex1PreLut, uv0).rgb, texture(uTex1PreLut, uv1).rgb, bf);
+}
+
+vec3 samplePostLut(vec3 rgb) {
+  float size = uGradeB.w;
+  vec3 scaled = clamp(rgb, 0.0, 1.0) * (size - 1.0);
+  float b0 = floor(scaled.b);
+  float bf = scaled.b - b0;
+  float b1 = min(b0 + 1.0, size - 1.0);
+  vec2 uv0 = vec2((b0 * size + scaled.r + 0.5) / (size * size),
+      (scaled.g + 0.5) / size);
+  vec2 uv1 = vec2((b1 * size + scaled.r + 0.5) / (size * size),
+      (scaled.g + 0.5) / size);
+  return mix(texture(uTex2PostLut, uv0).rgb, texture(uTex2PostLut, uv1).rgb, bf);
+}
+
+// Per-channel uniform hash grain. Export grain is temporal
+// FFmpeg noise (alls=round(grain*0.6):allf=t+u), measured as
+// independent uniform noise of amplitude alls/2 per channel;
+// the amplitude here matches that measurement, the pattern is
+// a different sample of the same distribution (it changes with
+// the playhead seed, as export's changes every frame).
+vec3 grainNoise(vec2 pixel, float seed) {
+  float base = dot(pixel, vec2(127.1, 311.7)) + seed * 17.13;
+  return vec3(
+      fract(sin(base) * 43758.5453) * 2.0 - 1.0,
+      fract(sin(base + 74.7) * 43758.5453) * 2.0 - 1.0,
+      fract(sin(base + 149.4) * 43758.5453) * 2.0 - 1.0);
+}
+
+// Green-screen despill fitted to FFmpeg despill=type=green on a
+// colour grid: g' = min(g, mix*r + (1-mix)*b). Blue-screen
+// despill and expand>0 do not fit a point formula within
+// tolerance and stay on the labelled graph still (Dart side).
+vec3 despillGreen(vec3 rgb, float mixAmount) {
+  float limit = mixAmount * rgb.r + (1.0 - mixAmount) * rgb.b;
+  return vec3(rgb.r, min(rgb.g, limit), rgb.b);
+}
+
 // Staged clip colour at a texture coordinate: pre-transform
-// colour stages over the sampled texel, as in main().
+// colour stages over the sampled texel, as in main(). When the
+// pre group is baked (uGrade.x), the stage uniforms are
+// identity and the baked LUT carries the whole group.
 vec3 stagedColour(vec2 sampleUv, float preStages) {
-  return applyStages(texture(uTexture, sampleUv).rgb, 0.0, preStages);
+  vec3 rgb = applyStages(texture(uTex0Source, sampleUv).rgb, 0.0, preStages);
+  if (uGrade.x > 0.5) {
+    rgb = samplePreLut(rgb);
+  }
+  return rgb;
+}
+
+// Bilateral denoise approximation of export nlmeans: 7x7 taps
+// at one-texel steps, spatial sigma 2 texels, range sigma
+// uDenoise.y, blended by uDenoise.x. Strength mapping and
+// measured diff vs nlmeans are in docs/PREVIEW_PARITY.md; this
+// is a labelled approximation, not nlmeans itself.
+vec3 bilateralStaged(vec2 sampleUv, float preStages, vec3 centre) {
+  vec2 stepUv = 1.0 / uTextureSize;
+  vec2 inset = 0.5 / uTextureSize;
+  vec2 lo = uCrop.xy + inset;
+  vec2 hi = uCrop.xy + uCrop.zw - inset;
+  vec3 sum = vec3(0.0);
+  float weightSum = 0.0;
+  for (int j = -3; j <= 3; j++) {
+    for (int i = -3; i <= 3; i++) {
+      vec2 tapUv = clamp(
+          sampleUv + vec2(float(i), float(j)) * stepUv, lo, hi);
+      vec3 tap = stagedColour(tapUv, preStages);
+      vec3 d = tap - centre;
+      float w = exp(-float(i * i + j * j) / 8.0) *
+          exp(-dot(d, d) / (6.0 * uDenoise.y * uDenoise.y));
+      sum += w * tap;
+      weightSum += w;
+    }
+  }
+  return mix(centre, sum / weightSum, uDenoise.x);
 }
 
 // Gaussian blur of the staged clip colour: 13x13 taps at step
@@ -183,9 +281,9 @@ float maskAlpha(vec2 uv) {
   return uMaskA.z > 0.5 ? 1.0 - alpha : alpha;
 }
 
-// Chroma-key alpha (no despill; despill graphs take the
-// labelled FFmpeg graph-still fallback). uChromaA = (keyRgb,
-// similarity), uChromaB = (blend, enabled, 0, 0). Distance is
+// Chroma-key alpha. uChromaA = (keyRgb, similarity),
+// uChromaB = (blend, enabled, despillMix, despillEnabled).
+// Distance is
 // RGB euclidean x 0.45, fitted to FFmpeg chromakey alpha on a
 // synthetic gradient (docs/PREVIEW_PARITY.md).
 float chromaAlpha(vec3 rgb) {
@@ -243,12 +341,52 @@ float vignetteFactor(vec2 frameUv) {
   return angle > 0.0 ? f : 1.0 / max(f, 0.05);
 }
 
+// Canvas background at canvas uv. uCanvasBg = (kind, blurSigma
+// in canvas pixels, dim, 0); kind 0=colour, 1=blurred cover
+// fill from the source frame, 2=cover image. uCanvasBgB maps
+// canvas uv to the background source uv (cover scale/offset,
+// computed in Dart from the source/background aspect). Blur
+// taps are the same 13x13 Gaussian as the clip blur, stepped
+// in canvas pixels through the cover mapping, approximating
+// export scale-cover -> crop -> gblur -> dim.
+vec3 canvasBackground(vec2 uv) {
+  float kind = uCanvasBg.x;
+  if (kind < 0.5) {
+    return uBackground.rgb;
+  }
+  vec2 bgUv = uCanvasBgB.zw + uv * uCanvasBgB.xy;
+  vec3 bg;
+  if (kind < 1.5) {
+    float sigma = uCanvasBg.y;
+    if (sigma <= 0.01) {
+      bg = texture(uTex0Source, clamp(bgUv, 0.0, 1.0)).rgb;
+    } else {
+      vec2 stepUv = (sigma * 0.5) / uSize * uCanvasBgB.xy;
+      vec3 sum = vec3(0.0);
+      float weightSum = 0.0;
+      for (int j = -6; j <= 6; j++) {
+        for (int i = -6; i <= 6; i++) {
+          float w = exp(-float(i * i + j * j) / 8.0);
+          vec2 tapUv = clamp(
+              bgUv + vec2(float(i), float(j)) * stepUv, 0.0, 1.0);
+          sum += w * texture(uTex0Source, tapUv).rgb;
+          weightSum += w;
+        }
+      }
+      bg = sum / weightSum;
+    }
+  } else {
+    bg = texture(uTex3Background, clamp(bgUv, 0.0, 1.0)).rgb;
+  }
+  return bg * (1.0 - uCanvasBg.z);
+}
+
 void main() {
   vec2 uv = FlutterFragCoord().xy / uSize;
   float opacity = uControl.x;
   float preStages = uControl.y;
   float totalStages = uControl.z;
-  vec3 background = uBackground.rgb;
+  vec3 background = canvasBackground(uv);
 
   // Inverse-map the canvas pixel (in pixel space, so rotation is
   // not distorted by canvas aspect) into the displayed clip rect.
@@ -281,8 +419,11 @@ void main() {
     vec2 inset = 0.5 / uTextureSize;
     sampleUv = clamp(sampleUv, uCrop.xy + inset,
         uCrop.xy + uCrop.zw - inset);
-    vec4 texel = texture(uTexture, sampleUv);
+    vec4 texel = texture(uTex0Source, sampleUv);
     vec3 centre = applyStages(texel.rgb, 0.0, preStages);
+    if (uGrade.x > 0.5) {
+      centre = samplePreLut(centre);
+    }
     // Blur (per-clip gblur / range blur) over staged neighbours;
     // sharpen is luma unsharp against a sigma=1 Gaussian
     // (uSpatial.y amount, uSpatial.w sigma in texture pixels),
@@ -290,6 +431,9 @@ void main() {
     vec3 fg = uSpatial.x > 0.01
         ? gaussianStaged(sampleUv, uSpatial.x, preStages)
         : centre;
+    if (uDenoise.w > 0.5 && uSpatial.x <= 0.01) {
+      fg = bilateralStaged(sampleUv, preStages, centre);
+    }
     if (uSpatial.y != 0.0) {
       vec3 blurred =
           gaussianStaged(sampleUv, max(uSpatial.w, 0.01), preStages);
@@ -297,11 +441,40 @@ void main() {
       fg = clamp(fg + delta, 0.0, 1.0);
     }
     fg = applyVignette(fg, vignetteFactor(frameUv));
+    if (uGrade.z > 0.0) {
+      fg = clamp(
+          fg + grainNoise(FlutterFragCoord().xy, uGradeB.x) * uGrade.z,
+          0.0, 1.0);
+    }
+    float keyAlpha = chromaAlpha(fg);
+    if (uChromaB.w > 0.5) {
+      fg = despillGreen(fg, uChromaB.z);
+    }
     float alpha = clamp(
-        texel.a * opacity * maskAlpha(uv) * chromaAlpha(fg), 0.0, 1.0);
+        texel.a * opacity * maskAlpha(uv) * keyAlpha, 0.0, 1.0);
     colour = mix(background, fg, alpha);
   }
   colour = applyStages(colour, preStages, totalStages);
+  if (uGrade.y > 0.5) {
+    colour = samplePostLut(colour);
+  }
+  // Post-transform grade vignette (adjustment layer / post
+  // grade) over the composited canvas, uGradeB.y signed angle.
+  if (uGradeB.y != 0.0) {
+    vec2 d = (uv - 0.5) * uSize;
+    float corner = length(uSize * 0.5);
+    float t = corner > 0.0 ? length(d) / corner : 0.0;
+    float c = cos(abs(uGradeB.y) * t);
+    float f = c * c * c * c;
+    colour = applyVignette(
+        colour, uGradeB.y > 0.0 ? f : 1.0 / max(f, 0.05));
+  }
+  if (uGrade.w > 0.0) {
+    colour = clamp(
+        colour +
+            grainNoise(FlutterFragCoord().xy, uGradeB.x + 31.7) * uGrade.w,
+        0.0, 1.0);
+  }
 
   // Canvas frame border over the composited picture: the same
   // drawbox export applies last (thickness = fraction of the

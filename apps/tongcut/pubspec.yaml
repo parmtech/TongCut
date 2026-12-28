@@ -92,6 +92,7 @@ flutter:
   # uniforms resolved from the export render graph (tongcut_render).
   shaders:
     - shaders/tongcut_preview.frag
+    - shaders/tongcut_wholeframe.frag
 
   # K2 bundled OFL font pack for text/caption burn-in (drawtext
   # fontfile= / libass fontsdir=; Android FFmpeg has no fontconfig).

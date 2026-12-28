@@ -3,79 +3,141 @@
     "meanAbsDiff": 2.325,
     "maxAbsDiff": 36.0,
     "shaderCarried": true,
+    "route": "shader",
     "withinTolerance": true
   },
   "blurSigma6": {
     "meanAbsDiff": 3.908,
     "maxAbsDiff": 36.0,
     "shaderCarried": true,
+    "route": "shader",
     "withinTolerance": true
   },
   "maskCircle": {
     "meanAbsDiff": 1.252,
     "maxAbsDiff": 107.0,
     "shaderCarried": true,
+    "route": "shader",
     "withinTolerance": true
   },
   "maskRect": {
     "meanAbsDiff": 1.506,
     "maxAbsDiff": 109.0,
     "shaderCarried": true,
+    "route": "shader",
     "withinTolerance": true
   },
   "maskLinear": {
     "meanAbsDiff": 1.142,
     "maxAbsDiff": 112.0,
     "shaderCarried": true,
+    "route": "shader",
     "withinTolerance": true
   },
   "chromaNoDespill": {
     "meanAbsDiff": 1.504,
     "maxAbsDiff": 69.0,
     "shaderCarried": true,
+    "route": "shader",
     "withinTolerance": true
   },
-  "chromaDespillModelVsExport": {
-    "meanAbsDiff": 2.785,
-    "maxAbsDiff": 108.0,
-    "shaderCarried": false,
+  "chromaGreenDespill": {
+    "meanAbsDiff": 1.223,
+    "maxAbsDiff": 54.0,
+    "shaderCarried": true,
+    "route": "shader",
     "withinTolerance": true
   },
   "vignette50Sharpen50": {
     "meanAbsDiff": 1.776,
     "maxAbsDiff": 86.0,
     "shaderCarried": true,
+    "route": "shader",
     "withinTolerance": true
   },
   "vignette50": {
     "meanAbsDiff": 1.769,
     "maxAbsDiff": 87.0,
     "shaderCarried": true,
+    "route": "shader",
     "withinTolerance": true
   },
   "sharpen50": {
     "meanAbsDiff": 1.639,
     "maxAbsDiff": 112.0,
     "shaderCarried": true,
+    "route": "shader",
     "withinTolerance": true
   },
   "rangeBlurSigma4": {
     "meanAbsDiff": 0.57,
     "maxAbsDiff": 22.0,
     "shaderCarried": true,
+    "route": "shader",
     "withinTolerance": true
   },
   "rangePresetWarm": {
     "meanAbsDiff": 0.752,
     "maxAbsDiff": 4.0,
     "shaderCarried": true,
+    "route": "shader",
     "withinTolerance": true
   },
-  "grain50ModelVsExport": {
-    "meanAbsDiff": 17.354,
-    "maxAbsDiff": 134.0,
+  "grain50PatternDiff": {
+    "meanAbsDiff": 15.565,
+    "maxAbsDiff": 149.0,
     "shaderCarried": false,
+    "route": "shader grain (pattern diff, amplitude matched)",
     "withinTolerance": false
+  },
+  "advancedGradeBakedExtremeHsl": {
+    "meanAbsDiff": 24.294,
+    "maxAbsDiff": 113.0,
+    "shaderCarried": false,
+    "route": "shader (HSL model diff measured, not budgeted)",
+    "withinTolerance": false
+  },
+  "lutGradeBaked": {
+    "meanAbsDiff": 1.553,
+    "maxAbsDiff": 111.0,
+    "shaderCarried": true,
+    "route": "shader",
+    "withinTolerance": true
+  },
+  "denoiseBilateralS6": {
+    "meanAbsDiff": 3.373,
+    "maxAbsDiff": 114.0,
+    "shaderCarried": true,
+    "route": "shader",
+    "withinTolerance": true
+  },
+  "denoiseBilateralS10": {
+    "meanAbsDiff": 2.845,
+    "maxAbsDiff": 102.0,
+    "shaderCarried": true,
+    "route": "shader",
+    "withinTolerance": true
+  },
+  "denoiseBilateralS20": {
+    "meanAbsDiff": 3.894,
+    "maxAbsDiff": 109.0,
+    "shaderCarried": true,
+    "route": "shader",
+    "withinTolerance": true
+  },
+  "canvasBlurBackground": {
+    "meanAbsDiff": 1.867,
+    "maxAbsDiff": 104.0,
+    "shaderCarried": true,
+    "route": "shader",
+    "withinTolerance": true
+  },
+  "wholeFrameAdjustmentApprox": {
+    "meanAbsDiff": 1.145,
+    "maxAbsDiff": 7.0,
+    "shaderCarried": true,
+    "route": "shader",
+    "withinTolerance": true
   },
   "toleranceMeanAbsDiff": 4.0,
   "size": "320x240",

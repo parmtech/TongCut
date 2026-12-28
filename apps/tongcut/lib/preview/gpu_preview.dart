@@ -7,10 +7,18 @@
 /// FFmpeg — preview = export by construction.
 ///
 /// The shader also carries per-clip blur, base-clip mask/chroma
-/// (no despill), range-effect blur/preset and grade
-/// vignette/sharpen (measured parity in docs/PREVIEW_PARITY.md);
-/// denoise/despill/grain/canvas-blur graphs route to the labelled
-/// FFmpeg graph still in the controller, never a faked shader.
+/// with green despill, range-effect blur/preset, grade
+/// vignette/sharpen/grain, bilateral denoise (labelled nlmeans
+/// approximation), canvas blur/image backgrounds, and the
+/// advanced grade (HSL/curves/wheels/LUT/adjustment layers)
+/// baked into lattice textures it samples live (measured
+/// parity in docs/PREVIEW_PARITY.md). Blue despill / despill
+/// expand, missing LUT/background data and text graphs route
+/// to the labelled FFmpeg graph still in the controller, never
+/// a faked shader. Range/adjustment post effects run over the
+/// whole composited stage through the whole-frame pass when
+/// [TongCutGpuPreview.wholeFramePost] is on; otherwise over
+/// the base frame only, labelled in the stage.
 ///
 /// Honest paths, decided by `decideGpuFallback`:
 /// - shader loaded + source frame -> GPU fragment shader;
@@ -37,6 +45,7 @@ import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_render/tongcut_render.dart';
 
 import '../design/tokens.dart';
+import 'grade_lut_image.dart';
 
 class TongCutGpuPreview extends StatefulWidget {
   const TongCutGpuPreview({
@@ -45,6 +54,9 @@ class TongCutGpuPreview extends StatefulWidget {
     this.sourceImage,
     this.cpuFrame,
     this.lut,
+    this.lutsByPath = const {},
+    this.backgroundImage,
+    this.wholeFramePost = false,
     this.forceCpuFallback = false,
     this.timeSeconds = 0,
     this.effects = const ShaderPreviewEffects(),
@@ -59,9 +71,21 @@ class TongCutGpuPreview extends StatefulWidget {
   /// Same source frame as pixels, for the CPU fallback path.
   final RgbaImage? cpuFrame;
 
-  /// Parsed `.cube` LUT for the graph's colour grade (N4a CPU
-  /// full-grade preview), when the grade carries one.
+  /// Parsed `.cube` LUT for the graph's colour grade (CPU
+  /// fallback), when the grade carries one.
   final colour.CubeLut? lut;
+
+  /// Parsed LUTs by path for every grade (clip + adjustment
+  /// layers); the baked shader grade is built from these.
+  final Map<String, colour.CubeLut> lutsByPath;
+
+  /// Decoded canvas background image (sampler 3), when the
+  /// canvas background is an image.
+  final ui.Image? backgroundImage;
+
+  /// Whole-frame post pass owns range/adjustment effects; the
+  /// base shader skips the post group.
+  final bool wholeFramePost;
 
   /// Test/debug hook: pretend the shader failed to load.
   final bool forceCpuFallback;
@@ -82,6 +106,7 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
   ui.FragmentProgram? _program;
   String? _shaderError;
   bool _shaderSettled = false;
+  final Map<String, ui.Image> _lutImages = {};
 
   @override
   void initState() {
@@ -106,6 +131,21 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
     }
   }
 
+  void _ensureLutImages(GpuPreviewProgram program) {
+    for (final lut in [program.preLut, program.postLut]) {
+      if (lut == null || _lutImages.containsKey(lut.hash)) continue;
+      final cached = cachedGradeLutImage(lut);
+      if (cached != null) {
+        _lutImages[lut.hash] = cached;
+        continue;
+      }
+      gradeLutImage(lut).then((image) {
+        if (!mounted) return;
+        setState(() => _lutImages[lut.hash] = image);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final GpuPreviewProgram program;
@@ -114,7 +154,12 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
         widget.graph,
         timeSeconds: widget.timeSeconds,
         effects: widget.effects,
+        lutsByPath: widget.lutsByPath,
+        backgroundImageWidth: widget.backgroundImage?.width ?? 0,
+        backgroundImageHeight: widget.backgroundImage?.height ?? 0,
+        wholeFramePost: widget.wholeFramePost,
       );
+      _ensureLutImages(program);
     } on RenderValidationException catch (error) {
       return _UnsupportedPanel(
         reason:
@@ -148,6 +193,22 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
             program: program,
             frame: widget.cpuFrame!,
             lut: widget.lut,
+            lutsByPath: widget.lutsByPath,
+          );
+        }
+        final preLutImage = program.preLut == null
+            ? null
+            : _lutImages[program.preLut!.hash];
+        final postLutImage = program.postLut == null
+            ? null
+            : _lutImages[program.postLut!.hash];
+        if ((program.preLut != null && preLutImage == null) ||
+            (!widget.wholeFramePost &&
+                program.postLut != null &&
+                postLutImage == null)) {
+          return const Center(
+            key: Key('gpu-preview-loading'),
+            child: Text('Loading preview grade…', style: TcType.bodySecondary),
           );
         }
         return Semantics(
@@ -158,6 +219,9 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
               program: _program!,
               preview: program,
               image: image,
+              preLutImage: preLutImage,
+              postLutImage: postLutImage,
+              backgroundImage: widget.backgroundImage,
             ),
             size: Size.infinite,
           ),
@@ -167,6 +231,7 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
           program: program,
           frame: widget.cpuFrame!,
           lut: widget.lut,
+          lutsByPath: widget.lutsByPath,
           note: !program.supported
               ? decision.reason
               : _shaderError == null
@@ -185,11 +250,17 @@ class _ShaderPainter extends CustomPainter {
     required this.program,
     required this.preview,
     required this.image,
+    this.preLutImage,
+    this.postLutImage,
+    this.backgroundImage,
   });
 
   final ui.FragmentProgram program;
   final GpuPreviewProgram preview;
   final ui.Image image;
+  final ui.Image? preLutImage;
+  final ui.Image? postLutImage;
+  final ui.Image? backgroundImage;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -204,6 +275,12 @@ class _ShaderPainter extends CustomPainter {
       shader.setFloat(i, floats[i]);
     }
     shader.setImageSampler(0, image);
+    // Baked grade LUTs + canvas background image. Dummy
+    // samplers (the source frame) when a group is not baked:
+    // the shader only samples them when the uniform enables it.
+    shader.setImageSampler(1, preLutImage ?? image);
+    shader.setImageSampler(2, postLutImage ?? image);
+    shader.setImageSampler(3, backgroundImage ?? image);
     canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
   }
 
@@ -222,7 +299,19 @@ class _ShaderPainter extends CustomPainter {
       oldDelegate.preview.opacity != preview.opacity ||
       oldDelegate.preview.offsetX != preview.offsetX ||
       oldDelegate.preview.offsetY != preview.offsetY ||
+      oldDelegate.preview.preLut?.hash != preview.preLut?.hash ||
+      oldDelegate.preview.postLut?.hash != preview.postLut?.hash ||
+      oldDelegate.preview.preGrainAmplitude != preview.preGrainAmplitude ||
+      oldDelegate.preview.postGrainAmplitude != preview.postGrainAmplitude ||
+      oldDelegate.preview.grainSeed != preview.grainSeed ||
+      oldDelegate.preview.denoiseStrength != preview.denoiseStrength ||
+      oldDelegate.preview.canvasBackgroundKind !=
+          preview.canvasBackgroundKind ||
+      oldDelegate.preview.wholeFramePost != preview.wholeFramePost ||
       oldDelegate.image != image ||
+      oldDelegate.preLutImage != preLutImage ||
+      oldDelegate.postLutImage != postLutImage ||
+      oldDelegate.backgroundImage != backgroundImage ||
       oldDelegate.program != program;
 }
 
@@ -232,12 +321,14 @@ class _CpuPreview extends StatefulWidget {
     required this.program,
     required this.frame,
     this.lut,
+    this.lutsByPath = const {},
     this.note,
   });
 
   final GpuPreviewProgram program;
   final RgbaImage frame;
   final colour.CubeLut? lut;
+  final Map<String, colour.CubeLut> lutsByPath;
   final String? note;
 
   @override
@@ -271,6 +362,7 @@ class _CpuPreviewState extends State<_CpuPreview> {
         targetWidth: width,
         targetHeight: height,
         lut: widget.lut,
+        lutsByPath: widget.lutsByPath,
       );
     } on StateError {
       // Grade LUT data unavailable: show the honest unsupported

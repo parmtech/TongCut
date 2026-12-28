@@ -82,7 +82,7 @@ void registerPreviewParitySuite(Harness h) {
       textureHeight: 48,
     );
     h.expectEq(floats.length, gpuUniformFloatCount);
-    h.expectEq(gpuUniformFloatCount, 114);
+    h.expectEq(gpuUniformFloatCount, 134);
     // uSpatial.x (after 26 + 8 stages x 8 = 90) is blur sigma in
     // texture pixels: 3 * 64/64 = 3.
     h.expectClose(floats[90], 3, 1e-9);
@@ -187,7 +187,7 @@ void registerPreviewParitySuite(Harness h) {
     h.expectEq(red.pixelAt(8, 8).sublist(0, 3).join(','), '255,0,0');
   });
 
-  h.test('despill / denoise / grain / range denoise stay unsupported', () {
+  h.test('green despill / denoise / grain / range denoise carried', () {
     final despill = buildGpuPreviewProgram(
       _graph(const []),
       effects: ShaderPreviewEffects(
@@ -197,39 +197,50 @@ void registerPreviewParitySuite(Harness h) {
         ),
       ),
     );
-    h.expectFalse(despill.supported);
-    h.expectTrue(
-      despill.unsupportedReasons.any((r) => r.contains('despill')),
-      '${despill.unsupportedReasons}',
+    h.expectTrue(despill.supported, '${despill.unsupportedReasons}');
+    // Blue despill and expand>0 stay on the graph still.
+    final blueDespill = buildGpuPreviewProgram(
+      _graph(const []),
+      effects: ShaderPreviewEffects(
+        chromaKey: colour.ChromaKey(
+          keyColor: const colour.RgbColor(0, 0, 255),
+          spill: 0.5,
+        ),
+      ),
     );
-    h.expectFalse(despill.cpuCanHonour);
+    h.expectFalse(blueDespill.supported);
+    final expandDespill = buildGpuPreviewProgram(
+      _graph(const []),
+      effects: ShaderPreviewEffects(
+        chromaKey: colour.ChromaKey(
+          keyColor: const colour.RgbColor(0, 255, 0),
+          spill: 0.5,
+          spillExpand: 0.3,
+        ),
+      ),
+    );
+    h.expectFalse(expandDespill.supported);
 
     final denoise = buildGpuPreviewProgram(
       _graph(const [DenoiseNode(strength: 2)]),
     );
-    h.expectFalse(denoise.supported);
-    h.expectTrue(
-      denoise.unsupportedReasons.any((r) => r.contains('graph still')),
-      '${denoise.unsupportedReasons}',
-    );
+    h.expectTrue(denoise.supported, '${denoise.unsupportedReasons}');
 
     final grain = buildGpuPreviewProgram(
       _graph([
         ColourGradeNode(adjustment: colour.ColourAdjustment(grain: 50)),
       ]),
     );
-    h.expectFalse(grain.supported);
-    h.expectTrue(
-      grain.unsupportedReasons.any((r) => r.contains('grain')),
-      '${grain.unsupportedReasons}',
-    );
-    h.expectFalse(grain.cpuCanHonour);
+    h.expectTrue(grain.supported, '${grain.unsupportedReasons}');
+    h.expectTrue(grain.preGrainAmplitude > 0);
+    h.expectTrue(grain.warnings.join(' ').contains('grain'));
 
     final rangeDenoise = buildGpuPreviewProgram(
       _graph(const []),
       effects: const ShaderPreviewEffects(rangeDenoise: true),
     );
-    h.expectFalse(rangeDenoise.supported);
+    h.expectTrue(rangeDenoise.supported, '${rangeDenoise.unsupportedReasons}');
+    h.expectTrue(rangeDenoise.wholeFrame != null);
   });
 
   h.test('range preset + range blur apply in preview program', () {
@@ -290,7 +301,7 @@ void registerPreviewParitySuite(Harness h) {
     h.expectTrue(corner < centre * 0.45, 'corner $corner centre $centre');
   });
 
-  h.test('advanced grade with mask still CPU-honourable', () {
+  h.test('advanced grade with mask is shader-carried', () {
     final program = buildGpuPreviewProgram(
       _graph([
         ColourGradeNode(adjustment: colour.ColourAdjustment(exposure: 25)),
@@ -299,8 +310,8 @@ void registerPreviewParitySuite(Harness h) {
         mask: colour.CircleMask(radiusX: 0.3, radiusY: 0.3),
       ),
     );
-    h.expectFalse(program.supported);
-    h.expectTrue(program.cpuCanHonour, '${program.unsupportedReasons}');
+    h.expectTrue(program.supported, '${program.unsupportedReasons}');
+    h.expectTrue(program.preLut != null);
     final out = renderCpuReference(
       program,
       RgbaImage.solid(32, 24, 100, 100, 100),

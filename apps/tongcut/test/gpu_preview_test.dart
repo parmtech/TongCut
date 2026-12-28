@@ -71,6 +71,9 @@ void main() {
     }
     final image = await _solidImage(200, 100, 50);
     shader.setImageSampler(0, image);
+    shader.setImageSampler(1, image);
+    shader.setImageSampler(2, image);
+    shader.setImageSampler(3, image);
     // Paint it: a uniform-count or sampler mismatch throws here.
     final recorder = ui.PictureRecorder();
     Canvas(
@@ -161,17 +164,35 @@ void main() {
     expect(find.byKey(const Key('gpu-preview-unsupported')), findsNothing);
   });
 
-  testWidgets('despill graph shows unsupported with despill reason', (
+  testWidgets('green despill paints shader; blue despill unsupported', (
     tester,
   ) async {
+    final image = await _solidImage(100, 200, 100);
     await tester.pumpWidget(
       _host(
         TongCutGpuPreview(
           graph: _graph(const []),
-          cpuFrame: RgbaImage.solid(64, 64, 0, 255, 0),
+          sourceImage: image,
           effects: ShaderPreviewEffects(
             chromaKey: colour.ChromaKey(
               keyColor: const colour.RgbColor(0, 255, 0),
+              spill: 0.5,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('gpu-preview-shader')), findsOneWidget);
+    await tester.pumpWidget(
+      _host(
+        TongCutGpuPreview(
+          graph: _graph(const []),
+          cpuFrame: RgbaImage.solid(64, 64, 0, 0, 255),
+          effects: ShaderPreviewEffects(
+            chromaKey: colour.ChromaKey(
+              keyColor: const colour.RgbColor(0, 0, 255),
               spill: 0.5,
             ),
           ),

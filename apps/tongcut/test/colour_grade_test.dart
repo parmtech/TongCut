@@ -303,10 +303,10 @@ void main() {
         expect(graph, contains(name), reason: name);
       }
       // Preview graph is the same graph: grade node present, hash
-      // matches the export plan hash. This grade carries grain
-      // (temporal FFmpeg noise), so neither shader nor CPU can
-      // honour it: the app routes it to the labelled FFmpeg
-      // graph still (preview = export), never a faked still.
+      // matches the export plan hash. Grain previews live as
+      // hash noise at the measured amplitude; without the parsed
+      // LUT supplied the program refuses (never ungraded), with
+      // it the grade bakes into the live shader.
       final clip = project.timeline.tracks.single.clips.single;
       final previewGraph = graphForClip(
         project: project,
@@ -317,16 +317,29 @@ void main() {
       );
       expect(previewGraph.graphHash, plan.graphHashes.single);
       expect(previewGraph.nodes.whereType<ColourGradeNode>(), hasLength(1));
-      final program = buildGpuPreviewProgram(previewGraph);
-      expect(program.cpuCanHonour, isFalse);
-      expect(program.unsupportedReasons.join(' '), contains('grain'));
+      final missing = buildGpuPreviewProgram(previewGraph);
+      expect(missing.supported, isFalse);
+      expect(missing.unsupportedReasons.join(' '), contains('LUT'));
+      final program = buildGpuPreviewProgram(
+        previewGraph,
+        lutsByPath: {
+          lutFile.path: colour.CubeLut.parse(lutFile.readAsStringSync()),
+        },
+      );
+      expect(
+        program.supported,
+        isTrue,
+        reason: '${program.unsupportedReasons}',
+      );
+      expect(program.preLut, isNotNull);
+      expect(program.preGrainAmplitude, greaterThan(0));
       expect(
         decideGpuFallback(
           program: program,
           shaderLoaded: true,
           hasSourceFrame: true,
         ).path,
-        GpuPreviewPath.unsupported,
+        GpuPreviewPath.gpuShader,
       );
     });
 
