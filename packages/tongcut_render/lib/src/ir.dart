@@ -59,8 +59,11 @@ class SourceClip {
   /// so a slowed clip is not cut off by its own background.
   final Duration? timelineDuration;
 
-  /// Play the trimmed source window backwards (`reverse`/`areverse`
-  /// in the compiler; both buffer the whole window in memory).
+  /// Play the trimmed source window backwards. The compiler
+  /// reverses in bounded chunks (split -> reverse each chunk ->
+  /// concat in reverse chunk order; byte-identical output to a
+  /// whole-window `reverse`, memory bounded by one chunk), for
+  /// both video and audio.
   final bool reversed;
 
   /// Hold the single frame at [sourceIn] for [timelineDuration]
@@ -294,6 +297,7 @@ sealed class EffectNode {
       'motionTransform' => MotionTransformNode.fromJson(json),
       'blur' => BlurNode.fromJson(json),
       'denoise' => DenoiseNode.fromJson(json),
+      'effectKeyframes' => EffectKeyframesNode.fromJson(json),
       'textOverlay' => TextOverlayNode.fromJson(json),
       'audio' => AudioNode.fromJson(json),
       _ => throw FormatException('Unknown effect node type: "$type"'),
@@ -878,6 +882,189 @@ class DenoiseNode extends EffectNode {
 
   factory DenoiseNode.fromJson(Map<String, Object?> json) =>
       DenoiseNode(strength: _optDouble(json, 'strength', 0));
+}
+
+/// Animated effect parameters (keyframe-depth slice): blur sigma,
+/// denoise strength, colour-grade brightness/contrast/saturation
+/// sliders and the effect-stack opacity, each optionally keyframed
+/// over clip-local timeline seconds (tongcut_motion tracks, same
+/// easings as transform keyframes). A present track overrides the
+/// static value for that parameter at every time; untracked
+/// parameters hold their static value, so one node carries the
+/// clip's whole effect stack (the app strips the tracked static
+/// values out of the grade/blur/denoise nodes when it builds this).
+///
+/// Compilation (compiler.dart `effectKeyframeChains`, shared with
+/// the overlay planner): brightness/contrast compile to a per-frame
+/// `geq` expression and saturation to a `hue` expression — exact
+/// per frame, the same math the static chain approximates.
+/// Blur/denoise have no per-frame FFmpeg parameter, so they compile
+/// to a split/blend: the effected branch runs `gblur`/`nlmeans` at
+/// the track's maximum and blends over the original with alpha
+/// `value(t)/max * effectOpacity(t)` — endpoints exact (0 = sharp,
+/// max = full effect), intermediate frames a labelled blend
+/// approximation of a true intermediate sigma/strength. The GPU
+/// shader cannot carry the node, so preview routes to the labelled
+/// FFmpeg graph still compiling this identical fragment
+/// (preview = export).
+class EffectKeyframesNode extends EffectNode {
+  const EffectKeyframesNode({
+    this.blurTrack,
+    this.denoiseTrack,
+    this.brightnessTrack,
+    this.contrastTrack,
+    this.saturationTrack,
+    this.effectOpacityTrack,
+    this.staticBlur = 0,
+    this.staticDenoise = 0,
+    this.staticBrightness = 0,
+    this.staticContrast = 0,
+    this.staticSaturation = 0,
+    this.staticEffectOpacity = 1,
+  });
+
+  final motion.KeyframeTrack? blurTrack;
+  final motion.KeyframeTrack? denoiseTrack;
+  final motion.KeyframeTrack? brightnessTrack;
+  final motion.KeyframeTrack? contrastTrack;
+  final motion.KeyframeTrack? saturationTrack;
+  final motion.KeyframeTrack? effectOpacityTrack;
+
+  /// Static fallbacks for untracked parameters (blur sigma px,
+  /// denoise strength, grade sliders -100..100, opacity 0..1).
+  final double staticBlur;
+  final double staticDenoise;
+  final double staticBrightness;
+  final double staticContrast;
+  final double staticSaturation;
+  final double staticEffectOpacity;
+
+  bool get hasTracks =>
+      blurTrack != null ||
+      denoiseTrack != null ||
+      brightnessTrack != null ||
+      contrastTrack != null ||
+      saturationTrack != null ||
+      effectOpacityTrack != null;
+
+  bool get isIdentity =>
+      !hasTracks &&
+      staticBlur <= 0 &&
+      staticDenoise <= 0 &&
+      staticBrightness == 0 &&
+      staticContrast == 0 &&
+      staticSaturation == 0;
+
+  /// Resolved parameter values at clip-local [seconds].
+  ({
+    double blur,
+    double denoise,
+    double brightness,
+    double contrast,
+    double saturation,
+    double effectOpacity,
+  }) evaluateAt(double seconds) => (
+        blur: (blurTrack?.evaluate(seconds) ?? staticBlur).clamp(0.0, 50.0),
+        denoise: (denoiseTrack?.evaluate(seconds) ?? staticDenoise).clamp(
+          0.0,
+          30.0,
+        ),
+        brightness: (brightnessTrack?.evaluate(seconds) ?? staticBrightness)
+            .clamp(-100.0, 100.0),
+        contrast: (contrastTrack?.evaluate(seconds) ?? staticContrast).clamp(
+          -100.0,
+          100.0,
+        ),
+        saturation: (saturationTrack?.evaluate(seconds) ?? staticSaturation)
+            .clamp(-100.0, 100.0),
+        effectOpacity:
+            (effectOpacityTrack?.evaluate(seconds) ?? staticEffectOpacity)
+                .clamp(
+          0.0,
+          1.0,
+        ),
+      );
+
+  @override
+  String get type => 'effectKeyframes';
+
+  @override
+  Map<String, Object?> toJson() => {
+        'type': type,
+        if (blurTrack != null) 'blurTrack': blurTrack!.toJson(),
+        if (denoiseTrack != null) 'denoiseTrack': denoiseTrack!.toJson(),
+        if (brightnessTrack != null)
+          'brightnessTrack': brightnessTrack!.toJson(),
+        if (contrastTrack != null) 'contrastTrack': contrastTrack!.toJson(),
+        if (saturationTrack != null)
+          'saturationTrack': saturationTrack!.toJson(),
+        if (effectOpacityTrack != null)
+          'effectOpacityTrack': effectOpacityTrack!.toJson(),
+        'staticBlur': staticBlur,
+        'staticDenoise': staticDenoise,
+        'staticBrightness': staticBrightness,
+        'staticContrast': staticContrast,
+        'staticSaturation': staticSaturation,
+        'staticEffectOpacity': staticEffectOpacity,
+      };
+
+  factory EffectKeyframesNode.fromJson(Map<String, Object?> json) {
+    motion.KeyframeTrack? track(String key) {
+      final raw = json[key];
+      if (raw == null) return null;
+      if (raw is! List) {
+        throw FormatException('effectKeyframes.$key must be a list');
+      }
+      return motion.KeyframeTrack.fromJson(raw);
+    }
+
+    return EffectKeyframesNode(
+      blurTrack: track('blurTrack'),
+      denoiseTrack: track('denoiseTrack'),
+      brightnessTrack: track('brightnessTrack'),
+      contrastTrack: track('contrastTrack'),
+      saturationTrack: track('saturationTrack'),
+      effectOpacityTrack: track('effectOpacityTrack'),
+      staticBlur: _optDouble(json, 'staticBlur', 0),
+      staticDenoise: _optDouble(json, 'staticDenoise', 0),
+      staticBrightness: _optDouble(json, 'staticBrightness', 0),
+      staticContrast: _optDouble(json, 'staticContrast', 0),
+      staticSaturation: _optDouble(json, 'staticSaturation', 0),
+      staticEffectOpacity: _optDouble(json, 'staticEffectOpacity', 1),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is EffectKeyframesNode &&
+      other.blurTrack == blurTrack &&
+      other.denoiseTrack == denoiseTrack &&
+      other.brightnessTrack == brightnessTrack &&
+      other.contrastTrack == contrastTrack &&
+      other.saturationTrack == saturationTrack &&
+      other.effectOpacityTrack == effectOpacityTrack &&
+      other.staticBlur == staticBlur &&
+      other.staticDenoise == staticDenoise &&
+      other.staticBrightness == staticBrightness &&
+      other.staticContrast == staticContrast &&
+      other.staticSaturation == staticSaturation &&
+      other.staticEffectOpacity == staticEffectOpacity;
+
+  @override
+  int get hashCode => Object.hash(
+        blurTrack,
+        denoiseTrack,
+        brightnessTrack,
+        contrastTrack,
+        saturationTrack,
+        effectOpacityTrack,
+        staticBlur,
+        staticDenoise,
+        staticBrightness,
+        staticContrast,
+        staticSaturation,
+        staticEffectOpacity,
+      );
 }
 
 /// Text overlay PLACEHOLDER (S7 scope).

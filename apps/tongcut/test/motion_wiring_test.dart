@@ -396,7 +396,11 @@ void main() {
         plan.duration,
         project.timeline.duration - const Duration(milliseconds: 500),
       );
-      expect(plan.warnings.join(' '), contains('average speed'));
+      // Variable-speed audio is segmented atempo now, not an
+      // average-speed warning.
+      expect(filter, contains('asplit='));
+      expect(filter, contains('atempo='));
+      expect(plan.warnings.join(' '), isNot(contains('average speed')));
     });
 
     test('unreadable speed curve refuses export; legacy transition warns', () {
@@ -478,17 +482,27 @@ void main() {
     expect(find.byKey(const Key('motion-sheet')), findsOneWidget);
     expect(find.byKey(const Key('motion-keyframe-graph')), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const Key('motion-add-keyframe')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('motion-add-keyframe')));
     await tester.pumpAndSettle();
     expect(controller.timeline.clipById('clip1')!.keyframeTracks, isNotEmpty);
 
+    await tester.ensureVisible(find.byKey(const Key('motion-tab-speed')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('motion-tab-speed')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('motion-speed-preset-ramp-up')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('motion-speed-preset-ramp-up')));
     await tester.pumpAndSettle();
     expect(controller.selectedSpeedCurve?.presetId, 'ramp-up');
 
+    await tester.ensureVisible(find.byKey(const Key('motion-tab-transitions')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('motion-tab-transitions')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('motion-transition-tong-fade')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('motion-transition-tong-fade')));
     await tester.pumpAndSettle();

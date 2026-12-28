@@ -457,3 +457,222 @@ motion.TransitionInstance packTransitionInstance(
   presetId: 'pack-${preset.id}',
   xfadeOverride: preset.xfade,
 );
+
+/// Log-scale speed slider mapping for the full blueprint range
+/// 0.1x-100x: slider value -1..2 maps to 10^v, so 0.1/1/10/100x
+/// are evenly spaced and slow speeds keep fine control.
+double speedFromLogSlider(double value) =>
+    math.pow(10, value.clamp(-1.0, 2.0)).toDouble();
+
+/// Inverse of [speedFromLogSlider].
+double logSliderFromSpeed(double speed) =>
+    (math.log(speed.clamp(0.1, 100.0)) / math.ln10).clamp(-1.0, 2.0);
+
+/// `atempo` only accepts 0.5..100 per instance; chain for slower
+/// (0.1x = atempo=0.5,atempo=0.2). Shared by export and preview
+/// audio so both retime identically.
+String atempoChain(double speed) {
+  final parts = <String>[];
+  var remaining = speed;
+  while (remaining < 0.5) {
+    parts.add('atempo=0.5');
+    remaining /= 0.5;
+  }
+  while (remaining > 100) {
+    parts.add('atempo=100');
+    remaining /= 100;
+  }
+  parts.add('atempo=${formatFilterNumber(remaining)}');
+  return parts.join(',');
+}
+
+/// One slice of segmented variable-speed audio: timeline
+/// [timelineStart]..[timelineEnd] (clip-local seconds) plays
+/// source-offset [sourceStart]..[sourceEnd] at constant tempo.
+typedef SpeedAudioSlice = ({
+  double timelineStart,
+  double timelineEnd,
+  double sourceStart,
+  double sourceEnd,
+});
+
+/// Slices partitioning clip-local [localStart]..[localEnd] for
+/// segmented variable-speed audio. Boundaries sit on the curve's
+/// control points (converted to timeline time) and subdivide so
+/// no slice exceeds 0.5s of timeline (cap 64 slices), so audio
+/// sync is exact at every slice boundary and the constant tempo
+/// inside a slice tracks the curve closely.
+List<SpeedAudioSlice> speedAudioSlices(
+  StoredSpeedCurve stored, {
+  Duration localStart = Duration.zero,
+  Duration? localEnd,
+}) {
+  final spanSec = stored.sourceSpan.inMicroseconds / 1e6;
+  final totalTimeline = stored.curve.timelineDuration(spanSec);
+  final start = localStart.inMicroseconds / 1e6;
+  final end = localEnd == null
+      ? totalTimeline
+      : math.min(localEnd.inMicroseconds / 1e6, totalTimeline);
+  if (end <= start) return const [];
+  final bounds = <double>{start, end};
+  for (final point in stored.curve.points) {
+    final t = stored.curve.sourceToTimeline(point.position * spanSec, spanSec);
+    if (t > start && t < end) bounds.add(t);
+  }
+  final sorted = bounds.toList()..sort();
+  final refined = <double>[];
+  for (var i = 0; i < sorted.length - 1; i++) {
+    final a = sorted[i];
+    final b = sorted[i + 1];
+    final parts = math.max(1, ((b - a) / 0.5).ceil());
+    for (var j = 0; j < parts; j++) {
+      refined.add(a + (b - a) * j / parts);
+    }
+  }
+  refined.add(end);
+  // Cap the slice count for very long clips (longer slices,
+  // still exact at their boundaries).
+  var times = refined;
+  while (times.length - 1 > 64) {
+    times = [
+      for (var i = 0; i < times.length; i += 2) times[i],
+      if (times.length.isEven) times.last,
+    ];
+  }
+  double sourceAt(double t) => stored.curve.timelineToSource(t, spanSec);
+  return [
+    for (var i = 0; i < times.length - 1; i++)
+      (
+        timelineStart: times[i],
+        timelineEnd: times[i + 1],
+        sourceStart: sourceAt(times[i]),
+        sourceEnd: sourceAt(times[i + 1]),
+      ),
+  ];
+}
+
+/// Filtergraph chains retiming the audio at [inputLabel] through
+/// a variable speed curve in segments (see [speedAudioSlices]):
+/// split, trim each source slice, `atempo` at the slice's exact
+/// average speed (pitch preserved), pad/trim to the slice's
+/// exact timeline duration (`atempo` output length is inexact
+/// on short slices, which would drift sync), concat in order.
+/// The input
+/// must already be trimmed to the source-offset span
+/// F(localStart)..F(localEnd) with timestamps reset to 0 — for a
+/// reversed clip that is the chunk-reversed stream trimmed to
+/// the same offsets, so the curve runs in playback order.
+/// Output timestamps reset to 0 at [outputLabel].
+List<String> variableSpeedAudioChains({
+  required StoredSpeedCurve stored,
+  required String inputLabel,
+  required String outputLabel,
+  required String scratchPrefix,
+  Duration localStart = Duration.zero,
+  Duration? localEnd,
+}) {
+  final slices = speedAudioSlices(
+    stored,
+    localStart: localStart,
+    localEnd: localEnd,
+  );
+  if (slices.isEmpty) {
+    return ['[$inputLabel]anull[$outputLabel]'];
+  }
+  final base = slices.first.sourceStart;
+  String n(double v) => formatFilterNumber(v);
+  if (slices.length == 1) {
+    final s = slices.first;
+    final tempo =
+        (s.sourceEnd - s.sourceStart) / (s.timelineEnd - s.timelineStart);
+    return [
+      '[$inputLabel]${atempoChain(tempo)},apad,'
+          'atrim=0:${n(s.timelineEnd - s.timelineStart)},'
+          'asetpts=PTS-STARTPTS[$outputLabel]',
+    ];
+  }
+  final chains = <String>[
+    '[$inputLabel]asplit=${slices.length}'
+        '${[for (var i = 0; i < slices.length; i++) '[${scratchPrefix}in$i]'].join()}',
+  ];
+  for (var i = 0; i < slices.length; i++) {
+    final s = slices[i];
+    final tempo =
+        (s.sourceEnd - s.sourceStart) / (s.timelineEnd - s.timelineStart);
+    chains.add(
+      '[${scratchPrefix}in$i]'
+      'atrim=start=${n(s.sourceStart - base)}:end=${n(s.sourceEnd - base)},'
+      'asetpts=PTS-STARTPTS,${atempoChain(tempo)},apad,'
+      'atrim=0:${n(s.timelineEnd - s.timelineStart)},asetpts=PTS-STARTPTS'
+      '[${scratchPrefix}out$i]',
+    );
+  }
+  chains.add(
+    '${[for (var i = 0; i < slices.length; i++) '[${scratchPrefix}out$i]'].join()}'
+    'concat=n=${slices.length}:v=0:a=1,asetpts=PTS-STARTPTS'
+    '[$outputLabel]',
+  );
+  return chains;
+}
+
+/// True when [clip] carries any effect-parameter keyframe track.
+bool hasEffectKeyframes(core.Clip clip) => core.effectKeyframeProperties.any(
+  (p) => clip.keyframeTracks[p]?.isNotEmpty ?? false,
+);
+
+/// Effect-parameter value of [clip] at clip-local [local]: the
+/// keyframe track when present, else [staticFallback] (the
+/// static blurSigma/denoise property or grade slider).
+double effectValueAt(
+  core.Clip clip,
+  core.KeyframeProperty property,
+  Duration local,
+  double staticFallback,
+) {
+  final track = clip.keyframeTracks[property];
+  if (track == null || track.isEmpty) return staticFallback;
+  return track.valueAt(local, fallback: staticFallback);
+}
+
+/// Builds the render-graph effect-keyframes node for [clip] from
+/// its effect tracks plus the static fallbacks the caller read
+/// (blurSigma/denoise properties, grade adjustment sliders), or
+/// null when the clip has no effect tracks. When a node is
+/// built the caller must strip the static blur/denoise/grade-
+/// basic values from the other nodes — this node carries the
+/// whole effect stack so effect opacity fades all of it.
+EffectKeyframesNode? effectKeyframesNodeForClip(
+  core.Clip clip, {
+  required double staticBlur,
+  required double staticDenoise,
+  required double staticBrightness,
+  required double staticContrast,
+  required double staticSaturation,
+}) {
+  if (!hasEffectKeyframes(clip)) return null;
+  return EffectKeyframesNode(
+    blurTrack: _motionTrack(clip, core.KeyframeProperty.blur),
+    denoiseTrack: _motionTrack(clip, core.KeyframeProperty.denoise),
+    brightnessTrack: _motionTrack(clip, core.KeyframeProperty.brightness),
+    contrastTrack: _motionTrack(clip, core.KeyframeProperty.contrast),
+    saturationTrack: _motionTrack(clip, core.KeyframeProperty.saturation),
+    effectOpacityTrack: _motionTrack(clip, core.KeyframeProperty.effectOpacity),
+    staticBlur: staticBlur,
+    staticDenoise: staticDenoise,
+    staticBrightness: staticBrightness,
+    staticContrast: staticContrast,
+    staticSaturation: staticSaturation,
+    staticEffectOpacity:
+        clip.baseValues[core.KeyframeProperty.effectOpacity] ?? 1,
+  );
+}
+
+/// Short detail label for preview layers, e.g.
+/// `fxkf:blur+brightness+effectOpacity`, empty when none.
+String describeEffectKeyframes(core.Clip clip) {
+  final names = [
+    for (final p in core.effectKeyframeProperties)
+      if (clip.keyframeTracks[p]?.isNotEmpty ?? false) p.name,
+  ];
+  return names.isEmpty ? '' : 'fxkf:${names.join('+')}';
+}

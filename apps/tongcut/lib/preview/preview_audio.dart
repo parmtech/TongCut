@@ -6,9 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_media/tongcut_media.dart' as media;
 
+import 'package:tongcut_render/tongcut_render.dart' show chunkedReverseChains;
+
 import '../editor/audio_depth2.dart';
 import '../editor/audio_fx.dart';
 import '../editor/layer_animation.dart';
+import '../editor/motion_edit.dart'
+    show StoredSpeedCurve, speedCurveForClip, variableSpeedAudioChains;
 
 /// Preview audio playback (M1).
 ///
@@ -21,8 +25,10 @@ import '../editor/layer_animation.dart';
 /// `fadeOutMs` fades (linear or smooth `fadeCurve`), the N4e
 /// per-clip chain (EQ, `afftdn` noise reduction, voice effects)
 /// and sidechain ducking — all compiled by the same audio_fx.dart
-/// the export planner uses — source trim, speed (`atempo`) and
-/// reversed clips (`areverse`) are honoured, and every clip is
+/// the export planner uses — source trim, speed (`atempo`, or
+/// segmented atempo through a variable curve, exact at slice
+/// boundaries) and reversed clips (chunked `areverse`, then the
+/// curve in playback order) are honoured, and every clip is
 /// delayed to its timeline position and mixed with
 /// `amix=normalize=0` so levels are preserved. The rendered WAV is
 /// then played by a [PreviewAudioPlayer]; the playhead timer only
@@ -295,46 +301,88 @@ PreviewAudioPlan planPreviewAudio({
       final segStart = clip.start > start ? clip.start : start;
       final localStart = segStart - clip.start;
       final segDuration = clip.end - segStart;
+      final localEnd = localStart + segDuration;
       final inputIndex = inputCount++;
       inputArgs.addAll(['-i', asset.uri]);
-      final filters = <String>[];
-      if (clip.reversed) {
-        // Reverse the clip's whole source span, then take the
-        // segment (reversed local time runs backwards).
-        filters.add(
-          'atrim=start=${_sec(clip.sourceIn)}'
-          ':end=${_sec(clip.sourceIn + clip.sourceDuration)}',
-        );
-        filters.add('asetpts=PTS-STARTPTS');
-        filters.add('areverse');
-        // areverse output time u plays source (sourceOut - u);
-        // clip-local time t plays source (sourceOut - t*speed),
-        // so the segment is u in [localStart*speed,
-        // (localStart+segDuration)*speed] of the reversed span.
-        final revStart = Duration(
-          microseconds: (localStart.inMicroseconds * clip.speed).round(),
-        );
-        final revEnd = Duration(
-          microseconds: ((localStart + segDuration).inMicroseconds * clip.speed)
-              .round(),
-        );
-        filters.add('atrim=start=${_sec(revStart)}:end=${_sec(revEnd)}');
-        filters.add('asetpts=PTS-STARTPTS');
-      } else {
-        final sourceStart =
-            clip.sourceIn +
-            Duration(
-              microseconds: (localStart.inMicroseconds * clip.speed).round(),
-            );
-        final sourceEnd =
-            sourceStart +
-            Duration(
-              microseconds: (segDuration.inMicroseconds * clip.speed).round(),
-            );
-        filters.add('atrim=start=${_sec(sourceStart)}:end=${_sec(sourceEnd)}');
-        filters.add('asetpts=PTS-STARTPTS');
+      // Speed curve (unreadable curves fall back to the average
+      // speed here; export refuses them honestly).
+      StoredSpeedCurve? stored;
+      try {
+        stored = speedCurveForClip(clip);
+      } on Object {
+        stored = null;
       }
-      if (clip.speed != 1.0) filters.add(_atempoChain(clip.speed));
+      final variable = stored != null && !stored.isConstant;
+      // Source-offset span the segment plays: F(local) through
+      // the curve integral, or local*speed at constant speed.
+      Duration offsetAt(Duration local) => stored == null
+          ? Duration(microseconds: (local.inMicroseconds * clip.speed).round())
+          : Duration(
+              microseconds:
+                  (stored.curve.timelineToSource(
+                            local.inMicroseconds / 1e6,
+                            stored.sourceSpan.inMicroseconds / 1e6,
+                          ) *
+                          1e6)
+                      .round(),
+            );
+      final span = stored?.sourceSpan ?? clip.sourceDuration;
+      final label = 'pa${labels.length}';
+      var current = 'pahead${labels.length}';
+      if (clip.reversed) {
+        // Chunk-reverse the clip's whole source span, then take
+        // the segment: reversed-stream offset u plays source
+        // (sourceOut - u), and clip-local t sits at u = F(t).
+        chains.add(
+          '[$inputIndex:a]'
+          'atrim=start=${_sec(clip.sourceIn)}'
+          ':end=${_sec(clip.sourceIn + span)},asetpts=PTS-STARTPTS'
+          '[$current]',
+        );
+        final revOut = 'parev${labels.length}';
+        chains.addAll(
+          chunkedReverseChains(
+            inputLabel: current,
+            outputLabel: revOut,
+            scratchPrefix: 'parev${labels.length}x',
+            durationSeconds: span.inMicroseconds / 1e6,
+            audio: true,
+          ),
+        );
+        final segOut = 'paseg${labels.length}';
+        chains.add(
+          '[$revOut]atrim=start=${_sec(offsetAt(localStart))}'
+          ':end=${_sec(offsetAt(localEnd))},asetpts=PTS-STARTPTS'
+          '[$segOut]',
+        );
+        current = segOut;
+      } else {
+        chains.add(
+          '[$inputIndex:a]'
+          'atrim=start=${_sec(clip.sourceIn + offsetAt(localStart))}'
+          ':end=${_sec(clip.sourceIn + offsetAt(localEnd))}'
+          ',asetpts=PTS-STARTPTS[$current]',
+        );
+      }
+      if (variable) {
+        final speedOut = 'paspeed${labels.length}';
+        chains.addAll(
+          variableSpeedAudioChains(
+            stored: stored,
+            inputLabel: current,
+            outputLabel: speedOut,
+            scratchPrefix: 'paspeed${labels.length}x',
+            localStart: localStart,
+            localEnd: localEnd,
+          ),
+        );
+        current = speedOut;
+      } else if (clip.speed != 1.0) {
+        final tempoOut = 'patempo${labels.length}';
+        chains.add('[$current]${_atempoChain(clip.speed)}[$tempoOut]');
+        current = tempoOut;
+      }
+      final filters = <String>[];
       final volume = _volumeFilter(clip, localStart);
       if (volume.isNotEmpty) filters.add(volume);
       filters.add('aresample=48000');
@@ -347,8 +395,7 @@ PreviewAudioPlan planPreviewAudio({
       if (delayMs > 0) filters.add('adelay=$delayMs|$delayMs');
       filters.add('apad');
       filters.add('atrim=0:${_sec(duration)}');
-      final label = 'pa${labels.length}';
-      chains.add('[$inputIndex:a]${filters.join(',')}[$label]');
+      chains.add('[$current]${filters.join(',')}[$label]');
       labels.add(label);
       mixSources.add(AudioMixSource(label, duckAmountDb: duckAmountDbOf(clip)));
       if (clipLoudnessNeedsMeasure(clip)) {

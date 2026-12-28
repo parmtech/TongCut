@@ -259,6 +259,223 @@ List<String> canvasFrameFilters(RenderCanvas canvas, RenderTarget target) {
   return filters;
 }
 
+/// Target chunk length for chunked reverse, and the chunk cap.
+/// A reversed clip is split into chunks of at most this many
+/// seconds (source-window seconds for video/audio alike), each
+/// chunk reversed on its own and the chunks concatenated in
+/// reverse order — output identical to a whole-window `reverse`
+/// (verified byte-for-byte on synthetic media), but FFmpeg only
+/// buffers one chunk at a time instead of the whole clip. Clips
+/// longer than [maxReverseChunks] x [reverseChunkSeconds] use
+/// proportionally longer chunks so the filtergraph stays bounded.
+const double reverseChunkSeconds = 2;
+const int maxReverseChunks = 64;
+
+/// Chunk boundaries `[start, end)` in seconds covering
+/// `[0, durationSeconds]` for chunked reverse.
+List<(double, double)> reverseChunks(double durationSeconds) {
+  if (durationSeconds <= 0) return const [(0, 0)];
+  var count = (durationSeconds / reverseChunkSeconds).ceil();
+  if (count < 1) count = 1;
+  if (count > maxReverseChunks) count = maxReverseChunks;
+  final step = durationSeconds / count;
+  return [
+    for (var i = 0; i < count; i++)
+      (i * step, i == count - 1 ? durationSeconds : (i + 1) * step),
+  ];
+}
+
+/// Filtergraph chains reversing the stream at [inputLabel]
+/// (already trimmed, timestamps reset to 0, [durationSeconds]
+/// long) in bounded chunks, emitting [outputLabel] with
+/// timestamps reset to 0 again. [audio] selects
+/// `asplit`/`atrim`/`areverse`/`asetpts` over the video forms.
+/// Labels are [scratchPrefix]-prefixed; callers compiling several
+/// clips into one graph pass distinct prefixes (or remap).
+List<String> chunkedReverseChains({
+  required String inputLabel,
+  required String outputLabel,
+  required String scratchPrefix,
+  required double durationSeconds,
+  bool audio = false,
+}) {
+  final split = audio ? 'asplit' : 'split';
+  final trim = audio ? 'atrim' : 'trim';
+  final setpts = audio ? 'asetpts' : 'setpts';
+  final reverse = audio ? 'areverse' : 'reverse';
+  final chunks = reverseChunks(durationSeconds);
+  if (chunks.length == 1) {
+    return ['[$inputLabel]$reverse,$setpts=PTS-STARTPTS[$outputLabel]'];
+  }
+  final chains = <String>[
+    '[$inputLabel]$split=${chunks.length}'
+        '${[
+      for (var i = 0; i < chunks.length; i++) '[${scratchPrefix}in$i]'
+    ].join()}',
+  ];
+  for (var i = 0; i < chunks.length; i++) {
+    final (start, end) = chunks[i];
+    chains.add(
+      '[${scratchPrefix}in$i]'
+      '$trim=start=${formatFilterNumber(start)}'
+      ':end=${formatFilterNumber(end)},$setpts=PTS-STARTPTS,$reverse'
+      '[${scratchPrefix}out$i]',
+    );
+  }
+  chains.add(
+    '${[
+      for (var i = chunks.length - 1; i >= 0; i--) '[${scratchPrefix}out$i]'
+    ].join()}'
+    'concat=n=${chunks.length}:v=${audio ? 0 : 1}:a=${audio ? 1 : 0}'
+    ',$setpts=PTS-STARTPTS[$outputLabel]',
+  );
+  return chains;
+}
+
+/// Filtergraph chains applying an [EffectKeyframesNode] from
+/// [inputLabel] to [outputLabel]. Track times are clip-local
+/// seconds; [timeOffsetSeconds] is where clip-local 0 sits in the
+/// stream's timestamps (0 for the base graph, the export start
+/// for an overlay chain). See the node docs for the exact/blend
+/// split per parameter. Alpha is preserved (blend stages set
+/// alpha on the effected branch and `overlay` it over the
+/// original), so overlay clips keep their transparency.
+List<String> effectKeyframeChains(
+  EffectKeyframesNode node, {
+  required String inputLabel,
+  required String outputLabel,
+  required String scratchPrefix,
+  double timeOffsetSeconds = 0,
+}) {
+  String n(double v) => formatFilterNumber(v);
+  final offset = n(timeOffsetSeconds);
+  String exprT(motion.KeyframeTrack? track, double staticValue) =>
+      motionTrackExpression(track, staticValue, timeVar: '(T-$offset)');
+  String exprt(motion.KeyframeTrack? track, double staticValue) =>
+      motionTrackExpression(track, staticValue, timeVar: '(t-$offset)');
+  final opacityT = exprT(node.effectOpacityTrack, node.staticEffectOpacity);
+  final opacityIsOne =
+      node.effectOpacityTrack == null && node.staticEffectOpacity == 1;
+
+  final chains = <String>[];
+  var current = inputLabel;
+  var stage = 0;
+
+  // One stage: [effectedFilters] applied to a split branch,
+  // blended over the original at alpha [kExpr] (geq T seconds),
+  // or linear when [kExpr] is null (full strength throughout).
+  void addStage(List<String> effectedFilters, String? kExpr) {
+    final out = stage == 0 && _isLastStage(node, stage)
+        ? outputLabel
+        : '${scratchPrefix}s${stage}out';
+    if (kExpr == null) {
+      chains.add('[$current]${effectedFilters.join(',')}[$out]');
+    } else {
+      final before = '${scratchPrefix}s${stage}before';
+      final fxIn = '${scratchPrefix}s${stage}fxin';
+      final fx = '${scratchPrefix}s${stage}fx';
+      chains.add('[$current]split=2[$before][$fxIn]');
+      chains.add(
+        '[$fxIn]${effectedFilters.join(',')},format=rgba,'
+        "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)'"
+        ":a='alpha(X,Y)*clip($kExpr,0,1)'[$fx]",
+      );
+      chains.add('[$before][$fx]overlay=0:0:eof_action=pass[$out]');
+    }
+    current = out;
+    stage++;
+  }
+
+  // Grade-basic stage: brightness/contrast per-frame geq (the
+  // static chain's additive brightness v/200 and contrast slope
+  // 1+v/100, exact), saturation per-frame hue expression.
+  final gradeActive = node.brightnessTrack != null ||
+      node.contrastTrack != null ||
+      node.saturationTrack != null ||
+      node.staticBrightness != 0 ||
+      node.staticContrast != 0 ||
+      node.staticSaturation != 0;
+  if (gradeActive) {
+    final b = exprT(node.brightnessTrack, node.staticBrightness);
+    final c = exprT(node.contrastTrack, node.staticContrast);
+    final s = exprt(node.saturationTrack, node.staticSaturation);
+    String channel(String fn) =>
+        'clip((($fn(X,Y)/255+($b)/200)-0.5)*(1+($c)/100)+0.5,0,1)*255';
+    addStage(
+      [
+        'format=rgba',
+        "hue=h=0:s='clip(1+($s)/100,0,2)'",
+        "geq=r='${channel('r')}':g='${channel('g')}':b='${channel('b')}'"
+            ":a='alpha(X,Y)'",
+      ],
+      opacityIsOne ? null : opacityT,
+    );
+  }
+
+  // Blur stage: gblur at the track maximum, alpha-blended by
+  // sigma(t)/max (endpoints exact; see node docs).
+  final blurMax = node.blurTrack == null
+      ? node.staticBlur
+      : node.blurTrack!.keyframes
+          .map((k) => k.value)
+          .reduce((a, b) => a > b ? a : b);
+  if (blurMax > 0) {
+    final k = node.blurTrack == null && opacityIsOne
+        ? null
+        : '(${exprT(node.blurTrack, node.staticBlur)})/${n(blurMax)}'
+            '*($opacityT)';
+    addStage(['gblur=sigma=${n(blurMax)}'], k);
+  }
+
+  // Denoise stage: same blend shape over nlmeans at the maximum.
+  final denoiseMax = node.denoiseTrack == null
+      ? node.staticDenoise
+      : node.denoiseTrack!.keyframes
+          .map((k) => k.value)
+          .reduce((a, b) => a > b ? a : b);
+  if (denoiseMax > 0) {
+    final k = node.denoiseTrack == null && opacityIsOne
+        ? null
+        : '(${exprT(node.denoiseTrack, node.staticDenoise)})'
+            '/${n(denoiseMax)}*($opacityT)';
+    addStage(['nlmeans=s=${n(denoiseMax.clamp(1, 30))}'], k);
+  }
+
+  if (chains.isEmpty) {
+    chains.add('[$inputLabel]null[$outputLabel]');
+  } else if (current != outputLabel) {
+    chains.add('[$current]null[$outputLabel]');
+  }
+  return chains;
+}
+
+/// Whether stage [stage] is the final stage [node] will emit
+/// (lets a single-stage node write straight to the output label).
+bool _isLastStage(EffectKeyframesNode node, int stage) {
+  var stages = 0;
+  if (node.brightnessTrack != null ||
+      node.contrastTrack != null ||
+      node.saturationTrack != null ||
+      node.staticBrightness != 0 ||
+      node.staticContrast != 0 ||
+      node.staticSaturation != 0) {
+    stages++;
+  }
+  final blurMax = node.blurTrack == null
+      ? node.staticBlur
+      : node.blurTrack!.keyframes
+          .map((k) => k.value)
+          .reduce((a, b) => a > b ? a : b);
+  if (blurMax > 0) stages++;
+  final denoiseMax = node.denoiseTrack == null
+      ? node.staticDenoise
+      : node.denoiseTrack!.keyframes
+          .map((k) => k.value)
+          .reduce((a, b) => a > b ? a : b);
+  if (denoiseMax > 0) stages++;
+  return stage == stages - 1;
+}
+
 /// Compiles [graph] for [target].
 ///
 /// Throws [RenderValidationException] listing every problem if the
@@ -294,6 +511,27 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
     ':end=${formatFilterNumber(endSec)}',
   );
   video.add('setpts=PTS-STARTPTS');
+  // Pad label feeding the linear video chain (see below); the
+  // chunked-reverse fragment flushes the trim chain and re-heads
+  // it at [revdone], where a following setpts re-anchors time —
+  // the export planner replaces that setpts with the speed
+  // retime, so a variable speed curve retimes the already-
+  // reversed stream (curve runs in playback order).
+  var chainHead = '[0:v]';
+  if (source.reversed && !source.freezeFrame) {
+    chains.add('[0:v]${video.join(',')}[revin]');
+    chains.addAll(
+      chunkedReverseChains(
+        inputLabel: 'revin',
+        outputLabel: 'revdone',
+        scratchPrefix: 'rev',
+        durationSeconds: source.duration.inMicroseconds / 1e6,
+      ),
+    );
+    video.clear();
+    video.add('setpts=PTS-STARTPTS');
+    chainHead = '[revdone]';
+  }
   if (source.freezeFrame) {
     // Hold the one trimmed frame for the whole timeline duration:
     // loop repeats it, setpts rebuilds CFR timestamps at source
@@ -306,11 +544,9 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
       video.add('loop=loop=${frames - 1}:size=1:start=0');
       video.add('setpts=N/(${formatFilterNumber(source.fps)}*TB)');
     }
-  } else if (source.reversed) {
-    // Buffers the whole trimmed window before emitting (documented
-    // memory cost; the editor warns on long clips).
-    video.add('reverse');
   }
+  // Reversed sources were chunk-reversed above, before the
+  // canvas stage, so canvas/effects see playback-order frames.
 
   // Frame dimensions as the chain progresses (for concrete scale /
   // drawtext geometry). Starts at source size; crop and compositing
@@ -319,12 +555,12 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
   var frameHeight = source.height;
   var composited = false;
 
-  // Pad label(s) feeding the current linear video chain. Starts as
-  // the source input; a partial-intensity LUT grade flushes the
-  // chain and continues from its blend output, and the transform
-  // switches the head to the [bg][fg] overlay pair. With no grade
-  // the emitted strings are exactly the pre-N4a ones.
-  var chainHead = '[0:v]';
+  // chainHead (declared with the trim chain above) feeds the
+  // current linear video chain; a partial-intensity LUT grade
+  // flushes the chain and continues from its blend output, and
+  // the transform switches the head to the [bg][fg] overlay
+  // pair. With no grade/reverse the emitted strings are exactly
+  // the pre-N4a ones.
   var gradeCount = 0;
   var compositeHead = '[bg][fg]';
 
@@ -419,7 +655,10 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
     ].join(',');
     switch (canvas.backgroundKind) {
       case CanvasBackgroundKind.colour:
-        chains.add('[0:v]${video.join(',')},$fgChain[canvasfg]');
+        chains.add(
+          '$chainHead${video.isEmpty ? 'null' : video.join(',')},'
+          '$fgChain[canvasfg]',
+        );
         chains.add(
           'color=c=${_argbToFfmpegColor(canvas.backgroundColorArgb)}'
           ':s=${target.width}x${target.height}'
@@ -431,7 +670,10 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
         // Split the trimmed source: foreground and blurred-fill
         // background read the identical cropped/flipped/rotated
         // frame, so the fill always matches the picture.
-        chains.add('[0:v]${video.join(',')},split[canvasfgin][canvasbgin]');
+        chains.add(
+          '$chainHead${video.isEmpty ? 'null' : video.join(',')},'
+          'split[canvasfgin][canvasbgin]',
+        );
         chains.add('[canvasfgin]$fgChain[canvasfg]');
         final cover = math.max(target.width / fw, target.height / fh);
         final coverW = math.max(target.width, (fw * cover).ceil());
@@ -448,7 +690,10 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
         );
       case CanvasBackgroundKind.image:
         // [canvasbg] is supplied by the caller (see RenderCanvas).
-        chains.add('[0:v]${video.join(',')},$fgChain[canvasfg]');
+        chains.add(
+          '$chainHead${video.isEmpty ? 'null' : video.join(',')},'
+          '$fgChain[canvasfg]',
+        );
     }
     chains.add(
       '[canvasbg][canvasfg]overlay=x=$overlayX:y=$overlayY:shortest=1'
@@ -722,6 +967,26 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
             'nlmeans=s=${formatFilterNumber(node.strength.clamp(1, 30))}',
           );
         }
+      case EffectKeyframesNode():
+        // Animated effect parameters: flush the linear chain and
+        // run the shared split/blend fragment in graph order.
+        if (!node.isIdentity) {
+          final head = composited ? compositeHead : chainHead;
+          chains.add(
+            '$head${video.isEmpty ? 'null' : video.join(',')}[fxkfin]',
+          );
+          if (composited) composited = false;
+          video.clear();
+          chains.addAll(
+            effectKeyframeChains(
+              node,
+              inputLabel: 'fxkfin',
+              outputLabel: 'fxkfout',
+              scratchPrefix: 'fxkf',
+            ),
+          );
+          chainHead = '[fxkfout]';
+        }
       case TextOverlayNode():
         final fontSize = math.max(
           1,
@@ -779,6 +1044,7 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
   // --- Audio chain --------------------------------------------------------
   String? audioLabel;
   if (source.hasAudio) {
+    var audioHead = '[0:a]';
     final audio = <String>[
       'atrim=start=${formatFilterNumber(startSec)}'
           ':end=${formatFilterNumber(endSec)}',
@@ -790,9 +1056,26 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
         'apad',
         'atrim=0:${formatFilterNumber(source.effectiveTimelineDuration.inMicroseconds / 1e6)}',
         'asetpts=PTS-STARTPTS',
-      ] else if (source.reversed)
-        'areverse',
+      ],
     ];
+    if (source.reversed && !source.freezeFrame) {
+      // Chunked areverse, same bounds as video; the retime
+      // (atempo / segmented variable-speed audio) runs after it
+      // in the planner, in playback order.
+      chains.add('[0:a]${audio.join(',')}[arevin]');
+      chains.addAll(
+        chunkedReverseChains(
+          inputLabel: 'arevin',
+          outputLabel: 'arevdone',
+          scratchPrefix: 'arev',
+          durationSeconds: source.duration.inMicroseconds / 1e6,
+          audio: true,
+        ),
+      );
+      audio.clear();
+      audio.add('asetpts=PTS-STARTPTS');
+      audioHead = '[arevdone]';
+    }
     final audioNodes = graph.nodesOfType<AudioNode>();
     if (audioNodes.isNotEmpty) {
       final node = audioNodes.first;
@@ -814,7 +1097,7 @@ CompiledRender compileGraph(RenderGraph graph, RenderTarget target) {
         );
       }
     }
-    chains.add('[0:a]${audio.join(',')}[aout]');
+    chains.add('$audioHead${audio.join(',')}[aout]');
     audioLabel = '[aout]';
   }
 

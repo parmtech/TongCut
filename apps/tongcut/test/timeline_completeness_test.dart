@@ -412,6 +412,7 @@ void main() {
     );
     final args = plan.args.join(' ');
     expect(args, contains('areverse'));
+    expect(args, contains('asplit='), reason: 'chunked areverse');
     // Seek to local 2s: reversed-span segment is 2..6, not 0..4.
     expect(args, contains('atrim=start=2:end=6'));
   });
@@ -545,8 +546,9 @@ void main() {
         videoEncoder: _h264Encoder(),
       );
       final graph = plan.args[plan.args.indexOf('-filter_complex') + 1];
-      expect(graph, contains(',reverse'));
-      expect(graph, contains(',areverse'));
+      expect(graph, contains('reverse'), reason: 'chunked reverse');
+      expect(graph, contains('areverse'), reason: 'chunked areverse');
+      expect(graph, contains('split='), reason: 'reverse chunks');
       expect(graph, contains('loop=loop=59:size=1:start=0'));
       expect(plan.duration, const Duration(seconds: 5));
       r = await Process.run('ffmpeg', plan.args);

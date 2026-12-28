@@ -542,11 +542,21 @@ void main() {
       controller.setPlayhead(Duration.zero);
       controller.upsertSelectedKeyframe(core.KeyframeProperty.scale, 0.6);
       controller.upsertSelectedKeyframe(core.KeyframeProperty.opacity, 0.4);
+      // Slice 5 effect-parameter keyframes on the same clip.
+      controller.upsertSelectedKeyframe(core.KeyframeProperty.blur, 0);
+      controller.upsertSelectedKeyframe(core.KeyframeProperty.brightness, -40);
+      controller.upsertSelectedKeyframe(
+        core.KeyframeProperty.effectOpacity,
+        0.2,
+      );
       controller.setPlayhead(const Duration(seconds: 4));
       controller.upsertSelectedKeyframe(core.KeyframeProperty.scale, 1.4);
       controller.setPlayhead(const Duration(seconds: 8));
       controller.upsertSelectedKeyframe(core.KeyframeProperty.scale, 1);
       controller.upsertSelectedKeyframe(core.KeyframeProperty.opacity, 1);
+      controller.upsertSelectedKeyframe(core.KeyframeProperty.blur, 24);
+      controller.upsertSelectedKeyframe(core.KeyframeProperty.brightness, 40);
+      controller.upsertSelectedKeyframe(core.KeyframeProperty.effectOpacity, 1);
       controller.setPlayhead(const Duration(seconds: 4));
       controller.setSelectedSpeedCurve(
         motion.speedCurvePresetById('hero-middle').curve,
@@ -563,6 +573,17 @@ void main() {
       }
       expect(find.byKey(const Key('motion-sheet')), findsOneWidget);
       await capture(tester, 'tongcut-motion-$tab-phone-from-code', 3.0);
+      if (tab == 'keyframes') {
+        // Effect-parameter keyframes: Blur property selected, its
+        // animated track on the graph.
+        await tester.ensureVisible(
+          find.byKey(const Key('motion-property-blur')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('motion-property-blur')));
+        await tester.pumpAndSettle();
+        await capture(tester, 'tongcut-effect-keyframes-phone-from-code', 3.0);
+      }
     }, skip: skip != null);
   }
 

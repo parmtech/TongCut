@@ -5,6 +5,9 @@ import 'dart:typed_data';
 
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
+import 'package:tongcut_render/tongcut_render.dart' show chunkedReverseChains;
+
+import 'motion_edit.dart' show StoredSpeedCurve, variableSpeedAudioChains;
 
 /// Audio depth 2: timeline waveforms, loudness normalisation and
 /// audio extraction (the slice after N4e's EQ/noise/voice/ducking).
@@ -521,26 +524,57 @@ List<String> extractAudioArgs({
   required Duration sourceDuration,
   double speed = 1.0,
   bool reversed = false,
+  StoredSpeedCurve? speedCurve,
 }) {
-  final filters = <String>[
-    'atrim=start=${_sec(sourceIn)}:end=${_sec(sourceIn + sourceDuration)}',
-    'asetpts=PTS-STARTPTS',
-    if (reversed) 'areverse',
-    if (speed != 1.0) _atempoChain(speed),
-    'aresample=48000',
-    'aformat=channel_layouts=stereo',
+  // Chunked areverse (bounded memory), then segmented atempo
+  // for a variable curve / one atempo chain for constant speed
+  // — the identical retime export and preview audio apply.
+  final chains = <String>[
+    '[0:a]atrim=start=${_sec(sourceIn)}'
+        ':end=${_sec(sourceIn + sourceDuration)},asetpts=PTS-STARTPTS'
+        '[extractin]',
   ];
+  var current = 'extractin';
+  if (reversed) {
+    chains.addAll(
+      chunkedReverseChains(
+        inputLabel: current,
+        outputLabel: 'extractrev',
+        scratchPrefix: 'extractrevx',
+        durationSeconds: sourceDuration.inMicroseconds / 1e6,
+        audio: true,
+      ),
+    );
+    current = 'extractrev';
+  }
+  if (speedCurve != null && !speedCurve.isConstant) {
+    chains.addAll(
+      variableSpeedAudioChains(
+        stored: speedCurve,
+        inputLabel: current,
+        outputLabel: 'extractspeed',
+        scratchPrefix: 'extractspeedx',
+      ),
+    );
+    current = 'extractspeed';
+  } else if (speed != 1.0) {
+    chains.add('[$current]${_atempoChain(speed)}[extracttempo]');
+    current = 'extracttempo';
+  }
+  chains.add(
+    '[$current]aresample=48000,aformat=channel_layouts=stereo[extractout]',
+  );
   return [
     '-y',
     '-v',
     'error',
     '-i',
     source,
+    '-filter_complex',
+    chains.join(';'),
     '-map',
-    '0:a:0',
+    '[extractout]',
     '-vn',
-    '-af',
-    filters.join(','),
     '-c:a',
     'pcm_s16le',
     '-ar',

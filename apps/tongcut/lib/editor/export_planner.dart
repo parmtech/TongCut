@@ -82,8 +82,16 @@ import 'track_effects.dart';
 /// ducking sidechains duck-marked clips under the non-ducking
 /// bus, base-track ducking applies to the whole base bus),
 /// `motionSpeedCurve` (N4b tongcut_motion speed curve + source
-/// span; video retimes through the curve, audio at the average
-/// speed — warned for variable curves). Keyframes ride core
+/// span; video retimes through the curve and audio follows in
+/// pitch-preserved segments at each slice's exact average speed,
+/// so sync is exact at slice boundaries; reversed clips reverse
+/// in bounded chunks first, then retime in playback order, so
+/// variable curves combine with reverse). Effect-parameter
+/// keyframes (blur/denoise/brightness/contrast/saturation/
+/// effectOpacity core tracks) ride an EffectKeyframesNode in the
+/// shared graph for base clips and the identical fragment on
+/// overlays; on effect-range/adjustment clips effectOpacity
+/// fades the range effect/layer. Keyframes ride core
 /// keyframeTracks/baseValues into a MotionTransformNode in the
 /// shared graph; timeline transitions with motion params join
 /// base clips with xfade/acrossfade and shrink total duration,
@@ -182,6 +190,8 @@ String _effectDetail(core.Clip clip) {
     final anim = layerAnimationForClip(clip);
     return [
       ...trackEffectsForClip(clip).describe(),
+      if (describeEffectKeyframes(clip).isNotEmpty)
+        describeEffectKeyframes(clip),
       if (motionAttachForClip(clip) != null)
         'track-${motionAttachForClip(clip)!.mode.name}',
       if (anim.isActive) 'anim:${describeLayerAnimation(anim)}',
@@ -439,7 +449,16 @@ ShaderPreviewEffects previewShaderEffectsAt(
           adjustmentLayers.add(
             AdjustmentLayerPreview(
               grade: settings.grade,
-              opacity: settings.opacity,
+              // Effect-opacity keyframes fade the layer, exactly
+              // as the export strength envelope multiplies it.
+              opacity:
+                  settings.opacity *
+                  effectValueAt(
+                    clip,
+                    core.KeyframeProperty.effectOpacity,
+                    time - clip.start,
+                    clip.baseValues[core.KeyframeProperty.effectOpacity] ?? 1,
+                  ),
             ),
           );
         }
@@ -453,8 +472,18 @@ ShaderPreviewEffects previewShaderEffectsAt(
     }
     final effect = clip.properties['effect'];
     final strength = _propNum(clip, 'effectStrength', 6);
+    // Effect-opacity keyframes scale the range blur in preview
+    // (export blends at that alpha — labelled approximation,
+    // same as the animated-blur blend).
+    final effectOpacity = effectValueAt(
+      clip,
+      core.KeyframeProperty.effectOpacity,
+      time - clip.start,
+      clip.baseValues[core.KeyframeProperty.effectOpacity] ?? 1,
+    );
     if (effect == 'blur') {
-      rangeBlurSigma = strength.clamp(0.1, 50).toDouble();
+      rangeBlurSigma = (strength * effectOpacity).clamp(0.0, 50).toDouble();
+      if (rangeBlurSigma == 0) rangeBlurSigma = 0.0001;
     } else if (effect == 'denoise') {
       rangeDenoise = true;
     } else if (effect is String &&
@@ -540,15 +569,22 @@ previewGraphStillPostFilters(
     final input = 'adj${i}in';
     final output = 'adj${i}out';
     final anim = layerAnimationForClipOrNone(clip);
-    if (!anim.isActive) {
+    final effectOpacity = effectValueAt(
+      clip,
+      core.KeyframeProperty.effectOpacity,
+      time - clip.start,
+      clip.baseValues[core.KeyframeProperty.effectOpacity] ?? 1,
+    );
+    final hasEffectOpacity =
+        clip.keyframeTracks[core.KeyframeProperty.effectOpacity]?.isNotEmpty ??
+        false;
+    if (!anim.isActive && !hasEffectOpacity) {
       fragments.addAll(build(input, output, 'adj$i'));
       return;
     }
-    final k = evaluateLayerAnimation(
-      anim,
-      clip.duration,
-      time - clip.start,
-    ).opacity;
+    final k =
+        evaluateLayerAnimation(anim, clip.duration, time - clip.start).opacity *
+        effectOpacity;
     fragments.add('[$input]split=2[adj${i}before][adj${i}fxin]');
     fragments.addAll(build('adj${i}fxin', 'adj${i}fxout', 'adj${i}fx'));
     fragments.addAll(
@@ -637,7 +673,9 @@ previewGraphStillPostFilters(
         ...colourFiltersForParams(FilterPreset.byName(effect).params),
     ];
     if (linear.isEmpty) continue;
-    if (anim.isActive) {
+    if (anim.isActive ||
+        (clip.keyframeTracks[core.KeyframeProperty.effectOpacity]?.isNotEmpty ??
+            false)) {
       addFragment(
         clip,
         (input, output, scratch) => ['[$input]${linear.join(',')}[$output]'],
@@ -712,14 +750,43 @@ RenderGraph graphForClip({
       'Reset it in Filters > Adjust before exporting.',
     );
   }
-  if (!grade.isIdentity) nodes.add(grade);
-  final blur = clip.properties['blurSigma'];
-  if (blur is num && blur > 0) {
-    nodes.add(BlurNode(sigma: blur.toDouble()));
-  }
-  final denoise = clip.properties['denoise'];
-  if (denoise is num && denoise > 0) {
-    nodes.add(DenoiseNode(strength: denoise.toDouble()));
+  final blurProp = clip.properties['blurSigma'];
+  final staticBlur = blurProp is num ? blurProp.toDouble() : 0.0;
+  final denoiseProp = clip.properties['denoise'];
+  final staticDenoise = denoiseProp is num ? denoiseProp.toDouble() : 0.0;
+  // Effect-parameter keyframes: one node carries the whole
+  // effect stack (tracked parameters animated, the rest at
+  // their static values), so the grade node drops its basic
+  // brightness/contrast/saturation and no static blur/denoise
+  // nodes are added — effect opacity fades the stack as one.
+  final effectNode = effectKeyframesNodeForClip(
+    clip,
+    staticBlur: staticBlur,
+    staticDenoise: staticDenoise,
+    staticBrightness: grade.adjustment.brightness,
+    staticContrast: grade.adjustment.contrast,
+    staticSaturation: grade.adjustment.saturation,
+  );
+  if (effectNode == null) {
+    if (!grade.isIdentity) nodes.add(grade);
+    if (staticBlur > 0) nodes.add(BlurNode(sigma: staticBlur));
+    if (staticDenoise > 0) nodes.add(DenoiseNode(strength: staticDenoise));
+  } else {
+    final stripped = ColourGradeNode(
+      adjustment: grade.adjustment.copyWith(
+        brightness: 0,
+        contrast: 0,
+        saturation: 0,
+      ),
+      hsl: grade.hsl,
+      curves: grade.curves,
+      wheels: grade.wheels,
+      lutPath: grade.lutPath,
+      lutName: grade.lutName,
+      lutIntensity: grade.lutIntensity,
+    );
+    if (!stripped.isIdentity) nodes.add(stripped);
+    nodes.add(effectNode);
   }
   // N4b: keyframed/static layer transform (position/scale/
   // rotation/opacity) as one motion node in the shared graph,
@@ -762,17 +829,8 @@ RenderGraph graphForClip({
   );
 }
 
-/// `atempo` only accepts 0.5..100 per instance; chain for slower.
-String _atempoChain(double speed) {
-  final parts = <String>[];
-  var remaining = speed;
-  while (remaining < 0.5) {
-    parts.add('atempo=0.5');
-    remaining /= 0.5;
-  }
-  parts.add('atempo=${formatFilterNumber(remaining)}');
-  return parts.join(',');
-}
+/// `atempo` chain (shared with preview audio, motion_edit.dart).
+String _atempoChain(double speed) => atempoChain(speed);
 
 String _seconds(Duration d) => formatFilterNumber(d.inMicroseconds / 1e6);
 
@@ -949,41 +1007,42 @@ ExportPlan planExport({
     return shifted.isNegative ? Duration.zero : shifted;
   }
 
-  // Unreadable speed curves refuse export (never drop the retime);
-  // variable curves warn that audio runs at the average speed.
+  // Unreadable speed curves refuse export (never drop the retime).
+  // Variable curves retime audio in segments and combine with
+  // chunked reverse, so neither warns any more.
   for (final track in project.timeline.tracks) {
     if (track.hidden) continue;
     for (final clip in track.clips) {
-      final StoredSpeedCurve? stored;
       try {
-        stored = speedCurveForClip(clip);
+        speedCurveForClip(clip);
       } on FormatException catch (e) {
         throw StateError(
           'Speed curve on clip "${clip.label}" is unreadable ($e). '
           'Reset it in Edit > Speed before exporting.',
         );
       }
-      if (stored != null && !stored.isConstant) {
-        if (clip.reversed) {
-          throw StateError(
-            'Clip "${clip.label}" is reversed with a variable '
-            'speed curve; preview cannot map that exactly. '
-            'Un-reverse it or reset the curve to a constant '
-            'speed in Edit > Speed before exporting.',
-          );
-        }
+      if (hasEffectKeyframes(clip) &&
+          track.type != core.TrackType.video &&
+          track.type != core.TrackType.overlay &&
+          track.type != core.TrackType.effect &&
+          !(track.type == core.TrackType.sticker && clip.mediaId != null)) {
         warnings.add(
-          'Speed curve on clip "${clip.label}": video retimes '
-          'through the curve; audio uses the average speed '
-          '${clip.speed.toStringAsFixed(2)}x, so audio sync drifts '
-          'within the clip.',
+          'Effect keyframes (${describeEffectKeyframes(clip)}) on '
+          '"${clip.label}" are not applied: they apply to video, '
+          'overlay and effect-range clips.',
         );
       }
-      if (clip.reversed && clip.duration > const Duration(seconds: 30)) {
+      if (hasEffectKeyframes(clip) &&
+          track.type == core.TrackType.effect &&
+          clip.keyframeTracks.keys.any(
+            (k) =>
+                k != core.KeyframeProperty.effectOpacity &&
+                core.effectKeyframeProperties.contains(k),
+          )) {
         warnings.add(
-          'Reversed clip "${clip.label}" is '
-          '${clip.duration.inSeconds}s: FFmpeg reverse buffers '
-          'the whole clip in memory before exporting it.',
+          'Effect keyframes on effect-range clip "${clip.label}": '
+          'only effect opacity fades a range effect/adjustment '
+          'layer; blur/grade keyframes belong on the video clip.',
         );
       }
     }
@@ -1358,18 +1417,29 @@ ExportPlan planExport({
         .replaceAll('[canvasbg]', '[canvasbg$segment]')
         .replaceAll('[canvasout]', '[canvasout$segment]')
         .replaceAll('[canvasmfg]', '[canvasmfg$segment]')
-        .replaceAll('[canvasmbg]', '[canvasmbg$segment]');
+        .replaceAll('[canvasmbg]', '[canvasmbg$segment]')
+        .replaceAll('[rev', '[rev$segment')
+        .replaceAll('[arev', '[arev$segment')
+        .replaceAll('[fxkf', '[fxkf$segment');
     final storedCurve = speedCurveForClip(clip);
-    if (storedCurve != null && !clip.freezeFrame) {
+    // Retime: forward clips retime the trimmed stream; reversed
+    // clips chunk-reverse first (compiler fragment) and retime
+    // the reversed stream at [rev<segment>done], so a variable
+    // curve runs in playback order and combines with reverse.
+    final retime = clip.freezeFrame
+        ? null
+        : storedCurve != null
+        ? speedCurveSetptsFilter(storedCurve)
+        : clip.speed != 1.0
+        ? 'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}'
+        : null;
+    if (retime != null && clip.reversed) {
       filter = filter.replaceFirst(
-        'setpts=PTS-STARTPTS',
-        speedCurveSetptsFilter(storedCurve),
+        '[rev${segment}done]setpts=PTS-STARTPTS',
+        '[rev${segment}done]$retime',
       );
-    } else if (clip.speed != 1.0 && !clip.freezeFrame) {
-      filter = filter.replaceFirst(
-        'setpts=PTS-STARTPTS',
-        'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}',
-      );
+    } else if (retime != null) {
+      filter = filter.replaceFirst('setpts=PTS-STARTPTS', retime);
     }
     if (baseMuted && compiled.audioLabel != null) {
       filter = filter.replaceFirst(
@@ -1388,10 +1458,8 @@ ExportPlan planExport({
       '${optical ? ',${_opticalFlowFilter(project.fps)}' : ''}'
           ',fps=${project.fps}[v$segment]',
     );
+    final extraAudioChains = <String>[];
     if (compiled.audioLabel != null) {
-      final speedAudio = (clip.speed != 1.0 && !clip.freezeFrame)
-          ? ',${_atempoChain(clip.speed)}'
-          : '';
       // L1/N4e audio tool: per-clip fades (with curve) and the
       // shared EQ/noise/voice chain on base-clip audio too, in
       // the same order the mix chain and preview apply them
@@ -1399,12 +1467,30 @@ ExportPlan planExport({
       final fades = fadeFilters(clip).map((f) => ',$f').join();
       final fx = audioFxFilters(clip).map((f) => ',$f').join();
       final animVolume = _layerAnimVolumeFilter(clip, warnings);
-      filter = filter.replaceAll(
-        '[aout]',
-        '$speedAudio$fades${animVolume.isEmpty ? '' : ',$animVolume'}'
-            ',aresample=48000,aformat=channel_layouts=stereo'
-            '$fx$audioFormat[a$segment]',
-      );
+      final tail =
+          '$fades${animVolume.isEmpty ? '' : ',$animVolume'}'
+          ',aresample=48000,aformat=channel_layouts=stereo'
+          '$fx$audioFormat[a$segment]';
+      if (storedCurve != null && !storedCurve.isConstant && !clip.freezeFrame) {
+        // Variable-speed audio: segmented atempo, exact sync at
+        // slice boundaries (motion_edit.dart), after the
+        // chunked areverse when reversed.
+        filter = filter.replaceAll('[aout]', '[aspeedin$segment]');
+        extraAudioChains.addAll(
+          variableSpeedAudioChains(
+            stored: storedCurve,
+            inputLabel: 'aspeedin$segment',
+            outputLabel: 'aspeedout$segment',
+            scratchPrefix: 'aspeed$segment',
+          ),
+        );
+        extraAudioChains.add('[aspeedout$segment]anull$tail');
+      } else {
+        final speedAudio = (clip.speed != 1.0 && !clip.freezeFrame)
+            ? ',${_atempoChain(clip.speed)}'
+            : '';
+        filter = filter.replaceAll('[aout]', '$speedAudio$tail');
+      }
     } else {
       chains.add(
         'anullsrc=channel_layout=stereo:sample_rate=48000'
@@ -1443,6 +1529,7 @@ ExportPlan planExport({
     final libraryStack = _libraryFor(clip);
     if (libraryStack.isEmpty) {
       chains.addAll(segmentChains);
+      chains.addAll(extraAudioChains);
     } else {
       chains.addAll([
         for (final chain in segmentChains)
@@ -1458,6 +1545,7 @@ ExportPlan planExport({
           height: height,
         ),
       );
+      chains.addAll(extraAudioChains);
     }
     segmentDurations.add(clip.duration);
     segmentTransitionAfter.add(transitionAfterClip[clip.id]);
@@ -1553,30 +1641,68 @@ ExportPlan planExport({
     int inputIndex,
   ) {
     final label = 'am${mixLabels.length}';
-    final filters = <String>[
+    final storedCurve = speedCurveForClip(clip);
+    final sourceSpan = clip.freezeFrame
+        ? clip.duration
+        : (storedCurve?.sourceSpan ?? clip.sourceDuration);
+    final head = <String>[
       'atrim=start=${_seconds(clip.sourceIn)}'
-          ':end=${_seconds(clip.sourceIn + (clip.freezeFrame ? clip.duration : clip.sourceDuration))}',
+          ':end=${_seconds(clip.sourceIn + sourceSpan)}',
       'asetpts=PTS-STARTPTS',
-      // Freeze = silence; reverse = areverse (same rules as the
-      // base graph and the preview-audio mix).
-      if (clip.freezeFrame) 'volume=0' else if (clip.reversed) 'areverse',
-      if (clip.speed != 1.0 && !clip.freezeFrame) _atempoChain(clip.speed),
+      // Freeze = silence (same rules as the base graph and the
+      // preview-audio mix).
+      if (clip.freezeFrame) 'volume=0',
     ];
+    final tail = <String>[];
     final volume = clip.baseValues[core.KeyframeProperty.volume] ?? 1.0;
-    if (volume != 1.0) filters.add('volume=${formatFilterNumber(volume)}');
-    filters.addAll(fadeFilters(clip));
+    if (volume != 1.0) tail.add('volume=${formatFilterNumber(volume)}');
+    tail.addAll(fadeFilters(clip));
     final animVolume = _layerAnimVolumeFilter(clip, warnings);
-    if (animVolume.isNotEmpty) filters.add(animVolume);
-    filters.add('aresample=48000');
-    filters.add('aformat=channel_layouts=stereo');
+    if (animVolume.isNotEmpty) tail.add(animVolume);
+    tail.add('aresample=48000');
+    tail.add('aformat=channel_layouts=stereo');
     // N4e: EQ / noise reduction / voice effect, same chain and
     // position as preview (after fades+resample, before delay).
-    filters.addAll(audioFxFilters(clip));
+    tail.addAll(audioFxFilters(clip));
     final delayMs = exportTime(clip.start).inMilliseconds;
-    if (delayMs > 0) filters.add('adelay=$delayMs|$delayMs');
-    filters.add('apad');
-    filters.add('atrim=0:${_seconds(totalExport)}');
-    chains.add('[$inputIndex:a]${filters.join(',')}[$label]');
+    if (delayMs > 0) tail.add('adelay=$delayMs|$delayMs');
+    tail.add('apad');
+    tail.add('atrim=0:${_seconds(totalExport)}');
+    // Chunked areverse first (bounded memory), then the retime:
+    // segmented atempo for a variable curve, one atempo chain
+    // for a constant speed — curve runs in playback order.
+    var current = 'amhead${mixLabels.length}';
+    chains.add('[$inputIndex:a]${head.join(',')}[$current]');
+    if (clip.reversed && !clip.freezeFrame) {
+      final out = 'amrev${mixLabels.length}';
+      chains.addAll(
+        chunkedReverseChains(
+          inputLabel: current,
+          outputLabel: out,
+          scratchPrefix: 'amrev${mixLabels.length}x',
+          durationSeconds: sourceSpan.inMicroseconds / 1e6,
+          audio: true,
+        ),
+      );
+      current = out;
+    }
+    if (storedCurve != null && !storedCurve.isConstant && !clip.freezeFrame) {
+      final out = 'amspeed${mixLabels.length}';
+      chains.addAll(
+        variableSpeedAudioChains(
+          stored: storedCurve,
+          inputLabel: current,
+          outputLabel: out,
+          scratchPrefix: 'amspeed${mixLabels.length}x',
+        ),
+      );
+      current = out;
+    } else if (clip.speed != 1.0 && !clip.freezeFrame) {
+      final out = 'amtempo${mixLabels.length}';
+      chains.add('[$current]${_atempoChain(clip.speed)}[$out]');
+      current = out;
+    }
+    chains.add('[$current]${tail.join(',')}[$label]');
     mixLabels.add(label);
     mixSources.add(AudioMixSource(label, duckAmountDb: duckAmountDbOf(clip)));
     return label;
@@ -1667,30 +1793,28 @@ ExportPlan planExport({
         'animation or the blend mode before exporting.',
       );
     }
-    // Freeze reads one frame and loops it; reverse buffers the
-    // trimmed window. Both re-anchor timestamps at the export
-    // start afterwards (same semantics as the base graph).
+    // Freeze reads one frame and loops it; reverse chunk-
+    // reverses the trimmed window, then the speed retime runs
+    // in playback order (variable curves combine with reverse,
+    // same semantics as the base graph). Timestamps re-anchor
+    // at the export start.
     final overlayFps = asset.probe.video?.fps ?? project.fps.toDouble();
     final freezeFrames = (clip.duration.inMicroseconds / 1e6 * overlayFps)
         .round();
-    final filters = <String>[
+    final sourceSpan = clip.freezeFrame
+        ? Duration(microseconds: (1e6 / overlayFps).ceil())
+        : (storedCurve?.sourceSpan ?? clip.sourceDuration);
+    final headFilters = <String>[
       'trim=start=${_seconds(clip.sourceIn)}'
-          ':end=${_seconds(clip.sourceIn + (clip.freezeFrame ? Duration(microseconds: (1e6 / overlayFps).ceil()) : (storedCurve?.sourceSpan ?? clip.sourceDuration)))}',
+          ':end=${_seconds(clip.sourceIn + sourceSpan)}',
       if (clip.freezeFrame) ...[
         'setpts=PTS-STARTPTS',
         if (freezeFrames > 1) 'loop=loop=${freezeFrames - 1}:size=1:start=0',
         'setpts=N/(${formatFilterNumber(overlayFps)}*TB)'
             '+${_seconds(startExport)}/TB',
-      ] else if (clip.reversed) ...[
-        if (storedCurve != null)
-          speedCurveSetptsFilter(storedCurve)
-        else if (clip.speed == 1.0)
-          'setpts=PTS-STARTPTS'
-        else
-          'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}',
-        'reverse',
-        'setpts=PTS-STARTPTS+${_seconds(startExport)}/TB',
-      ] else if (storedCurve != null)
+      ] else if (clip.reversed)
+        'setpts=PTS-STARTPTS'
+      else if (storedCurve != null)
         speedCurveSetptsFilter(
           storedCurve,
           startOffsetSeconds: startExport.inMicroseconds / 1e6,
@@ -1700,27 +1824,63 @@ ExportPlan planExport({
       else
         'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}'
             '+${_seconds(startExport)}/TB',
-      if (fx.opticalFlow && clip.speed < 1 && !clip.freezeFrame)
-        _opticalFlowFilter(project.fps),
-      'fps=${project.fps}',
-      if (fx.stabilize != null) fx.stabilize!.ffmpegFilter(),
+      if (!clip.reversed) ...[
+        if (fx.opticalFlow && clip.speed < 1 && !clip.freezeFrame)
+          _opticalFlowFilter(project.fps),
+        'fps=${project.fps}',
+        if (fx.stabilize != null) fx.stabilize!.ffmpegFilter(),
+      ],
     ];
     final filterName = clip.properties['filter'];
     if (filterName is String && filterName.isNotEmpty) {
-      filters.addAll(
+      headFilters.addAll(
         colourFiltersForParams(FilterPreset.byName(filterName).params),
       );
     }
     // N4a: overlay clips carry the same grade; linear part joins
     // this chain, a partial-intensity LUT splits it (below).
+    // Effect-parameter keyframes strip the grade-basic values
+    // into the shared effect fragment (as in graphForClip).
     final grade = colourGradeForClip(clip);
-    if (!grade.isIdentity) filters.addAll(grade.toFfmpegFilters());
     final blur = _propNum(clip, 'blurSigma', 0);
-    if (blur > 0) filters.add('gblur=sigma=${formatFilterNumber(blur)}');
     final denoise = _propNum(clip, 'denoise', 0);
-    if (denoise > 0) {
-      filters.add('nlmeans=s=${formatFilterNumber(denoise.clamp(1, 30))}');
+    final effectNode = effectKeyframesNodeForClip(
+      clip,
+      staticBlur: blur,
+      staticDenoise: denoise,
+      staticBrightness: grade.adjustment.brightness,
+      staticContrast: grade.adjustment.contrast,
+      staticSaturation: grade.adjustment.saturation,
+    );
+    if (effectNode == null) {
+      if (!grade.isIdentity) headFilters.addAll(grade.toFfmpegFilters());
+      if (blur > 0) {
+        headFilters.add('gblur=sigma=${formatFilterNumber(blur)}');
+      }
+      if (denoise > 0) {
+        headFilters.add(
+          'nlmeans=s=${formatFilterNumber(denoise.clamp(1, 30))}',
+        );
+      }
+    } else {
+      final stripped = ColourGradeNode(
+        adjustment: grade.adjustment.copyWith(
+          brightness: 0,
+          contrast: 0,
+          saturation: 0,
+        ),
+        hsl: grade.hsl,
+        curves: grade.curves,
+        wheels: grade.wheels,
+        lutPath: grade.lutPath,
+        lutName: grade.lutName,
+        lutIntensity: grade.lutIntensity,
+      );
+      if (!stripped.isIdentity) {
+        headFilters.addAll(stripped.toFfmpegFilters());
+      }
     }
+    final filters = <String>[];
     // N4d chroma key at source resolution, before scaling, so the
     // alpha edge scales with the frame. Despill runs here too.
     if (fx.chromaKey != null) filters.addAll(_chromaFilters(clip, fx));
@@ -1871,7 +2031,57 @@ ExportPlan planExport({
     final preLabel = lutFragment != null
         ? 'ovgrade$layer'
         : (needsStage ? 'ovpre$layer' : ovLabel);
-    chains.add('[$inputIndex:v]${filters.join(',')}[$preLabel]');
+    // Head chain (trim/retime/grade), chunked reverse +
+    // playback-order retime when reversed, effect-keyframe
+    // fragment, then the geometry chain — graph order.
+    var headLabel = 'ovhead$layer';
+    chains.add('[$inputIndex:v]${headFilters.join(',')}[$headLabel]');
+    if (clip.reversed && !clip.freezeFrame) {
+      final revOut = 'ovrev$layer';
+      chains.addAll(
+        chunkedReverseChains(
+          inputLabel: headLabel,
+          outputLabel: revOut,
+          scratchPrefix: 'ovrev${layer}x',
+          durationSeconds: sourceSpan.inMicroseconds / 1e6,
+        ),
+      );
+      final retime = storedCurve != null
+          ? speedCurveSetptsFilter(
+              storedCurve,
+              startOffsetSeconds: startExport.inMicroseconds / 1e6,
+            )
+          : clip.speed == 1.0
+          ? 'setpts=PTS-STARTPTS+${_seconds(startExport)}/TB'
+          : 'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}'
+                '+${_seconds(startExport)}/TB';
+      final postReverse = <String>[
+        retime,
+        if (fx.opticalFlow && clip.speed < 1) _opticalFlowFilter(project.fps),
+        'fps=${project.fps}',
+        if (fx.stabilize != null) fx.stabilize!.ffmpegFilter(),
+      ];
+      final retimed = 'ovretime$layer';
+      chains.add('[$revOut]${postReverse.join(',')}[$retimed]');
+      headLabel = retimed;
+    }
+    if (effectNode != null && !effectNode.isIdentity) {
+      final fxOut = 'ovfxkf$layer';
+      chains.addAll(
+        effectKeyframeChains(
+          effectNode,
+          inputLabel: headLabel,
+          outputLabel: fxOut,
+          scratchPrefix: 'ovfxkf${layer}x',
+          timeOffsetSeconds: startExport.inMicroseconds / 1e6,
+        ),
+      );
+      headLabel = fxOut;
+    }
+    chains.add(
+      '[$headLabel]${filters.isEmpty ? 'null' : filters.join(',')}'
+      '[$preLabel]',
+    );
     var currentLabel = preLabel;
     if (lutFragment != null) {
       chains.add(lutFragment);
@@ -2526,13 +2736,17 @@ ExportPlan planExport({
   }
 
   /// Runs [body] (which composites [clip] onto [videoLabel])
-  /// wrapped in the clip's layer-animation strength envelope
-  /// when animated: maskedmerge between the before frame and
-  /// the effected frame at the animation opacity, gated to
-  /// the clip range. No animation = body runs directly.
+  /// wrapped in the clip's strength envelope when animated
+  /// (layer animation and/or effect-opacity keyframes):
+  /// maskedmerge between the before frame and the effected
+  /// frame at the combined opacity, gated to the clip range.
+  /// No animation = body runs directly.
   void withStrengthEnvelope(core.Clip clip, void Function() body) {
     final anim = _layerAnimFor(clip);
-    if (!anim.isActive) {
+    final opacityTrack =
+        clip.keyframeTracks[core.KeyframeProperty.effectOpacity];
+    final hasEffectOpacity = opacityTrack?.isNotEmpty ?? false;
+    if (!anim.isActive && !hasEffectOpacity) {
       body();
       return;
     }
@@ -2557,6 +2771,22 @@ ExportPlan planExport({
       exportTime(clip.end) - exportTime(clip.start),
       localVar: '(T-${formatFilterNumber(startSec)})',
     );
+    // Effect-opacity keyframes as a geq-T expression in
+    // clip-local seconds (same track preview evaluates).
+    final effectOpacityExpr = hasEffectOpacity
+        ? motionTrackExpression(
+            motion.KeyframeTrack([
+              for (final key in opacityTrack!.keyframes)
+                motion.Keyframe(
+                  key.time.inMicroseconds / 1e6,
+                  key.value,
+                  interpolation: motionInterpolationFor(key.easingToNext),
+                ),
+            ]),
+            clip.baseValues[core.KeyframeProperty.effectOpacity] ?? 1,
+            timeVar: '(T-${formatFilterNumber(startSec)})',
+          )
+        : '1';
     chains.addAll(
       strengthEnvelopeChains(
         beforeLabel: beforeLabel,
@@ -2569,7 +2799,8 @@ ExportPlan planExport({
         totalSeconds: totalExport.inMicroseconds / 1e6,
         kExpr:
             'between(T,${formatFilterNumber(startSec)},'
-            '${formatFilterNumber(endSec)})*(${expr.opacity})',
+            '${formatFilterNumber(endSec)})*(${expr.opacity})'
+            '*clip($effectOpacityExpr,0,1)',
       ),
     );
     videoLabel = outLabel;

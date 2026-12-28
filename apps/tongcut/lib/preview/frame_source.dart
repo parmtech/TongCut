@@ -112,6 +112,7 @@ bool graphIsVisualIdentity(RenderGraph graph) {
       ColourGradeNode() => node.isIdentity,
       BlurNode() => node.sigma == 0,
       DenoiseNode() => node.strength == 0,
+      EffectKeyframesNode() => node.isIdentity,
       CropNode() =>
         node.left == 0 && node.top == 0 && node.width == 1 && node.height == 1,
       TextOverlayNode() => false,

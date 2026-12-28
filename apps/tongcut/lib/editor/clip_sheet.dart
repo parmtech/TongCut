@@ -9,14 +9,15 @@ import 'editor_controller.dart';
 /// and effects) and timeline markers (add/name/jump/delete) for
 /// the selected clip. Every action is one undoable command through
 /// [EditorController]; refusals (missing media, wrong kind, too
-/// short, image reverse/freeze, variable-curve reverse) surface in
+/// short, image reverse/freeze) surface in
 /// the editor status, never a silent clamp.
 ///
 /// Preview honesty: reverse/freeze preview is the labelled
 /// FFmpeg-still path mapped to the exact source instant (the
 /// decoder texture cannot play backwards or hold a frame); export
-/// uses FFmpeg `reverse`/`areverse` and a looped held frame with
-/// silent audio.
+/// uses chunked FFmpeg reverse (bounded memory, variable speed
+/// curves retime in playback order) and a looped held frame with
+/// silent audio. Markers follow ripple edits.
 void showClipSheet(BuildContext context, EditorController controller) {
   showModalBottomSheet<void>(
     context: context,
@@ -168,11 +169,11 @@ class _ClipSheetState extends State<_ClipSheet> {
           const SizedBox(height: TcSpacing.sm),
           const Text(
             'Duplicate inserts after the clip and shifts following '
-            'clips right; ripple delete closes the gap. Reverse '
-            'buffers the clip in memory at export; freeze holds '
-            'the playhead frame with silent audio. Preview of '
-            'both is the labelled still frame at the exact source '
-            'instant.',
+            'clips right; ripple delete closes the gap; markers '
+            'follow both. Reverse exports in bounded chunks; '
+            'freeze holds the playhead frame with silent audio. '
+            'Preview of both is the labelled still frame at the '
+            'exact source instant.',
             style: TcType.caption,
           ),
           const SizedBox(height: TcSpacing.lg),

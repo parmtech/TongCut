@@ -142,6 +142,17 @@ Map<String, Object?> _summarizeNode(EffectNode node) => switch (node) {
         },
       BlurNode() => node.toJson(),
       DenoiseNode() => node.toJson(),
+      EffectKeyframesNode() => {
+          ...node.toJson(),
+          'atStart': {
+            'blur': node.evaluateAt(0).blur,
+            'denoise': node.evaluateAt(0).denoise,
+            'brightness': node.evaluateAt(0).brightness,
+            'contrast': node.evaluateAt(0).contrast,
+            'saturation': node.evaluateAt(0).saturation,
+            'effectOpacity': node.evaluateAt(0).effectOpacity,
+          },
+        },
       TextOverlayNode() => {...node.toJson(), 'placeholder': true},
       AudioNode() => node.toJson(),
     };
