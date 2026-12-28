@@ -276,22 +276,42 @@ class MainFlutterWindow: NSWindow {
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
     fileDropChannel = drop
-    registerForDraggedTypes([.fileURL])
+    // Wrap the Flutter view in a drop container: AppKit finds
+    // the dragging destination by walking ancestors of the hit
+    // view, and NSView (not NSWindow) carries the destination
+    // methods in Swift.
+    let flutterView = flutterViewController.view
+    let container = FileDropContainerView(frame: flutterView.frame)
+    container.channel = drop
+    container.autoresizingMask = [.width, .height]
+    flutterView.autoresizingMask = [.width, .height]
+    flutterView.frame = container.bounds
+    container.addSubview(flutterView)
+    self.contentView = container
+    container.registerForDraggedTypes([.fileURL])
 
     super.awakeFromNib()
   }
 
+}
+
+/// Slice 8 drop container: wraps the Flutter view, registers
+/// for file URLs, copies dropped files into app-support imports
+/// (sandbox-safe paths) and reports them to Dart.
+class FileDropContainerView: NSView {
+  var channel: FlutterMethodChannel?
+
   override func draggingEntered(
     _ sender: NSDraggingInfo
   ) -> NSDragOperation {
-    fileDropChannel?.invokeMethod(
+    channel?.invokeMethod(
       "dragState", arguments: ["active": true]
     )
     return .copy
   }
 
   override func draggingExited(_ sender: NSDraggingInfo?) {
-    fileDropChannel?.invokeMethod(
+    channel?.invokeMethod(
       "dragState", arguments: ["active": false]
     )
   }
@@ -329,7 +349,7 @@ class MainFlutterWindow: NSWindow {
         refused += 1
       }
     }
-    fileDropChannel?.invokeMethod(
+    channel?.invokeMethod(
       "filesDropped",
       arguments: ["paths": paths, "nativeRefused": refused]
     )
