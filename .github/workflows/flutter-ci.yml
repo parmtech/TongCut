@@ -66,7 +66,7 @@ jobs:
       - name: Add swap for test step
         run: |
           df -h / || true
-          sudo fallocate -l 8G /swapfile-tongcut || sudo dd if=/dev/zero of=/swapfile-tongcut bs=1M count=8192
+          sudo fallocate -l 16G /swapfile-tongcut || sudo dd if=/dev/zero of=/swapfile-tongcut bs=1M count=16384
           sudo chmod 600 /swapfile-tongcut
           sudo mkswap /swapfile-tongcut
           sudo swapon /swapfile-tongcut || true
@@ -100,7 +100,17 @@ jobs:
             echo "::notice::MEM $(free -m | awk 'NR==2{print $2,$3,$7}') DISK $(df -m / | awk 'NR==2{print $4}')"
             code=143
             attempt=0
-            while [ "$code" -eq 143 ] && [ "$attempt" -lt 6 ]; do
+            # 2026-12-29 slice-8 head: shard 16 (e2e_proof alone)
+            # died exit 143 on 4/4 job runs with NO RETRY143
+            # notice — the SIGTERM took the whole step shell on
+            # the first attempt, so the retry loop never ran.
+            # Ignore SIGTERM in this shell only; the test child
+            # below resets it to default, so a runner kill still
+            # ends the attempt (143, or 137 if SIGKILL follows)
+            # and the loop retries in a fresh process. A real
+            # test failure (any other code) still fails at once.
+            trap '' TERM
+            while { [ "$code" -eq 143 ] || [ "$code" -eq 137 ]; } && [ "$attempt" -lt 6 ]; do
               # Exit 143 = runner OOM/SIGTERM kill (documented
               # above; e2e_proof on main fbc16d49, repeatedly on
               # the export-queue head, and on every attempt on
@@ -122,9 +132,14 @@ jobs:
                 sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches' || true
                 sleep 15
               fi
-              flutter test --no-pub --no-track-widget-creation --concurrency=1 "$file" 2>&1 | tee "/tmp/flutter-test.log"
+              # Heap cap + arena cap keep the Dart VM / glibc
+              # from ballooning into the runner memory kill;
+              # same tests, same asserts.
+              ( trap - TERM; exec env DART_VM_OPTIONS=--old_gen_heap_size=2048 MALLOC_ARENA_MAX=2 flutter test --no-pub --no-track-widget-creation --concurrency=1 "$file" ) 2>&1 | tee "/tmp/flutter-test.log"
               code=${PIPESTATUS[0]}
+              echo "::notice::ATTEMPT $file attempt $attempt code $code MEM $(free -m | awk 'NR==2{print $2,$3,$7}')"
             done
+            trap - TERM
             test "$code" -eq 0 || { echo "::error::$file code=$code $(tail -25 /tmp/flutter-test.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           done
   # Desktop builds bundle the pinned LGPL FFmpeg (N2): build it
