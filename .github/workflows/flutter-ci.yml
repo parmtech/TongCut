@@ -55,11 +55,14 @@ jobs:
       # a runner that refuses swap still runs the tests.
       # 16 GiB swap (canvas-depth head) can exceed the runner's
       # free disk and fill it, which kills test processes just
-      # the same (exit 143 in e2e_proof repeatedly). 4 GiB fits.
+      # the same (exit 143 in e2e_proof repeatedly). 4 GiB was
+      # enough then; e2e_proof exit-143'd on every attempt on
+      # the keyframe-depth head and on main 2812eb83 with
+      # ~80 GiB disk free, so 8 GiB fits and gives headroom.
       - name: Add swap for test step
         run: |
           df -h / || true
-          sudo fallocate -l 4G /swapfile-tongcut || sudo dd if=/dev/zero of=/swapfile-tongcut bs=1M count=4096
+          sudo fallocate -l 8G /swapfile-tongcut || sudo dd if=/dev/zero of=/swapfile-tongcut bs=1M count=8192
           sudo chmod 600 /swapfile-tongcut
           sudo mkswap /swapfile-tongcut
           sudo swapon /swapfile-tongcut || true
@@ -91,19 +94,24 @@ jobs:
             # which the job log alone cannot show after the kill.
             echo "::notice::TESTFILE $file"
             echo "::notice::MEM $(free -m | awk 'NR==2{print $2,$3,$7}') DISK $(df -m / | awk 'NR==2{print $4}')"
-            flutter test --no-track-widget-creation --concurrency=1 "$file" 2>&1 | tee "/tmp/flutter-test.log"
-            code=${PIPESTATUS[0]}
-            if [ "$code" -eq 143 ]; then
+            code=143
+            attempt=0
+            while [ "$code" -eq 143 ] && [ "$attempt" -lt 3 ]; do
               # Exit 143 = runner OOM/SIGTERM kill (documented
-              # above; e2e_proof on main fbc16d49 + repeatedly on
-              # the export-queue head). One retry in a fresh
-              # process; a second failure of any kind still
-              # fails the shard — this never masks a test failure.
-              echo "::notice::RETRY143 $file"
-              sleep 5
+              # above; e2e_proof on main fbc16d49, repeatedly on
+              # the export-queue head, and on every attempt on
+              # the keyframe-depth head + main 2812eb83). Retry
+              # in a fresh process up to 3 attempts; a failure
+              # of any other kind still fails the shard at once
+              # — this never masks a test failure.
+              attempt=$((attempt + 1))
+              if [ "$attempt" -gt 1 ]; then
+                echo "::notice::RETRY143 $file attempt $attempt"
+                sleep 5
+              fi
               flutter test --no-track-widget-creation --concurrency=1 "$file" 2>&1 | tee "/tmp/flutter-test.log"
               code=${PIPESTATUS[0]}
-            fi
+            done
             test "$code" -eq 0 || { echo "::error::$file code=$code $(tail -25 /tmp/flutter-test.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           done
   # Desktop builds bundle the pinned LGPL FFmpeg (N2): build it
