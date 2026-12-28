@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_text/tongcut_text.dart' as text;
 
+import 'text_decoration.dart';
+
 /// SRT + WebVTT import/export + caption style presets (N4c;
 /// WebVTT import/export added with audio-depth-2).
 ///
@@ -90,6 +92,25 @@ Map<String, Object?> captionStyleProperties(text.CaptionStylePreset preset) {
     'captionShadowColorArgb': ?style.shadow?.color.argb,
     'captionLineSpacingFraction':
         style.lineSpacingPx / captionStyleReferenceHeightPx,
+    // Authoritative per-property decoration keys (slice 6) for the
+    // same stroke/shadow/background, glow off, legacy box padding.
+    ...TextDecoration(
+      strokeEnabled: (style.stroke?.widthPx ?? 0) > 0,
+      strokeWidthFraction: (style.stroke?.widthPx ?? 0) > 0
+          ? style.stroke!.widthPx / captionStyleReferenceHeightPx
+          : 0.004,
+      strokeColorArgb: style.stroke?.color.argb ?? 0xFF000000,
+      shadowEnabled: style.shadow != null,
+      shadowXFraction: style.shadow == null
+          ? 0.003
+          : style.shadow!.offsetXPx / captionStyleReferenceHeightPx,
+      shadowYFraction: style.shadow == null
+          ? 0.003
+          : style.shadow!.offsetYPx / captionStyleReferenceHeightPx,
+      shadowColorArgb: style.shadow?.color.argb ?? 0x99000000,
+      backgroundEnabled: style.backgroundColor != null,
+      backgroundColorArgb: style.backgroundColor?.argb ?? 0x80000000,
+    ).toProperties(),
   };
 }
 

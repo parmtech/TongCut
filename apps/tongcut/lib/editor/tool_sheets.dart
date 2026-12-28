@@ -20,7 +20,9 @@ import 'music_library.dart';
 import 'sfx_library.dart';
 import 'editor_controller.dart';
 import 'layer_anim_effects_sheet.dart';
+import 'caption_io.dart' show captionStyleProperties;
 import 'text_animation.dart';
+import 'text_decoration.dart';
 import 'svg_sticker.dart';
 import 'track_effects_sheet.dart';
 
@@ -222,6 +224,222 @@ class _ColorRow extends StatelessWidget {
             selected: selectedArgb == entry.value,
             onSelected: (_) => onSelected(entry.value),
           ),
+      ],
+    );
+  }
+}
+
+/// Per-property stroke / shadow / glow / background controls
+/// (slice 6), shared by the Text sheet and the per-cue caption
+/// style section. Each property is independent: enable, colour,
+/// opacity (the colour's alpha), and size/offset/padding as a
+/// fraction of canvas height — the same [TextDecoration] preview
+/// draws and export burns in.
+class _DecorationControls extends StatelessWidget {
+  const _DecorationControls({
+    required this.keyPrefix,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String keyPrefix;
+  final TextDecoration value;
+  final ValueChanged<TextDecoration> onChanged;
+
+  Widget _color(String name, int argb, ValueChanged<int> onArgb) => _ColorRow(
+    keyPrefix: '$keyPrefix-$name',
+    // Chips compare opaque colours; opacity is its own slider
+    // and selecting a colour preserves the current alpha.
+    selectedArgb: argb | 0xFF000000,
+    onSelected: (rgb) => onArgb((argb & 0xFF000000) | (rgb & 0xFFFFFF)),
+  );
+
+  Widget _opacity(String name, int argb, ValueChanged<int> onArgb) {
+    final opacity = ((argb >> 24) & 0xFF) / 255;
+    return Row(
+      children: [
+        Text('$name opacity ${(opacity * 100).round()}%', style: TcType.label),
+        Expanded(
+          child: Slider(
+            key: Key('$keyPrefix-$name-opacity'),
+            value: opacity.clamp(0.05, 1.0).toDouble(),
+            min: 0.05,
+            max: 1,
+            divisions: 19,
+            onChanged: (v) =>
+                onArgb(((v * 255).round() << 24) | (argb & 0xFFFFFF)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _fraction(
+    String key,
+    String label,
+    double fraction,
+    double min,
+    double max,
+    ValueChanged<double> onValue,
+  ) => Row(
+    children: [
+      Text(
+        '$label ${(fraction * 100).toStringAsFixed(1)}%',
+        style: TcType.label,
+      ),
+      Expanded(
+        child: Slider(
+          key: Key('$keyPrefix-$key'),
+          value: fraction.clamp(min, max).toDouble(),
+          min: min,
+          max: max,
+          divisions: 40,
+          onChanged: onValue,
+        ),
+      ),
+    ],
+  );
+
+  Widget _section(
+    String name,
+    String title,
+    bool enabled,
+    ValueChanged<bool> onEnabled,
+    List<Widget> children,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SwitchListTile(
+        key: Key('$keyPrefix-$name-enabled'),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: Text(title),
+        value: enabled,
+        onChanged: onEnabled,
+      ),
+      if (enabled) ...children,
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final v = value;
+    return Column(
+      key: Key('$keyPrefix-decoration'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _section(
+          'stroke',
+          'Stroke (outline)',
+          v.strokeEnabled,
+          (e) => onChanged(v.copyWith(strokeEnabled: e)),
+          [
+            _color(
+              'stroke',
+              v.strokeColorArgb,
+              (c) => onChanged(v.copyWith(strokeColorArgb: c)),
+            ),
+            _fraction(
+              'stroke-width',
+              'Stroke width',
+              v.strokeWidthFraction,
+              0,
+              TextDecoration.maxStrokeWidthFraction,
+              (w) => onChanged(v.copyWith(strokeWidthFraction: w)),
+            ),
+            _opacity(
+              'stroke',
+              v.strokeColorArgb,
+              (c) => onChanged(v.copyWith(strokeColorArgb: c)),
+            ),
+          ],
+        ),
+        _section(
+          'shadow',
+          'Shadow',
+          v.shadowEnabled,
+          (e) => onChanged(v.copyWith(shadowEnabled: e)),
+          [
+            _color(
+              'shadow',
+              v.shadowColorArgb,
+              (c) => onChanged(v.copyWith(shadowColorArgb: c)),
+            ),
+            _fraction(
+              'shadow-x',
+              'Shadow X',
+              v.shadowXFraction,
+              -TextDecoration.maxShadowOffsetFraction,
+              TextDecoration.maxShadowOffsetFraction,
+              (x) => onChanged(v.copyWith(shadowXFraction: x)),
+            ),
+            _fraction(
+              'shadow-y',
+              'Shadow Y',
+              v.shadowYFraction,
+              -TextDecoration.maxShadowOffsetFraction,
+              TextDecoration.maxShadowOffsetFraction,
+              (y) => onChanged(v.copyWith(shadowYFraction: y)),
+            ),
+            _opacity(
+              'shadow',
+              v.shadowColorArgb,
+              (c) => onChanged(v.copyWith(shadowColorArgb: c)),
+            ),
+          ],
+        ),
+        _section(
+          'glow',
+          'Glow',
+          v.glowEnabled,
+          (e) => onChanged(v.copyWith(glowEnabled: e)),
+          [
+            _color(
+              'glow',
+              v.glowColorArgb,
+              (c) => onChanged(v.copyWith(glowColorArgb: c)),
+            ),
+            _fraction(
+              'glow-radius',
+              'Glow radius',
+              v.glowRadiusFraction,
+              0,
+              TextDecoration.maxGlowRadiusFraction,
+              (r) => onChanged(v.copyWith(glowRadiusFraction: r)),
+            ),
+            _opacity(
+              'glow',
+              v.glowColorArgb,
+              (c) => onChanged(v.copyWith(glowColorArgb: c)),
+            ),
+          ],
+        ),
+        _section(
+          'background',
+          'Background box',
+          v.backgroundEnabled,
+          (e) => onChanged(v.copyWith(backgroundEnabled: e)),
+          [
+            _color(
+              'background',
+              v.backgroundColorArgb,
+              (c) => onChanged(v.copyWith(backgroundColorArgb: c)),
+            ),
+            _fraction(
+              'background-padding',
+              'Box padding',
+              v.backgroundPaddingFraction ?? 0.0074,
+              0,
+              TextDecoration.maxBackgroundPaddingFraction,
+              (pad) => onChanged(v.copyWith(backgroundPaddingFraction: pad)),
+            ),
+            _opacity(
+              'background',
+              v.backgroundColorArgb,
+              (c) => onChanged(v.copyWith(backgroundColorArgb: c)),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -1256,7 +1474,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
   late final TextEditingController _field;
   String? _fontId;
   bool _bold = false;
-  bool _box = false;
+  TextDecoration _decoration = TextDecoration.none;
   double _size = 0.06;
   double _textX = 0.05;
   double _textY = 0.08;
@@ -1288,8 +1506,12 @@ class _TextSheetState extends _SheetState<_TextSheet> {
     if (editing != null) {
       _fontId = editing.properties['fontId'] as String?;
       _bold = editing.properties['fontBold'] == true;
-      _box = editing.properties['textBox'] == true;
-      _size = _propNum(editing, 'fontSizeFraction', 0.06);
+      _decoration = textDecorationForClipOrNone(editing);
+      _size = _propNum(
+        editing,
+        'fontSizeFraction',
+        0.06,
+      ).clamp(0.03, 0.12).toDouble();
       _textX = _propNum(editing, 'textX', 0.05);
       _textY = _propNum(editing, 'textY', 0.08);
       _textStyleId = editing.properties['textStyleId'] as String?;
@@ -1344,7 +1566,8 @@ class _TextSheetState extends _SheetState<_TextSheet> {
     'textColorArgb': _colorArgb,
     'fontId': _fontId,
     'fontBold': _bold,
-    'textBox': _box,
+    'textBox': _decoration.backgroundEnabled,
+    ..._decoration.toProperties(),
     'textStyleId': _textStyleId,
     textAnimationProperty: _animationSet.isActive
         ? _animationSet.toJson()
@@ -1371,7 +1594,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
       _textStyleId = style.id;
       _fontId = style.fontId;
       _bold = style.bold;
-      _box = style.box;
+      _decoration = _decoration.copyWith(backgroundEnabled: style.box);
       _size = style.sizeFraction.clamp(0.03, 0.12).toDouble();
       _textX = style.x;
       _textY = style.y;
@@ -1462,12 +1685,18 @@ class _TextSheetState extends _SheetState<_TextSheet> {
           value: _bold,
           onChanged: (v) => setState(() => _bold = v),
         ),
-        SwitchListTile(
-          key: const Key('text-box'),
-          dense: true,
-          title: const Text('Background box'),
-          value: _box,
-          onChanged: (v) => setState(() => _box = v),
+        const Text('Stroke, shadow, glow, background', style: TcType.label),
+        const _Note(
+          'Each property is controlled on its own and renders the '
+          'same in preview and export.',
+        ),
+        _DecorationControls(
+          keyPrefix: 'text',
+          value: _decoration,
+          onChanged: (d) => setState(() {
+            _decoration = d;
+            _textStyleId = null;
+          }),
         ),
         Text('Size ${(_size * 100).round()}% of height', style: TcType.label),
         Slider(
@@ -1655,9 +1884,10 @@ class _TextSheetState extends _SheetState<_TextSheet> {
               colorArgb: _colorArgb,
               fontId: _fontId,
               bold: _bold,
-              box: _box,
+              box: _decoration.backgroundEnabled,
               textStyleId: _textStyleId,
               animation: _animationSet,
+              decoration: _decoration,
             );
             if (added != null) Navigator.of(context).pop();
           },
@@ -2063,6 +2293,17 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
   int _seconds = 3;
   String? _srtPreview;
   String? _vttPreview;
+  // Per-cue style (slice 6): this cue's own font/colour/size/
+  // placement/decoration, overriding the track preset for one cue.
+  double _cueSize = 0.05;
+  int _cueColorArgb = 0xFFFFFFFF;
+  bool _cueBold = false;
+  String? _cueFontId;
+  String _cueAlign = 'center';
+  String _cuePosition = 'bottom';
+  TextDecoration _cueDecoration = TextDecoration.none;
+  bool _cueCustomized = false;
+  bool _cueDirty = false;
   // Lyrics highlight over manual captions.
   bool _lyricsEnabled = false;
   int _lyricsHighlightArgb = 0xFFE8E277;
@@ -2077,9 +2318,57 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
         : null;
   }
 
+  void _initCueStyle() {
+    final editing = _editing;
+    final props =
+        editing?.properties ??
+        captionStyleProperties(controller.captionStylePreset);
+    double number(String key, double fallback) {
+      final v = props[key];
+      return v is num ? v.toDouble() : fallback;
+    }
+
+    _cueSize = number('fontSizeFraction', 0.05).clamp(0.03, 0.12).toDouble();
+    _cueColorArgb = number('textColorArgb', 0xFFFFFFFF).toInt();
+    _cueBold = props['fontBold'] == true;
+    _cueFontId = props['fontId'] as String?;
+    _cueAlign = props['captionAlign'] as String? ?? 'center';
+    _cuePosition = props['captionPosition'] as String? ?? 'bottom';
+    _cueDecoration = editing != null
+        ? textDecorationForClipOrNone(editing)
+        : TextDecoration.fromClip(
+            core.Clip(
+              id: 'cue-style-base',
+              start: Duration.zero,
+              duration: const Duration(seconds: 1),
+              label: 'cue style base',
+              properties: props,
+            ),
+          );
+    _cueCustomized = editing != null && captionCueIsCustomized(editing);
+    _cueDirty = false;
+  }
+
+  Map<String, Object?> get _cueStyleProperties => {
+    'fontSizeFraction': _cueSize,
+    'textColorArgb': _cueColorArgb,
+    'fontBold': _cueBold,
+    'fontId': _cueFontId,
+    'captionAlign': _cueAlign,
+    'captionPosition': _cuePosition,
+    ..._cueDecoration.toProperties(),
+  };
+
+  void _cueChanged(void Function() change) => setState(() {
+    change();
+    _cueDirty = true;
+  });
+
+  @override
   @override
   void initState() {
     super.initState();
+    _initCueStyle();
     _field = TextEditingController(text: _editing?.text ?? '');
     final lyrics = controller.lyricsSettings;
     if (lyrics != null) {
@@ -2144,13 +2433,21 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
             onPressed: () {
               final text = _field.text.trim();
               if (text.isEmpty) return;
-              controller.updateClip(
-                editing.id,
-                text: text,
-                label: text.split('\n').first,
-                commandLabel: 'Edit caption',
-                status: 'Caption updated (undoable).',
-              );
+              if (_cueDirty || _cueCustomized) {
+                controller.applyCaptionCueStyle(
+                  editing.id,
+                  _cueStyleProperties,
+                  text: text,
+                );
+              } else {
+                controller.updateClip(
+                  editing.id,
+                  text: text,
+                  label: text.split('\n').first,
+                  commandLabel: 'Edit caption',
+                  status: 'Caption updated (undoable).',
+                );
+              }
               Navigator.of(context).pop();
             },
             child: const Text('Save selected caption'),
@@ -2163,6 +2460,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
             final added = controller.addCaptionClip(
               _field.text,
               duration: Duration(seconds: _seconds),
+              cueStyleProperties: _cueDirty ? _cueStyleProperties : null,
             );
             if (added != null) Navigator.of(context).pop();
           },
@@ -2172,7 +2470,8 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
         Text(context.tr(L10nKey.textStyle), style: TcType.title),
         const _Note(
           'Own caption styles. Applying one restyles every caption '
-          'clip (undoable) and is used for captions you add or '
+          'clip without its own cue style (undoable; customized '
+          'cues keep theirs) and is used for captions you add or '
           'import next; preview and export render the same style.',
         ),
         Wrap(
@@ -2248,6 +2547,137 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
             ),
           ),
         ),
+        const Divider(),
+        Text(
+          editing != null ? 'This cue only' : 'New cue style (optional)',
+          style: TcType.title,
+        ),
+        _Note(
+          editing != null
+              ? 'Style just the selected cue — font, colour, size, '
+                    'placement, stroke, shadow, glow and background. '
+                    'Other cues and the track style stay as they are; '
+                    'applying a track style later keeps this cue. '
+                    'Preview and export render the same.'
+              : 'Leave untouched to use the track style above, or '
+                    'change anything here and the caption you add '
+                    'gets its own cue style.',
+        ),
+        Text(
+          _cueCustomized
+              ? 'Selected cue has its own style '
+                    '(${_cueDecoration.describe()}).'
+              : _cueDirty
+              ? 'Cue style changed — save/apply to use it on this '
+                    'cue only.'
+              : 'Selected cue follows the track style.',
+          key: const Key('caption-cue-summary'),
+          style: TcType.caption,
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        Text(
+          'Cue size ${(_cueSize * 100).round()}% of height',
+          style: TcType.label,
+        ),
+        Slider(
+          key: const Key('caption-cue-size'),
+          value: _cueSize,
+          min: 0.03,
+          max: 0.12,
+          divisions: 18,
+          onChanged: (v) => _cueChanged(() => _cueSize = v),
+        ),
+        const Text('Cue colour', style: TcType.label),
+        _ColorRow(
+          keyPrefix: 'caption-cue',
+          selectedArgb: _cueColorArgb,
+          onSelected: (v) => _cueChanged(() => _cueColorArgb = v),
+        ),
+        SwitchListTile(
+          key: const Key('caption-cue-bold'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Cue bold'),
+          value: _cueBold,
+          onChanged: (v) => _cueChanged(() => _cueBold = v),
+        ),
+        const Text('Cue font', style: TcType.label),
+        Wrap(
+          spacing: TcSpacing.xs,
+          children: [
+            for (final (label, id) in const <(String, String?)>[
+              ('Auto script', null),
+              ('Noto Sans', 'noto-sans'),
+              ('Bebas Neue', 'bebas-neue'),
+              ('Gurmukhi', 'noto-sans-gurmukhi'),
+              ('Devanagari', 'noto-sans-devanagari'),
+            ])
+              ChoiceChip(
+                key: Key('caption-cue-font-${id ?? 'auto'}'),
+                label: Text(label),
+                selected: _cueFontId == id,
+                onSelected: (_) => _cueChanged(() => _cueFontId = id),
+              ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        const Text('Cue alignment', style: TcType.label),
+        Wrap(
+          spacing: TcSpacing.xs,
+          children: [
+            for (final align in const ['left', 'center', 'right'])
+              ChoiceChip(
+                key: Key('caption-cue-align-$align'),
+                label: Text(align),
+                selected: _cueAlign == align,
+                onSelected: (_) => _cueChanged(() => _cueAlign = align),
+              ),
+          ],
+        ),
+        const Text('Cue position', style: TcType.label),
+        Wrap(
+          spacing: TcSpacing.xs,
+          children: [
+            for (final position in const ['top', 'center', 'bottom'])
+              ChoiceChip(
+                key: Key('caption-cue-pos-$position'),
+                label: Text(position),
+                selected: _cuePosition == position,
+                onSelected: (_) => _cueChanged(() => _cuePosition = position),
+              ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        const Text('Cue stroke, shadow, glow, background', style: TcType.label),
+        _DecorationControls(
+          keyPrefix: 'caption-cue',
+          value: _cueDecoration,
+          onChanged: (d) => _cueChanged(() => _cueDecoration = d),
+        ),
+        if (editing != null) ...[
+          FilledButton(
+            key: const Key('caption-cue-apply'),
+            onPressed: () {
+              controller.applyCaptionCueStyle(editing.id, _cueStyleProperties);
+              setState(() {
+                _cueCustomized = true;
+                _cueDirty = false;
+              });
+            },
+            child: const Text('Apply style to this cue only'),
+          ),
+          if (_cueCustomized) ...[
+            const SizedBox(height: TcSpacing.sm),
+            OutlinedButton(
+              key: const Key('caption-cue-reset'),
+              onPressed: () {
+                controller.resetCaptionCueStyle(editing.id);
+                setState(_initCueStyle);
+              },
+              child: const Text('Reset cue to track style'),
+            ),
+          ],
+        ],
         const Divider(),
         const Text('Lyrics highlight', style: TcType.title),
         const _Note(
