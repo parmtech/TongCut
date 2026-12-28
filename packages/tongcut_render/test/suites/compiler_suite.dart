@@ -1,3 +1,4 @@
+import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_render/tongcut_render.dart';
 
 import '../fixtures.dart';
@@ -287,7 +288,7 @@ void registerCompilerSuite(Harness h) {
     );
     h.expectEq(validateGraph(bad).errors.length, 2);
   });
-  h.test('reversed source compiles reverse/areverse + warning', () {
+  h.test('reversed source compiles chunked reverse/areverse + warning', () {
     final graph = RenderGraph(
       source: const SourceClip(
         inputPath: '/tmp/in.mp4',
@@ -301,9 +302,18 @@ void registerCompilerSuite(Harness h) {
     );
     final compiled = compileGraph(graph, const RenderTarget(640, 360));
     h.expectTrue(compiled.filterComplex.contains('trim=start=2:end=6'));
-    h.expectTrue(compiled.filterComplex.contains(',reverse'));
-    h.expectTrue(compiled.filterComplex.contains(',areverse'));
-    h.expectTrue(compiled.warnings.any((w) => w.message.contains('buffers')));
+    // 4s window = two 2s chunks, reversed and concatenated in
+    // reverse chunk order; audio mirrors it. No whole-window
+    // reverse remains.
+    h.expectTrue(compiled.filterComplex.contains('split=2[revin0][revin1]'));
+    h.expectTrue(compiled.filterComplex.contains('[revout1][revout0]concat'));
+    h.expectTrue(
+      compiled.filterComplex.contains('asplit=2[arevin0][arevin1]'),
+    );
+    h.expectTrue(
+      compiled.filterComplex.contains('[arevout1][arevout0]concat'),
+    );
+    h.expectTrue(compiled.warnings.any((w) => w.message.contains('chunked')));
     final restored = RenderGraph.fromJson(graph.toJson());
     h.expectEq(restored.graphHash, graph.graphHash);
     h.expectEq(restored.source.reversed, true);
@@ -346,5 +356,81 @@ void registerCompilerSuite(Harness h) {
     h.expectFalse(validateGraph(graph).isValid);
     h.expectThrows<RenderValidationException>(
         () => compileGraph(graph, const RenderTarget(640, 360)));
+  });
+
+  h.test('reverseChunks bounds chunk length and count', () {
+    h.expectEq(reverseChunks(1).length, 1);
+    h.expectEq(reverseChunks(4).length, 2);
+    h.expectEq(reverseChunks(5).length, 3);
+    final long = reverseChunks(3600);
+    h.expectEq(long.length, maxReverseChunks);
+    h.expectClose(long.last.$2, 3600);
+    for (final chunk in reverseChunks(7)) {
+      h.expectTrue(chunk.$2 - chunk.$1 <= reverseChunkSeconds + 1e-9);
+    }
+  });
+
+  h.test('effect keyframes node compiles blend stages + JSON', () {
+    final graph = RenderGraph(
+      source: bareGraph().source,
+      canvas: bareGraph().canvas,
+      nodes: [
+        EffectKeyframesNode(
+          blurTrack: motion.KeyframeTrack([
+            const motion.Keyframe(0, 0,
+                interpolation: motion.KeyframeInterpolation.linear),
+            const motion.Keyframe(2, 20,
+                interpolation: motion.KeyframeInterpolation.linear),
+          ]),
+          brightnessTrack: motion.KeyframeTrack([
+            const motion.Keyframe(
+              0,
+              -50,
+              interpolation: motion.KeyframeInterpolation.linear,
+            ),
+            const motion.Keyframe(2, 50,
+                interpolation: motion.KeyframeInterpolation.linear),
+          ]),
+          saturationTrack: motion.KeyframeTrack([
+            const motion.Keyframe(0, 0,
+                interpolation: motion.KeyframeInterpolation.linear),
+            const motion.Keyframe(
+              2,
+              -100,
+              interpolation: motion.KeyframeInterpolation.linear,
+            ),
+          ]),
+          effectOpacityTrack: motion.KeyframeTrack([
+            const motion.Keyframe(0, 0,
+                interpolation: motion.KeyframeInterpolation.linear),
+            const motion.Keyframe(2, 1,
+                interpolation: motion.KeyframeInterpolation.linear),
+          ]),
+          staticDenoise: 5,
+        ),
+      ],
+    );
+    final compiled = compileGraph(graph, const RenderTarget(640, 360));
+    final fc = compiled.filterComplex;
+    // Grade stage: per-frame geq + hue saturation expression.
+    h.expectTrue(fc.contains('geq='), fc);
+    h.expectTrue(fc.contains("hue=h=0:s='clip(1+"), fc);
+    // Blur at track maximum, alpha-blended by sigma(t)/max.
+    h.expectTrue(fc.contains('gblur=sigma=20'), fc);
+    h.expectTrue(fc.contains('overlay=0:0:eof_action=pass'), fc);
+    // Static denoise rides the same stack (blended by opacity).
+    h.expectTrue(fc.contains('nlmeans=s=5'), fc);
+    final node = graph.nodes.single as EffectKeyframesNode;
+    h.expectClose(node.evaluateAt(1).blur, 10);
+    h.expectClose(node.evaluateAt(1).brightness, 0);
+    h.expectClose(node.evaluateAt(1).effectOpacity, 0.5);
+    final restored = RenderGraph.fromJson(graph.toJson());
+    h.expectEq(restored.graphHash, graph.graphHash);
+    // Shader preview cannot carry it: graph-still routing.
+    final program = buildGpuPreviewProgram(graph);
+    h.expectTrue(
+      program.unsupportedReasons.any((r) => r.contains('animated effect')),
+    );
+    h.expectEq(program.cpuCanHonour, false);
   });
 }

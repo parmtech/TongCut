@@ -2979,9 +2979,11 @@ class EditorController extends ChangeNotifier {
               source: asset.uri,
               outputWav: tempPath,
               sourceIn: clip.sourceIn,
-              sourceDuration: clip.sourceDuration,
+              sourceDuration:
+                  speedCurveForClip(clip)?.sourceSpan ?? clip.sourceDuration,
               speed: clip.speed,
               reversed: clip.reversed,
+              speedCurve: speedCurveForClip(clip),
             ),
             totalDuration: clip.duration,
           )
@@ -3744,19 +3746,90 @@ class EditorController extends ChangeNotifier {
     _refreshPreview();
   }
 
-  /// Static base value (position/scale/rotation/opacity) on the
-  /// selected clip; keyframe tracks override it where present.
+  /// Static base value on the selected clip; keyframe tracks
+  /// override it where present. Effect parameters write through
+  /// to their static homes (blurSigma/denoise properties, grade
+  /// adjustment sliders, effectOpacity base value) so the
+  /// Filters/Effects panels and the keyframe sheet never hold
+  /// two different static values.
   void setSelectedBaseValue(core.KeyframeProperty property, double value) {
     final clip = selectedClip;
     if (clip == null) return;
-    updateClip(
-      clip.id,
-      baseValues: {property: value},
-      commandLabel: 'Set ${property.name}',
-      status:
-          '${property.name} set on "${clip.label}" '
-          '(preview and export share the motion graph).',
-    );
+    switch (property) {
+      case core.KeyframeProperty.blur:
+        setSelectedEffectParams(blurSigma: value);
+      case core.KeyframeProperty.denoise:
+        setSelectedEffectParams(denoise: value);
+      case core.KeyframeProperty.brightness:
+      case core.KeyframeProperty.contrast:
+      case core.KeyframeProperty.saturation:
+        final grade = selectedColourGrade;
+        setSelectedColourGrade(
+          ColourGradeNode(
+            adjustment: grade.adjustment.copyWith(
+              brightness: property == core.KeyframeProperty.brightness
+                  ? value
+                  : null,
+              contrast: property == core.KeyframeProperty.contrast
+                  ? value
+                  : null,
+              saturation: property == core.KeyframeProperty.saturation
+                  ? value
+                  : null,
+            ),
+            hsl: grade.hsl,
+            curves: grade.curves,
+            wheels: grade.wheels,
+            lutPath: grade.lutPath,
+            lutName: grade.lutName,
+            lutIntensity: grade.lutIntensity,
+          ),
+        );
+      case core.KeyframeProperty.positionX:
+      case core.KeyframeProperty.positionY:
+      case core.KeyframeProperty.scale:
+      case core.KeyframeProperty.rotation:
+      case core.KeyframeProperty.opacity:
+      case core.KeyframeProperty.volume:
+      case core.KeyframeProperty.effectOpacity:
+        updateClip(
+          clip.id,
+          baseValues: {property: value},
+          commandLabel: 'Set ${property.name}',
+          status:
+              '${property.name} set on "${clip.label}" '
+              '(preview and export share the motion graph).',
+        );
+    }
+  }
+
+  /// Static (un-keyframed) effect-parameter value on [clip]:
+  /// blurSigma/denoise properties, grade adjustment sliders,
+  /// effectOpacity base value. The keyframe sheet shows the
+  /// track value at the playhead when a track exists, else this.
+  double staticEffectValue(core.Clip clip, core.KeyframeProperty property) {
+    double prop(String key) {
+      final v = clip.properties[key];
+      return v is num ? v.toDouble() : 0;
+    }
+
+    return switch (property) {
+      core.KeyframeProperty.blur => prop('blurSigma'),
+      core.KeyframeProperty.denoise => prop('denoise'),
+      core.KeyframeProperty.brightness => colourGradeFor(
+        clip,
+      ).adjustment.brightness,
+      core.KeyframeProperty.contrast => colourGradeFor(
+        clip,
+      ).adjustment.contrast,
+      core.KeyframeProperty.saturation => colourGradeFor(
+        clip,
+      ).adjustment.saturation,
+      core.KeyframeProperty.effectOpacity =>
+        clip.baseValues[core.KeyframeProperty.effectOpacity] ?? 1,
+      _ =>
+        clip.baseValues[property] ?? core.keyframePropertyDefaults[property]!,
+    };
   }
 
   /// Stored speed curve on the selected clip, null when none or
@@ -3782,14 +3855,6 @@ class EditorController extends ChangeNotifier {
     if (clip == null) return;
     if (clip.freezeFrame) {
       _setStatus('Speed curves do not apply to a freeze frame.');
-      notifyListeners();
-      return;
-    }
-    if (clip.reversed && !curve.isConstant) {
-      _setStatus(
-        'Variable speed curves do not combine with a reversed '
-        'clip yet; un-reverse it or use a constant speed.',
-      );
       notifyListeners();
       return;
     }
@@ -3832,13 +3897,36 @@ class EditorController extends ChangeNotifier {
           }
           transitions.add(t);
         }
+        // Markers follow the ripple: markers inside the retimed
+        // clip scale with its duration (same content point),
+        // markers at/after its old end shift by the delta.
+        final ratio = clip.duration.inMicroseconds == 0
+            ? 1.0
+            : updated.duration.inMicroseconds / clip.duration.inMicroseconds;
+        final markers = [
+          for (final m in p.timeline.markers)
+            if (m.time >= clip.start && m.time < clip.end)
+              m.copyWith(
+                time:
+                    clip.start +
+                    Duration(
+                      microseconds:
+                          ((m.time - clip.start).inMicroseconds * ratio)
+                              .round(),
+                    ),
+              )
+            else if (m.time >= clip.end)
+              m.copyWith(time: m.time + delta)
+            else
+              m,
+        ];
         final tl = core.Timeline(
           tracks: [
             for (final t in p.timeline.tracks)
               if (t.id == track.id) t.copyWith(clips: clips) else t,
           ],
           transitions: transitions,
-          markers: p.timeline.markers,
+          markers: markers,
         );
         return p.copyWith(timeline: tl).touched(_clock());
       }),
@@ -3847,7 +3935,8 @@ class EditorController extends ChangeNotifier {
       'Speed ${curve.isConstant ? '${curve.points.first.speed}x' : 'curve (avg ${updated.speed.toStringAsFixed(2)}x)'} '
       'on "${clip.label}": ${(updated.duration.inMicroseconds / 1e6).toStringAsFixed(2)}s '
       'on the timeline${removedTransition ? '; a transition that no longer fit was removed' : ''}. '
-      'Video retimes through the curve; audio uses the average speed.',
+      'Video and audio retime through the curve (audio in '
+      'pitch-preserved segments, sync exact at slice boundaries).',
     );
     notifyListeners();
     _refreshPreview();
@@ -4117,9 +4206,11 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Toggles reverse playback on the selected clip (undoable).
-  /// Export/preview-audio use FFmpeg reverse/areverse over the
-  /// trimmed window; preview picture is the labelled still path
-  /// mapped to the exact reversed source instant.
+  /// Export/preview-audio chunk-reverse the trimmed window
+  /// (bounded memory) and retime in playback order, so variable
+  /// speed curves combine with reverse; preview picture is the
+  /// labelled still path mapped to the exact reversed source
+  /// instant.
   void toggleSelectedReverse() {
     final clip = selectedClip;
     if (clip == null) {
@@ -4145,15 +4236,10 @@ class EditorController extends ChangeNotifier {
       return;
     }
     try {
-      final stored = speedCurveForClip(clip);
-      if (!clip.reversed && stored != null && !stored.isConstant) {
-        _setStatus(
-          'Reverse rejected: "${clip.label}" has a variable '
-          'speed curve; reset it to a constant speed first.',
-        );
-        notifyListeners();
-        return;
-      }
+      // Variable curves combine with reverse (chunked reverse,
+      // then the curve in playback order); only unreadable
+      // curve data refuses.
+      speedCurveForClip(clip);
     } on Object {
       _setStatus(
         'Reverse rejected: speed curve on "${clip.label}" is '
@@ -4181,9 +4267,9 @@ class EditorController extends ChangeNotifier {
     _setStatus(
       clip.reversed
           ? '"${clip.label}" plays forwards again (undoable).'
-          : '"${clip.label}" reversed (undoable). Export buffers '
-                'the clip in memory to reverse it; preview shows '
-                'the exact reversed frame as a labelled still.',
+          : '"${clip.label}" reversed (undoable). Export reverses '
+                'in bounded chunks; preview shows the exact '
+                'reversed frame as a labelled still.',
     );
     notifyListeners();
     _refreshPreview();
@@ -5041,13 +5127,44 @@ class EditorController extends ChangeNotifier {
       );
       try {
         final compiled = compileGraph(stillGraph, target);
+        // The still is sought by clip-local timeline seconds, so
+        // the graph needs the same speed retime export inserts:
+        // after the chunked reverse when reversed, else on the
+        // trim chain. Without it a sped/reversed clip's still
+        // would show the wrong instant.
+        var compiledFilter = compiled.filterComplex;
+        try {
+          final stored = speedCurveForClip(clip);
+          final retime = clip.freezeFrame
+              ? null
+              : stored != null
+              ? speedCurveSetptsFilter(stored)
+              : clip.speed != 1.0
+              ? 'setpts=(PTS-STARTPTS)/${formatFilterNumber(clip.speed)}'
+              : null;
+          if (retime != null && clip.reversed) {
+            compiledFilter = compiledFilter.replaceFirst(
+              '[revdone]setpts=PTS-STARTPTS',
+              '[revdone]$retime',
+            );
+          } else if (retime != null) {
+            compiledFilter = compiledFilter.replaceFirst(
+              'setpts=PTS-STARTPTS',
+              retime,
+            );
+          }
+        } on Object {
+          // Unreadable curve: export refuses; the still keeps
+          // the unretimed graph and the label says so via the
+          // unsupported reasons.
+        }
         final bgPath = project.canvas.backgroundImagePath;
         var filter =
             bgPath != null &&
                 project.canvas.backgroundKind == core.CanvasBackgroundKind.image
             ? '[1:v]${canvasImageBackgroundFilter(graph.canvas, target)}'
-                  '[canvasbg];${compiled.filterComplex}'
-            : compiled.filterComplex;
+                  '[canvasbg];$compiledFilter'
+            : compiledFilter;
         // Mask/chroma/range post chain (export order) after the
         // base graph; mask/chroma reveal the canvas background.
         final post = previewGraphStillPostFilters(

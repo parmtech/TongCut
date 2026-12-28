@@ -3,9 +3,12 @@
 ///
 /// Every control commits one undoable command through
 /// [EditorController]; keyframes ride the shared preview/export
-/// render graph (MotionTransformNode), speed curves retime video
-/// through the curve integral (audio at the average speed, labelled
-/// below), and transitions join base clips with FFmpeg
+/// render graph (MotionTransformNode for transform, the
+/// effect-keyframes fragment for blur/denoise/grade/effect
+/// opacity — previewed as the labelled FFmpeg graph still),
+/// speed curves retime video through the curve integral and
+/// audio in pitch-preserved segments (0.1x-100x log sliders),
+/// and transitions join base clips with FFmpeg
 /// xfade/acrossfade in export while the preview stage blends the
 /// same window. Only transition presets with a direct xfade
 /// equivalent are offered — spin/zoom-out are not, rather than
@@ -51,6 +54,20 @@ const _specs = <_PropertySpec>[
   _PropertySpec(core.KeyframeProperty.scale, 'Scale', 0.1, 3, 'x'),
   _PropertySpec(core.KeyframeProperty.rotation, 'Rotation', -180, 180, '°'),
   _PropertySpec(core.KeyframeProperty.opacity, 'Opacity', 0, 1, ''),
+  // Effect parameters (keyframe-depth slice): same graph,
+  // easings and undo as transform keyframes.
+  _PropertySpec(core.KeyframeProperty.blur, 'Blur', 0, 50, 'px'),
+  _PropertySpec(core.KeyframeProperty.denoise, 'Denoise', 0, 30, ''),
+  _PropertySpec(core.KeyframeProperty.brightness, 'Brightness', -100, 100, ''),
+  _PropertySpec(core.KeyframeProperty.contrast, 'Contrast', -100, 100, ''),
+  _PropertySpec(core.KeyframeProperty.saturation, 'Saturation', -100, 100, ''),
+  _PropertySpec(
+    core.KeyframeProperty.effectOpacity,
+    'Effect opacity',
+    0,
+    1,
+    '',
+  ),
 ];
 
 class MotionSheet extends StatefulWidget {
@@ -190,6 +207,17 @@ class _MotionSheetState extends State<MotionSheet> {
       core.KeyframeProperty.rotation => state.rotationDegrees,
       core.KeyframeProperty.opacity => state.opacity,
       core.KeyframeProperty.volume => 1.0,
+      core.KeyframeProperty.blur ||
+      core.KeyframeProperty.denoise ||
+      core.KeyframeProperty.brightness ||
+      core.KeyframeProperty.contrast ||
+      core.KeyframeProperty.saturation ||
+      core.KeyframeProperty.effectOpacity => effectValueAt(
+        clip,
+        _spec.property,
+        local,
+        controller.staticEffectValue(clip, _spec.property),
+      ),
     };
     final value = (_draftValue ?? currentValue).clamp(_spec.min, _spec.max);
     final track = clip.keyframeTracks[_spec.property];
@@ -225,6 +253,10 @@ class _MotionSheetState extends State<MotionSheet> {
               clip: clip,
               spec: _spec,
               playheadSeconds: localSeconds,
+              staticFallback: controller.staticEffectValue(
+                clip,
+                _spec.property,
+              ),
             ),
             size: Size.infinite,
           ),
@@ -387,14 +419,16 @@ class _MotionSheetState extends State<MotionSheet> {
             Expanded(
               child: Slider(
                 key: const Key('motion-speed-constant'),
-                value: _constantSpeed.clamp(0.1, 4),
-                min: 0.1,
-                max: 4,
-                divisions: 78,
+                // Log scale over the full 0.1x-100x range.
+                value: logSliderFromSpeed(_constantSpeed),
+                min: -1,
+                max: 2,
+                divisions: 120,
                 label: '${_constantSpeed.toStringAsFixed(2)}x',
-                onChanged: (v) => setState(() => _constantSpeed = v),
+                onChanged: (v) =>
+                    setState(() => _constantSpeed = speedFromLogSlider(v)),
                 onChangeEnd: (v) => controller.setSelectedSpeedCurve(
-                  motion.SpeedCurve.constant(v),
+                  motion.SpeedCurve.constant(speedFromLogSlider(v)),
                 ),
               ),
             ),
@@ -420,11 +454,12 @@ class _MotionSheetState extends State<MotionSheet> {
               Expanded(
                 child: Slider(
                   key: Key('motion-speed-point-$i'),
-                  value: _curveSpeeds[i].clamp(0.1, 4),
-                  min: 0.1,
-                  max: 4,
-                  divisions: 78,
-                  onChanged: (v) => setState(() => _curveSpeeds[i] = v),
+                  value: logSliderFromSpeed(_curveSpeeds[i]),
+                  min: -1,
+                  max: 2,
+                  divisions: 120,
+                  onChanged: (v) =>
+                      setState(() => _curveSpeeds[i] = speedFromLogSlider(v)),
                 ),
               ),
               SizedBox(
@@ -454,9 +489,11 @@ class _MotionSheetState extends State<MotionSheet> {
         ),
         const SizedBox(height: TcSpacing.sm),
         const Text(
-          'Video retimes through the curve; audio plays at the '
-          'average speed (pitch-preserved), so sync drifts within '
-          'a variable-speed clip. Export warns about this too.',
+          'Speed range 0.1x-100x (log sliders). Video retimes '
+          'through the curve; audio follows in pitch-preserved '
+          'segments at each slice\'s exact average speed, so sync '
+          'is exact at slice boundaries. Reversed clips retime '
+          'in playback order after chunked reverse.',
           style: TcType.caption,
         ),
       ],
@@ -629,11 +666,13 @@ class _KeyframeGraphPainter extends CustomPainter {
     required this.clip,
     required this.spec,
     required this.playheadSeconds,
+    this.staticFallback = 0,
   });
 
   final core.Clip clip;
   final _PropertySpec spec;
   final double playheadSeconds;
+  final double staticFallback;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -668,6 +707,17 @@ class _KeyframeGraphPainter extends CustomPainter {
         core.KeyframeProperty.rotation => state.rotationDegrees,
         core.KeyframeProperty.opacity => state.opacity,
         core.KeyframeProperty.volume => 1.0,
+        core.KeyframeProperty.blur ||
+        core.KeyframeProperty.denoise ||
+        core.KeyframeProperty.brightness ||
+        core.KeyframeProperty.contrast ||
+        core.KeyframeProperty.saturation ||
+        core.KeyframeProperty.effectOpacity => effectValueAt(
+          clip,
+          spec.property,
+          Duration(microseconds: (seconds * 1e6).round()),
+          staticFallback,
+        ),
       };
       final point = Offset(xFor(seconds), yFor(value));
       if (i == 0) {
@@ -707,5 +757,6 @@ class _KeyframeGraphPainter extends CustomPainter {
   bool shouldRepaint(_KeyframeGraphPainter old) =>
       old.clip != clip ||
       old.spec.property != spec.property ||
-      old.playheadSeconds != playheadSeconds;
+      old.playheadSeconds != playheadSeconds ||
+      old.staticFallback != staticFallback;
 }

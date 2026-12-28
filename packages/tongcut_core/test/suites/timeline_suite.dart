@@ -555,4 +555,61 @@ void registerTimelineSuite(Harness h) {
     h.expectThrows<ArgumentError>(
         () => t.updateMarker(TimelineMarker(id: 'ghost', time: sec(1))));
   });
+
+  h.test('markers follow ripple delete/trim/duplicate', () {
+    Timeline marked() => threeClipTimeline()
+        .addMarker(TimelineMarker(id: 'before', time: sec(1)))
+        .addMarker(TimelineMarker(id: 'inside', time: sec(5)))
+        .addMarker(
+          TimelineMarker(
+            id: 'beat',
+            time: sec(9),
+            kind: TimelineMarker.kindBeat,
+          ),
+        )
+        .addMarker(TimelineMarker(id: 'after', time: sec(11)));
+    // threeClipTimeline: a 0-4, b 4-8, c 8-12 (see fixtures).
+    final deleted = marked().removeClip('b', ripple: true);
+    h.expectEq(
+      deleted.markers.map((m) => '${m.id}@${m.time.inSeconds}').join(','),
+      'before@1,beat@5,after@7',
+      'inside marker deleted with clip, later markers shift -4s',
+    );
+    final plainDelete = marked().removeClip('b');
+    h.expectEq(plainDelete.markers.length, 4, 'non-ripple keeps markers');
+    final dup = marked().duplicateClip('b', 'b2', ripple: true);
+    h.expectEq(
+      dup.markers.map((m) => '${m.id}@${m.time.inSeconds}').join(','),
+      'before@1,inside@5,beat@13,after@15',
+      'duplicate shifts markers at/after clip end +4s',
+    );
+    final trimEnd = marked().trimClipEnd('b', sec(-2), ripple: true);
+    h.expectEq(
+      trimEnd.markers.map((m) => '${m.id}@${m.time.inSeconds}').join(','),
+      'before@1,inside@5,beat@7,after@9',
+      'ripple trim-end shifts later markers -2s',
+    );
+    final trimTailMarker = marked()
+        .addMarker(TimelineMarker(id: 'tail', time: sec(7)))
+        .trimClipEnd('b', sec(-2), ripple: true);
+    h.expectEq(
+      trimTailMarker.markers.any((m) => m.id == 'tail'),
+      false,
+      'marker in trimmed-away tail is deleted',
+    );
+    final trimStart = marked().trimClipStart('b', sec(1), ripple: true);
+    h.expectEq(
+      trimStart.markers.map((m) => '${m.id}@${m.time.inSeconds}').join(','),
+      'before@1,inside@4,beat@8,after@10',
+      'ripple trim-start shifts content markers -1s',
+    );
+    final trimHeadMarker = marked()
+        .addMarker(TimelineMarker(id: 'head', time: sec(4)))
+        .trimClipStart('b', sec(1), ripple: true);
+    h.expectEq(
+      trimHeadMarker.markers.any((m) => m.id == 'head'),
+      false,
+      'marker in trimmed-away head is deleted',
+    );
+  });
 }

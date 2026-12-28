@@ -276,4 +276,38 @@ void registerKeyframesSuite(Harness h) {
       0.7,
     );
   });
+
+  h.test('effect-parameter properties validate, evaluate, round-trip', () {
+    // Ranges mirror the editor sliders / FFmpeg parameters.
+    h.expectThrows<ArgumentError>(() => KeyframeTrack(
+          KeyframeProperty.blur,
+          [Keyframe(time: sec(0), value: 51)],
+        ));
+    h.expectThrows<ArgumentError>(() => KeyframeTrack(
+          KeyframeProperty.denoise,
+          [Keyframe(time: sec(0), value: 31)],
+        ));
+    h.expectThrows<ArgumentError>(() => KeyframeTrack(
+          KeyframeProperty.brightness,
+          [Keyframe(time: sec(0), value: -101)],
+        ));
+    h.expectThrows<ArgumentError>(() => KeyframeTrack(
+          KeyframeProperty.effectOpacity,
+          [Keyframe(time: sec(0), value: 1.5)],
+        ));
+    final track = KeyframeTrack(KeyframeProperty.blur, [
+      Keyframe(time: sec(0), value: 0),
+      Keyframe(time: sec(2), value: 20),
+    ]);
+    h.expectClose(track.valueAt(sec(1), fallback: 0), 10);
+    h.expectEq(effectKeyframeProperties.length, 6);
+    h.expectEq(keyframePropertyDefaults[KeyframeProperty.effectOpacity], 1.0);
+    // JSON round-trip through the track shape.
+    final restored = KeyframeTrack.fromJson(track.toJson());
+    h.expectEq(restored, track);
+    // Split/trim windows carry effect tracks like transform ones.
+    final windowed = track.window(sec(1), sec(1));
+    h.expectClose(windowed.valueAt(Duration.zero, fallback: 0), 10);
+    h.expectClose(windowed.valueAt(sec(1), fallback: 0), 20);
+  });
 }

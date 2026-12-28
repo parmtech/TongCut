@@ -1056,6 +1056,15 @@ GpuPreviewProgram buildGpuPreviewProgram(
             );
           }
         }
+      case EffectKeyframesNode():
+        if (!node.isIdentity) {
+          unsupported.add(
+            'animated effect parameters (nodes[$i]: blur/denoise/'
+            'grade/effect-opacity keyframes) cannot be reproduced '
+            'by the fixed GPU shader; the FFmpeg graph still '
+            'renders the identical export fragment instead',
+          );
+        }
       case DenoiseNode():
         if (node.strength > 0) {
           unsupported.add(

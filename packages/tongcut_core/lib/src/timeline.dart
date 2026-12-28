@@ -327,7 +327,9 @@ class Timeline {
 
   /// Removes a clip. With [ripple], every later clip on the same track
   /// shifts left by the removed clip's duration, closing the gap it
-  /// leaves (gaps before the removed clip are preserved).
+  /// leaves (gaps before the removed clip are preserved), and
+  /// markers follow: markers inside the removed clip are deleted
+  /// with it, markers at/after its end shift left by its duration.
   /// Transitions touching the clip are pruned either way.
   Timeline removeClip(String clipId, {bool ripple = false}) {
     final (track, clip) = _requireClip(clipId);
@@ -343,7 +345,17 @@ class Timeline {
         remaining.add(candidate);
       }
     }
-    return _replaceTrack(track.copyWith(clips: remaining));
+    return _replaceTrack(
+      track.copyWith(clips: remaining),
+      markers: ripple
+          ? _rippleMarkers(
+              boundary: clip.end,
+              shift: -clip.duration,
+              removeFrom: clip.start,
+              removeTo: clip.end,
+            )
+          : null,
+    );
   }
 
   /// Splits a clip at timeline time [at]. The right half gets
@@ -380,8 +392,10 @@ class Timeline {
   /// With [ripple] the clip keeps its timeline start (only its
   /// source window and length change) and every later clip on the
   /// track shifts by `-delta`, so adjacency after the clip is
-  /// preserved instead of a gap opening/closing. Markers and other
-  /// tracks do not move (markers are timeline-absolute).
+  /// preserved instead of a gap opening/closing. Markers follow
+  /// the content: markers at/after the clip start shift by
+  /// `-delta`, and markers in the trimmed-away head are deleted.
+  /// Other tracks do not move.
   Timeline trimClipStart(String clipId, Duration delta, {bool ripple = false}) {
     final (track, clip) = _requireClip(clipId);
     _requireUnlocked(track, 'trim clip');
@@ -403,6 +417,12 @@ class Timeline {
               c,
         ],
       ),
+      markers: _rippleMarkers(
+        boundary: clip.start,
+        shift: -delta,
+        removeFrom: delta > Duration.zero ? clip.start : null,
+        removeTo: delta > Duration.zero ? clip.start + delta : null,
+      ),
     );
   }
 
@@ -410,7 +430,9 @@ class Timeline {
   /// Throws if the result would overlap the next clip.
   ///
   /// With [ripple] every later clip on the track shifts by [delta]
-  /// so adjacency after the clip is preserved.
+  /// so adjacency after the clip is preserved, and markers
+  /// at/after the clip end shift by [delta] with them; markers in
+  /// a trimmed-away tail are deleted.
   Timeline trimClipEnd(String clipId, Duration delta, {bool ripple = false}) {
     final (track, clip) = _requireClip(clipId);
     _requireUnlocked(track, 'trim clip');
@@ -430,6 +452,12 @@ class Timeline {
             else
               c,
         ],
+      ),
+      markers: _rippleMarkers(
+        boundary: clip.end,
+        shift: delta,
+        removeFrom: delta < Duration.zero ? clip.end + delta : null,
+        removeTo: delta < Duration.zero ? clip.end : null,
       ),
     );
   }
@@ -514,8 +542,10 @@ class Timeline {
   /// With [ripple] (the editor's Duplicate action) the copy is
   /// inserted immediately after the original and every later clip
   /// on the track shifts right by the copy's duration, so a packed
-  /// track duplicates without overlap. [ripple] and [atStart] are
-  /// mutually exclusive.
+  /// track duplicates without overlap; markers at/after the
+  /// original's end shift right with those clips (markers inside
+  /// the original stay; the copy gets no markers of its own).
+  /// [ripple] and [atStart] are mutually exclusive.
   Timeline duplicateClip(
     String clipId,
     String newClipId, {
@@ -551,6 +581,7 @@ class Timeline {
           copy,
         ],
       ),
+      markers: _rippleMarkers(boundary: clip.end, shift: clip.duration),
     );
   }
 
@@ -863,6 +894,7 @@ class Timeline {
   Timeline _replaceTrack(
     Track updated, {
     List<Transition>? transitions,
+    List<TimelineMarker>? markers,
     bool pruneTransitions = true,
   }) {
     return _rebuild(
@@ -871,8 +903,42 @@ class Timeline {
           if (t.id == updated.id) updated else t,
       ],
       transitions: transitions,
+      markers: markers,
       pruneTransitions: pruneTransitions,
     );
+  }
+
+  /// Markers following a ripple edit (keyframe-depth slice):
+  /// markers at/after [boundary] shift by [shift] with the clips
+  /// they pointed at; markers inside a removed span
+  /// ([removeFrom], [removeTo]) are deleted with the content they
+  /// marked (undo restores them, like every timeline edit).
+  /// Beat markers follow the same rule — they mark timeline
+  /// content, so a ripple that moves the content moves them.
+  List<TimelineMarker> _rippleMarkers({
+    required Duration boundary,
+    required Duration shift,
+    Duration? removeFrom,
+    Duration? removeTo,
+  }) {
+    final result = <TimelineMarker>[];
+    for (final marker in markers) {
+      if (removeFrom != null &&
+          removeTo != null &&
+          marker.time >= removeFrom &&
+          marker.time < removeTo) {
+        continue;
+      }
+      if (marker.time >= boundary) {
+        final moved = marker.time + shift;
+        result.add(
+          marker.copyWith(time: moved.isNegative ? Duration.zero : moved),
+        );
+      } else {
+        result.add(marker);
+      }
+    }
+    return result;
   }
 
   /// Builds the next timeline, pruning transitions whose clips vanished

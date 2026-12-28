@@ -122,8 +122,9 @@ ValidationReport validateGraph(RenderGraph graph) {
   if (source.reversed) {
     warn(
       'source',
-      'reverse buffers the whole trimmed window in memory '
-          'before emitting; long/high-resolution clips are heavy',
+      'reverse is chunked (bounded chunks reversed and '
+          'concatenated); each chunk is buffered in memory, so '
+          'high-resolution clips are still heavy per chunk',
     );
   }
 
@@ -344,6 +345,40 @@ ValidationReport validateGraph(RenderGraph graph) {
         range(location, 'strength', node.strength, 0, 30);
         if (node.strength == 0) {
           warn(location, 'denoise strength is 0 (no-op)');
+        }
+      case EffectKeyframesNode():
+        range(location, 'staticBlur', node.staticBlur, 0, 50);
+        range(location, 'staticDenoise', node.staticDenoise, 0, 30);
+        range(location, 'staticBrightness', node.staticBrightness, -100, 100);
+        range(location, 'staticContrast', node.staticContrast, -100, 100);
+        range(location, 'staticSaturation', node.staticSaturation, -100, 100);
+        range(
+          location,
+          'staticEffectOpacity',
+          node.staticEffectOpacity,
+          0,
+          1,
+        );
+        void trackRange(
+          String name,
+          motion.KeyframeTrack? track,
+          double min,
+          double max,
+        ) {
+          if (track == null) return;
+          for (final key in track.keyframes) {
+            range(location, '$name keyframe', key.value, min, max);
+          }
+        }
+
+        trackRange('blur', node.blurTrack, 0, 50);
+        trackRange('denoise', node.denoiseTrack, 0, 30);
+        trackRange('brightness', node.brightnessTrack, -100, 100);
+        trackRange('contrast', node.contrastTrack, -100, 100);
+        trackRange('saturation', node.saturationTrack, -100, 100);
+        trackRange('effectOpacity', node.effectOpacityTrack, 0, 1);
+        if (node.isIdentity) {
+          warn(location, 'effect keyframes node is identity (no-op)');
         }
       case TextOverlayNode():
         if (node.text.isEmpty) {

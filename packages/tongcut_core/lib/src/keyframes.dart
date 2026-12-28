@@ -7,6 +7,17 @@ import 'json_helpers.dart';
 /// ±0.5 is the canvas edge on that axis. [scale] is a multiplier on the
 /// clip's fitted size, [rotation] is degrees clockwise, [opacity] is
 /// 0..1, [volume] is a linear gain (1.0 = source level, up to 4.0 boost).
+///
+/// Effect-parameter properties (keyframe-depth slice): [blur] is the
+/// Gaussian sigma in pixels (0..50), [denoise] the nlmeans strength
+/// (0..30), [brightness]/[contrast]/[saturation] the colour-grade
+/// adjustment sliders (-100..100, 0 = identity, same units as the
+/// Filters panel), and [effectOpacity] the opacity of the clip's
+/// effect stack (0..1; on an effect-range / adjustment-layer clip it
+/// fades the whole range effect / layer grade). A present track
+/// overrides the corresponding static value (blurSigma / denoise clip
+/// properties, grade adjustment sliders) at every time, exactly like
+/// a transform track overrides its base value.
 enum KeyframeProperty {
   positionX,
   positionY,
@@ -14,7 +25,23 @@ enum KeyframeProperty {
   rotation,
   opacity,
   volume,
+  blur,
+  denoise,
+  brightness,
+  contrast,
+  saturation,
+  effectOpacity,
 }
+
+/// Effect-parameter properties, in editor display order.
+const List<KeyframeProperty> effectKeyframeProperties = [
+  KeyframeProperty.blur,
+  KeyframeProperty.denoise,
+  KeyframeProperty.brightness,
+  KeyframeProperty.contrast,
+  KeyframeProperty.saturation,
+  KeyframeProperty.effectOpacity,
+];
 
 /// Default (un-keyframed) value for each [KeyframeProperty].
 const Map<KeyframeProperty, double> keyframePropertyDefaults = {
@@ -24,6 +51,12 @@ const Map<KeyframeProperty, double> keyframePropertyDefaults = {
   KeyframeProperty.rotation: 0.0,
   KeyframeProperty.opacity: 1.0,
   KeyframeProperty.volume: 1.0,
+  KeyframeProperty.blur: 0.0,
+  KeyframeProperty.denoise: 0.0,
+  KeyframeProperty.brightness: 0.0,
+  KeyframeProperty.contrast: 0.0,
+  KeyframeProperty.saturation: 0.0,
+  KeyframeProperty.effectOpacity: 1.0,
 };
 
 /// Validates a value for [property]; throws [ArgumentError] if out of range.
@@ -51,6 +84,32 @@ void validatePropertyValue(KeyframeProperty property, double value) {
       if (value <= 0) {
         throw ArgumentError.value(value, 'scale', 'Must be positive');
       }
+    case KeyframeProperty.blur:
+      if (value < 0 || value > 50) {
+        throw ArgumentError.value(value, 'blur', 'Must be within 0..50');
+      }
+    case KeyframeProperty.denoise:
+      if (value < 0 || value > 30) {
+        throw ArgumentError.value(value, 'denoise', 'Must be within 0..30');
+      }
+    case KeyframeProperty.brightness:
+    case KeyframeProperty.contrast:
+    case KeyframeProperty.saturation:
+      if (value < -100 || value > 100) {
+        throw ArgumentError.value(
+          value,
+          property.name,
+          'Must be within -100..100',
+        );
+      }
+    case KeyframeProperty.effectOpacity:
+      if (value < 0 || value > 1) {
+        throw ArgumentError.value(
+          value,
+          'effectOpacity',
+          'Must be within 0..1',
+        );
+      }
     case KeyframeProperty.positionX:
     case KeyframeProperty.positionY:
     case KeyframeProperty.rotation:
@@ -62,13 +121,7 @@ void validatePropertyValue(KeyframeProperty property, double value) {
 ///
 /// All curves are monotonic on [0, 1] with f(0)=0 and f(1)=1, except
 /// [hold], which keeps the left value until the next keyframe.
-enum Easing {
-  linear,
-  easeIn,
-  easeOut,
-  easeInOut,
-  hold,
-}
+enum Easing { linear, easeIn, easeOut, easeInOut, hold }
 
 /// Applies [easing] to normalized segment progress [t] (clamped to 0..1).
 double applyEasing(Easing easing, double t) {
@@ -126,10 +179,10 @@ class Keyframe {
 
   /// Serializes to the `.tongcut` JSON shape (schema v1).
   Map<String, Object?> toJson() => {
-        'timeUs': time.inMicroseconds,
-        'value': value,
-        'easingToNext': easingToNext.name,
-      };
+    'timeUs': time.inMicroseconds,
+    'value': value,
+    'easingToNext': easingToNext.name,
+  };
 
   /// Parses [toJson] output. Throws [FormatException] on bad input.
   factory Keyframe.fromJson(Map<String, Object?> json) {
@@ -171,7 +224,7 @@ class KeyframeTrack {
   /// Throws [ArgumentError] on duplicate keyframe times or out-of-range
   /// values for [property].
   KeyframeTrack(this.property, [Iterable<Keyframe> keyframes = const []])
-      : keyframes = List.unmodifiable(_sortedChecked(property, keyframes));
+    : keyframes = List.unmodifiable(_sortedChecked(property, keyframes));
 
   static List<Keyframe> _sortedChecked(
     KeyframeProperty property,
@@ -256,10 +309,7 @@ class KeyframeTrack {
 
   /// Returns a track without the keyframe at [time] (no-op if absent).
   KeyframeTrack removeAt(Duration time) {
-    return KeyframeTrack(
-      property,
-      keyframes.where((kf) => kf.time != time),
-    );
+    return KeyframeTrack(property, keyframes.where((kf) => kf.time != time));
   }
 
   /// Returns the sub-track covering clip-local `[from, from + length]`,
@@ -282,11 +332,13 @@ class KeyframeTrack {
     final result = <Keyframe>[];
     final fallback = keyframePropertyDefaults[property]!;
     if (keyframeAt(from) == null) {
-      result.add(Keyframe(
-        time: Duration.zero,
-        value: valueAt(from, fallback: fallback),
-        easingToNext: easingAt(from),
-      ));
+      result.add(
+        Keyframe(
+          time: Duration.zero,
+          value: valueAt(from, fallback: fallback),
+          easingToNext: easingAt(from),
+        ),
+      );
     }
     for (final kf in keyframes) {
       if (kf.time >= from && kf.time <= end) {
@@ -294,19 +346,21 @@ class KeyframeTrack {
       }
     }
     if (keyframeAt(end) == null && length > Duration.zero) {
-      result.add(Keyframe(
-        time: length,
-        value: valueAt(end, fallback: fallback),
-      ));
+      result.add(
+        Keyframe(
+          time: length,
+          value: valueAt(end, fallback: fallback),
+        ),
+      );
     }
     return KeyframeTrack(property, result);
   }
 
   /// Serializes to the `.tongcut` JSON shape (schema v1).
   Map<String, Object?> toJson() => {
-        'property': property.name,
-        'keyframes': [for (final kf in keyframes) kf.toJson()],
-      };
+    'property': property.name,
+    'keyframes': [for (final kf in keyframes) kf.toJson()],
+  };
 
   /// Parses [toJson] output. Throws [FormatException] on bad input.
   factory KeyframeTrack.fromJson(Map<String, Object?> json) {
