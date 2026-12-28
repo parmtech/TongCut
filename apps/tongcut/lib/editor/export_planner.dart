@@ -21,6 +21,7 @@ import 'font_pack.dart';
 import 'motion_edit.dart';
 import 'motion_tracking.dart';
 import 'text_animation.dart';
+import 'template_slots.dart';
 import 'text_decoration.dart';
 import 'track_effects.dart';
 
@@ -959,6 +960,20 @@ ExportPlan planExport({
       : videoTrack.clips;
   final solo = _anySolo(project);
   final warnings = <String>[];
+  // Slice 7: an empty template media slot refuses export by name —
+  // never a fake placeholder burned in, never a generic broken link.
+  final emptySlots = [
+    for (final clip in templateSlotClips(project.timeline))
+      if (isEmptyTemplateSlot(clip)) clip,
+  ];
+  if (emptySlots.isNotEmpty) {
+    throw StateError(
+      'Template ${emptySlots.map(templateSlotName).join(', ')} '
+      '${emptySlots.length == 1 ? 'is' : 'are'} empty. Fill every '
+      'template slot with your media (Edit > Templates) before '
+      'exporting.',
+    );
+  }
 
   // N4b transitions between adjacent base clips. Unreadable motion
   // params refuse the export; a legacy transition without motion

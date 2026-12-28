@@ -36,6 +36,7 @@ import 'music_library.dart';
 import 'sfx_library.dart';
 import 'music_loop.dart';
 import 'text_animation.dart';
+import 'template_slots.dart';
 import 'text_decoration.dart';
 import 'track_effects.dart';
 import '../preview/frame_source.dart';
@@ -4273,6 +4274,521 @@ class EditorController extends ChangeNotifier {
     );
     notifyListeners();
     _refreshPreview();
+  }
+
+  // --- template media slots (slice 7) --------------------------------
+
+  /// Template media-slot clips in timeline order (empty or filled).
+  List<core.Clip> get templateSlots => templateSlotClips(timeline);
+
+  /// How many template slots already carry the user's media.
+  int get filledTemplateSlotCount =>
+      templateSlots.where((c) => c.mediaId != null).length;
+
+  motion.TransitionInstance _clampedTransition(
+    motion.TransitionInstance instance,
+    Duration shorter,
+  ) {
+    final maxSeconds = shorter.inMicroseconds / 1e6;
+    if (instance.durationSeconds <= maxSeconds) return instance;
+    return motion.TransitionInstance(
+      kind: instance.kind,
+      durationSeconds: maxSeconds,
+      direction: instance.direction,
+      fadeThrough: instance.fadeThrough,
+      softness: instance.softness,
+      intensity: instance.intensity,
+      easing: instance.easing,
+      audioCrossfade: instance.audioCrossfade,
+      audioCurve: instance.audioCurve,
+      presetId: instance.presetId,
+      xfadeOverride: instance.xfadeOverride,
+    );
+  }
+
+  /// Fills (or replaces) template slot [clipId] with bin asset
+  /// [mediaId] as one undoable command. Slot timing, speed,
+  /// keyframes and effects are kept; the slot stays addressable
+  /// (`templateSlot` kept, `templatePlaceholder` cleared). On first
+  /// fill the template's own pack grade ([templateGrade] /
+  /// [packFilterId]) and slot transitions apply for real through
+  /// the same render graph / xfade export compiles — a grade the
+  /// user already set is never overwritten, and an existing
+  /// transition is never replaced. Refuses honestly (status set,
+  /// project untouched) for a non-slot clip, missing bin media,
+  /// wrong media kind for the track, or media too short for the
+  /// slot. Returns true on success.
+  bool fillTemplateSlot(
+    String clipId,
+    String mediaId, {
+    ColourGradeNode? templateGrade,
+    String? packFilterId,
+    motion.TransitionInstance? transitionIn,
+    motion.TransitionInstance? transitionOut,
+  }) {
+    final located = timeline.locateClip(clipId);
+    if (located == null || !isTemplateSlotClip(located.$2)) {
+      _setStatus('That clip is not a template media slot.');
+      notifyListeners();
+      return false;
+    }
+    final (track, clip) = located;
+    final asset = _bin[mediaId];
+    if (asset == null) {
+      _setStatus(
+        'Slot fill rejected: that media is not in the bin '
+        '(broken link). Import it first.',
+      );
+      notifyListeners();
+      return false;
+    }
+    final needsVisual =
+        track.type == core.TrackType.video ||
+        track.type == core.TrackType.overlay;
+    final needsAudio = track.type == core.TrackType.audio;
+    if (!needsVisual && !needsAudio) {
+      _setStatus(
+        'Slot fill rejected: ${templateSlotName(clip)} is on a '
+        '${track.type.name} track, which takes no media.',
+      );
+      notifyListeners();
+      return false;
+    }
+    if (needsVisual && asset.kind == media.MediaKind.audio) {
+      _setStatus(
+        'Slot fill rejected: "${asset.displayName}" is audio-only; '
+        '${templateSlotName(clip)} needs video or an image.',
+      );
+      notifyListeners();
+      return false;
+    }
+    if (needsAudio && !asset.probe.hasAudio) {
+      _setStatus(
+        'Slot fill rejected: "${asset.displayName}" has no audio '
+        'stream for ${templateSlotName(clip)}.',
+      );
+      notifyListeners();
+      return false;
+    }
+    // Keep the trimmed source window when the new media covers it;
+    // otherwise restart at the source head rather than reading past
+    // the end. Still too short for the slot: refuse, never clamp.
+    var sourceIn = clip.sourceIn;
+    final assetDuration = asset.duration;
+    if (assetDuration != null && asset.kind != media.MediaKind.image) {
+      if (sourceIn + clip.sourceDuration > assetDuration) {
+        sourceIn = Duration.zero;
+      }
+      if (clip.sourceDuration > assetDuration) {
+        _setStatus(
+          'Slot fill rejected: "${asset.displayName}" is '
+          '${(assetDuration.inMicroseconds / 1e6).toStringAsFixed(1)}s '
+          'but ${templateSlotName(clip)} runs '
+          '${(clip.duration.inMicroseconds / 1e6).toStringAsFixed(1)}s. '
+          'Shorten the slot or pick longer media.',
+        );
+        notifyListeners();
+        return false;
+      }
+    }
+    final slots = templateSlots;
+    final index = slots.indexWhere((c) => c.id == clipId);
+    final prev = index > 0 ? slots[index - 1] : null;
+    final next = index >= 0 && index + 1 < slots.length
+        ? slots[index + 1]
+        : null;
+    try {
+      _session.execute(
+        core.TransformProjectCommand(
+          'Fill ${templateSlotName(clip)} with ${asset.displayName}',
+          (p) {
+            final loc = p.timeline.locateClip(clipId);
+            if (loc == null) return p;
+            final (t, current) = loc;
+            final properties = {...current.properties};
+            properties['templatePlaceholder'] = false;
+            if (templateGrade != null &&
+                !templateGrade.isIdentity &&
+                properties[colourGradeProperty] == null) {
+              properties[colourGradeProperty] = templateGrade.toJson();
+              if (packFilterId != null) {
+                properties['packFilterId'] = packFilterId;
+              }
+            }
+            final updated = current.copyWith(
+              mediaId: mediaId,
+              label: asset.displayName,
+              sourceIn: sourceIn,
+              properties: properties,
+            );
+            var tl = core.Timeline(
+              tracks: [
+                for (final tr in p.timeline.tracks)
+                  if (tr.id == t.id)
+                    tr.copyWith(
+                      clips: [
+                        for (final c in tr.clips) c.id == clipId ? updated : c,
+                      ],
+                    )
+                  else
+                    tr,
+              ],
+              transitions: p.timeline.transitions,
+              markers: p.timeline.markers,
+            );
+            final coreAsset = core.MediaAsset.fromJson(asset.toCoreMediaJson());
+            var project = p.mediaById(mediaId) == null
+                ? p.addMedia(coreAsset)
+                : p;
+            void addSlotTransition(
+              core.Clip? from,
+              core.Clip? to,
+              motion.TransitionInstance? instance,
+            ) {
+              if (from == null || to == null || instance == null) return;
+              if (from.end != to.start) return;
+              if (tl.transitionAfter(from.id) != null) return;
+              final shorter = from.duration < to.duration
+                  ? from.duration
+                  : to.duration;
+              final clamped = _clampedTransition(instance, shorter);
+              tl = tl.addTransition(
+                core.Transition(
+                  id: 'transition-${from.id}-${to.id}',
+                  fromClipId: from.id,
+                  toClipId: to.id,
+                  kind: coreKindForMotion(clamped),
+                  duration: Duration(
+                    microseconds: (clamped.durationSeconds * 1e6).round(),
+                  ),
+                  params: {transitionParam: clamped.toJson()},
+                ),
+              );
+            }
+
+            addSlotTransition(prev, updated, transitionIn);
+            addSlotTransition(updated, next, transitionOut);
+            project = project.copyWith(timeline: tl);
+            return project.touched(_clock());
+          },
+        ),
+      );
+    } on Object catch (e) {
+      _setStatus('Slot fill rejected: $e');
+      notifyListeners();
+      return false;
+    }
+    _selectedClipId = clipId;
+    _setStatus(
+      '${templateSlotName(clip)} filled with '
+      '"${asset.displayName}" '
+      '($filledTemplateSlotCount of ${templateSlots.length} slots '
+      'filled; undoable).',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return true;
+  }
+
+  /// Clears template slot [clipId] back to an empty placeholder
+  /// (undoable). Slot timing/grade/transitions stay; export
+  /// refuses by name while any slot is empty.
+  bool clearTemplateSlot(String clipId) {
+    final clip = timeline.clipById(clipId);
+    if (clip == null || !isTemplateSlotClip(clip)) {
+      _setStatus('That clip is not a template media slot.');
+      notifyListeners();
+      return false;
+    }
+    if (clip.mediaId == null) {
+      _setStatus('${templateSlotName(clip)} is already empty.');
+      notifyListeners();
+      return false;
+    }
+    _session.execute(
+      core.TransformProjectCommand('Clear ${templateSlotName(clip)}', (p) {
+        final loc = p.timeline.locateClip(clipId);
+        if (loc == null) return p;
+        final (t, current) = loc;
+        final updated = current.copyWith(
+          mediaId: null,
+          label: '${templateSlotName(current)} — add media',
+          sourceIn: Duration.zero,
+          properties: {...current.properties, 'templatePlaceholder': true},
+        );
+        final tl = core.Timeline(
+          tracks: [
+            for (final tr in p.timeline.tracks)
+              if (tr.id == t.id)
+                tr.copyWith(
+                  clips: [
+                    for (final c in tr.clips) c.id == clipId ? updated : c,
+                  ],
+                )
+              else
+                tr,
+          ],
+          transitions: p.timeline.transitions,
+          markers: p.timeline.markers,
+        );
+        return p.copyWith(timeline: tl).touched(_clock());
+      }),
+    );
+    _setStatus(
+      '${templateSlotName(clip)} cleared back to a placeholder '
+      '(undoable). Export refuses while a slot is empty.',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return true;
+  }
+
+  /// Trims template slot [clipId]: [sourceIn] chooses which part
+  /// of the source fills the slot; [duration] changes how long the
+  /// slot runs and ripples every later clip (all tracks, so
+  /// template text/audio stay in sync) by the same delta. One
+  /// undoable command; refusals leave the project untouched.
+  bool trimTemplateSlot(
+    String clipId, {
+    Duration? sourceIn,
+    Duration? duration,
+  }) {
+    final clip = timeline.clipById(clipId);
+    if (clip == null || !isTemplateSlotClip(clip)) {
+      _setStatus('That clip is not a template media slot.');
+      notifyListeners();
+      return false;
+    }
+    final newDuration = duration ?? clip.duration;
+    final newSourceIn = sourceIn ?? clip.sourceIn;
+    if (newDuration < const Duration(milliseconds: 200) ||
+        newDuration > const Duration(seconds: 60)) {
+      _setStatus('Slot length must be 0.2s to 60s.');
+      notifyListeners();
+      return false;
+    }
+    if (newSourceIn.isNegative) {
+      _setStatus('Slot source start must not be negative.');
+      notifyListeners();
+      return false;
+    }
+    final asset = clip.mediaId == null ? null : _bin[clip.mediaId];
+    if (asset?.duration != null && asset!.kind != media.MediaKind.image) {
+      final sourceSpan = clip.freezeFrame
+          ? const Duration(milliseconds: 1)
+          : Duration(
+              microseconds: (newDuration.inMicroseconds * clip.speed).round(),
+            );
+      if (newSourceIn + sourceSpan > asset.duration!) {
+        _setStatus(
+          'Slot trim rejected: source window '
+          '${(newSourceIn.inMicroseconds / 1e6).toStringAsFixed(1)}s–'
+          '${((newSourceIn + sourceSpan).inMicroseconds / 1e6).toStringAsFixed(1)}s '
+          'runs past "${asset.displayName}" '
+          '(${(asset.duration!.inMicroseconds / 1e6).toStringAsFixed(1)}s).',
+        );
+        notifyListeners();
+        return false;
+      }
+    }
+    final delta = newDuration - clip.duration;
+    final oldEnd = clip.end;
+    try {
+      _session.execute(
+        core.TransformProjectCommand('Trim ${templateSlotName(clip)}', (p) {
+          final tracks = <core.Track>[];
+          for (final tr in p.timeline.tracks) {
+            tracks.add(
+              tr.copyWith(
+                clips: [
+                  for (final c in tr.clips)
+                    if (c.id == clipId)
+                      c.copyWith(
+                        duration: newDuration,
+                        sourceIn: newSourceIn,
+                        keyframeTracks: [
+                          for (final kt in c.keyframeTracks.values)
+                            if (kt.isNotEmpty)
+                              kt.window(Duration.zero, newDuration),
+                        ],
+                      )
+                    else if (delta != Duration.zero && c.start >= oldEnd)
+                      c.copyWith(start: c.start + delta)
+                    else
+                      c,
+                ],
+              ),
+            );
+          }
+          // A slot transition longer than the shortened slot would
+          // refuse export; clamp it to the new shorter side.
+          final byId = {
+            for (final tr in tracks)
+              for (final c in tr.clips) c.id: c,
+          };
+          final transitions = <core.Transition>[];
+          for (final tr in p.timeline.transitions) {
+            final from = byId[tr.fromClipId];
+            final to = byId[tr.toClipId];
+            if (from == null || to == null) {
+              transitions.add(tr);
+              continue;
+            }
+            final shorter = from.duration < to.duration
+                ? from.duration
+                : to.duration;
+            if (tr.duration > shorter && tr.kind != core.TransitionKind.cut) {
+              transitions.add(
+                core.Transition(
+                  id: tr.id,
+                  fromClipId: tr.fromClipId,
+                  toClipId: tr.toClipId,
+                  kind: tr.kind,
+                  duration: shorter,
+                  params: tr.params,
+                ),
+              );
+            } else {
+              transitions.add(tr);
+            }
+          }
+          final tl = core.Timeline(
+            tracks: tracks,
+            transitions: transitions,
+            markers: p.timeline.markers,
+          );
+          return p.copyWith(timeline: tl).touched(_clock());
+        }),
+      );
+    } on Object catch (e) {
+      _setStatus('Slot trim rejected: $e');
+      notifyListeners();
+      return false;
+    }
+    _setStatus(
+      '${templateSlotName(clip)} trimmed to '
+      '${(newDuration.inMicroseconds / 1e6).toStringAsFixed(1)}s '
+      'from source '
+      '${(newSourceIn.inMicroseconds / 1e6).toStringAsFixed(1)}s'
+      '${delta == Duration.zero ? '' : '; later clips rippled'} '
+      '(undoable).',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return true;
+  }
+
+  /// Probes/validates the file at [path] (same gateway path as
+  /// [importFile]) and fills template slot [clipId] with it,
+  /// without appending a timeline clip. Returns true on success.
+  Future<bool> importIntoTemplateSlot(
+    String clipId,
+    String path, {
+    ColourGradeNode? templateGrade,
+    String? packFilterId,
+    motion.TransitionInstance? transitionIn,
+    motion.TransitionInstance? transitionOut,
+  }) async {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) {
+      _setStatus('Enter a media file path for the slot.');
+      notifyListeners();
+      return false;
+    }
+    _busy = true;
+    notifyListeners();
+    try {
+      final json = await gateway.probeJson(trimmed);
+      var id = 'media-${++_mediaCounter}';
+      while (_bin.containsKey(id) || project.mediaById(id) != null) {
+        id = 'media-${++_mediaCounter}';
+      }
+      final asset = media.FfprobeParser.parseAsset(
+        json,
+        id: id,
+        uri: trimmed,
+        importedAt: _clock().toUtc(),
+      );
+      final validation = media.ImportValidator.validate(
+        trimmed,
+        probe: asset.probe,
+      );
+      if (!validation.isAccepted) {
+        _setStatus(
+          'Import rejected: '
+          '${validation.issues.where((i) => i.isError).map((i) => i.message).join(' ')}',
+        );
+        return false;
+      }
+      _bin[id] = asset;
+      _maybeGenerateProxy(asset);
+      _ensureWaveform(asset);
+      _warnings = [
+        for (final issue in validation.issues)
+          if (!issue.isError) issue.message,
+      ];
+      return fillTemplateSlot(
+        clipId,
+        id,
+        templateGrade: templateGrade,
+        packFilterId: packFilterId,
+        transitionIn: transitionIn,
+        transitionOut: transitionOut,
+      );
+    } on media.ProbeException catch (e) {
+      _setStatus('Import failed: ${e.message}');
+      return false;
+    } on MediaGatewayException catch (e) {
+      _setStatus('Import failed: ${e.message}');
+      return false;
+    } finally {
+      _busy = false;
+      notifyListeners();
+      _refreshPreview();
+    }
+  }
+
+  /// Fills template slot [clipId] from the system picker (first
+  /// pick only — one slot, one file). Desktop without a picker
+  /// bridge refuses honestly; use the file-path fill there.
+  Future<bool> importIntoTemplateSlotFromPicker(
+    String clipId, {
+    required bool gallery,
+    ColourGradeNode? templateGrade,
+    String? packFilterId,
+    motion.TransitionInstance? transitionIn,
+    motion.TransitionInstance? transitionOut,
+  }) async {
+    final bridge = nativeBridge;
+    if (bridge == null) {
+      _setStatus(
+        'The system picker is not available on this platform; '
+        'fill the slot from a file path instead.',
+      );
+      notifyListeners();
+      return false;
+    }
+    final List<String> paths;
+    try {
+      paths = await bridge.pickMedia(gallery: gallery);
+    } on Exception catch (e) {
+      _setStatus('Import failed: $e');
+      notifyListeners();
+      return false;
+    }
+    if (paths.isEmpty) {
+      _setStatus('Slot fill cancelled.');
+      notifyListeners();
+      return false;
+    }
+    return importIntoTemplateSlot(
+      clipId,
+      paths.first,
+      templateGrade: templateGrade,
+      packFilterId: packFilterId,
+      transitionIn: transitionIn,
+      transitionOut: transitionOut,
+    );
   }
 
   /// Toggles reverse playback on the selected clip (undoable).

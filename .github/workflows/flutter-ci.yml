@@ -100,20 +100,29 @@ jobs:
             echo "::notice::MEM $(free -m | awk 'NR==2{print $2,$3,$7}') DISK $(df -m / | awk 'NR==2{print $4}')"
             code=143
             attempt=0
-            while [ "$code" -eq 143 ] && [ "$attempt" -lt 3 ]; do
+            while [ "$code" -eq 143 ] && [ "$attempt" -lt 6 ]; do
               # Exit 143 = runner OOM/SIGTERM kill (documented
               # above; e2e_proof on main fbc16d49, repeatedly on
               # the export-queue head, and on every attempt on
               # the keyframe-depth head + main 2812eb83). Retry
-              # in a fresh process up to 3 attempts; a failure
-              # of any other kind still fails the shard at once
-              # — this never masks a test failure.
+              # in a fresh process; a failure of any other kind
+              # still fails the shard at once — this never masks
+              # a test failure. 2026-12-28 slice-7 head: shard 15
+              # (e2e_proof alone in its shard) exit-143'd on
+              # 9/9 in-step attempts across 3 job runs with
+              # ~14.5 GiB available before the file, while the
+              # same file passes locally 2/2 in 11 s — so retry
+              # up to 6 attempts, drop page cache and report
+              # memory before each retry, and skip the redundant
+              # pub get (--no-pub; pub get already ran above).
               attempt=$((attempt + 1))
               if [ "$attempt" -gt 1 ]; then
-                echo "::notice::RETRY143 $file attempt $attempt"
-                sleep 5
+                echo "::notice::RETRY143 $file attempt $attempt MEM $(free -m | awk 'NR==2{print $2,$3,$7}')"
+                sync || true
+                sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches' || true
+                sleep 15
               fi
-              flutter test --no-track-widget-creation --concurrency=1 "$file" 2>&1 | tee "/tmp/flutter-test.log"
+              flutter test --no-pub --no-track-widget-creation --concurrency=1 "$file" 2>&1 | tee "/tmp/flutter-test.log"
               code=${PIPESTATUS[0]}
             done
             test "$code" -eq 0 || { echo "::error::$file code=$code $(tail -25 /tmp/flutter-test.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }

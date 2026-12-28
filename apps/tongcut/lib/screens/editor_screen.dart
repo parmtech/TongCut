@@ -24,6 +24,7 @@ import '../editor/svg_sticker.dart';
 import '../editor/track_effects.dart';
 import '../editor/motion_tracking.dart';
 import '../editor/text_animation.dart';
+import '../editor/template_slot_sheet.dart';
 import '../editor/text_decoration.dart';
 import '../editor/tool_sheets.dart';
 import '../l10n/app_locale.dart';
@@ -88,6 +89,14 @@ const _tools = <_Tool>[
     null,
   ),
   _Tool(Icons.aspect_ratio, 'canvas', L10nKey.canvas, 'Canvas', null),
+  // Slice 7: template media-slot fill/replace/trim/clear.
+  _Tool(
+    Icons.dashboard_customize_outlined,
+    'template',
+    null,
+    'Templates',
+    null,
+  ),
 ];
 
 const _ratios = <String, core.CanvasSettings Function()>{
@@ -480,6 +489,8 @@ class _EditorScreenState extends State<EditorScreen> {
         _beautySheet();
       case 'canvas':
         showCanvasSheet(context, _controller);
+      case 'template':
+        showTemplateSlotSheet(context, _controller);
       default:
         showComingIn(
           context,

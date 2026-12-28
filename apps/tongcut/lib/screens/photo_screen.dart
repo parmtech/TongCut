@@ -22,7 +22,10 @@ import '../photo/photo_exporter.dart';
 /// `withAspect`), quarter-turn rotation, horizontal flip, K4 own
 /// filter choices + strength, beauty strengths, text overlays and
 /// own SVG shape stickers (painted in preview, drawn in export),
-/// collage layout math ([beauty.collageLayout]), saving /
+/// multi-photo collage (real photos in [beauty.collageLayout]
+/// cells, preview = export geometry), background blur (blurred
+/// cover-fill behind the sharp fitted photo; classic fill blur,
+/// no AI segmentation), saving /
 /// reloading the session JSON via [DraftStore], and photo export
 /// (M2): the session renders to a PNG file (crop/rotate/flip/filter
 /// colour matrix/text overlays) in the app exports directory and,
@@ -79,7 +82,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
   beauty.PhotoEditSession? _session;
   List<assets.FilterPreset> _filters = const [];
   String _status = 'Enter an image file path to start a photo edit.';
-  int _collageCount = 1;
+  final TextEditingController _collagePathController = TextEditingController();
   List<String> _savedSessions = const [];
 
   static const _beautyParams = [
@@ -113,6 +116,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
   @override
   void dispose() {
     _pathController.dispose();
+    _collagePathController.dispose();
     super.dispose();
   }
 
@@ -199,6 +203,9 @@ class _PhotoScreenState extends State<PhotoScreen> {
     beauty.BeautySettings? beautySettings,
     List<beauty.PhotoTextOverlay>? texts,
     List<beauty.PhotoSticker>? stickers,
+    List<String>? collageImageRefs,
+    beauty.CollageStyle? collageStyle,
+    double? backgroundBlurSigma,
   }) {
     return beauty.PhotoEditSession(
       imageRef: s.imageRef,
@@ -214,6 +221,57 @@ class _PhotoScreenState extends State<PhotoScreen> {
       beauty: beautySettings ?? s.beauty,
       texts: texts ?? s.texts,
       stickers: stickers ?? s.stickers,
+      collageImageRefs: collageImageRefs ?? s.collageImageRefs,
+      collageStyle: collageStyle ?? s.collageStyle,
+      backgroundBlurSigma: backgroundBlurSigma ?? s.backgroundBlurSigma,
+    );
+  }
+
+  /// Adds one real photo to the collage (slice 7): the file must
+  /// exist and decode, or nothing changes and the status says why.
+  Future<void> _addCollagePhoto() async {
+    final session = _session;
+    if (session == null) return;
+    if (session.collageCount >= 9) {
+      setState(() => _status = 'Collage is full (9 photos). Remove one first.');
+      return;
+    }
+    final path = _collagePathController.text.trim();
+    if (path.isEmpty) {
+      setState(() => _status = 'Enter a collage photo file path first.');
+      return;
+    }
+    try {
+      final bytes = await File(path).readAsBytes();
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      final w = frame.image.width;
+      final h = frame.image.height;
+      frame.image.dispose();
+      codec.dispose();
+      _collagePathController.clear();
+      _update(
+        _copy(session, collageImageRefs: [...session.collageImageRefs, path]),
+        'Collage photo added (${w}x$h) — '
+        '${session.collageCount + 1} photos; preview cells are '
+        'exactly what photo export renders.',
+      );
+    } on FileSystemException catch (e) {
+      setState(() => _status = 'Could not read collage photo: ${e.message}');
+    } catch (e) {
+      setState(() => _status = 'Could not decode collage photo: $e');
+    }
+  }
+
+  void _removeCollagePhoto(int index) {
+    final session = _session;
+    if (session == null) return;
+    final refs = [...session.collageImageRefs]..removeAt(index);
+    _update(
+      _copy(session, collageImageRefs: refs),
+      refs.isEmpty
+          ? 'Collage cleared — back to the single photo.'
+          : 'Collage photo removed — ${refs.length + 1} photos left.',
     );
   }
 
@@ -601,25 +659,124 @@ class _PhotoScreenState extends State<PhotoScreen> {
                 ),
               ),
             const SizedBox(height: TcSpacing.md),
-            _sectionTitle('Collage layout'),
+            _sectionTitle('Collage (real photos, preview = export)'),
+            Text(
+              session.isCollage
+                  ? '${session.collageCount} photos in a '
+                        '${session.collageStyle.name} collage. Each '
+                        'cell is cover-cropped from its photo; '
+                        'export renders the same cells.'
+                  : 'Add photos to build a collage (up to 9). The '
+                        'main photo is the first cell.',
+              key: const Key('photo-collage-summary'),
+              style: TcType.caption,
+            ),
+            const SizedBox(height: TcSpacing.sm),
             Row(
               children: [
-                const Text('Photos', style: TcType.caption),
                 Expanded(
-                  child: Slider(
-                    key: const Key('photo-collage-count'),
-                    value: _collageCount.toDouble(),
-                    min: 1,
-                    max: 9,
-                    divisions: 8,
-                    label: '$_collageCount',
-                    onChanged: (v) => setState(() => _collageCount = v.round()),
+                  child: TextField(
+                    key: const Key('photo-collage-path-field'),
+                    controller: _collagePathController,
+                    decoration: const InputDecoration(
+                      labelText: 'Collage photo file path',
+                    ),
+                    onSubmitted: (_) => _addCollagePhoto(),
                   ),
                 ),
-                Text('$_collageCount', style: TcType.caption),
+                const SizedBox(width: TcSpacing.sm),
+                FilledButton(
+                  key: const Key('photo-collage-add'),
+                  onPressed: session.collageCount >= 9
+                      ? null
+                      : _addCollagePhoto,
+                  child: const Text('Add photo'),
+                ),
               ],
             ),
-            _collagePreview(_collageCount),
+            if (session.collageImageRefs.isNotEmpty) ...[
+              const SizedBox(height: TcSpacing.sm),
+              Wrap(
+                spacing: TcSpacing.sm,
+                runSpacing: TcSpacing.sm,
+                children: [
+                  for (var i = 0; i < session.collageImageRefs.length; i++)
+                    InputChip(
+                      key: Key('photo-collage-remove-$i'),
+                      label: Text(
+                        '${i + 2}. ${session.collageImageRefs[i].split('/').last}',
+                      ),
+                      onDeleted: () => _removeCollagePhoto(i),
+                    ),
+                ],
+              ),
+              const SizedBox(height: TcSpacing.sm),
+              Wrap(
+                spacing: TcSpacing.sm,
+                children: [
+                  for (final style in beauty.CollageStyle.values)
+                    ChoiceChip(
+                      key: Key('photo-collage-style-${style.name}'),
+                      label: Text(style.name),
+                      selected: session.collageStyle == style,
+                      onSelected: (_) =>
+                          _update(_copy(session, collageStyle: style)),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: TcSpacing.md),
+            _sectionTitle('Background blur'),
+            Row(
+              children: [
+                const SizedBox(
+                  width: 110,
+                  child: Text('Blur strength', style: TcType.caption),
+                ),
+                Expanded(
+                  child: Slider(
+                    key: const Key('photo-background-blur'),
+                    value: session.backgroundBlurSigma,
+                    min: 0,
+                    max: 50,
+                    divisions: 50,
+                    label: session.backgroundBlurSigma.round().toString(),
+                    onChanged: (v) => _update(
+                      _copy(
+                        session,
+                        backgroundBlurSigma: v,
+                        // Turning blur on uncrops the photo: the
+                        // chosen aspect becomes the canvas and the
+                        // sharp photo fits inside blurred margins.
+                        crop: v > 0 && session.backgroundBlurSigma == 0
+                            ? beauty.NormRect.full
+                            : session.crop,
+                      ),
+                    ),
+                  ),
+                ),
+                Text(
+                  session.backgroundBlurSigma.round().toString(),
+                  style: TcType.caption,
+                ),
+              ],
+            ),
+            Text(
+              session.backgroundBlurSigma == 0
+                  ? 'Off. Turn it on, then pick a crop aspect: the '
+                        'photo fits sharp inside that canvas with a '
+                        'blurred fill behind it (classic fill blur, '
+                        'no AI background removal).'
+                  : session.aspect == beauty.PhotoAspect.original
+                  ? 'Pick a crop aspect above (e.g. 9:16) so blurred '
+                        'margins show around the sharp fitted photo.'
+                  : 'Sharp photo fitted in the '
+                        '${_aspectLabel(session.aspect)} canvas, '
+                        'blurred fill behind it — preview and export '
+                        'render the same composition.',
+              key: const Key('photo-background-blur-note'),
+              style: TcType.caption,
+            ),
             const SizedBox(height: TcSpacing.lg),
             FilledButton.icon(
               key: const Key('photo-export'),
@@ -712,7 +869,110 @@ class _PhotoScreenState extends State<PhotoScreen> {
                 fit: StackFit.expand,
                 children: [
                   Container(color: TcColors.carbon900),
-                  image,
+                  if (session.isCollage)
+                    // Slice 7 collage preview: the same
+                    // collageLayout cells (gap/padding 0.02) photo
+                    // export renders, each cover-cropped.
+                    for (var i = 0; i < session.collageCount; i++)
+                      Positioned(
+                        left:
+                            beauty
+                                .collageLayout(
+                                  count: session.collageCount,
+                                  style: session.collageStyle,
+                                  gap: 0.02,
+                                  padding: 0.02,
+                                )[i]
+                                .left *
+                            constraints.maxWidth,
+                        top:
+                            beauty
+                                .collageLayout(
+                                  count: session.collageCount,
+                                  style: session.collageStyle,
+                                  gap: 0.02,
+                                  padding: 0.02,
+                                )[i]
+                                .top *
+                            constraints.maxHeight,
+                        width:
+                            beauty
+                                .collageLayout(
+                                  count: session.collageCount,
+                                  style: session.collageStyle,
+                                  gap: 0.02,
+                                  padding: 0.02,
+                                )[i]
+                                .width *
+                            constraints.maxWidth,
+                        height:
+                            beauty
+                                .collageLayout(
+                                  count: session.collageCount,
+                                  style: session.collageStyle,
+                                  gap: 0.02,
+                                  padding: 0.02,
+                                )[i]
+                                .height *
+                            constraints.maxHeight,
+                        child: Image.file(
+                          File(session.collageRefs[i]),
+                          key: Key('photo-collage-cell-$i'),
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stack) => Container(
+                            color: TcColors.carbon600,
+                            alignment: Alignment.center,
+                            child: Text(
+                              'Photo ${i + 1} unreadable',
+                              style: TcType.caption,
+                            ),
+                          ),
+                        ),
+                      )
+                  else if (session.backgroundBlurSigma > 0) ...[
+                    // Slice 7 background blur preview: blurred
+                    // cover-fill behind the sharp fitted photo,
+                    // sigma scaled to preview pixels — the same
+                    // composition photo export renders.
+                    Positioned.fill(
+                      child: ImageFiltered(
+                        key: const Key('photo-background-blur-preview'),
+                        imageFilter: ui.ImageFilter.blur(
+                          sigmaX:
+                              session.backgroundBlurSigma *
+                              constraints.maxWidth /
+                              math.max(1, output.width),
+                          sigmaY:
+                              session.backgroundBlurSigma *
+                              constraints.maxWidth /
+                              math.max(1, output.width),
+                        ),
+                        child: Image.file(
+                          File(session.imageRef),
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    ),
+                    Center(
+                      child: AspectRatio(
+                        aspectRatio:
+                            (session.normalisedQuarterTurns.isOdd
+                                    ? session.croppedPixelSize.height /
+                                          math.max(
+                                            1,
+                                            session.croppedPixelSize.width,
+                                          )
+                                    : session.croppedPixelSize.width /
+                                          math.max(
+                                            1,
+                                            session.croppedPixelSize.height,
+                                          ))
+                                .clamp(0.05, 20),
+                        child: image,
+                      ),
+                    ),
+                  ] else
+                    image,
                   // Own SVG shape stickers at their recorded
                   // bounds — the same artwork/geometry photo
                   // export draws.
@@ -756,45 +1016,6 @@ class _PhotoScreenState extends State<PhotoScreen> {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _collagePreview(int count) {
-    final cells = beauty.collageLayout(count: count, gap: 0.02, padding: 0.02);
-    return SizedBox(
-      key: const Key('photo-collage-preview'),
-      height: 160,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final side = math.min(constraints.maxWidth, 320.0);
-          return Center(
-            child: SizedBox(
-              width: side,
-              height: 160,
-              child: Stack(
-                children: [
-                  for (var i = 0; i < cells.length; i++)
-                    Positioned(
-                      left: cells[i].left * side,
-                      top: cells[i].top * 160,
-                      width: cells[i].width * side,
-                      height: cells[i].height * 160,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: TcColors.carbon600,
-                          border: Border.all(color: TcColors.matteLemonDim),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text('${i + 1}', style: TcType.label),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          );
-        },
       ),
     );
   }

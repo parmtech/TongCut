@@ -225,6 +225,14 @@ class PhotoSticker {
 }
 
 /// One photo being edited.
+///
+/// Slice 7 additions: a real multi-photo collage
+/// ([collageImageRefs] are the extra photos after the main one,
+/// laid out by [collageLayout] in [collageStyle]) and background
+/// blur ([backgroundBlurSigma] > 0 renders a blurred cover-fill of
+/// the photo behind the sharp fitted photo — classic fill blur,
+/// no AI segmentation). Both render identically in preview and
+/// photo export; the session only records them.
 class PhotoEditSession {
   PhotoEditSession({
     required this.imageRef,
@@ -238,14 +246,41 @@ class PhotoEditSession {
     BeautySettings? beauty,
     List<PhotoTextOverlay> texts = const <PhotoTextOverlay>[],
     List<PhotoSticker> stickers = const <PhotoSticker>[],
+    List<String> collageImageRefs = const <String>[],
+    this.collageStyle = CollageStyle.grid,
+    this.backgroundBlurSigma = 0,
   })  : beauty = beauty ?? BeautySettings.identity,
         texts = List<PhotoTextOverlay>.unmodifiable(texts),
-        stickers = List<PhotoSticker>.unmodifiable(stickers) {
+        stickers = List<PhotoSticker>.unmodifiable(stickers),
+        collageImageRefs = List<String>.unmodifiable(collageImageRefs) {
     if (imageWidth <= 0 || imageHeight <= 0) {
       throw ArgumentError('image dimensions must be positive');
     }
     if (!crop.isInsideUnitSquare) {
       throw ArgumentError.value(crop, 'crop', 'must lie inside the image');
+    }
+    if (collageImageRefs.length > 8) {
+      throw ArgumentError.value(
+        collageImageRefs.length,
+        'collageImageRefs',
+        'collage supports 1..9 photos total',
+      );
+    }
+    if (collageImageRefs.any((ref) => ref.trim().isEmpty)) {
+      throw ArgumentError.value(
+        collageImageRefs,
+        'collageImageRefs',
+        'refs must not be empty',
+      );
+    }
+    if (!backgroundBlurSigma.isFinite ||
+        backgroundBlurSigma < 0 ||
+        backgroundBlurSigma > 50) {
+      throw ArgumentError.value(
+        backgroundBlurSigma,
+        'backgroundBlurSigma',
+        'must be within 0..50',
+      );
     }
   }
 
@@ -275,6 +310,15 @@ class PhotoEditSession {
         stickers: ((json['stickers'] as List<Object?>?) ?? const [])
             .map((s) => PhotoSticker.fromJson(s! as Map<String, Object?>))
             .toList(),
+        collageImageRefs:
+            ((json['collageImageRefs'] as List<Object?>?) ?? const [])
+                .map((r) => r! as String)
+                .toList(),
+        collageStyle: CollageStyle.values.byName(
+          (json['collageStyle'] as String?) ?? CollageStyle.grid.name,
+        ),
+        backgroundBlurSigma:
+            ((json['backgroundBlurSigma'] as num?) ?? 0).toDouble(),
       );
 
   /// Opaque reference to the source image (path/asset id), owned by the
@@ -293,6 +337,23 @@ class PhotoEditSession {
   final List<PhotoTextOverlay> texts;
   final List<PhotoSticker> stickers;
 
+  /// Extra collage photos after the main [imageRef] (0 = single
+  /// photo, up to 8 = 9-photo collage).
+  final List<String> collageImageRefs;
+  final CollageStyle collageStyle;
+
+  /// Background-blur strength (Gaussian sigma in output pixels);
+  /// 0 = off. See the class doc for the exact rendering.
+  final double backgroundBlurSigma;
+
+  /// Total photos in the collage (main + extras); 1 = no collage.
+  int get collageCount => 1 + collageImageRefs.length;
+
+  bool get isCollage => collageImageRefs.isNotEmpty;
+
+  /// All collage photo refs in cell order (main first).
+  List<String> get collageRefs => [imageRef, ...collageImageRefs];
+
   int get normalisedQuarterTurns => ((rotationQuarterTurns % 4) + 4) % 4;
 
   /// Output pixel size after crop (before rotation swap).
@@ -302,11 +363,26 @@ class PhotoEditSession {
       );
 
   /// Output pixel size after crop and quarter-turn rotation.
+  ///
+  /// With background blur on and a chosen [aspect], the aspect is
+  /// the canvas: the sharp photo is fitted inside it and the
+  /// blurred cover-fill shows in the margins (long edge = the
+  /// cropped photo's long edge). Aspect `original` keeps the
+  /// cropped size, so no margin shows — the UI says to pick an
+  /// aspect for the blur to be visible.
   ({int width, int height}) get outputPixelSize {
     final size = croppedPixelSize;
-    return normalisedQuarterTurns.isOdd
+    final rotated = normalisedQuarterTurns.isOdd
         ? (width: size.height, height: size.width)
         : size;
+    final ratio = aspect.ratio;
+    if (backgroundBlurSigma <= 0 || ratio == null || isCollage) {
+      return rotated;
+    }
+    final longEdge = math.max(rotated.width, rotated.height);
+    return ratio >= 1
+        ? (width: longEdge, height: math.max(1, (longEdge / ratio).round()))
+        : (width: math.max(1, (longEdge * ratio).round()), height: longEdge);
   }
 
   PhotoEditSession withAspect(PhotoAspect newAspect,
@@ -316,19 +392,27 @@ class PhotoEditSession {
         imageWidth: imageWidth,
         imageHeight: imageHeight,
         aspect: newAspect,
-        crop: cropForAspect(
-          imageWidth: imageWidth,
-          imageHeight: imageHeight,
-          aspect: newAspect,
-          focusX: focusX,
-          focusY: focusY,
-        ),
+        // With background blur on, the aspect is the canvas and
+        // the photo stays uncropped inside it (blurred margins);
+        // cropping to the aspect would leave no margin to blur.
+        crop: backgroundBlurSigma > 0
+            ? crop
+            : cropForAspect(
+                imageWidth: imageWidth,
+                imageHeight: imageHeight,
+                aspect: newAspect,
+                focusX: focusX,
+                focusY: focusY,
+              ),
         rotationQuarterTurns: rotationQuarterTurns,
         flipHorizontal: flipHorizontal,
         filter: filter,
         beauty: beauty,
         texts: texts,
         stickers: stickers,
+        collageImageRefs: collageImageRefs,
+        collageStyle: collageStyle,
+        backgroundBlurSigma: backgroundBlurSigma,
       );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -343,6 +427,9 @@ class PhotoEditSession {
         'beauty': beauty.toJson(),
         'texts': texts.map((t) => t.toJson()).toList(),
         'stickers': stickers.map((s) => s.toJson()).toList(),
+        'collageImageRefs': collageImageRefs,
+        'collageStyle': collageStyle.name,
+        'backgroundBlurSigma': backgroundBlurSigma,
       };
 }
 

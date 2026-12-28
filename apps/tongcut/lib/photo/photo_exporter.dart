@@ -17,6 +17,13 @@ import '../home/draft_store.dart';
 /// matrix as the preview, so preview = export for colour), and
 /// text overlays at their recorded bounds.
 ///
+/// Slice 7: multi-photo collage (every cell cover-cropped from its
+/// real image, same [beauty.collageLayout] geometry as preview)
+/// and background blur (blurred cover-fill behind the sharp fitted
+/// photo, same composition as preview; classic fill blur, no AI
+/// segmentation). A collage photo that cannot be read/decoded
+/// fails closed by name instead of exporting a partial collage.
+///
 /// Own SVG shape stickers are drawn at their recorded bounds with
 /// the same parser/painter as the photo preview. Honest limits,
 /// reported in [PhotoExportResult.warnings] rather than silently
@@ -182,7 +189,42 @@ class PhotoExporter {
     }
     final frame = await codec.getNextFrame();
     final image = frame.image;
+    final collageImages = <ui.Image>[];
+    final collageCodecs = <ui.Codec>[];
     try {
+      for (final ref in session.collageImageRefs) {
+        final Uint8List extraBytes;
+        try {
+          extraBytes = await File(ref).readAsBytes();
+        } on FileSystemException catch (e) {
+          throw PhotoExportException(
+            'Collage photo is not readable at $ref; the collage '
+            'was not exported without it.',
+            e.message,
+          );
+        }
+        if (extraBytes.isEmpty) {
+          throw PhotoExportException('Collage photo at $ref is empty.');
+        }
+        final ui.Codec extraCodec;
+        try {
+          extraCodec = await ui.instantiateImageCodec(extraBytes);
+        } catch (e) {
+          throw PhotoExportException(
+            'Collage photo at $ref could not be decoded.',
+            e,
+          );
+        }
+        collageCodecs.add(extraCodec);
+        if (extraCodec.frameCount > 1) {
+          warnings.add(
+            'Collage photo $ref is animated '
+            '(${extraCodec.frameCount} frames); only the first '
+            'frame was exported.',
+          );
+        }
+        collageImages.add((await extraCodec.getNextFrame()).image);
+      }
       if (image.width != session.imageWidth ||
           image.height != session.imageHeight) {
         throw PhotoExportException(
@@ -202,12 +244,19 @@ class PhotoExporter {
         stickerArt: stickerArt,
         session: session,
         image: image,
+        collageImages: collageImages,
         preset: preset,
         outputDir: outputDir,
         displayName: displayName,
         warnings: warnings,
       );
     } finally {
+      for (final extra in collageImages) {
+        extra.dispose();
+      }
+      for (final extraCodec in collageCodecs) {
+        extraCodec.dispose();
+      }
       image.dispose();
       codec.dispose();
     }
@@ -217,6 +266,7 @@ class PhotoExporter {
     required Map<String, SvgStickerArt> stickerArt,
     required beauty.PhotoEditSession session,
     required ui.Image image,
+    required List<ui.Image> collageImages,
     required assets.FilterPreset? preset,
     required Directory outputDir,
     required String? displayName,
@@ -263,23 +313,137 @@ class PhotoExporter {
       session.crop.width * image.width,
       session.crop.height * image.height,
     );
-    canvas.save();
-    canvas.translate(outWidth / 2, outHeight / 2);
-    // Flip first, then rotate — same composition as the preview
-    // (RotatedBox outside Transform.flip).
-    canvas.rotate(session.normalisedQuarterTurns * math.pi / 2);
-    if (session.flipHorizontal) canvas.scale(-1, 1);
-    canvas.drawImageRect(
-      image,
-      cropRect,
-      ui.Rect.fromCenter(
-        center: ui.Offset.zero,
-        width: cropWidthPx * scale,
-        height: cropHeightPx * scale,
-      ),
-      paint,
+    final outRect = ui.Rect.fromLTWH(
+      0,
+      0,
+      outWidth.toDouble(),
+      outHeight.toDouble(),
     );
-    canvas.restore();
+
+    // Cover-crop source rect for filling [dest] from [src].
+    ui.Rect coverSource(ui.Rect src, ui.Rect dest) {
+      final srcRatio = src.width / src.height;
+      final destRatio = dest.width / dest.height;
+      if (srcRatio > destRatio) {
+        final w = src.height * destRatio;
+        return ui.Rect.fromLTWH(
+          src.left + (src.width - w) / 2,
+          src.top,
+          w,
+          src.height,
+        );
+      }
+      final h = src.width / destRatio;
+      return ui.Rect.fromLTWH(
+        src.left,
+        src.top + (src.height - h) / 2,
+        src.width,
+        h,
+      );
+    }
+
+    if (session.isCollage) {
+      // Slice 7 collage: same layout geometry as the preview
+      // (gap/padding 0.02), each cell cover-cropped from its real
+      // photo, filter applied to every cell. Rotate/flip apply to
+      // the single-photo render only — stated, never silent.
+      if (session.normalisedQuarterTurns != 0 || session.flipHorizontal) {
+        warnings.add(
+          'Rotate/flip are not applied to collage cells; they '
+          'apply to the single-photo render.',
+        );
+      }
+      if (session.backgroundBlurSigma > 0) {
+        warnings.add(
+          'Background blur is not applied over a collage; it '
+          'applies to the single-photo render.',
+        );
+      }
+      canvas.drawRect(outRect, ui.Paint()..color = const ui.Color(0xFF0B0B0D));
+      final cells = beauty.collageLayout(
+        count: session.collageCount,
+        style: session.collageStyle,
+        gap: 0.02,
+        padding: 0.02,
+      );
+      final images = [image, ...collageImages];
+      for (var i = 0; i < cells.length; i++) {
+        final cell = ui.Rect.fromLTWH(
+          cells[i].left * outWidth,
+          cells[i].top * outHeight,
+          cells[i].width * outWidth,
+          cells[i].height * outHeight,
+        );
+        final src = i == 0
+            ? cropRect
+            : ui.Rect.fromLTWH(
+                0,
+                0,
+                images[i].width.toDouble(),
+                images[i].height.toDouble(),
+              );
+        canvas.drawImageRect(images[i], coverSource(src, cell), cell, paint);
+      }
+    } else if (session.backgroundBlurSigma > 0) {
+      // Slice 7 background blur: blurred cover-fill of the cropped
+      // photo behind the sharp fitted photo — the exact
+      // composition the preview shows. Classic fill blur; no AI
+      // segmentation, and the UI says so.
+      final sigma = session.backgroundBlurSigma;
+      canvas.saveLayer(
+        outRect,
+        ui.Paint()
+          ..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+      );
+      canvas.drawImageRect(
+        image,
+        coverSource(cropRect, outRect),
+        outRect,
+        paint,
+      );
+      canvas.restore();
+      // Sharp foreground fitted (contain) inside the canvas,
+      // honouring quarter-turns/flip like the plain render. The
+      // canvas aspect comes from the session aspect (see
+      // PhotoEditSession.outputPixelSize), so margins show the
+      // blurred fill.
+      final rotated = session.normalisedQuarterTurns.isOdd;
+      final fit = math.min(
+        outWidth / (rotated ? cropHeightPx : cropWidthPx),
+        outHeight / (rotated ? cropWidthPx : cropHeightPx),
+      );
+      final fgW = cropWidthPx * fit;
+      final fgH = cropHeightPx * fit;
+      canvas.save();
+      canvas.translate(outWidth / 2, outHeight / 2);
+      canvas.rotate(session.normalisedQuarterTurns * math.pi / 2);
+      if (session.flipHorizontal) canvas.scale(-1, 1);
+      canvas.drawImageRect(
+        image,
+        cropRect,
+        ui.Rect.fromCenter(center: ui.Offset.zero, width: fgW, height: fgH),
+        paint,
+      );
+      canvas.restore();
+    } else {
+      canvas.save();
+      canvas.translate(outWidth / 2, outHeight / 2);
+      // Flip first, then rotate — same composition as the preview
+      // (RotatedBox outside Transform.flip).
+      canvas.rotate(session.normalisedQuarterTurns * math.pi / 2);
+      if (session.flipHorizontal) canvas.scale(-1, 1);
+      canvas.drawImageRect(
+        image,
+        cropRect,
+        ui.Rect.fromCenter(
+          center: ui.Offset.zero,
+          width: cropWidthPx * scale,
+          height: cropHeightPx * scale,
+        ),
+        paint,
+      );
+      canvas.restore();
+    }
 
     for (final sticker in session.stickers) {
       paintSvgSticker(
