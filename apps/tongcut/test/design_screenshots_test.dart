@@ -10,6 +10,7 @@ import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/editor/editor_controller.dart';
 import 'package:tongcut/editor/export_dialog.dart';
 import 'package:tongcut/editor/layer_animation.dart';
+import 'package:tongcut/editor/text_decoration.dart';
 import 'package:tongcut/editor/export_planner.dart' show coverPresetForCanvas;
 import 'package:tongcut/editor/export_queue_panel.dart';
 import 'package:tongcut/editor/media_gateway.dart';
@@ -700,6 +701,74 @@ void main() {
     );
     await tester.pumpAndSettle();
     await capture(tester, 'tongcut-captions-lyrics-phone-from-code', 3.0);
+  }, skip: skip != null);
+
+  // Text decoration + per-cue caption style (slice 6): Text sheet
+  // stroke/shadow/glow/background controls on a decorated text
+  // clip, then Captions sheet "This cue only" section on a
+  // customized cue. Headless render from actual code, synthetic
+  // clip labelled in the project name; not a device screenshot.
+  testWidgets('text decoration + caption cue style phone', (tester) async {
+    final controller = await pumpEditorWithClip(tester, phone);
+    final textClip = controller.addTextClip(
+      'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ',
+      duration: const Duration(seconds: 6),
+      decoration: const TextDecoration(
+        strokeEnabled: true,
+        strokeWidthFraction: 0.006,
+        shadowEnabled: true,
+        glowEnabled: true,
+        glowRadiusFraction: 0.02,
+        backgroundEnabled: true,
+        backgroundPaddingFraction: 0.015,
+      ),
+    );
+    expect(
+      controller.importSrt(
+        '1\n00:00:00,000 --> 00:00:02,000\nਪਹਿਲੀ ਲਾਈਨ\n\n'
+        '2\n00:00:02,000 --> 00:00:04,000\nਦੂਜੀ ਲਾਈਨ\n',
+      ),
+      2,
+    );
+    controller.applyCaptionStylePreset(
+      text.captionPresetById('matte-lemon-pop')!,
+    );
+    final cue2 = controller.clipsOfType(core.TrackType.caption)[1];
+    controller.applyCaptionCueStyle(cue2.id, {
+      'fontSizeFraction': 0.08,
+      'textColorArgb': 0xFF000000,
+      'fontBold': true,
+      'captionAlign': 'center',
+      'captionPosition': 'top',
+      ...const TextDecoration(
+        glowEnabled: true,
+        backgroundEnabled: true,
+        backgroundColorArgb: 0xFFE8E277,
+        backgroundPaddingFraction: 0.02,
+      ).toProperties(),
+    });
+    controller.selectClip(textClip!.id);
+    await tester.pumpAndSettle();
+    await tapTool(tester, 'Text');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('text-glow-enabled')),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'tongcut-text-decoration-phone-from-code', 3.0);
+    Navigator.of(tester.element(find.byKey(const Key('text-sheet')))).pop();
+    await tester.pumpAndSettle();
+    controller.selectClip(cue2.id);
+    await tester.pumpAndSettle();
+    await tapTool(tester, 'Captions');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('caption-cue-summary')),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'tongcut-caption-cue-style-phone-from-code', 3.0);
   }, skip: skip != null);
 
   // Layer animation in/out/combo + video/body/photo effect

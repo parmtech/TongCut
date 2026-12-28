@@ -21,6 +21,7 @@ import 'font_pack.dart';
 import 'motion_edit.dart';
 import 'motion_tracking.dart';
 import 'text_animation.dart';
+import 'text_decoration.dart';
 import 'track_effects.dart';
 
 /// Turns a [core.Project] timeline into one FFmpeg export command
@@ -57,6 +58,9 @@ import 'track_effects.dart';
 /// (audio fades), `textX`/`textY` (fractions of canvas),
 /// `fontSizeFraction`, `textColorArgb`, `fontFile`, `fontId`
 /// (bundled OFL pack id, see font_pack.dart), `fontBold`, `textBox`,
+/// `textStroke*`/`textShadow*`/`textGlow*`/`textBackground*`
+/// (per-property decoration, see text_decoration.dart; legacy
+/// `captionStroke*`/`captionShadow*`/`textBox*` read as the same),
 /// `textAnimation`/`lyrics` (own in/out/loop presets + lyrics
 /// highlight from manual captions, same formulas preview
 /// evaluates; unreadable data refuses export), `stickerId` (own catalogue id; the sticker content is clip text,
@@ -318,6 +322,11 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
               if (layerAnimationForClipOrNone(clip).isActive)
                 'anim:${describeLayerAnimation(layerAnimationForClipOrNone(clip))}',
               if (lyrics != null && lyrics.enabled) 'lyrics highlight',
+              if (textDecorationForClipOrNone(clip).isActive)
+                'decoration:${textDecorationForClipOrNone(clip).describe()}',
+              if (track.type == core.TrackType.caption &&
+                  captionCueIsCustomized(clip))
+                'cue-style',
             ].join('+'),
           ),
         );
@@ -2316,11 +2325,9 @@ ExportPlan planExport({
     // colour, stroke (drawtext border) and shadow. Clips without
     // these properties (plain text/stickers, legacy captions) keep
     // the exact legacy x/y/box rendering above.
-    String argbColor(String key, int fallback) {
-      final value = _propNum(clip, key, fallback.toDouble()).toInt();
-      return '0x${(value & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}'
-          '@${formatFilterNumber(((value >> 24) & 0xFF) / 255)}';
-    }
+    String argbValue(int value) =>
+        '0x${(value & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}'
+        '@${formatFilterNumber(((value >> 24) & 0xFF) / 255)}';
 
     final align = clip.properties['captionAlign'];
     final position = clip.properties['captionPosition'];
@@ -2337,7 +2344,9 @@ ExportPlan planExport({
     // refuses the export, never silently drops the animation.
     final textanim.TextAnimationSet animSet;
     final textanim.LyricsSettings? lyrics;
+    final TextDecoration decoration;
     try {
+      decoration = textDecorationForClip(clip);
       animSet = textAnimationForClip(clip);
       lyrics = track.type == core.TrackType.caption
           ? lyricsForClip(clip)
@@ -2416,7 +2425,7 @@ ExportPlan planExport({
     // the exact legacy filter; animation adds alpha=/fontsize=
     // expressions and x/y offsets from the shared formulas the
     // preview overlay evaluates at the playhead.
-    void emit(
+    void emitPass(
       String line, {
       required String xExpr,
       required String yExpr,
@@ -2424,7 +2433,10 @@ ExportPlan planExport({
       double alphaMultiplier = 1,
       required Duration segStart,
       required Duration segEnd,
+      int glowBorderPx = 0,
+      bool backgroundPass = false,
     }) {
+      final isGlowPass = glowBorderPx > 0;
       if (line.isEmpty || segEnd <= segStart) return;
       final buffer = StringBuffer('drawtext=');
       if (fontFile != null && fontFile.isNotEmpty) {
@@ -2443,7 +2455,10 @@ ExportPlan planExport({
                     "${(attach?.followScale ?? false) ? '*(${attachExpr!.scale})' : ''}'",
         )
         ..write(':fontcolor=${fontColor ?? color}');
-      if (anim.alphaExpr != '1' || alphaMultiplier != 1 || layerAnim.isActive) {
+      if (anim.alphaExpr != '1' ||
+          alphaMultiplier != 1 ||
+          layerAnim.isActive ||
+          isGlowPass) {
         buffer.write(
           ":alpha='${formatFilterNumber(alphaMultiplier)}*(${anim.alphaExpr})"
           "${layerAnim.isActive ? '*(${layerExpr.opacity})' : ''}'",
@@ -2463,29 +2478,53 @@ ExportPlan planExport({
       // expressions then; legacy unanimated x/y stay byte-identical.
       String quoted(String expr) => expr.contains(',') ? "'$expr'" : expr;
       buffer.write(':x=${quoted(fullX)}:y=${quoted(fullY)}');
-      if (clip.properties['textBox'] == true) {
-        final boxColor = clip.properties.containsKey('textBoxColorArgb')
-            ? argbColor('textBoxColorArgb', 0x80000000)
-            : 'black@0.5';
-        buffer.write(':box=1:boxcolor=$boxColor:boxborderw=8');
-      }
-      final strokeWidth =
-          (_propNum(clip, 'captionStrokeWidthFraction', 0) * height).round();
-      if (strokeWidth > 0) {
+      if (isGlowPass) {
+        // Glow pass: the same glyphs in the glow colour with a wide
+        // border, behind the main pass. drawtext has no glow/blur
+        // option; layered passes (see emit) build the halo the
+        // preview shows as a blurred shadow of the same radius,
+        // colour and opacity.
         buffer.write(
-          ':borderw=$strokeWidth'
-          ':bordercolor=${argbColor('captionStrokeColorArgb', 0xFF000000)}',
+          ':borderw=$glowBorderPx'
+          ':bordercolor=${argbValue(decoration.glowColorArgb | 0xFF000000)}',
         );
-      }
-      final shadowX = (_propNum(clip, 'captionShadowXFraction', 0) * height)
-          .round();
-      final shadowY = (_propNum(clip, 'captionShadowYFraction', 0) * height)
-          .round();
-      if (shadowX != 0 || shadowY != 0) {
-        buffer.write(
-          ':shadowx=$shadowX:shadowy=$shadowY'
-          ':shadowcolor=${argbColor('captionShadowColorArgb', 0x99000000)}',
-        );
+      } else if (backgroundPass) {
+        // Background box as its own first pass (transparent glyphs)
+        // so the glow halo draws over the box and under the text,
+        // like the preview's box + blurred shadow.
+        if (decoration.backgroundEnabled) {
+          final boxColor =
+              clip.properties.containsKey('textBackgroundColorArgb') ||
+                  clip.properties.containsKey('textBoxColorArgb')
+              ? argbValue(decoration.backgroundColorArgb)
+              : 'black@0.5';
+          final boxBorder = decoration.backgroundPaddingFraction == null
+              ? 8
+              : (decoration.backgroundPaddingFraction! * height).round();
+          buffer.write(':box=1:boxcolor=$boxColor:boxborderw=$boxBorder');
+        }
+      } else {
+        final strokeWidth = decoration.strokeEnabled
+            ? (decoration.strokeWidthFraction * height).round()
+            : 0;
+        if (strokeWidth > 0) {
+          buffer.write(
+            ':borderw=$strokeWidth'
+            ':bordercolor=${argbValue(decoration.strokeColorArgb)}',
+          );
+        }
+        final shadowX = decoration.shadowEnabled
+            ? (decoration.shadowXFraction * height).round()
+            : 0;
+        final shadowY = decoration.shadowEnabled
+            ? (decoration.shadowYFraction * height).round()
+            : 0;
+        if (shadowX != 0 || shadowY != 0) {
+          buffer.write(
+            ':shadowx=$shadowX:shadowy=$shadowY'
+            ':shadowcolor=${argbValue(decoration.shadowColorArgb)}',
+          );
+        }
       }
       buffer.write(
         ":enable='between(t,${_seconds(segStart)},${_seconds(segEnd)})'",
@@ -2493,6 +2532,66 @@ ExportPlan planExport({
       final outLabel = 'vc${layer++}';
       chains.add('[$videoLabel]$buffer[$outLabel]');
       videoLabel = outLabel;
+    }
+
+    // One logical line: glow passes first (widest, faintest halo
+    // layer first so intensity builds toward the glyphs), then the
+    // main pass carrying background/stroke/shadow. Every pass shares
+    // position, timing, animation and alpha, so glow follows
+    // typewriter/lyrics segments and fades with the text.
+    void emit(
+      String line, {
+      required String xExpr,
+      required String yExpr,
+      String? fontColor,
+      double alphaMultiplier = 1,
+      required Duration segStart,
+      required Duration segEnd,
+    }) {
+      if (line.isEmpty || segEnd <= segStart) return;
+      if (decoration.backgroundEnabled) {
+        emitPass(
+          line,
+          xExpr: xExpr,
+          yExpr: yExpr,
+          fontColor: '0x000000@0',
+          alphaMultiplier: alphaMultiplier,
+          segStart: segStart,
+          segEnd: segEnd,
+          backgroundPass: true,
+        );
+      }
+      final glowRadiusPx = decoration.glowEnabled
+          ? (decoration.glowRadiusFraction * height).round()
+          : 0;
+      if (glowRadiusPx > 0) {
+        final glowAlpha = ((decoration.glowColorArgb >> 24) & 0xFF) / 255;
+        for (final (border, weight) in <(int, double)>[
+          (glowRadiusPx, 0.5),
+          ((glowRadiusPx * 2 / 3).ceil(), 0.65),
+          ((glowRadiusPx / 3).ceil(), 0.8),
+        ]) {
+          emitPass(
+            line,
+            xExpr: xExpr,
+            yExpr: yExpr,
+            fontColor: argbValue(decoration.glowColorArgb | 0xFF000000),
+            alphaMultiplier: alphaMultiplier * glowAlpha * weight,
+            segStart: segStart,
+            segEnd: segEnd,
+            glowBorderPx: border,
+          );
+        }
+      }
+      emitPass(
+        line,
+        xExpr: xExpr,
+        yExpr: yExpr,
+        fontColor: fontColor,
+        alphaMultiplier: alphaMultiplier,
+        segStart: segStart,
+        segEnd: segEnd,
+      );
     }
 
     final lyricsOn = lyrics != null && lyrics.enabled;

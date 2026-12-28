@@ -36,6 +36,7 @@ import 'music_library.dart';
 import 'sfx_library.dart';
 import 'music_loop.dart';
 import 'text_animation.dart';
+import 'text_decoration.dart';
 import 'track_effects.dart';
 import '../preview/frame_source.dart';
 import '../preview/proxy_media.dart';
@@ -1737,6 +1738,7 @@ class EditorController extends ChangeNotifier {
     bool box = false,
     String? textStyleId,
     text.TextAnimationSet? animation,
+    TextDecoration? decoration,
   }) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) {
@@ -1761,6 +1763,7 @@ class EditorController extends ChangeNotifier {
         'textBox': box,
         'textStyleId': ?textStyleId,
         if (animation != null) ...textAnimationProperties(animation),
+        if (decoration != null) ...decoration.toProperties(),
       },
       status:
           'Text added at the playhead (undoable; '
@@ -1773,6 +1776,7 @@ class EditorController extends ChangeNotifier {
   core.Clip? addCaptionClip(
     String text, {
     Duration duration = const Duration(seconds: 3),
+    Map<String, Object?>? cueStyleProperties,
   }) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) {
@@ -1787,10 +1791,18 @@ class EditorController extends ChangeNotifier {
       label: trimmed.split('\n').first,
       text: trimmed,
       duration: duration,
-      properties: captionStyleProperties(captionStylePreset),
-      status:
-          'Caption added at the playhead (manual caption; '
-          'auto captions are AI and skipped in this build).',
+      properties: {
+        ...captionStyleProperties(captionStylePreset),
+        ...?cueStyleProperties,
+        'captionCueStyleCustomized': ?(cueStyleProperties == null
+            ? null
+            : true),
+      },
+      status: cueStyleProperties == null
+          ? 'Caption added at the playhead (manual caption; '
+                'auto captions are AI and skipped in this build).'
+          : 'Caption added with its own cue style (undoable; '
+                'track style changes keep it).',
     );
   }
 
@@ -1804,6 +1816,9 @@ class EditorController extends ChangeNotifier {
   /// what the sheet shows as current.
   text.CaptionStylePreset get captionStylePreset {
     for (final clip in clipsOfType(core.TrackType.caption)) {
+      // A customized cue's stored preset id is its base, not the
+      // track style; the track style comes from uncustomized cues.
+      if (captionCueIsCustomized(clip)) continue;
       final preset = captionPresetOf(clip);
       if (preset != null) return preset;
     }
@@ -1811,9 +1826,12 @@ class EditorController extends ChangeNotifier {
         text.captionStylePresets.first;
   }
 
-  /// Applies [preset] to every existing caption clip (one undoable
-  /// command) and makes it the style for new captions. Preview
-  /// overlay and export drawtext read the same stored properties.
+  /// Applies [preset] to every caption clip that does not carry
+  /// its own per-cue style (one undoable command) and makes it the
+  /// style for new captions. Customized cues keep their style —
+  /// resetting a cue is the explicit way back to the track style.
+  /// Preview overlay and export drawtext read the same stored
+  /// properties.
   void applyCaptionStylePreset(text.CaptionStylePreset preset) {
     _captionStylePresetId = preset.id;
     final clips = clipsOfType(core.TrackType.caption);
@@ -1825,6 +1843,7 @@ class EditorController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final kept = clips.where(captionCueIsCustomized).length;
     final properties = captionStyleProperties(preset);
     _session.execute(
       core.TransformProjectCommand('Apply caption style', (p) {
@@ -1835,9 +1854,12 @@ class EditorController extends ChangeNotifier {
                 track.copyWith(
                   clips: [
                     for (final clip in track.clips)
-                      clip.copyWith(
-                        properties: {...clip.properties, ...properties},
-                      ),
+                      if (captionCueIsCustomized(clip))
+                        clip
+                      else
+                        clip.copyWith(
+                          properties: {...clip.properties, ...properties},
+                        ),
                   ],
                 )
               else
@@ -1851,11 +1873,59 @@ class EditorController extends ChangeNotifier {
     );
     _setStatus(
       'Caption style "${preset.name}" applied to '
-      '${clips.length} caption clip(s) (undoable; preview and '
-      'export use the same style).',
+      '${clips.length - kept} caption clip(s)'
+      '${kept == 0 ? '' : '; $kept customized cue(s) kept their own style'} '
+      '(undoable; preview and export use the same style).',
     );
     notifyListeners();
     _refreshPreview();
+  }
+
+  /// Applies [properties] as the selected cue's own style (per-cue
+  /// caption styling, one undoable command). Only that cue changes;
+  /// later track-preset applies preserve it until reset.
+  void applyCaptionCueStyle(
+    String clipId,
+    Map<String, Object?> properties, {
+    String? text,
+  }) {
+    final located = project.timeline.locateClip(clipId);
+    if (located == null) return;
+    final (_, clip) = located;
+    updateClip(
+      clipId,
+      text: text,
+      label: text?.split('\n').first,
+      properties: {
+        ...properties,
+        'captionCueStyleCustomized': true,
+        // The preset style JSON no longer describes this cue.
+        'captionStyle': null,
+      },
+      commandLabel: 'Caption cue style',
+      status:
+          'Cue "${clip.label}" has its own style now (undoable; '
+          'track style changes keep it, preview and export match).',
+    );
+  }
+
+  /// Returns one customized cue to the current track preset
+  /// (one undoable command), clearing its per-cue style.
+  void resetCaptionCueStyle(String clipId) {
+    final located = project.timeline.locateClip(clipId);
+    if (located == null) return;
+    final (_, clip) = located;
+    updateClip(
+      clipId,
+      properties: {
+        ...captionStyleProperties(captionStylePreset),
+        'captionCueStyleCustomized': null,
+      },
+      commandLabel: 'Reset caption cue style',
+      status:
+          'Cue "${clip.label}" follows the track caption style '
+          'again (undoable).',
+    );
   }
 
   // --- Text animation + lyrics highlight ---------------------------

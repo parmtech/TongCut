@@ -24,6 +24,7 @@ import '../editor/svg_sticker.dart';
 import '../editor/track_effects.dart';
 import '../editor/motion_tracking.dart';
 import '../editor/text_animation.dart';
+import '../editor/text_decoration.dart';
 import '../editor/tool_sheets.dart';
 import '../l10n/app_locale.dart';
 import '../settings/app_settings.dart';
@@ -1094,13 +1095,22 @@ Widget _overlayPositioned(
       _overlayNum(overlay, 'fontSizeFraction', 0.05) *
       constraints.maxHeight *
       ((attach?.followScale ?? false) ? attachPose!.scale : 1);
-  final strokeWidth =
-      _overlayNum(overlay, 'captionStrokeWidthFraction', 0) *
-      constraints.maxHeight;
-  final shadowX =
-      _overlayNum(overlay, 'captionShadowXFraction', 0) * constraints.maxHeight;
-  final shadowY =
-      _overlayNum(overlay, 'captionShadowYFraction', 0) * constraints.maxHeight;
+  // Per-property decoration (stroke/shadow/glow/background): the
+  // same stored model export burns in (text_decoration.dart),
+  // including legacy caption-preset keys.
+  final decoration = textDecorationForClipOrNone(overlay);
+  final strokeWidth = decoration.strokeEnabled
+      ? decoration.strokeWidthFraction * constraints.maxHeight
+      : 0.0;
+  final shadowX = decoration.shadowEnabled
+      ? decoration.shadowXFraction * constraints.maxHeight
+      : 0.0;
+  final shadowY = decoration.shadowEnabled
+      ? decoration.shadowYFraction * constraints.maxHeight
+      : 0.0;
+  final glowRadius = decoration.glowEnabled
+      ? decoration.glowRadiusFraction * constraints.maxHeight
+      : 0.0;
   final textAlign = switch (align) {
     'center' || 'justify' => TextAlign.center,
     'right' => TextAlign.right,
@@ -1163,6 +1173,15 @@ Widget _overlayPositioned(
       'Noto Sans',
     ],
     shadows: [
+      if (glowRadius > 0)
+        // Glow: blurred shadows of the stored radius/colour/
+        // opacity; export builds the same halo from layered
+        // wide-border drawtext passes (drawtext has no blur).
+        for (var i = 0; i < 3; i++)
+          Shadow(
+            blurRadius: glowRadius,
+            color: Color(decoration.glowColorArgb),
+          ),
       if (strokeWidth > 0)
         // Preview approximation of the export drawtext
         // border: offset shadows in the stroke colour.
@@ -1171,23 +1190,16 @@ Widget _overlayPositioned(
           Offset(-strokeWidth, 0),
           Offset(0, strokeWidth),
           Offset(0, -strokeWidth),
+          Offset(strokeWidth * 0.7071, strokeWidth * 0.7071),
+          Offset(-strokeWidth * 0.7071, strokeWidth * 0.7071),
+          Offset(strokeWidth * 0.7071, -strokeWidth * 0.7071),
+          Offset(-strokeWidth * 0.7071, -strokeWidth * 0.7071),
         ])
-          Shadow(
-            offset: offset,
-            color: Color(
-              _overlayNum(
-                overlay,
-                'captionStrokeColorArgb',
-                0xFF000000,
-              ).toInt(),
-            ),
-          ),
+          Shadow(offset: offset, color: Color(decoration.strokeColorArgb)),
       if (shadowX != 0 || shadowY != 0)
         Shadow(
           offset: Offset(shadowX, shadowY),
-          color: Color(
-            _overlayNum(overlay, 'captionShadowColorArgb', 0x99000000).toInt(),
-          ),
+          color: Color(decoration.shadowColorArgb),
         ),
     ],
   );
@@ -1306,17 +1318,19 @@ Widget _overlayPositioned(
             alignment: scaleAlignment,
             child: Container(
               key: Key('preview-overlay-${overlay.id}'),
-              padding: overlay.properties['textBox'] == true
-                  ? const EdgeInsets.symmetric(horizontal: 8, vertical: 4)
+              // Background box: stored padding scales with canvas
+              // height like export's boxborderw; unset keeps the
+              // legacy 8x4 padding.
+              padding: decoration.backgroundEnabled
+                  ? decoration.backgroundPaddingFraction == null
+                        ? const EdgeInsets.symmetric(horizontal: 8, vertical: 4)
+                        : EdgeInsets.all(
+                            decoration.backgroundPaddingFraction! *
+                                constraints.maxHeight,
+                          )
                   : EdgeInsets.zero,
-              color: overlay.properties['textBox'] == true
-                  ? Color(
-                      _overlayNum(
-                        overlay,
-                        'textBoxColorArgb',
-                        0x80000000,
-                      ).toInt(),
-                    )
+              color: decoration.backgroundEnabled
+                  ? Color(decoration.backgroundColorArgb)
                   : null,
               child: content,
             ),
