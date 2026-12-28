@@ -1127,6 +1127,260 @@ class EditorController extends ChangeNotifier {
     _refreshPreview();
   }
 
+  // --- desktop/tablet input (slice 8) -----------------------------------
+  // Drag-drop import, bin placement at a drop point, and the
+  // navigation actions keyboard shortcuts / menus drive. All edits
+  // are the same undoable commands as the touch UI.
+
+  /// Imports files dropped from the OS file manager (or another
+  /// app) through the exact probe/validate path as picked files.
+  /// Each file is imported or refused by name — the summary status
+  /// states both counts, and [refusedOverCap] files past the drop
+  /// cap are counted, never silently dropped.
+  Future<({int imported, int refused})> importDroppedFiles(
+    List<String> paths, {
+    int refusedOverCap = 0,
+  }) async {
+    if (paths.isEmpty) {
+      _setStatus(
+        refusedOverCap > 0
+            ? 'Drop refused: $refusedOverCap file(s) over the '
+                  'per-drop limit, nothing imported.'
+            : 'Drop contained no importable files; nothing imported.',
+      );
+      notifyListeners();
+      return (imported: 0, refused: refusedOverCap);
+    }
+    var imported = 0;
+    final refusals = <String>[];
+    for (final path in paths) {
+      if (await importFile(path)) {
+        imported++;
+      } else {
+        // importFile already set the honest per-file reason.
+        refusals.add(status);
+      }
+    }
+    final refused = refusals.length + refusedOverCap;
+    _setStatus(
+      'Dropped ${paths.length + refusedOverCap} file(s): '
+      '$imported imported to the timeline'
+      '${refused == 0 ? '.' : ', $refused refused'
+                '${refusedOverCap > 0 ? ' ($refusedOverCap over the per-drop limit)' : ''}'
+                '${refusals.isEmpty ? '.' : ': ${refusals.join(' ')}'}'}',
+    );
+    notifyListeners();
+    return (imported: imported, refused: refused);
+  }
+
+  /// Places a bin asset at an explicit timeline position (drag
+  /// from the media bin onto a lane). Audio goes to an audio lane,
+  /// everything else to a video lane; a drop on the wrong lane
+  /// kind, a locked lane, or an occupied span is refused with the
+  /// reason and the project is untouched. Undoable.
+  bool addBinAssetAt(String mediaId, {required Duration at, String? trackId}) {
+    final asset = _bin[mediaId];
+    if (asset == null) {
+      _setStatus('Drop refused: that media is not in the bin.');
+      notifyListeners();
+      return false;
+    }
+    final wantType = asset.kind.name == 'audio'
+        ? core.TrackType.audio
+        : core.TrackType.video;
+    core.Track? track;
+    if (trackId != null) {
+      track = timeline.tracks.where((t) => t.id == trackId).firstOrNull;
+      if (track == null) {
+        _setStatus('Drop refused: that track no longer exists.');
+        notifyListeners();
+        return false;
+      }
+      if (track.type != wantType) {
+        _setStatus(
+          'Drop refused: "${asset.displayName}" is '
+          '${asset.kind.name} media and belongs on a '
+          '${wantType.name} track, not ${track.type.name}.',
+        );
+        notifyListeners();
+        return false;
+      }
+    } else {
+      track = timeline.tracks.where((t) => t.type == wantType).firstOrNull;
+    }
+    if (track != null && track.locked) {
+      _setStatus('Drop refused: the ${wantType.name} track is locked.');
+      notifyListeners();
+      return false;
+    }
+    final start = at.isNegative ? Duration.zero : at;
+    final duration = asset.duration ?? const Duration(seconds: 3);
+    final clipId = 'clip-${++_clipCounter}';
+    final coreAsset = core.MediaAsset.fromJson(asset.toCoreMediaJson());
+    try {
+      _session.execute(
+        core.TransformProjectCommand('Place ${asset.displayName}', (p) {
+          var next = p.mediaById(asset.id) == null ? p.addMedia(coreAsset) : p;
+          var tl = next.timeline;
+          var target = track == null
+              ? tl.tracks.where((t) => t.type == wantType).firstOrNull
+              : tl.tracks.where((t) => t.id == track!.id).firstOrNull;
+          if (target == null) {
+            target = core.Track(
+              id: 'track-${wantType.name}-imported',
+              type: wantType,
+              name: wantType.name,
+            );
+            tl = tl.addTrack(target);
+          }
+          tl = tl.addClip(
+            target.id,
+            core.Clip(
+              id: clipId,
+              start: start,
+              duration: duration,
+              mediaId: asset.id,
+              label: asset.displayName,
+            ),
+          );
+          return next.copyWith(timeline: tl).touched(_clock());
+        }),
+      );
+    } on ArgumentError catch (e) {
+      _setStatus(
+        'Drop refused: "${asset.displayName}" does not fit there '
+        '(${e.message}). Drop it on a free span.',
+      );
+      notifyListeners();
+      return false;
+    } on StateError catch (e) {
+      _setStatus('Drop refused: ${e.message}');
+      notifyListeners();
+      return false;
+    }
+    _selectedClipId = clipId;
+    _setStatus(
+      'Placed "${asset.displayName}" at '
+      '${(start.inMicroseconds / 1e6).toStringAsFixed(1)}s on the '
+      '${wantType.name} track (undoable).',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return true;
+  }
+
+  /// Splits the selected clip at the playhead (shortcut/menu twin
+  /// of the timeline Split button; same core op, undoable).
+  bool splitSelectedAtPlayhead() {
+    final clip = selectedClip;
+    if (clip == null) {
+      _setStatus('Select a clip, then split at the playhead.');
+      notifyListeners();
+      return false;
+    }
+    if (_playhead <= clip.start || _playhead >= clip.end) {
+      _setStatus('Move the playhead inside "${clip.label}" to split it.');
+      notifyListeners();
+      return false;
+    }
+    var n = 1;
+    while (timeline.clipById('${clip.id}-split-$n') != null) {
+      n++;
+    }
+    final newId = '${clip.id}-split-$n';
+    try {
+      _session.execute(
+        core.TransformProjectCommand(
+          'Split ${clip.label}',
+          (p) => p
+              .copyWith(
+                timeline: p.timeline.splitClip(
+                  clip.id,
+                  _playhead,
+                  newClipId: newId,
+                ),
+              )
+              .touched(_clock()),
+        ),
+      );
+    } on ArgumentError catch (e) {
+      _setStatus('Split rejected: ${e.message}');
+      notifyListeners();
+      return false;
+    } on StateError catch (e) {
+      _setStatus('Split rejected: ${e.message}');
+      notifyListeners();
+      return false;
+    }
+    _selectedClipId = newId;
+    _setStatus(
+      'Split "${clip.label}" at '
+      '${(_playhead.inMicroseconds / 1e6).toStringAsFixed(1)}s '
+      '(undoable).',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return true;
+  }
+
+  /// Moves the playhead by [delta], clamped to the timeline.
+  void seekBy(Duration delta) => setPlayhead(_playhead + delta);
+
+  /// One frame at the project fps (arrow-key stepping).
+  Duration get frameStep => Duration(
+    microseconds: (Duration.microsecondsPerSecond / project.fps).round(),
+  );
+
+  /// Jumps to the next/previous marker (wrapping), or says there
+  /// are none. Returns the marker landed on.
+  core.TimelineMarker? jumpMarker({required bool next}) {
+    if (timeline.markers.isEmpty) {
+      _setStatus('No markers yet — press M to add one at the playhead.');
+      notifyListeners();
+      return null;
+    }
+    final marker = next
+        ? timeline.nextMarker(_playhead) ?? timeline.markers.first
+        : timeline.previousMarker(_playhead) ?? timeline.markers.last;
+    setPlayhead(marker.time);
+    _setStatus(
+      'Marker "${marker.label}" at '
+      '${(marker.time.inMicroseconds / 1e6).toStringAsFixed(1)}s.',
+    );
+    notifyListeners();
+    return marker;
+  }
+
+  /// Selects the next/previous clip in timeline order (start,
+  /// then track order), wrapping; moves the playhead to its start
+  /// so preview/inspector follow the selection.
+  core.Clip? selectAdjacentClip({required bool next}) {
+    final ordered =
+        <core.Clip>[for (final track in timeline.tracks) ...track.clips]
+          ..sort((a, b) {
+            final byStart = a.start.compareTo(b.start);
+            return byStart != 0 ? byStart : a.id.compareTo(b.id);
+          });
+    if (ordered.isEmpty) {
+      _setStatus('No clips yet — import media first.');
+      notifyListeners();
+      return null;
+    }
+    final current = ordered.indexWhere((c) => c.id == _selectedClipId);
+    final index = current < 0
+        ? (next ? 0 : ordered.length - 1)
+        : (current + (next ? 1 : -1) + ordered.length) % ordered.length;
+    final clip = ordered[index];
+    _selectedClipId = clip.id;
+    setPlayhead(clip.start);
+    _setStatus(
+      'Selected "${clip.label}" '
+      '(${index + 1} of ${ordered.length}).',
+    );
+    notifyListeners();
+    return clip;
+  }
+
   // --- timeline editing -------------------------------------------------
 
   /// Applies a timeline produced by the timeline widget (split / trim

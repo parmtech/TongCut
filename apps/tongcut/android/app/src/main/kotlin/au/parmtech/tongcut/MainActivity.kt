@@ -10,6 +10,7 @@ import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.DragEvent
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -282,6 +283,7 @@ class MainActivity : FlutterActivity() {
         registerPreviewAudio(flutterEngine)
         registerVoiceRecorder(flutterEngine)
         decoderTextureBridge.register(flutterEngine)
+        registerFileDrop(flutterEngine)
     }
 
     // Share sheet: ACTION_SEND chooser for one finished file.
@@ -289,6 +291,90 @@ class MainActivity : FlutterActivity() {
     // a temporary read grant to the app the user picks; the result
     // is true once the chooser is presented (the user may cancel —
     // that is not claimed as a completed share).
+    /**
+     * Slice 8 OS file drag-drop (au.parmtech.tongcut/file_drop):
+     * files dragged from another app (tablet multi-window / Files)
+     * are copied into app-private imports — with the drag
+     * permission grant — and reported to Dart, which probes and
+     * validates like a picked import. Copy failures are counted
+     * as nativeRefused, never silently dropped.
+     */
+    private fun registerFileDrop(flutterEngine: FlutterEngine) {
+        val channel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "au.parmtech.tongcut/file_drop"
+        )
+        window.decorView.setOnDragListener { _, event ->
+            when (event.action) {
+                DragEvent.ACTION_DRAG_STARTED -> {
+                    val description = event.clipDescription
+                    var accepted = false
+                    if (description != null) {
+                        for (i in 0 until description.mimeTypeCount) {
+                            val type = description.getMimeType(i)
+                            if (type.startsWith("video/") ||
+                                type.startsWith("audio/") ||
+                                type.startsWith("image/") ||
+                                type == "application/octet-stream"
+                            ) {
+                                accepted = true
+                            }
+                        }
+                    }
+                    accepted
+                }
+                DragEvent.ACTION_DRAG_ENTERED -> {
+                    channel.invokeMethod(
+                        "dragState", mapOf("active" to true)
+                    )
+                    true
+                }
+                DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> {
+                    channel.invokeMethod(
+                        "dragState", mapOf("active" to false)
+                    )
+                    true
+                }
+                DragEvent.ACTION_DROP -> {
+                    if (Build.VERSION.SDK_INT >= 24) {
+                        requestDragAndDropPermissions(event)
+                    }
+                    val uris = mutableListOf<Uri>()
+                    val clip = event.clipData
+                    if (clip != null) {
+                        for (i in 0 until clip.itemCount) {
+                            clip.getItemAt(i).uri?.let { uris.add(it) }
+                        }
+                    }
+                    ioExecutor.execute {
+                        val paths = mutableListOf<String>()
+                        var refused = 0
+                        for (uri in uris) {
+                            try {
+                                paths.add(
+                                    bridge.copyUriToImports(uri).absolutePath
+                                )
+                            } catch (e: Exception) {
+                                refused++
+                            }
+                        }
+                        runOnUiThread {
+                            channel.invokeMethod(
+                                "filesDropped",
+                                mapOf(
+                                    "paths" to paths,
+                                    "nativeRefused" to refused
+                                )
+                            )
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
     private fun registerShareSheet(flutterEngine: FlutterEngine) {
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

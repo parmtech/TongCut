@@ -20,6 +20,16 @@ import UniformTypeIdentifiers
 final class IosMediaBridge: NSObject {
   static let channelName = "au.parmtech.tongcut/native_media"
 
+  /// SceneDelegate attaches the slice-8 drop interaction to the
+  /// Flutter view once the scene connects.
+  static weak var shared: IosMediaBridge?
+
+  // Slice 8 OS file drag-drop (au.parmtech.tongcut/file_drop):
+  // iPad drag from Files/Photos; dropped items are copied into
+  // app-private imports and reported to Dart, which probes and
+  // validates like a picked import.
+  private let fileDropChannel: FlutterMethodChannel
+
   private let channel: FlutterMethodChannel
   // M1 preview audio: plays the rendered preview mix WAV.
   private let previewAudioChannel: FlutterMethodChannel
@@ -61,7 +71,12 @@ final class IosMediaBridge: NSObject {
       name: "au.parmtech.tongcut/share",
       binaryMessenger: messenger
     )
+    fileDropChannel = FlutterMethodChannel(
+      name: "au.parmtech.tongcut/file_drop",
+      binaryMessenger: messenger
+    )
     super.init()
+    Self.shared = self
     channel.setMethodCallHandler { [weak self] call, result in
       self?.handle(call, result: result)
     }
@@ -813,5 +828,97 @@ extension IosMediaBridge: UIDocumentPickerDelegate {
     _ controller: UIDocumentPickerViewController
   ) {
     finishPick(paths: [])
+  }
+}
+
+
+extension IosMediaBridge: UIDropInteractionDelegate {
+  /// Attaches the drop interaction to the Flutter view (called
+  /// from SceneDelegate when the scene connects).
+  func attachDropInteraction(to view: UIView) {
+    view.addInteraction(UIDropInteraction(delegate: self))
+  }
+
+  func dropInteraction(
+    _ interaction: UIDropInteraction,
+    canHandle session: UIDropSession
+  ) -> Bool {
+    session.hasItemsConforming(toTypeIdentifiers: [
+      UTType.fileURL.identifier,
+      UTType.movie.identifier,
+      UTType.audio.identifier,
+      UTType.image.identifier,
+    ])
+  }
+
+  func dropInteraction(
+    _ interaction: UIDropInteraction,
+    sessionDidUpdate session: UIDropSession
+  ) -> UIDropProposal {
+    fileDropChannel.invokeMethod("dragState", arguments: ["active": true])
+    return UIDropProposal(operation: .copy)
+  }
+
+  func dropInteraction(
+    _ interaction: UIDropInteraction,
+    sessionDidExit session: UIDropSession
+  ) {
+    fileDropChannel.invokeMethod("dragState", arguments: ["active": false])
+  }
+
+  func dropInteraction(
+    _ interaction: UIDropInteraction,
+    sessionDidEnd session: UIDropSession
+  ) {
+    fileDropChannel.invokeMethod("dragState", arguments: ["active": false])
+  }
+
+  func dropInteraction(
+    _ interaction: UIDropInteraction,
+    performDrop session: UIDropSession
+  ) {
+    let providers = session.items.map { $0.itemProvider }
+    let group = DispatchGroup()
+    let lock = NSLock()
+    var paths: [String] = []
+    var refused = 0
+    for provider in providers {
+      // Prefer a concrete media type so the copied file keeps a
+      // real extension for probe/validation.
+      let type =
+        [UTType.movie, UTType.audio, UTType.image, UTType.data]
+        .first { provider.hasItemConformingToTypeIdentifier($0.identifier) }
+        ?? UTType.data
+      group.enter()
+      provider.loadFileRepresentation(
+        forTypeIdentifier: type.identifier
+      ) { [weak self] url, _ in
+        defer { group.leave() }
+        guard let self, let url else {
+          lock.lock()
+          refused += 1
+          lock.unlock()
+          return
+        }
+        // The representation URL is temporary: copy now, inside
+        // the completion, into app-private imports.
+        do {
+          let copied = try self.copyIntoImports(url)
+          lock.lock()
+          paths.append(copied)
+          lock.unlock()
+        } catch {
+          lock.lock()
+          refused += 1
+          lock.unlock()
+        }
+      }
+    }
+    group.notify(queue: .main) { [weak self] in
+      self?.fileDropChannel.invokeMethod(
+        "filesDropped",
+        arguments: ["paths": paths, "nativeRefused": refused]
+      )
+    }
   }
 }

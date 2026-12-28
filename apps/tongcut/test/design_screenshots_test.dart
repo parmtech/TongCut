@@ -388,6 +388,38 @@ void main() {
     }, skip: skip != null);
   }
 
+  // Slice 8 desktop/tablet input: menu bar + media-bin panel +
+  // inspector at desktop size, tabbed side panel at tablet size,
+  // and the shortcuts help dialog. Headless renders from the
+  // actual code over a synthetic selected clip — not device
+  // screenshots, and no Pencil/OS-drag hardware is implied.
+  testWidgets('desktop input editor desktop', (tester) async {
+    await pumpEditorWithClip(tester, desktop);
+    expect(find.byKey(const Key('editor-menu-bar')), findsOneWidget);
+    expect(find.byKey(const Key('media-bin-panel')), findsOneWidget);
+    expect(find.byKey(const Key('side-inspector')), findsOneWidget);
+    await capture(tester, 'tongcut-desktop-input-desktop-from-code', 1.5);
+  }, skip: skip != null);
+
+  testWidgets('desktop input editor tablet', (tester) async {
+    await pumpEditorWithClip(tester, const Size(834, 1112));
+    expect(find.byKey(const Key('side-panel-tabs')), findsOneWidget);
+    await tester.tap(find.text('Media'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('media-bin-panel')), findsOneWidget);
+    await capture(tester, 'tongcut-desktop-input-tablet-from-code', 1.5);
+  }, skip: skip != null);
+
+  testWidgets('shortcuts help desktop', (tester) async {
+    await pumpEditorWithClip(tester, desktop);
+    await tester.tap(find.byKey(const Key('menu-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('menu-item-shortcutsHelp')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('shortcuts-help-dialog')), findsOneWidget);
+    await capture(tester, 'tongcut-shortcuts-help-desktop-from-code', 1.5);
+  }, skip: skip != null);
+
   // Every wired L1 tool sheet + Filters, phone size; Text also at
   // desktop size to show the sheet over the side-inspector layout.
   for (final label in [

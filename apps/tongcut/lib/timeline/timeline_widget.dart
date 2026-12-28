@@ -1,8 +1,12 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_core/tongcut_core.dart';
 
 import '../design/tokens.dart';
 import '../editor/audio_depth2.dart' show WaveformPeaks;
+import '../editor/desktop_input.dart'
+    show BinDragData, StylusPointerInfo, pointerHovers;
 import 'demo_timeline.dart';
 
 /// Formats a timeline position as `m:ss.s` (e.g. `0:06.5`).
@@ -50,6 +54,9 @@ class TimelineWidget extends StatefulWidget {
     this.onClipActions,
     this.waveformPeaksByClipId = const {},
     this.waveformStatusByClipId = const {},
+    this.pxPerSecond,
+    this.onZoomChanged,
+    this.onDropBinAsset,
   });
 
   /// Defaults to [demoTimeline] when null.
@@ -91,6 +98,17 @@ class TimelineWidget extends StatefulWidget {
   /// keyed by clip id. Absent = nothing to say (no audio).
   final Map<String, String> waveformStatusByClipId;
 
+  /// Controlled zoom (desktop/tablet keyboard + menu zoom drives
+  /// the same value the slider shows). Null = internal state.
+  final double? pxPerSecond;
+  final ValueChanged<double>? onZoomChanged;
+
+  /// Media-bin drag dropped on a lane: media id, drop time and
+  /// the lane's track id. The editor validates kind/lock/overlap
+  /// and refuses honestly; null disables the drop target.
+  final void Function(String mediaId, Duration at, String trackId)?
+  onDropBinAsset;
+
   @override
   State<TimelineWidget> createState() => _TimelineWidgetState();
 }
@@ -117,8 +135,16 @@ class _TimelineWidgetState extends State<TimelineWidget> {
   _DragKind? _dragKind;
   Timeline? _dragBase;
   Clip? _dragClip;
-  double _dragStartX = 0;
   bool _scrubbing = false;
+
+  // Slice 8 pointer input: hover position (mouse/stylus/trackpad),
+  // palm rejection while a stylus is down, pressure-scaled fine
+  // trim, and the lane stack key for bin-drop coordinates.
+  Duration? _hoverTime;
+  int? _activeStylusPointer;
+  double _dragEffectiveDx = 0;
+  double _dragLastX = 0;
+  final _lanesKey = GlobalKey();
 
   @override
   void initState() {
@@ -129,7 +155,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
         : 'Timeline ready — split, trim, drag to reorder';
     _playhead = widget.initialPlayhead;
     _selectedClipId = widget.initialSelectedClipId;
-    _pxPerSecond = widget.initialPxPerSecond.clamp(
+    _pxPerSecond = (widget.pxPerSecond ?? widget.initialPxPerSecond).clamp(
       _minPxPerSecond,
       _maxPxPerSecond,
     );
@@ -149,6 +175,13 @@ class _TimelineWidgetState extends State<TimelineWidget> {
           _timeline.clipById(_selectedClipId!) == null) {
         _selectedClipId = null;
       }
+    }
+    if (widget.pxPerSecond != null &&
+        widget.pxPerSecond != oldWidget.pxPerSecond) {
+      _pxPerSecond = widget.pxPerSecond!.clamp(
+        _minPxPerSecond,
+        _maxPxPerSecond,
+      );
     }
     if (widget.initialSelectedClipId != oldWidget.initialSelectedClipId) {
       _selectedClipId = widget.initialSelectedClipId;
@@ -486,14 +519,35 @@ class _TimelineWidgetState extends State<TimelineWidget> {
   // clip must not fight the horizontal scroll view for the gesture
   // arena. While dragging, scrolling is disabled via physics.
 
+  /// Palm rejection: while a stylus pointer is down, touch
+  /// pointers landing on the timeline are ignored (the palm
+  /// resting beside the Pencil must not move clips).
+  bool _palmRejected(PointerDownEvent event) =>
+      _activeStylusPointer != null &&
+      event.kind == PointerDeviceKind.touch &&
+      event.pointer != _activeStylusPointer;
+
   void _dragDown(_DragKind kind, Clip clip, PointerDownEvent event) {
+    if (_palmRejected(event)) return;
+    final stylus = StylusPointerInfo.fromEvent(event);
     _select(clip.id);
+    if (stylus.barrelButtonDown && widget.onClipActions != null) {
+      // Pencil/S Pen barrel button = clip actions, no drag.
+      setState(() => _status = 'Stylus barrel button: clip actions');
+      widget.onClipActions!();
+      return;
+    }
+    if (stylus.isStylus) _activeStylusPointer = event.pointer;
     setState(() {
       _dragKind = kind;
       _dragBase = _timeline;
       _dragClip = clip;
-      _dragStartX = event.position.dx;
+      _dragLastX = event.position.dx;
+      _dragEffectiveDx = 0;
       _snapTime = null;
+      if (stylus.isStylus) {
+        _status = '${stylus.describe} — light pressure trims finely';
+      }
     });
   }
 
@@ -502,7 +556,13 @@ class _TimelineWidgetState extends State<TimelineWidget> {
     final base = _dragBase;
     final clip = _dragClip;
     if (kind == null || base == null || clip == null) return;
-    final delta = _durationForPx(event.position.dx - _dragStartX);
+    // Pressure-scaled delta: light stylus pressure accumulates at
+    // quarter speed (fine trim); touch/mouse/firm stylus is 1:1,
+    // identical to the pre-slice-8 absolute delta.
+    final scale = StylusPointerInfo.fromEvent(event).dragScale;
+    _dragEffectiveDx += (event.position.dx - _dragLastX) * scale;
+    _dragLastX = event.position.dx;
+    final delta = _durationForPx(_dragEffectiveDx);
 
     try {
       switch (kind) {
@@ -603,13 +663,24 @@ class _TimelineWidgetState extends State<TimelineWidget> {
     }
   }
 
-  void _dragEnd() {
+  void _dragEnd([PointerEvent? event]) {
+    if (event == null || event.pointer == _activeStylusPointer) {
+      _activeStylusPointer = null;
+    }
     setState(() {
       _dragKind = null;
       _dragBase = null;
       _dragClip = null;
       _snapTime = null;
+      _dragEffectiveDx = 0;
     });
+  }
+
+  void _hoverAt(double localX) {
+    var time = _durationForPx(localX);
+    if (time.isNegative) time = Duration.zero;
+    if (time > _timeline.duration) time = _timeline.duration;
+    if (time != _hoverTime) setState(() => _hoverTime = time);
   }
 
   // --- track header toggles ----------------------------------------------
@@ -663,6 +734,13 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                     ),
                   ),
                 const Spacer(),
+                if (_hoverTime != null)
+                  Text(
+                    'hover ${formatTimelineTime(_hoverTime!)}',
+                    key: const Key('hover-time'),
+                    style: TcType.caption,
+                  ),
+                const SizedBox(width: TcSpacing.sm),
                 Text(
                   formatTimelineTime(_playhead),
                   key: const Key('playhead-time'),
@@ -694,7 +772,10 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                     max: _maxPxPerSecond,
                     value: _pxPerSecond,
                     label: '${_pxPerSecond.round()} px/s',
-                    onChanged: (v) => setState(() => _pxPerSecond = v),
+                    onChanged: (v) {
+                      setState(() => _pxPerSecond = v);
+                      widget.onZoomChanged?.call(v);
+                    },
                   ),
                 ),
                 const Icon(
@@ -735,40 +816,114 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                       : null,
                   child: SizedBox(
                     width: contentWidth,
-                    child: Stack(
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _ruler(totalSeconds, contentWidth),
-                            for (final track in _timeline.tracks)
-                              _trackLane(track, contentWidth),
-                          ],
-                        ),
-                        if (_snapTime != null)
-                          Positioned(
-                            left: _x(_snapTime!),
-                            top: 0,
-                            height: _rulerHeight + tracksHeight,
-                            child: Container(
-                              key: const Key('snap-indicator'),
-                              width: 2,
-                              color: TcColors.textPrimary,
-                            ),
+                    child: DragTarget<BinDragData>(
+                      key: const Key('timeline-drop-target'),
+                      onWillAcceptWithDetails: (details) =>
+                          widget.onDropBinAsset != null,
+                      onAcceptWithDetails: (details) {
+                        final box =
+                            _lanesKey.currentContext?.findRenderObject()
+                                as RenderBox?;
+                        if (box == null || widget.onDropBinAsset == null) {
+                          return;
+                        }
+                        final local = box.globalToLocal(details.offset);
+                        var at = _durationForPx(local.dx);
+                        if (at.isNegative) at = Duration.zero;
+                        final laneIndex =
+                            ((local.dy - _rulerHeight) / _trackHeight)
+                                .floor()
+                                .clamp(0, _timeline.tracks.length - 1);
+                        widget.onDropBinAsset!(
+                          details.data.mediaId,
+                          at,
+                          _timeline.tracks[laneIndex].id,
+                        );
+                      },
+                      builder: (context, candidates, rejected) => Listener(
+                        onPointerHover: (event) {
+                          if (pointerHovers(event)) {
+                            _hoverAt(event.localPosition.dx);
+                          }
+                        },
+                        child: MouseRegion(
+                          onExit: (_) => setState(() => _hoverTime = null),
+                          child: Stack(
+                            key: _lanesKey,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _ruler(totalSeconds, contentWidth),
+                                  for (final track in _timeline.tracks)
+                                    _trackLane(track, contentWidth),
+                                ],
+                              ),
+                              if (_snapTime != null)
+                                Positioned(
+                                  left: _x(_snapTime!),
+                                  top: 0,
+                                  height: _rulerHeight + tracksHeight,
+                                  child: Container(
+                                    key: const Key('snap-indicator'),
+                                    width: 2,
+                                    color: TcColors.textPrimary,
+                                  ),
+                                ),
+                              Positioned(
+                                left: _x(_playhead),
+                                top: 0,
+                                height: _rulerHeight + tracksHeight,
+                                child: IgnorePointer(
+                                  child: Container(
+                                    key: const Key('playhead'),
+                                    width: 2,
+                                    color: TcColors.matteLemon,
+                                  ),
+                                ),
+                              ),
+                              if (_hoverTime != null)
+                                Positioned(
+                                  left: _x(_hoverTime!),
+                                  top: 0,
+                                  height: _rulerHeight + tracksHeight,
+                                  child: IgnorePointer(
+                                    child: Container(
+                                      key: const Key('hover-line'),
+                                      width: 1,
+                                      color: TcColors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              if (candidates.isNotEmpty)
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: Container(
+                                      key: const Key('timeline-drop-highlight'),
+                                      decoration: BoxDecoration(
+                                        border: Border.all(
+                                          color: TcColors.matteLemon,
+                                          width: 2,
+                                        ),
+                                        color: TcColors.matteLemon.withValues(
+                                          alpha: 0.08,
+                                        ),
+                                      ),
+                                      alignment: Alignment.topLeft,
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(TcSpacing.xs),
+                                        child: Text(
+                                          'Drop to place on this lane',
+                                          style: TcType.label,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                        Positioned(
-                          left: _x(_playhead),
-                          top: 0,
-                          height: _rulerHeight + tracksHeight,
-                          child: IgnorePointer(
-                            child: Container(
-                              key: const Key('playhead'),
-                              width: 2,
-                              color: TcColors.matteLemon,
-                            ),
-                          ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -995,13 +1150,30 @@ class _TimelineWidgetState extends State<TimelineWidget> {
     return Listener(
       key: const Key('timeline-ruler'),
       behavior: HitTestBehavior.opaque,
+      onPointerHover: (event) {
+        if (pointerHovers(event)) _hoverAt(event.localPosition.dx);
+      },
       onPointerDown: (event) {
+        if (_palmRejected(event)) return;
+        if (StylusPointerInfo.fromEvent(event).isStylus) {
+          _activeStylusPointer = event.pointer;
+        }
         setState(() => _scrubbing = true);
         _scrubTo(event.localPosition.dx);
       },
       onPointerMove: (event) => _scrubTo(event.localPosition.dx),
-      onPointerUp: (_) => setState(() => _scrubbing = false),
-      onPointerCancel: (_) => setState(() => _scrubbing = false),
+      onPointerUp: (event) {
+        if (event.pointer == _activeStylusPointer) {
+          _activeStylusPointer = null;
+        }
+        setState(() => _scrubbing = false);
+      },
+      onPointerCancel: (event) {
+        if (event.pointer == _activeStylusPointer) {
+          _activeStylusPointer = null;
+        }
+        setState(() => _scrubbing = false);
+      },
       child: SizedBox(
         width: width,
         height: _rulerHeight,
@@ -1094,8 +1266,8 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                 behavior: HitTestBehavior.opaque,
                 onPointerDown: (e) => _dragDown(_DragKind.move, clip, e),
                 onPointerMove: _dragMove,
-                onPointerUp: (_) => _dragEnd(),
-                onPointerCancel: (_) => _dragEnd(),
+                onPointerUp: _dragEnd,
+                onPointerCancel: _dragEnd,
                 child: Container(
                   alignment: Alignment.centerLeft,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1196,8 +1368,8 @@ class _TimelineWidgetState extends State<TimelineWidget> {
         behavior: HitTestBehavior.opaque,
         onPointerDown: (e) => _dragDown(kind, clip, e),
         onPointerMove: _dragMove,
-        onPointerUp: (_) => _dragEnd(),
-        onPointerCancel: (_) => _dragEnd(),
+        onPointerUp: _dragEnd,
+        onPointerCancel: _dragEnd,
         child: Container(
           width: 14,
           decoration: BoxDecoration(

@@ -14,6 +14,11 @@ class MainFlutterWindow: NSWindow {
   // Share sheet (au.parmtech.tongcut/share): NSSharingServicePicker
   // for a finished export/template file.
   private var shareChannel: FlutterMethodChannel?
+  // Slice 8 OS file drag-drop (au.parmtech.tongcut/file_drop):
+  // files dropped on the window are copied into app-support
+  // imports (sandbox-safe real paths for FFmpeg) and reported
+  // to Dart, which probes/validates like a picked import.
+  private var fileDropChannel: FlutterMethodChannel?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -266,6 +271,88 @@ class MainFlutterWindow: NSWindow {
       result(true)
     }
 
+    let drop = FlutterMethodChannel(
+      name: "au.parmtech.tongcut/file_drop",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    fileDropChannel = drop
+    // Wrap the Flutter view in a drop container: AppKit finds
+    // the dragging destination by walking ancestors of the hit
+    // view, and NSView (not NSWindow) carries the destination
+    // methods in Swift.
+    let flutterView = flutterViewController.view
+    let container = FileDropContainerView(frame: flutterView.frame)
+    container.channel = drop
+    container.autoresizingMask = [.width, .height]
+    flutterView.autoresizingMask = [.width, .height]
+    flutterView.frame = container.bounds
+    container.addSubview(flutterView)
+    self.contentView = container
+    container.registerForDraggedTypes([.fileURL])
+
     super.awakeFromNib()
+  }
+
+}
+
+/// Slice 8 drop container: wraps the Flutter view, registers
+/// for file URLs, copies dropped files into app-support imports
+/// (sandbox-safe paths) and reports them to Dart.
+class FileDropContainerView: NSView {
+  var channel: FlutterMethodChannel?
+
+  override func draggingEntered(
+    _ sender: NSDraggingInfo
+  ) -> NSDragOperation {
+    channel?.invokeMethod(
+      "dragState", arguments: ["active": true]
+    )
+    return .copy
+  }
+
+  override func draggingExited(_ sender: NSDraggingInfo?) {
+    channel?.invokeMethod(
+      "dragState", arguments: ["active": false]
+    )
+  }
+
+  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    let urls =
+      sender.draggingPasteboard.readObjects(
+        forClasses: [NSURL.self],
+        options: [.urlReadingFileURLsOnly: true]
+      ) as? [URL] ?? []
+    var paths: [String] = []
+    var refused = 0
+    let imports = FileManager.default.urls(
+      for: .applicationSupportDirectory, in: .userDomainMask
+    )[0].appendingPathComponent("imports", isDirectory: true)
+    try? FileManager.default.createDirectory(
+      at: imports, withIntermediateDirectories: true
+    )
+    for url in urls {
+      var destination = imports.appendingPathComponent(
+        url.lastPathComponent
+      )
+      var counter = 1
+      while FileManager.default.fileExists(atPath: destination.path) {
+        let base = url.deletingPathExtension().lastPathComponent
+        destination = imports.appendingPathComponent(
+          "\(base)-\(counter)"
+        ).appendingPathExtension(url.pathExtension)
+        counter += 1
+      }
+      do {
+        try FileManager.default.copyItem(at: url, to: destination)
+        paths.append(destination.path)
+      } catch {
+        refused += 1
+      }
+    }
+    channel?.invokeMethod(
+      "filesDropped",
+      arguments: ["paths": paths, "nativeRefused": refused]
+    )
+    return !paths.isEmpty
   }
 }
