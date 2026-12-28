@@ -5,6 +5,67 @@
 #include "flutter/generated_plugin_registrant.h"
 #include "voice_recorder_linux.h"
 
+// Slice 8 OS file drag-drop (au.parmtech.tongcut/file_drop):
+// text/uri-list drops on the Flutter view become real paths for
+// Dart, which probes/validates like a picked import.
+static FlMethodChannel* file_drop_channel = NULL;
+
+static void file_drop_invoke_state(gboolean active) {
+  if (file_drop_channel == NULL) return;
+  g_autoptr(FlValue) map = fl_value_new_map();
+  fl_value_set_string_take(map, "active", fl_value_new_bool(active));
+  fl_method_channel_invoke_method(file_drop_channel, "dragState", map,
+                                  NULL, NULL, NULL);
+}
+
+static gboolean file_drop_motion(GtkWidget* /*widget*/,
+                                 GdkDragContext* context, gint /*x*/,
+                                 gint /*y*/, guint time,
+                                 gpointer /*data*/) {
+  gdk_drag_status(context, GDK_ACTION_COPY, time);
+  file_drop_invoke_state(TRUE);
+  return TRUE;
+}
+
+static void file_drop_leave(GtkWidget* /*widget*/,
+                            GdkDragContext* /*context*/, guint /*time*/,
+                            gpointer /*data*/) {
+  file_drop_invoke_state(FALSE);
+}
+
+static void file_drop_received(GtkWidget* /*widget*/,
+                               GdkDragContext* context, gint /*x*/,
+                               gint /*y*/,
+                               GtkSelectionData* selection_data,
+                               guint /*info*/, guint time,
+                               gpointer /*data*/) {
+  gchar** uris = gtk_selection_data_get_uris(selection_data);
+  g_autoptr(FlValue) map = fl_value_new_map();
+  g_autoptr(FlValue) paths = fl_value_new_list();
+  gint refused = 0;
+  if (uris != NULL) {
+    for (gchar** uri = uris; *uri != NULL; uri++) {
+      g_autoptr(GError) error = NULL;
+      gchar* path = g_filename_from_uri(*uri, NULL, &error);
+      if (path != NULL) {
+        fl_value_append_take(paths, fl_value_new_string(path));
+        g_free(path);
+      } else {
+        refused++;
+      }
+    }
+    g_strfreev(uris);
+  }
+  fl_value_set_string_take(map, "paths", fl_value_ref(paths));
+  fl_value_set_string_take(map, "nativeRefused",
+                           fl_value_new_int(refused));
+  if (file_drop_channel != NULL) {
+    fl_method_channel_invoke_method(file_drop_channel, "filesDropped",
+                                    map, NULL, NULL, NULL);
+  }
+  gtk_drag_finish(context, TRUE, FALSE, time);
+}
+
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
@@ -63,6 +124,26 @@ static void my_application_activate(GApplication* application) {
       voice_recorder_linux_register(
           fl_engine_get_binary_messenger(fl_view_get_engine(view)));
   (void)voice_recorder_channel;
+
+  // Slice 8 file drag-drop receiver on the Flutter view.
+  {
+    g_autoptr(FlStandardMethodCodec) codec =
+        fl_standard_method_codec_new();
+    file_drop_channel = fl_method_channel_new(
+        fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+        "au.parmtech.tongcut/file_drop", FL_METHOD_CODEC(codec));
+    static const GtkTargetEntry drop_targets[] = {
+        {(gchar*)"text/uri-list", 0, 0},
+    };
+    gtk_drag_dest_set(GTK_WIDGET(view), GTK_DEST_DEFAULT_ALL,
+                      drop_targets, 1, GDK_ACTION_COPY);
+    g_signal_connect(view, "drag-motion",
+                     G_CALLBACK(file_drop_motion), NULL);
+    g_signal_connect(view, "drag-leave",
+                     G_CALLBACK(file_drop_leave), NULL);
+    g_signal_connect(view, "drag-data-received",
+                     G_CALLBACK(file_drop_received), NULL);
+  }
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

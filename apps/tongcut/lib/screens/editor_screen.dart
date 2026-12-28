@@ -19,6 +19,7 @@ import '../editor/export_queue_panel.dart';
 import '../editor/font_pack.dart';
 import '../editor/layer_animation.dart';
 import '../editor/clip_sheet.dart';
+import '../editor/desktop_input.dart';
 import '../editor/motion_sheet.dart';
 import '../editor/svg_sticker.dart';
 import '../editor/track_effects.dart';
@@ -128,6 +129,8 @@ class EditorScreen extends StatefulWidget {
     this.controller,
     this.onSaveAsTemplate,
     this.shareService,
+    this.fileDropBridge,
+    this.useNativeMenuBar,
   });
 
   /// Injectable for tests; the app creates a real one.
@@ -143,6 +146,15 @@ class EditorScreen extends StatefulWidget {
   /// Android/iOS/macOS, honest folder fallback on Windows/Linux).
   final ShareService? shareService;
 
+  /// OS file drag-drop bridge (slice 8); injected in tests.
+  /// Null creates the platform channel bridge.
+  final FileDropBridge? fileDropBridge;
+
+  /// Native menu bar override for tests; null = native on macOS
+  /// (PlatformMenuBar), in-app MenuBar on other desktop/tablet
+  /// layouts, none on phone.
+  final bool? useNativeMenuBar;
+
   @override
   State<EditorScreen> createState() => _EditorScreenState();
 }
@@ -152,6 +164,17 @@ class _EditorScreenState extends State<EditorScreen> {
   late final ShareService _shareService =
       widget.shareService ?? PlatformShareService();
   late final bool _ownsController;
+  late final FileDropBridge _fileDropBridge =
+      widget.fileDropBridge ?? FileDropBridge();
+
+  /// Timeline zoom shared by slider, keyboard and menus.
+  double _pxPerSecond = 28;
+  bool _showBinPanel = true;
+  bool _showInspector = true;
+  String _sideTab = 'tools';
+  bool _osDragActive = false;
+
+  bool get _nativeMenuBar => widget.useNativeMenuBar ?? Platform.isMacOS;
 
   @override
   void initState() {
@@ -159,6 +182,20 @@ class _EditorScreenState extends State<EditorScreen> {
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? EditorController();
     _controller.addListener(_onChanged);
+    // Slice 8: OS file drag-drop lands in the same import path
+    // as picked files; refusals are summarised in the status bar.
+    _fileDropBridge.listen(
+      onFiles: (paths, refusedOverCap) {
+        if (!mounted) return;
+        setState(() => _osDragActive = false);
+        _controller.importDroppedFiles(paths, refusedOverCap: refusedOverCap);
+      },
+      onDragState: (active) {
+        if (mounted && active != _osDragActive) {
+          setState(() => _osDragActive = active);
+        }
+      },
+    );
     // Waveform peaks for clips already on the timeline (draft
     // reopen); imports trigger their own generation.
     _controller.ensureWaveformsForTimeline();
@@ -178,6 +215,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   @override
   void dispose() {
+    _fileDropBridge.dispose();
     _controller.removeListener(_onChanged);
     if (_ownsController) _controller.dispose();
     super.dispose();
@@ -533,11 +571,209 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  /// One dispatch for keyboard shortcuts, native menus and the
+  /// in-app menu bar — identical actions to the touch UI.
+  void _onEditorAction(EditorActionId id) {
+    final controller = _controller;
+    switch (id) {
+      case EditorActionId.undo:
+        if (controller.canUndo) controller.undo();
+      case EditorActionId.redo:
+        if (controller.canRedo) controller.redo();
+      case EditorActionId.split:
+        controller.splitSelectedAtPlayhead();
+      case EditorActionId.deleteClip:
+        final clip = controller.selectedClip;
+        if (clip != null) controller.deleteClip(clip.id);
+      case EditorActionId.rippleDelete:
+        final clip = controller.selectedClip;
+        if (clip != null) controller.deleteClip(clip.id, ripple: true);
+      case EditorActionId.duplicate:
+        controller.duplicateSelectedClip();
+      case EditorActionId.playPause:
+        controller.togglePlay();
+      case EditorActionId.seekBack:
+        controller.seekBy(const Duration(seconds: -5));
+      case EditorActionId.seekForward:
+        controller.seekBy(const Duration(seconds: 5));
+      case EditorActionId.frameBack:
+        controller.seekBy(-controller.frameStep);
+      case EditorActionId.frameForward:
+        controller.seekBy(controller.frameStep);
+      case EditorActionId.seekStart:
+        controller.setPlayhead(Duration.zero);
+      case EditorActionId.seekEnd:
+        controller.setPlayhead(controller.timeline.duration);
+      case EditorActionId.zoomIn:
+        setState(() => _pxPerSecond = (_pxPerSecond * 1.25).clamp(8, 80));
+      case EditorActionId.zoomOut:
+        setState(() => _pxPerSecond = (_pxPerSecond / 1.25).clamp(8, 80));
+      case EditorActionId.zoomReset:
+        setState(() => _pxPerSecond = 28);
+      case EditorActionId.importMedia:
+        if (!controller.busy) _importDialog();
+      case EditorActionId.exportMedia:
+        _exportDialog();
+      case EditorActionId.saveTemplate:
+        if (widget.onSaveAsTemplate != null) {
+          _saveAsTemplateDialog();
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Drafts autosave as you edit; save-as-template is '
+                'available from a saved draft.',
+              ),
+            ),
+          );
+        }
+      case EditorActionId.addMarker:
+        controller.addMarkerAtPlayhead();
+      case EditorActionId.previousMarker:
+        controller.jumpMarker(next: false);
+      case EditorActionId.nextMarker:
+        controller.jumpMarker(next: true);
+      case EditorActionId.previousClip:
+        controller.selectAdjacentClip(next: false);
+      case EditorActionId.nextClip:
+        controller.selectAdjacentClip(next: true);
+      case EditorActionId.shortcutsHelp:
+        showShortcutsHelp(context);
+    }
+  }
+
+  /// Menu structure shared by the native macOS menu bar and the
+  /// in-app menu bar, so both invoke exactly the same actions
+  /// with the same enabled state.
+  List<_MenuGroup> _menuGroups() {
+    final controller = _controller;
+    final hasClip = controller.selectedClip != null;
+    _MenuEntry action(EditorActionId id, {bool enabled = true}) =>
+        _MenuEntry(label: shortcutFor(id).label, action: id, enabled: enabled);
+    return [
+      _MenuGroup('File', [
+        action(EditorActionId.importMedia, enabled: !controller.busy),
+        _MenuEntry(
+          label: 'Add sample clip',
+          enabled: !controller.busy,
+          onPressed: () => controller.addSampleClip(),
+        ),
+        action(
+          EditorActionId.saveTemplate,
+          enabled: widget.onSaveAsTemplate != null,
+        ),
+        action(EditorActionId.exportMedia),
+        _MenuEntry(
+          label: 'Export queue',
+          onPressed: () => showExportQueuePanel(context, controller),
+        ),
+      ]),
+      _MenuGroup('Edit', [
+        action(EditorActionId.undo, enabled: controller.canUndo),
+        action(EditorActionId.redo, enabled: controller.canRedo),
+        action(EditorActionId.split, enabled: hasClip),
+        action(EditorActionId.duplicate, enabled: hasClip),
+        action(EditorActionId.deleteClip, enabled: hasClip),
+        action(EditorActionId.rippleDelete, enabled: hasClip),
+        action(EditorActionId.addMarker),
+      ]),
+      _MenuGroup('Playback', [
+        action(EditorActionId.playPause),
+        action(EditorActionId.seekBack),
+        action(EditorActionId.seekForward),
+        action(EditorActionId.frameBack),
+        action(EditorActionId.frameForward),
+        action(EditorActionId.seekStart),
+        action(EditorActionId.seekEnd),
+        action(EditorActionId.previousMarker),
+        action(EditorActionId.nextMarker),
+        action(EditorActionId.previousClip),
+        action(EditorActionId.nextClip),
+      ]),
+      _MenuGroup('View', [
+        action(EditorActionId.zoomIn),
+        action(EditorActionId.zoomOut),
+        action(EditorActionId.zoomReset),
+        _MenuEntry(
+          label: _showBinPanel
+              ? 'Hide media bin panel'
+              : 'Show media bin panel',
+          onPressed: () => setState(() => _showBinPanel = !_showBinPanel),
+        ),
+        _MenuEntry(
+          label: _showInspector ? 'Hide inspector' : 'Show inspector',
+          onPressed: () => setState(() => _showInspector = !_showInspector),
+        ),
+        action(EditorActionId.shortcutsHelp),
+      ]),
+    ];
+  }
+
+  SingleActivator? _menuActivator(EditorActionId? id) {
+    if (id == null) return null;
+    final activators = shortcutFor(id).activators.whereType<SingleActivator>();
+    // Native menus display the Cmd variant on macOS, Ctrl elsewhere.
+    for (final activator in activators) {
+      if (_nativeMenuBar ? activator.meta : activator.control) {
+        return activator;
+      }
+    }
+    return activators.firstOrNull;
+  }
+
+  List<PlatformMenuItem> _platformMenus() => [
+    for (final group in _menuGroups())
+      PlatformMenu(
+        label: group.label,
+        menus: [
+          for (final entry in group.entries)
+            PlatformMenuItem(
+              label: entry.label,
+              shortcut: _menuActivator(entry.action),
+              onSelected: entry.enabled
+                  ? () => entry.action != null
+                        ? _onEditorAction(entry.action!)
+                        : entry.onPressed?.call()
+                  : null,
+            ),
+        ],
+      ),
+  ];
+
+  Widget _menuBar() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: MenuBar(
+        key: const Key('editor-menu-bar'),
+        children: [
+          for (final group in _menuGroups())
+            SubmenuButton(
+              key: Key('menu-${group.label.toLowerCase()}'),
+              menuChildren: [
+                for (final entry in group.entries)
+                  MenuItemButton(
+                    key: Key('menu-item-${entry.action?.name ?? entry.label}'),
+                    shortcut: _menuActivator(entry.action),
+                    onPressed: entry.enabled
+                        ? () => entry.action != null
+                              ? _onEditorAction(entry.action!)
+                              : entry.onPressed?.call()
+                        : null,
+                    child: Text(entry.label),
+                  ),
+              ],
+              child: Text(group.label),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final layout = TcBreakpoints.of(context);
     final controller = _controller;
-    return Scaffold(
+    final scaffold = Scaffold(
       key: Key('editor-${layout.name}'),
       appBar: AppBar(
         leading: IconButton(
@@ -637,39 +873,99 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
         ],
       ),
-      body: Column(
+      body: Stack(
         children: [
-          if (controller.busy || controller.exportQueueActive)
-            LinearProgressIndicator(
-              key: const Key('editor-progress'),
-              value: controller.exportQueueActive
-                  ? controller.exportOverallProgress
-                  : null,
-            ),
-          Expanded(
-            child: layout.isPhone
-                ? Column(children: _editorColumn(controller))
-                : Row(
-                    children: [
-                      Expanded(
-                        child: Column(children: _editorColumn(controller)),
+          Column(
+            children: [
+              // In-app menu bar on tablet/desktop where there is
+              // no native one (macOS uses PlatformMenuBar below).
+              if (!layout.isPhone && !_nativeMenuBar) _menuBar(),
+              if (controller.busy || controller.exportQueueActive)
+                LinearProgressIndicator(
+                  key: const Key('editor-progress'),
+                  value: controller.exportQueueActive
+                      ? controller.exportOverallProgress
+                      : null,
+                ),
+              Expanded(
+                child: layout.isPhone
+                    ? Column(children: _editorColumn(controller))
+                    : Row(
+                        children: [
+                          // Desktop: media-bin panel on the left,
+                          // preview/timeline centre, inspector right
+                          // (blueprint §6 desktop layout). Tablet:
+                          // centre + tabbed side panel (tools /
+                          // media / inspector).
+                          if (layout.isDesktop && _showBinPanel) ...[
+                            _MediaBinPanel(
+                              controller: controller,
+                              onImport: _importDialog,
+                            ),
+                            const VerticalDivider(width: 1),
+                          ],
+                          Expanded(
+                            child: Column(children: _editorColumn(controller)),
+                          ),
+                          if (_showInspector) ...[
+                            const VerticalDivider(width: 1),
+                            if (layout.isDesktop)
+                              _Inspector(
+                                layout: layout,
+                                controller: controller,
+                                onToolTap: _toolTap,
+                                onAction: _onEditorAction,
+                              )
+                            else
+                              _SidePanel(
+                                controller: controller,
+                                tab: _sideTab,
+                                onTabChanged: (tab) =>
+                                    setState(() => _sideTab = tab),
+                                onToolTap: _toolTap,
+                                onAction: _onEditorAction,
+                                onImport: _importDialog,
+                              ),
+                          ],
+                        ],
                       ),
-                      const VerticalDivider(width: 1),
-                      _Inspector(
-                        layout: layout,
-                        controller: controller,
-                        onToolTap: _toolTap,
-                      ),
-                    ],
-                  ),
+              ),
+              _StatusBar(controller: controller),
+            ],
           ),
-          _StatusBar(controller: controller),
+          if (_osDragActive)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  key: const Key('os-drop-overlay'),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: TcColors.matteLemon, width: 3),
+                    color: TcColors.carbon900.withValues(alpha: 0.55),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text(
+                    'Drop media files to import them to the timeline',
+                    style: TcType.headline,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
       bottomNavigationBar: layout.isPhone
           ? _BottomToolbar(onToolTap: _toolTap)
           : null,
     );
+    final shortcuts = EditorShortcuts(
+      onAction: _onEditorAction,
+      child: scaffold,
+    );
+    // Native menus on macOS (blueprint §6); the same groups drive
+    // the in-app MenuBar elsewhere.
+    return _nativeMenuBar && !layout.isPhone
+        ? PlatformMenuBar(menus: _platformMenus(), child: shortcuts)
+        : shortcuts;
   }
 
   List<Widget> _editorColumn(EditorController controller) {
@@ -688,7 +984,9 @@ class _EditorScreenState extends State<EditorScreen> {
           }
         },
       ),
-      if (controller.mediaBin.isNotEmpty) _MediaBin(controller: controller),
+      if (controller.mediaBin.isNotEmpty &&
+          TcBreakpoints.of(context).isDesktop == false)
+        _MediaBin(controller: controller),
       TimelineWidget(
         initialTimeline: controller.timeline,
         initialPlayhead: controller.playhead,
@@ -709,6 +1007,10 @@ class _EditorScreenState extends State<EditorScreen> {
         onClipActions: () => showClipSheet(context, controller),
         waveformPeaksByClipId: controller.waveformPeaksByClipId,
         waveformStatusByClipId: controller.waveformStatusByClipId,
+        pxPerSecond: _pxPerSecond,
+        onZoomChanged: (v) => setState(() => _pxPerSecond = v),
+        onDropBinAsset: (mediaId, at, trackId) =>
+            controller.addBinAssetAt(mediaId, at: at, trackId: trackId),
       ),
     ];
   }
@@ -1386,7 +1688,9 @@ class _RatioBar extends StatelessWidget {
   }
 }
 
-/// Imported media bin; tapping an item adds another clip of it.
+/// Imported media bin strip (phone/tablet); tapping an item adds
+/// another clip of it, long-press-dragging drops it on a timeline
+/// lane at the drop point (slice 8).
 class _MediaBin extends StatelessWidget {
   const _MediaBin({required this.controller});
   final EditorController controller;
@@ -1403,7 +1707,7 @@ class _MediaBin extends StatelessWidget {
         separatorBuilder: (_, _) => const SizedBox(width: TcSpacing.xs),
         itemBuilder: (context, i) {
           final asset = controller.mediaBin[i];
-          return ActionChip(
+          final chip = ActionChip(
             key: Key('bin-${asset.id}'),
             avatar: Icon(
               asset.kind.name == 'audio'
@@ -1414,7 +1718,152 @@ class _MediaBin extends StatelessWidget {
             label: Text(asset.displayName),
             onPressed: () => controller.addBinAssetToTimeline(asset.id),
           );
+          return LongPressDraggable<BinDragData>(
+            data: BinDragData(asset.id),
+            // Drop offset = pointer, so the lane/time computed
+            // from it is where the user actually let go.
+            dragAnchorStrategy: pointerDragAnchorStrategy,
+            feedback: Material(
+              color: Colors.transparent,
+              child: Chip(
+                avatar: const Icon(Icons.movie_outlined, size: 16),
+                label: Text(asset.displayName),
+              ),
+            ),
+            child: chip,
+          );
         },
+      ),
+    );
+  }
+}
+
+/// Desktop media-bin panel / tablet Media tab (slice 8): every
+/// imported asset with kind + duration, tap/long-press-drag to
+/// the timeline, add-at-end and replace-selected actions, and the
+/// honest empty state naming drag-drop import.
+class _MediaBinPanel extends StatelessWidget {
+  const _MediaBinPanel({
+    required this.controller,
+    required this.onImport,
+    this.panelKey = const Key('media-bin-panel'),
+  });
+
+  final EditorController controller;
+  final VoidCallback onImport;
+  final Key panelKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final bin = controller.mediaBin;
+    return SizedBox(
+      key: panelKey,
+      width: 260,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              TcSpacing.md,
+              TcSpacing.md,
+              TcSpacing.md,
+              TcSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text('Media bin', style: TcType.headline),
+                ),
+                IconButton(
+                  key: const Key('bin-panel-import'),
+                  icon: const Icon(Icons.file_open_outlined),
+                  tooltip: 'Import media',
+                  onPressed: controller.busy ? null : onImport,
+                ),
+              ],
+            ),
+          ),
+          if (bin.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: TcSpacing.md),
+              child: Text(
+                'No media yet. Drag files from your file manager '
+                'onto the editor, or import — dropped files are '
+                'probed and validated like picked ones.',
+                key: Key('bin-panel-empty'),
+                style: TcType.bodySecondary,
+              ),
+            )
+          else
+            Expanded(
+              child: ListView.builder(
+                key: const Key('media-bin'),
+                padding: const EdgeInsets.symmetric(horizontal: TcSpacing.sm),
+                itemCount: bin.length,
+                itemBuilder: (context, i) {
+                  final asset = bin[i];
+                  final tile = ListTile(
+                    key: Key('bin-panel-${asset.id}'),
+                    dense: true,
+                    leading: Icon(
+                      asset.kind.name == 'audio'
+                          ? Icons.audiotrack_outlined
+                          : asset.kind.name == 'image'
+                          ? Icons.image_outlined
+                          : Icons.movie_outlined,
+                      color: TcColors.matteLemon,
+                    ),
+                    title: Text(
+                      asset.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${asset.kind.name}'
+                      '${asset.duration == null ? '' : ' · ${formatTimelineTime(asset.duration!)}'}'
+                      ' · drag to timeline',
+                      style: TcType.caption,
+                    ),
+                    trailing: PopupMenuButton<String>(
+                      key: Key('bin-panel-menu-${asset.id}'),
+                      tooltip: 'Media actions',
+                      onSelected: (value) {
+                        if (value == 'add') {
+                          controller.addBinAssetToTimeline(asset.id);
+                        } else if (value == 'replace') {
+                          controller.replaceSelectedClipMedia(asset.id);
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        const PopupMenuItem(
+                          value: 'add',
+                          child: Text('Add to timeline end'),
+                        ),
+                        PopupMenuItem(
+                          value: 'replace',
+                          enabled: controller.selectedClip != null,
+                          child: const Text('Replace selected clip media'),
+                        ),
+                      ],
+                    ),
+                    onTap: () => controller.addBinAssetToTimeline(asset.id),
+                  );
+                  return LongPressDraggable<BinDragData>(
+                    data: BinDragData(asset.id),
+                    dragAnchorStrategy: pointerDragAnchorStrategy,
+                    feedback: Material(
+                      color: Colors.transparent,
+                      child: Chip(
+                        avatar: const Icon(Icons.movie_outlined, size: 16),
+                        label: Text(asset.displayName),
+                      ),
+                    ),
+                    child: tile,
+                  );
+                },
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -1544,62 +1993,254 @@ class _BottomToolbar extends StatelessWidget {
   }
 }
 
-/// Tablet/desktop: side inspector with tools + selected-clip properties.
+/// One menu entry shared by native + in-app menus.
+class _MenuEntry {
+  const _MenuEntry({
+    required this.label,
+    this.action,
+    this.onPressed,
+    this.enabled = true,
+  });
+  final String label;
+  final EditorActionId? action;
+  final VoidCallback? onPressed;
+  final bool enabled;
+}
+
+class _MenuGroup {
+  const _MenuGroup(this.label, this.entries);
+  final String label;
+  final List<_MenuEntry> entries;
+}
+
+class _ToolsList extends StatelessWidget {
+  const _ToolsList({required this.onToolTap});
+  final void Function(_Tool) onToolTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Tools', style: TcType.headline),
+        const SizedBox(height: TcSpacing.sm),
+        for (final tool in _tools)
+          ListTile(
+            dense: true,
+            leading: Icon(tool.icon, color: TcColors.matteLemon),
+            title: Text(tool.localizedLabel(context)),
+            trailing: tool.slice == null
+                ? null
+                : Text(tool.slice!, style: TcType.caption),
+            onTap: () => onToolTap(tool),
+          ),
+      ],
+    );
+  }
+}
+
+/// Editable selected-clip properties (slice 8 inspector): the
+/// same undoable controller setters the sheets use, plus clip
+/// actions. Sliders commit on release so one drag = one undo step.
+class _InspectorProperties extends StatelessWidget {
+  const _InspectorProperties({
+    required this.controller,
+    required this.onAction,
+  });
+
+  final EditorController controller;
+  final void Function(EditorActionId id) onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final clip = controller.selectedClip;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Properties', style: TcType.title),
+        const SizedBox(height: TcSpacing.xs),
+        if (clip == null)
+          const Text(
+            'Select a clip on the timeline.',
+            style: TcType.bodySecondary,
+          )
+        else ...[
+          Text(clip.label, style: TcType.bodySecondary),
+          Text(
+            '${formatTimelineTime(clip.start)} – '
+            '${formatTimelineTime(clip.end)} · speed ${clip.speed}x'
+            '${clip.properties['filter'] == null ? '' : ' · filter ${clip.properties['filter']}'}'
+            '${clip.properties['blurSigma'] == null ? '' : ' · blur ${clip.properties['blurSigma']}'}'
+            '${clip.properties['denoise'] == null ? '' : ' · denoise ${clip.properties['denoise']}'}'
+            '${controller.selectedBeauty.isIdentity ? '' : ' · beauty ${controller.selectedBeauty.activeParameters.length} effects (saved, not in export yet)'}'
+            '${clip.keyframeTracks.isEmpty ? '' : ' · keyframes ${clip.keyframeTracks.values.fold<int>(0, (sum, t) => sum + t.keyframes.length)}'}'
+            '${controller.selectedSpeedCurve == null ? '' : ' · speed curve'}'
+            '${controller.selectedTransition == null ? '' : ' · transition ${controller.selectedTransition!.durationSeconds}s'}',
+            style: TcType.caption,
+          ),
+          const SizedBox(height: TcSpacing.sm),
+          Text(
+            'Volume ${(clip.baseValues[core.KeyframeProperty.volume] ?? 1).toStringAsFixed(2)}x',
+            style: TcType.label,
+          ),
+          Slider(
+            key: const Key('inspector-volume'),
+            min: 0,
+            max: 2,
+            value: (clip.baseValues[core.KeyframeProperty.volume] ?? 1)
+                .clamp(0.0, 2.0)
+                .toDouble(),
+            onChanged: (_) {},
+            onChangeEnd: controller.setSelectedVolume,
+          ),
+          Text(
+            'Opacity ${((clip.baseValues[core.KeyframeProperty.opacity] ?? 1) * 100).round()}%',
+            style: TcType.label,
+          ),
+          Slider(
+            key: const Key('inspector-opacity'),
+            min: 0,
+            max: 1,
+            value: (clip.baseValues[core.KeyframeProperty.opacity] ?? 1)
+                .clamp(0.0, 1.0)
+                .toDouble(),
+            onChanged: (_) {},
+            onChangeEnd: (v) => controller.setSelectedBaseValue(
+              core.KeyframeProperty.opacity,
+              v,
+            ),
+          ),
+          Wrap(
+            spacing: TcSpacing.xs,
+            runSpacing: TcSpacing.xs,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('inspector-split'),
+                onPressed: () => onAction(EditorActionId.split),
+                icon: const Icon(Icons.content_cut, size: 15),
+                label: const Text('Split'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('inspector-duplicate'),
+                onPressed: () => onAction(EditorActionId.duplicate),
+                icon: const Icon(Icons.content_copy, size: 15),
+                label: const Text('Duplicate'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('inspector-delete'),
+                onPressed: () => onAction(EditorActionId.deleteClip),
+                icon: const Icon(Icons.delete_outline, size: 15),
+                label: const Text('Delete'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('inspector-ripple-delete'),
+                onPressed: () => onAction(EditorActionId.rippleDelete),
+                icon: const Icon(Icons.delete_sweep_outlined, size: 15),
+                label: const Text('Ripple delete'),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Desktop: side inspector with tools + selected-clip properties.
 class _Inspector extends StatelessWidget {
   const _Inspector({
     required this.layout,
     required this.controller,
     required this.onToolTap,
+    required this.onAction,
   });
   final TcLayout layout;
   final EditorController controller;
   final void Function(_Tool) onToolTap;
+  final void Function(EditorActionId id) onAction;
 
   @override
   Widget build(BuildContext context) {
-    final clip = controller.selectedClip;
     return SizedBox(
       key: const Key('side-inspector'),
       width: layout.isDesktop ? 300 : 240,
       child: ListView(
         padding: const EdgeInsets.all(TcSpacing.md),
         children: [
-          const Text('Tools', style: TcType.headline),
-          const SizedBox(height: TcSpacing.sm),
-          for (final tool in _tools)
-            ListTile(
-              dense: true,
-              leading: Icon(tool.icon, color: TcColors.matteLemon),
-              title: Text(tool.localizedLabel(context)),
-              trailing: tool.slice == null
-                  ? null
-                  : Text(tool.slice!, style: TcType.caption),
-              onTap: () => onToolTap(tool),
-            ),
+          _ToolsList(onToolTap: onToolTap),
           const Divider(),
-          const Text('Properties', style: TcType.title),
-          const SizedBox(height: TcSpacing.xs),
-          if (clip == null)
-            const Text(
-              'Select a clip on the timeline.',
-              style: TcType.bodySecondary,
-            )
-          else ...[
-            Text(clip.label, style: TcType.bodySecondary),
-            Text(
-              '${formatTimelineTime(clip.start)} – '
-              '${formatTimelineTime(clip.end)} · speed ${clip.speed}x'
-              '${clip.properties['filter'] == null ? '' : ' · filter ${clip.properties['filter']}'}'
-              '${clip.properties['blurSigma'] == null ? '' : ' · blur ${clip.properties['blurSigma']}'}'
-              '${clip.properties['denoise'] == null ? '' : ' · denoise ${clip.properties['denoise']}'}'
-              '${clip.baseValues[core.KeyframeProperty.volume] == 1.0 ? '' : ' · volume ${clip.baseValues[core.KeyframeProperty.volume]}x'}'
-              '${controller.selectedBeauty.isIdentity ? '' : ' · beauty ${controller.selectedBeauty.activeParameters.length} effects (saved, not in export yet)'}'
-              '${clip.keyframeTracks.isEmpty ? '' : ' · keyframes ${clip.keyframeTracks.values.fold<int>(0, (sum, t) => sum + t.keyframes.length)}'}'
-              '${controller.selectedSpeedCurve == null ? '' : ' · speed curve'}'
-              '${controller.selectedTransition == null ? '' : ' · transition ${controller.selectedTransition!.durationSeconds}s'}',
-              style: TcType.caption,
+          _InspectorProperties(controller: controller, onAction: onAction),
+        ],
+      ),
+    );
+  }
+}
+
+/// Tablet: tabbed side panel — Tools / Media bin / Inspector —
+/// so side panels fit the narrower layout (blueprint §6).
+class _SidePanel extends StatelessWidget {
+  const _SidePanel({
+    required this.controller,
+    required this.tab,
+    required this.onTabChanged,
+    required this.onToolTap,
+    required this.onAction,
+    required this.onImport,
+  });
+
+  final EditorController controller;
+  final String tab;
+  final ValueChanged<String> onTabChanged;
+  final void Function(_Tool) onToolTap;
+  final void Function(EditorActionId id) onAction;
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: const Key('side-inspector'),
+      width: 260,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(TcSpacing.sm),
+            child: SegmentedButton<String>(
+              key: const Key('side-panel-tabs'),
+              segments: const [
+                ButtonSegment(value: 'tools', label: Text('Tools')),
+                ButtonSegment(value: 'media', label: Text('Media')),
+                ButtonSegment(value: 'inspector', label: Text('Inspect')),
+              ],
+              showSelectedIcon: false,
+              selected: {tab},
+              onSelectionChanged: (values) => onTabChanged(values.first),
             ),
-          ],
+          ),
+          Expanded(
+            child: switch (tab) {
+              'media' => _MediaBinPanel(
+                controller: controller,
+                onImport: onImport,
+                panelKey: const Key('media-bin-panel'),
+              ),
+              'inspector' => ListView(
+                key: const Key('side-panel-inspector'),
+                padding: const EdgeInsets.all(TcSpacing.md),
+                children: [
+                  _InspectorProperties(
+                    controller: controller,
+                    onAction: onAction,
+                  ),
+                ],
+              ),
+              _ => ListView(
+                key: const Key('side-panel-tools'),
+                padding: const EdgeInsets.all(TcSpacing.md),
+                children: [_ToolsList(onToolTap: onToolTap)],
+              ),
+            },
+          ),
         ],
       ),
     );

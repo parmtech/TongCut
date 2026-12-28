@@ -3,6 +3,8 @@
 
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
 
 #include <memory>
 
@@ -28,6 +30,12 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // Slice 8 OS file drag-drop channel
+  // (au.parmtech.tongcut/file_drop); the IDropTarget registered
+  // on the Flutter view invokes filesDropped/dragState on it.
+  std::shared_ptr<flutter::MethodChannel<>> file_drop_channel_;
+  void* file_drop_target_ = nullptr;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

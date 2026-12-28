@@ -14,6 +14,11 @@ class MainFlutterWindow: NSWindow {
   // Share sheet (au.parmtech.tongcut/share): NSSharingServicePicker
   // for a finished export/template file.
   private var shareChannel: FlutterMethodChannel?
+  // Slice 8 OS file drag-drop (au.parmtech.tongcut/file_drop):
+  // files dropped on the window are copied into app-support
+  // imports (sandbox-safe real paths for FFmpeg) and reported
+  // to Dart, which probes/validates like a picked import.
+  private var fileDropChannel: FlutterMethodChannel?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -266,6 +271,68 @@ class MainFlutterWindow: NSWindow {
       result(true)
     }
 
+    let drop = FlutterMethodChannel(
+      name: "au.parmtech.tongcut/file_drop",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    fileDropChannel = drop
+    registerForDraggedTypes([.fileURL])
+
     super.awakeFromNib()
+  }
+
+  override func draggingEntered(
+    _ sender: NSDraggingInfo
+  ) -> NSDragOperation {
+    fileDropChannel?.invokeMethod(
+      "dragState", arguments: ["active": true]
+    )
+    return .copy
+  }
+
+  override func draggingExited(_ sender: NSDraggingInfo?) {
+    fileDropChannel?.invokeMethod(
+      "dragState", arguments: ["active": false]
+    )
+  }
+
+  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    let urls =
+      sender.draggingPasteboard.readObjects(
+        forClasses: [NSURL.self],
+        options: [.urlReadingFileURLsOnly: true]
+      ) as? [URL] ?? []
+    var paths: [String] = []
+    var refused = 0
+    let imports = FileManager.default.urls(
+      for: .applicationSupportDirectory, in: .userDomainMask
+    )[0].appendingPathComponent("imports", isDirectory: true)
+    try? FileManager.default.createDirectory(
+      at: imports, withIntermediateDirectories: true
+    )
+    for url in urls {
+      var destination = imports.appendingPathComponent(
+        url.lastPathComponent
+      )
+      var counter = 1
+      while FileManager.default.fileExists(atPath: destination.path) {
+        let base = url.deletingPathExtension().lastPathComponent
+        destination = imports.appendingPathComponent(
+          "\(base)-\(counter)"
+        ).appendingPathExtension(url.pathExtension)
+        counter += 1
+      }
+      do {
+        try FileManager.default.copyItem(at: url, to: destination)
+        paths.append(destination.path)
+      } catch {
+        refused += 1
+      }
+    }
+    fileDropChannel?.invokeMethod(
+      "filesDropped",
+      arguments: ["paths": paths, "nativeRefused": refused]
+    )
+    return !paths.isEmpty
   }
 }
