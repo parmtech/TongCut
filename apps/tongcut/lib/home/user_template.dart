@@ -193,6 +193,7 @@ core.Project sanitizeProjectForTemplate(
   final utcNow = now.toUtc();
   final keptMedia = <String, core.MediaAsset>{};
   final tracks = <core.Track>[];
+  var slotIndex = 0;
   for (final track in project.timeline.tracks) {
     final clips = <core.Clip>[];
     for (final clip in track.clips) {
@@ -223,6 +224,7 @@ core.Project sanitizeProjectForTemplate(
             properties: {
               ...properties,
               'templatePlaceholder': true,
+              'templateSlot': slotIndex++,
               'userTemplateId': templateId,
             },
           ),

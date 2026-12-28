@@ -26,6 +26,7 @@ import 'package:tongcut/l10n/app_locale.dart';
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut/screens/editor_screen.dart';
 import 'package:tongcut/screens/home_screen.dart';
+import 'package:tongcut/screens/photo_screen.dart';
 import 'package:tongcut/screens/settings_screen.dart';
 import 'package:tongcut/settings/app_settings.dart';
 import 'package:tongcut/screens/templates_screen.dart';
@@ -769,6 +770,119 @@ void main() {
     );
     await tester.pumpAndSettle();
     await capture(tester, 'tongcut-caption-cue-style-phone-from-code', 3.0);
+  }, skip: skip != null);
+
+  // Template media slots + photo collage/background blur
+  // (slice 7): Templates sheet over a real starter template with
+  // its first slot filled through the fake-probe gateway, then
+  // the photo editor with a real 2-photo collage. Headless
+  // renders from actual code; not device screenshots.
+  testWidgets('template slots + photo collage phone', (tester) async {
+    final template = starterTemplates.first;
+    final controller = EditorController(
+      gateway: _ScreenshotGateway(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGN48aj8PwAIOANBjJBr7AAAAABJRU5ErkJggg==',
+        ),
+      ),
+      project: projectFromTemplate(
+        template,
+        id: 'design-template-slots',
+        now: t0,
+      ),
+    );
+    addTearDown(controller.dispose);
+    expect(controller.templateSlots, isNotEmpty);
+    expect(
+      await controller.importIntoTemplateSlot(
+        controller.templateSlots.first.id,
+        '/media/wedding-clip.mp4',
+      ),
+      isTrue,
+    );
+    await pump(tester, phone, EditorScreen(controller: controller));
+    await tapTool(tester, 'Templates');
+    await waitFor(tester, find.byKey(const Key('template-slot-summary')));
+    expect(find.textContaining('slots filled'), findsWidgets);
+    await capture(tester, 'tongcut-template-slots-phone-from-code', 3.0);
+    Navigator.of(tester.element(find.byKey(const Key('template-slot-sheet'))))
+        .pop();
+    await tester.pumpAndSettle();
+
+    // Photo collage + background blur from actual code: two real
+    // generated PNGs (own synthetic colours, no external assets).
+    final dir = Directory('${Directory.systemTemp.path}/tongcut-design-photo');
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+    dir.createSync(recursive: true);
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    Future<File> writePng(String name, ui.Color color) async {
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawRect(
+        const ui.Rect.fromLTWH(0, 0, 160, 100),
+        ui.Paint()..color = color,
+      );
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(160, 100);
+      picture.dispose();
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      final file = File('${dir.path}/$name');
+      await file.writeAsBytes(data!.buffer.asUint8List(), flush: true);
+      return file;
+    }
+
+    late File red;
+    late File blue;
+    await tester.runAsync(() async {
+      red = await writePng('red.png', const ui.Color(0xFFC62828));
+      blue = await writePng('blue.png', const ui.Color(0xFF1565C0));
+    });
+    await pump(
+      tester,
+      phone,
+      PhotoScreen(
+        store: DraftStore(Directory('${dir.path}/drafts')),
+        filterLoader: () async => const [],
+      ),
+    );
+    await tester.enterText(find.byKey(const Key('photo-path-field')), red.path);
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('photo-load-button')));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('photo-collage-path-field')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.byKey(const Key('photo-collage-path-field')),
+      blue.path,
+    );
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('photo-collage-add')));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 photos in a grid collage'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('photo-preview')),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    // File-backed collage cells decode in real async; give them
+    // cycles so the capture shows the photos, not empty cells.
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+    }
+    await capture(tester, 'tongcut-photo-collage-phone-from-code', 3.0);
   }, skip: skip != null);
 
   // Layer animation in/out/combo + video/body/photo effect
