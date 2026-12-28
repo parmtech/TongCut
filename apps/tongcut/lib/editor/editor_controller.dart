@@ -11,6 +11,7 @@ import 'package:tongcut_media/tongcut_media.dart' as media;
 import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_render/tongcut_render.dart';
 import 'package:tongcut_text/tongcut_text.dart' as text;
+import 'package:tongcut_track/tongcut_track.dart' as track;
 
 import 'adjustment_layer.dart';
 import 'android_media.dart';
@@ -29,6 +30,7 @@ import 'font_pack.dart';
 import 'media_gateway.dart';
 import 'svg_sticker.dart';
 import 'motion_edit.dart';
+import 'motion_tracking.dart';
 import 'beat_detection.dart';
 import 'music_library.dart';
 import 'sfx_library.dart';
@@ -3338,6 +3340,220 @@ class EditorController extends ChangeNotifier {
                 '"${clip.label}" (applied in export; preview lists '
                 'and outlines the layer).',
     );
+  }
+
+  // --- Motion tracking + layer attach (blueprint 5.5) -------------
+  //
+  // Classic-CV NCC template tracking (tongcut_track, no AI): sample
+  // luma frames from the base clip under the selected layer, track
+  // the seeded point/object, store the track on the layer clip as
+  // one undoable write. Preview evaluates it at the playhead;
+  // export compiles the same samples to expressions.
+
+  bool _trackingRunning = false;
+  bool get trackingRunning => _trackingRunning;
+
+  /// Attach stored on the selected clip, null when none/unreadable.
+  MotionAttach? get selectedMotionAttach =>
+      motionAttachForClipOrNull(selectedClip);
+
+  /// Runs point/object tracking for the selected layer clip
+  /// (overlay/text/sticker) against the base video clip it overlaps.
+  /// [seedX]/[seedY] are normalised frame coordinates at the layer
+  /// start; object mode also takes the rectangle size fractions.
+  /// Returns false with the reason in [status] on any refusal —
+  /// nothing is stored unless a real track was measured.
+  Future<bool> trackSelectedLayer({
+    required MotionTrackMode mode,
+    required double seedX,
+    required double seedY,
+    double objectWidthFraction = 0.25,
+    double objectHeightFraction = 0.25,
+  }) async {
+    final layer = selectedClip;
+    final layerTrack = layer == null ? null : trackOfClip(layer.id);
+    if (layer == null ||
+        layerTrack == null ||
+        (layerTrack.type != core.TrackType.overlay &&
+            layerTrack.type != core.TrackType.text &&
+            layerTrack.type != core.TrackType.sticker)) {
+      _setStatus(
+        'Select an overlay, text or sticker layer to attach to a '
+        'motion track.',
+      );
+      notifyListeners();
+      return false;
+    }
+    if (_trackingRunning) return false;
+    final source = videoTrack?.clipAt(
+      layer.start > Duration.zero ? layer.start : Duration.zero,
+    );
+    if (source == null || source.mediaId == null) {
+      _setStatus('No base video clip under "${layer.label}" to track against.');
+      notifyListeners();
+      return false;
+    }
+    if (source.freezeFrame || source.reversed) {
+      _setStatus(
+        'Base clip "${source.label}" is ${source.freezeFrame ? 'frozen' : 'reversed'}; '
+        'tracking needs forward motion. Un-freeze/un-reverse it first.',
+      );
+      notifyListeners();
+      return false;
+    }
+    final asset = _bin[source.mediaId];
+    if (asset == null) {
+      _setStatus('Base clip "${source.label}" media is not in the bin.');
+      notifyListeners();
+      return false;
+    }
+    final ({
+      List<Duration> timelineTimes,
+      List<Duration> sourceTimes,
+      double samplesPerSecond,
+    })
+    plan;
+    try {
+      plan = trackingSamplePlan(
+        layer: layer,
+        source: source,
+        projectFps: project.fps,
+      );
+    } on StateError catch (e) {
+      _setStatus(e.message);
+      notifyListeners();
+      return false;
+    }
+    _trackingRunning = true;
+    _setStatus(
+      'Tracking ${mode.name} on "${source.label}" '
+      '(${plan.timelineTimes.length} sampled frames at '
+      '${plan.samplesPerSecond.toStringAsFixed(1)}/s)…',
+    );
+    notifyListeners();
+    try {
+      final frames = <track.GrayFrame>[];
+      for (final sourceTime in plan.sourceTimes) {
+        final png = await gateway.extractFrame(
+          asset.uri,
+          at: sourceTime,
+          maxWidth: 320,
+        );
+        if (png == null) {
+          _setStatus(
+            'Could not read a frame of "${source.label}" at '
+            '${sourceTime.inMilliseconds}ms; tracking stopped, '
+            'nothing stored.',
+          );
+          return false;
+        }
+        final codec = await ui.instantiateImageCodec(png);
+        final info = await codec.getNextFrame();
+        final data = await info.image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        );
+        if (data == null) {
+          _setStatus('Could not decode a sampled frame; nothing stored.');
+          return false;
+        }
+        frames.add(
+          track.GrayFrame.fromRgba(
+            info.image.width,
+            info.image.height,
+            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+          ),
+        );
+      }
+      final seed = track.Vec2(
+        seedX.clamp(0.02, 0.98).toDouble(),
+        seedY.clamp(0.02, 0.98).toDouble(),
+      );
+      final motionTrack = mode == MotionTrackMode.point
+          ? track.trackPoint(
+              frames: frames,
+              times: plan.timelineTimes,
+              seed: seed,
+            )
+          : track.trackObject(
+              frames: frames,
+              times: plan.timelineTimes,
+              centre: seed,
+              widthFraction: objectWidthFraction,
+              heightFraction: objectHeightFraction,
+            );
+      final existing = motionAttachForClipOrNull(layer);
+      final attach = MotionAttach(
+        track: motionTrack,
+        mode: mode,
+        sourceClipId: source.id,
+        offsetX: existing?.offsetX ?? 0,
+        offsetY: existing?.offsetY ?? 0,
+        followScale: existing?.followScale ?? true,
+        followRotation: existing?.followRotation ?? false,
+      );
+      final low = motionTrack.lowConfidenceSpans();
+      updateClip(
+        layer.id,
+        properties: {
+          motionAttachProperty: attach.toJson(),
+          // The track owns placement: PiP/blend would fight it in
+          // export, so they clear in the same undoable write.
+          pipProperty: null,
+          blendProperty: null,
+        },
+        commandLabel: 'Motion track attach',
+        status:
+            '"${layer.label}" attached to ${mode.name} track on '
+            '"${source.label}": ${motionTrack.samples.length} samples, '
+            'mean confidence '
+            '${(motionTrack.meanConfidence * 100).round()}%'
+            '${low.isEmpty ? '' : ', ${low.length} low-confidence span(s) — correct at the playhead or re-seed'}'
+            ' (preview follows at the playhead; export encodes the '
+            'same track).',
+      );
+      return true;
+    } on ArgumentError catch (e) {
+      _setStatus('Tracking refused: ${e.message}');
+      notifyListeners();
+      return false;
+    } on Object catch (e) {
+      _setStatus('Tracking failed: $e');
+      notifyListeners();
+      return false;
+    } finally {
+      _trackingRunning = false;
+      notifyListeners();
+    }
+  }
+
+  /// Saves attach settings (offset / follow toggles) undoably.
+  void setSelectedMotionAttach(MotionAttach? attach) {
+    final layer = selectedClip;
+    if (layer == null) return;
+    updateClip(
+      layer.id,
+      properties: {motionAttachProperty: attach?.toJson()},
+      commandLabel: 'Motion track attach',
+      status: attach == null
+          ? 'Motion track detached from "${layer.label}".'
+          : 'Attach settings updated on "${layer.label}" '
+                '(preview and export share the track).',
+    );
+  }
+
+  /// Manual correction at the playhead: nudges the attached layer
+  /// centre to ([centreX], [centreY]) normalised, stored as a
+  /// correction keyframe that survives re-tracking.
+  void correctSelectedMotionAttach(double centreX, double centreY) {
+    final layer = selectedClip;
+    final attach = motionAttachForClipOrNull(layer);
+    if (layer == null || attach == null) return;
+    // Desired tracked-point position = desired centre minus offset.
+    final corrected = attach.track.withManualPosition(
+      _playhead,
+      track.Vec2(centreX - attach.offsetX, centreY - attach.offsetY),
+    );
+    setSelectedMotionAttach(attach.copyWith(track: corrected));
   }
 
   /// PiP height as a canvas-height fraction for [widthFraction]

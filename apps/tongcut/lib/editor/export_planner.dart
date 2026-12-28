@@ -19,6 +19,7 @@ import 'effect_library.dart';
 import 'layer_animation.dart';
 import 'font_pack.dart';
 import 'motion_edit.dart';
+import 'motion_tracking.dart';
 import 'text_animation.dart';
 import 'track_effects.dart';
 
@@ -92,7 +93,11 @@ import 'track_effects.dart';
 /// modes over a padded canvas frame, PiP placement, deshake
 /// stabilization, minterpolate slow motion — all core libavfilter,
 /// LGPL; unreadable effect data or an HSL blend mode refuses the
-/// export honestly, blend/PiP stored on a base clip warns).
+/// export honestly, blend/PiP stored on a base clip warns),
+/// `motionAttach` (classic-CV point/object track + layer attach,
+/// see motion_tracking.dart: stored samples compile to
+/// piecewise-linear overlay/drawtext x/y, scale and rotation
+/// expressions; unreadable attach data refuses export).
 ///
 /// Canvas depth: the project canvas transform (crop/flip/rotate/
 /// zoom/pan), background (colour / blurred fill / image) and frame
@@ -177,6 +182,8 @@ String _effectDetail(core.Clip clip) {
     final anim = layerAnimationForClip(clip);
     return [
       ...trackEffectsForClip(clip).describe(),
+      if (motionAttachForClip(clip) != null)
+        'track-${motionAttachForClip(clip)!.mode.name}',
       if (anim.isActive) 'anim:${describeLayerAnimation(anim)}',
       if (describeLibraryEffects(libraryEffectsForClip(clip)).isNotEmpty)
         describeLibraryEffects(libraryEffectsForClip(clip)),
@@ -1066,6 +1073,36 @@ ExportPlan planExport({
       // apply (blend/PiP off overlay clips, any effect on
       // text/caption/audio/effect clips) warn, never drop.
       final fx = _effectsFor(clip);
+      // Motion attach: unreadable data refuses; attach stored where
+      // it cannot apply (base/audio/effect/caption) warns.
+      final MotionAttach? attach;
+      try {
+        attach = motionAttachForClip(clip);
+      } on FormatException catch (e) {
+        throw StateError(
+          'Motion track attach on clip "${clip.label}" is '
+          'unreadable ($e). Re-track or detach it in Effects > '
+          'Motion tracking before exporting.',
+        );
+      }
+      if (attach != null &&
+          track.type != core.TrackType.overlay &&
+          track.type != core.TrackType.text &&
+          track.type != core.TrackType.sticker &&
+          !(track.type == core.TrackType.video && track.id != videoTrack?.id)) {
+        warnings.add(
+          'Motion track attach on "${clip.label}" is not applied: '
+          'attach applies to overlay, text and sticker layers.',
+        );
+      }
+      if (attach != null && attach.track.minConfidence < 0.45) {
+        warnings.add(
+          'Motion track on "${clip.label}" has low-confidence '
+          'samples (min ${(attach.track.minConfidence * 100).round()}%); '
+          'the layer holds its predicted position there. Correct '
+          'at the playhead or re-track with a better seed.',
+        );
+      }
       if (!fx.isIdentity) {
         final isOverlay =
             track.type == core.TrackType.overlay ||
@@ -1559,14 +1596,47 @@ ExportPlan planExport({
     final localVar = '(t-${_seconds(startExport)})';
     bool animated(motion.KeyframeTrack? track) =>
         track != null && track.keyframes.length > 1;
-    final scaleAnimated = animated(tracks?.scale);
-    final rotationAnimated = animated(tracks?.rotationDegrees);
+    final keyframeScaleAnimated = animated(tracks?.scale);
+    final keyframeRotationAnimated = animated(tracks?.rotationDegrees);
     final opacityAnimated = animated(tracks?.opacity);
     final storedCurve = speedCurveForClip(clip);
+    // Motion attach: stored track owns centre (and optionally
+    // scale/rotation). Keyframed motion or PiP/blend placement
+    // would fight it, so those combinations refuse honestly.
+    final attach = motionAttachForClip(clip);
+    final attachExpr = attach == null
+        ? null
+        : motionAttachExpressions(attach, exportTimeOf: exportTime);
+    final attachScaleAnimated =
+        attach != null &&
+        attach.followScale &&
+        attach.track.samples.any((sample) => sample.scale != 1);
+    final attachRotationAnimated =
+        attach != null && attach.followRotation && attach.hasRotation;
+    if (attach != null &&
+        (animated(tracks?.offsetX) ||
+            animated(tracks?.offsetY) ||
+            animated(tracks?.scale) ||
+            animated(tracks?.rotationDegrees))) {
+      throw StateError(
+        'Motion track attach on clip "${clip.label}" cannot combine '
+        'with keyframed position/scale/rotation (the track owns the '
+        'placement). Clear the keyframes or detach the track.',
+      );
+    }
     // N4d track effects on this overlay clip.
     final fx = _effectsFor(clip);
     final pip = fx.pip;
     final blendActive = fx.blendMode != colour.BlendMode.normal;
+    final scaleAnimated = keyframeScaleAnimated || attachScaleAnimated;
+    final rotationAnimated = keyframeRotationAnimated || attachRotationAnimated;
+    if (attach != null && (pip != null || blendActive)) {
+      throw StateError(
+        'Motion track attach on clip "${clip.label}" cannot combine '
+        'with PiP placement or a blend mode (the track owns the '
+        'placement). Clear PiP/blend or detach the track.',
+      );
+    }
     final positionAnimatedEarly =
         animated(tracks?.offsetX) || animated(tracks?.offsetY);
     if (pip != null &&
@@ -1669,11 +1739,13 @@ ExportPlan planExport({
       if (pip.flipHorizontal) filters.add('hflip');
       if (pip.flipVertical) filters.add('vflip');
     } else if (scaleAnimated) {
-      final scaleExpr = motionTrackExpression(
-        tracks!.scale,
-        node!.base.scale,
-        timeVar: localVar,
-      );
+      final scaleExpr = attachScaleAnimated
+          ? '${formatFilterNumber(clip.baseValues[core.KeyframeProperty.scale] ?? 1.0)}*(${attachExpr!.scale})'
+          : motionTrackExpression(
+              tracks!.scale,
+              node!.base.scale,
+              timeVar: localVar,
+            );
       filters.add(
         "scale=w='max(2,trunc(${formatFilterNumber(baseW)}"
         "*($scaleExpr)/2)*2)'"
@@ -1681,7 +1753,10 @@ ExportPlan planExport({
         "*($scaleExpr)/2)*2)':eval=frame:flags=lanczos",
       );
     } else {
-      final scale = clip.baseValues[core.KeyframeProperty.scale] ?? 1.0;
+      var scale = clip.baseValues[core.KeyframeProperty.scale] ?? 1.0;
+      if (attach != null && attach.followScale) {
+        scale *= attach.evaluateAt(clip.start).scale;
+      }
       filters.add(
         'scale=${even(baseW * scale)}:${even(baseH * scale)}'
         ':flags=lanczos',
@@ -1740,6 +1815,10 @@ ExportPlan planExport({
         node?.base.scale ?? 1.0,
         if (tracks?.scale != null)
           for (final key in tracks!.scale!.keyframes) key.value,
+        if (attachScaleAnimated)
+          for (final sample in attach.track.samples)
+            (clip.baseValues[core.KeyframeProperty.scale] ?? 1.0) *
+                sample.scale,
       ].reduce(math.max);
       overlayCanvasSize = even(
         math.sqrt(
@@ -1765,9 +1844,10 @@ ExportPlan planExport({
           math.pow(baseW * maxScale, 2) + math.pow(baseH * maxScale, 2),
         );
         final canvas = even(diag);
-        final angleExpr =
-            '(${motionTrackExpression(tracks?.rotationDegrees, node?.base.rotationDegrees ?? rotation, timeVar: localVar)})'
-            '*${formatFilterNumber(math.pi / 180)}';
+        final angleExpr = attachRotationAnimated
+            ? '${formatFilterNumber(rotation * math.pi / 180)}+(${attachExpr!.rotationRad})'
+            : '(${motionTrackExpression(tracks?.rotationDegrees, node?.base.rotationDegrees ?? rotation, timeVar: localVar)})'
+                  '*${formatFilterNumber(math.pi / 180)}';
         post.add("rotate='$angleExpr':ow=$canvas:oh=$canvas:c=none");
         overlayCanvasSize = canvas;
       }
@@ -1951,6 +2031,17 @@ ExportPlan planExport({
         "${_seconds(endExport)})'"
         ':eof_action=pass[$outLabel]',
       );
+    } else if (attach != null) {
+      // Attached centre owns placement; base offset composes.
+      final baseOffsetX = node?.base.offsetX ?? 0;
+      final baseOffsetY = node?.base.offsetY ?? 0;
+      chains.add(
+        '[$videoLabel][$ovLabel]'
+        "overlay=x='(${attachExpr!.centreX}+${formatFilterNumber(baseOffsetX)})*$width-overlay_w/2'"
+        ":y='(${attachExpr.centreY}+${formatFilterNumber(baseOffsetY)})*$height-overlay_h/2'"
+        ":enable='between(t,${_seconds(startExport)},${_seconds(endExport)})'"
+        ':eof_action=pass[$outLabel]',
+      );
     } else {
       chains.add(
         '[$videoLabel][$ovLabel]'
@@ -2078,20 +2169,38 @@ ExportPlan planExport({
       exportDuration,
       localVar: '(t-${_seconds(exportStart)})',
     );
+    // Motion attach (text/sticker-word layers): tracked centre owns
+    // x/y, follow-scale multiplies fontsize. Drawtext cannot
+    // rotate, so follow-rotation with a rotating track refuses.
+    final attach = motionAttachForClip(clip);
+    if (attach != null && attach.followRotation && attach.hasRotation) {
+      throw StateError(
+        'Motion track attach on text clip "${clip.label}" follows '
+        'rotation, but drawtext cannot rotate. Turn off '
+        'follow-rotation in Effects > Motion tracking.',
+      );
+    }
+    final attachExpr = attach == null
+        ? null
+        : motionAttachExpressions(attach, exportTimeOf: exportTime);
 
-    String xExprFor() => switch (align) {
-      'center' || 'justify' => '(w-text_w)/2',
-      'right' => 'w-text_w-$marginX',
-      'left' => '$marginX',
-      _ => '$x',
-    };
-    String yExprFor(int i, int count, int legacyY) => switch (position) {
-      'top' => '${marginY + i * lineHeight}',
-      'center' =>
-        '(h-text_h)/2+${((i - (count - 1) / 2) * lineHeight).round()}',
-      'bottom' => 'h-text_h-$marginY-${(count - 1 - i) * lineHeight}',
-      _ => '$legacyY',
-    };
+    String xExprFor() => attach != null
+        ? '(${attachExpr!.centreX})*w-text_w/2'
+        : switch (align) {
+            'center' || 'justify' => '(w-text_w)/2',
+            'right' => 'w-text_w-$marginX',
+            'left' => '$marginX',
+            _ => '$x',
+          };
+    String yExprFor(int i, int count, int legacyY) => attach != null
+        ? '(${attachExpr!.centreY})*h-text_h/2+${((i - (count - 1) / 2) * lineHeight).round()}'
+        : switch (position) {
+            'top' => '${marginY + i * lineHeight}',
+            'center' =>
+              '(h-text_h)/2+${((i - (count - 1) / 2) * lineHeight).round()}',
+            'bottom' => 'h-text_h-$marginY-${(count - 1 - i) * lineHeight}',
+            _ => '$legacyY',
+          };
 
     // One drawtext chain link. With no animation/lyrics this emits
     // the exact legacy filter; animation adds alpha=/fontsize=
@@ -2115,10 +2224,13 @@ ExportPlan planExport({
         ..write("text='${escapeFilterQuoted(line)}'")
         ..write(':expansion=none')
         ..write(
-          anim.scaleExpr == '1' && !layerAnim.isActive
+          anim.scaleExpr == '1' &&
+                  !layerAnim.isActive &&
+                  !(attach?.followScale ?? false)
               ? ':fontsize=$fontSize'
               : ":fontsize='$fontSize*(${anim.scaleExpr})"
-                    "${layerAnim.isActive ? '*(${layerExpr.scale})' : ''}'",
+                    "${layerAnim.isActive ? '*(${layerExpr.scale})' : ''}"
+                    "${(attach?.followScale ?? false) ? '*(${attachExpr!.scale})' : ''}'",
         )
         ..write(':fontcolor=${fontColor ?? color}');
       if (anim.alphaExpr != '1' || alphaMultiplier != 1 || layerAnim.isActive) {
@@ -2343,7 +2455,11 @@ ExportPlan planExport({
       );
     }
     final layerAnim = _layerAnimFor(clip);
-    if (!layerAnim.isActive) {
+    final attach = motionAttachForClip(clip);
+    final attachExpr = attach == null
+        ? null
+        : motionAttachExpressions(attach, exportTimeOf: exportTime);
+    if (!layerAnim.isActive && attach == null) {
       chains.add(
         '[$inputIndex:v]scale=$size:$size,format=rgba,'
         'setpts=PTS-STARTPTS+$start/TB[shape${clip.id.hashCode.abs()}]',
@@ -2363,6 +2479,11 @@ ExportPlan planExport({
         localVar: '(t-$start)',
       );
       var maxScale = 1.0;
+      if (attach != null && attach.followScale) {
+        for (final sample in attach.track.samples) {
+          if (sample.scale > maxScale) maxScale = sample.scale;
+        }
+      }
       for (var i = 0; i <= 60; i++) {
         final t = Duration(
           microseconds: (clip.duration.inMicroseconds * i / 60).round(),
@@ -2370,19 +2491,21 @@ ExportPlan planExport({
         final scale = evaluateLayerAnimation(layerAnim, clip.duration, t).scale;
         if (scale > maxScale) maxScale = scale;
       }
-      final diag = layerAnim.rotates ? math.sqrt2 : 1.0;
+      final attachRotates =
+          attach != null && attach.followRotation && attach.hasRotation;
+      final diag = (layerAnim.rotates || attachRotates) ? math.sqrt2 : 1.0;
       var canvas = (size * maxScale * diag).ceil();
       if (canvas.isOdd) canvas += 1;
       final filters = <String>[
         // Timestamp shift first: scale/geq expressions read
         // export time (t/T), like the overlay chain.
         'setpts=PTS-STARTPTS+$start/TB',
-        "scale=w='max(2,trunc($size*(${expr.scale})/2)*2)'"
-            ":h='max(2,trunc($size*(${expr.scale})/2)*2)':eval=frame",
+        "scale=w='max(2,trunc($size*(${expr.scale})${(attach?.followScale ?? false) ? '*(${attachExpr!.scale})' : ''}/2)*2)'"
+            ":h='max(2,trunc($size*(${expr.scale})${(attach?.followScale ?? false) ? '*(${attachExpr!.scale})' : ''}/2)*2)':eval=frame",
         'format=rgba',
         'pad=$canvas:$canvas:(ow-iw)/2:(oh-ih)/2:color=black@0:eval=frame',
-        if (layerAnim.rotates)
-          "rotate='(${expr.rotationDeg})*${formatFilterNumber(math.pi / 180)}'"
+        if (layerAnim.rotates || attachRotates)
+          "rotate='(${expr.rotationDeg})*${formatFilterNumber(math.pi / 180)}${attachRotates ? '+(${attachExpr!.rotationRad})' : ''}'"
               ':ow=$canvas:oh=$canvas:c=none',
         "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)'"
             ":a='alpha(X,Y)*clip(${layerAnimExpressions(layerAnim, exportTime(clip.end) - exportTime(clip.start), localVar: '(T-$start)').opacity},0,1)'",
@@ -2394,8 +2517,7 @@ ExportPlan planExport({
       final inset = (canvas - size) / 2;
       chains.add(
         '[$videoLabel][shape${clip.id.hashCode.abs()}]'
-        "overlay=x='${formatFilterNumber(x - inset)}+(${expr.dx})*$width'"
-        ":y='${formatFilterNumber(y - inset)}+(${expr.dy})*$height'"
+        '${attach != null ? "overlay=x='(${attachExpr!.centreX})*$width-$canvas/2+(${expr.dx})*$width':y='(${attachExpr.centreY})*$height-$canvas/2+(${expr.dy})*$height'" : "overlay=x='${formatFilterNumber(x - inset)}+(${expr.dx})*$width':y='${formatFilterNumber(y - inset)}+(${expr.dy})*$height'"}'
         ":enable='between(t,$start,$end)'[$outLabel]",
       );
     }

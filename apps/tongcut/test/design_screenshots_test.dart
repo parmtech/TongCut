@@ -17,6 +17,7 @@ import 'package:tongcut/editor/music_library.dart';
 import 'package:tongcut/editor/sfx_library.dart';
 import 'package:tongcut/editor/tool_sheets.dart';
 import 'package:tongcut/editor/track_effects.dart';
+import 'package:tongcut/editor/motion_tracking.dart';
 import 'package:tongcut/home/draft_store.dart';
 import 'package:tongcut/home/template_catalog.dart';
 import 'package:tongcut/home/user_template.dart';
@@ -824,6 +825,75 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('fx-mask-circle')));
     await tester.pumpAndSettle();
     await capture(tester, 'tongcut-effects-track-phone-from-code', 3.0);
+  }, skip: skip != null);
+
+  // Slice 4: motion tracking + layer attach + custom-shape mask.
+  // Synthetic project: polygon mask on the base clip (mask editor
+  // canvas), then a text layer carrying a real stored track
+  // (samples as the CV tracker emits) in the Effects sheet.
+  // Headless render from actual code, not a device screenshot.
+  testWidgets('motion tracking + mask editor phone', (tester) async {
+    final controller = await pumpEditorWithClip(tester, phone);
+    controller.setSelectedTrackEffects(
+      ClipTrackEffects(mask: defaultMask('polygon')),
+    );
+    await tapTool(tester, 'Effects');
+    expect(find.byKey(const Key('effects-sheet')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('fx-mask-edit-shape')),
+      160,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('fx-mask-edit-shape')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mask-editor-canvas')), findsOneWidget);
+    await capture(tester, 'tongcut-mask-editor-phone-from-code', 3.0);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close).last);
+    await tester.pumpAndSettle();
+    final textClip = controller.addTextClip(
+      'Tracked label',
+      duration: const Duration(seconds: 4),
+    );
+    expect(textClip, isNotNull);
+    controller.setSelectedMotionAttach(
+      MotionAttach(
+        mode: MotionTrackMode.object,
+        followScale: true,
+        track: track.MotionTrack(
+          samples: const [
+            track.TrackSample(
+              time: Duration.zero,
+              position: track.Vec2(0.25, 0.5),
+              confidence: 0.96,
+            ),
+            track.TrackSample(
+              time: Duration(seconds: 2),
+              position: track.Vec2(0.5, 0.45),
+              scale: 1.15,
+              confidence: 0.94,
+            ),
+            track.TrackSample(
+              time: Duration(seconds: 4),
+              position: track.Vec2(0.72, 0.42),
+              scale: 1.3,
+              confidence: 0.92,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tapTool(tester, 'Effects');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('fx-track-run')),
+      160,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Attached: object track'), findsOneWidget);
+    await capture(tester, 'tongcut-motion-tracking-phone-from-code', 3.0);
   }, skip: skip != null);
 
   // Shader-preview parity slice: editor stage with a synthetic

@@ -35,10 +35,9 @@
 ///   export synthesizes in-between frames with `minterpolate`
 ///   (core libavfilter) instead of duplicating frames.
 ///
-/// Motion tracking has no engine path today (no CV tracker is
-/// bundled; `tongcut_track` is the model only), so the Effects
-/// sheet labels it NOT RUN instead of faking attachment. Manual
-/// keyframes (Edit sheet, N4b) are the honest tracking substitute.
+/// Motion tracking + layer attach live in motion_tracking.dart
+/// (classic-CV NCC tracker in `tongcut_track`, no AI); masks here
+/// include custom-shape (polygon) and manual brush cutout.
 ///
 /// Preview honesty: base-clip mask/chroma apply in the GPU
 /// shader preview (measured parity, docs/PREVIEW_PARITY.md);
@@ -300,7 +299,30 @@ colour.Mask defaultMask(String type) => switch (type) {
   'linear' => colour.LinearMask(),
   'circle' => colour.CircleMask(radiusX: 0.35, radiusY: 0.35),
   'rect' => colour.RectMask(width: 0.7, height: 0.7, cornerRadius: 0.05),
-  _ => throw ArgumentError.value(type, 'type', 'linear/circle/rect'),
+  // Starter custom shape / brush stroke the editor canvas then
+  // replaces with the user's own points/strokes.
+  'polygon' => colour.PolygonMask(
+    points: const [
+      (x: 0.3, y: 0.25),
+      (x: 0.7, y: 0.25),
+      (x: 0.8, y: 0.6),
+      (x: 0.55, y: 0.8),
+      (x: 0.25, y: 0.65),
+    ],
+  ),
+  'brush' => colour.BrushMask(
+    strokes: [
+      colour.BrushStroke(
+        points: const [(x: 0.35, y: 0.5), (x: 0.5, y: 0.5), (x: 0.65, y: 0.5)],
+        radius: 0.12,
+      ),
+    ],
+  ),
+  _ => throw ArgumentError.value(
+    type,
+    'type',
+    'linear/circle/rect/polygon/brush',
+  ),
 };
 
 /// Default chroma key (green screen) for first enable in the UI.

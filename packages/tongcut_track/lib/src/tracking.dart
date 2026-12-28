@@ -2,9 +2,9 @@
 /// confidence, manual keyframe correction, and attaching a layer
 /// transform to a track.
 ///
-/// The tracker itself (template matching / optical flow / ML) is
-/// platform-layer code and NOT in this package. This is the model its
-/// output lands in, plus everything the editor needs around it:
+/// The tracker itself is the classic-CV NCC template matcher in
+/// cv_tracker.dart (no ML); this is the model its output lands in,
+/// plus everything the editor needs around it:
 /// evaluating a pose at any time, seeing where confidence collapsed,
 /// letting the user correct drift with keyframes that survive a
 /// re-track, and turning a pose into a layer placement.

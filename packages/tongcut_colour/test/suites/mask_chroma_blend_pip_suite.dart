@@ -254,4 +254,129 @@ void runMaskChromaBlendPipSuite(Harness h) {
     );
     h.expectEq(PipTransform.fromJson(pip.toJson()), pip);
   });
+
+  h.test('polygon mask alpha: inside, outside, concave, feather', () {
+    final triangle = PolygonMask(
+      points: const [(x: 0.2, y: 0.2), (x: 0.8, y: 0.2), (x: 0.5, y: 0.8)],
+      feather: 0,
+    );
+    h.expectClose(triangle.evaluateAlpha(0.5, 0.35), 1, 1e-9);
+    h.expectClose(triangle.evaluateAlpha(0.1, 0.9), 0, 1e-9);
+    h.expectClose(triangle.evaluateAlpha(0.9, 0.1), 0, 1e-9);
+    // Concave L shape: the notch is outside.
+    final ell = PolygonMask(
+      points: const [
+        (x: 0.1, y: 0.1),
+        (x: 0.9, y: 0.1),
+        (x: 0.9, y: 0.4),
+        (x: 0.4, y: 0.4),
+        (x: 0.4, y: 0.9),
+        (x: 0.1, y: 0.9),
+      ],
+      feather: 0,
+    );
+    h.expectClose(ell.evaluateAlpha(0.7, 0.7), 0, 1e-9);
+    h.expectClose(ell.evaluateAlpha(0.25, 0.7), 1, 1e-9);
+    final feathered = PolygonMask(
+      points: const [(x: 0.2, y: 0.2), (x: 0.8, y: 0.2), (x: 0.5, y: 0.8)],
+      feather: 0.1,
+    );
+    h.expectClose(feathered.evaluateAlpha(0.5, 0.2), 0.5, 1e-9);
+    h.expectThrows<ArgumentError>(
+      () => PolygonMask(points: const [(x: 0.1, y: 0.1), (x: 0.2, y: 0.2)]),
+    );
+    h.expectThrows<ArgumentError>(
+      () => PolygonMask(
+        points: const [(x: -0.1, y: 0.1), (x: 0.8, y: 0.2), (x: 0.5, y: 0.8)],
+      ),
+    );
+  });
+
+  h.test('polygon mask json round trip + geq parity expression', () {
+    final mask = PolygonMask(
+      points: const [
+        (x: 0.2, y: 0.2),
+        (x: 0.8, y: 0.3),
+        (x: 0.6, y: 0.8),
+        (x: 0.3, y: 0.7),
+      ],
+      feather: 0.03,
+      invert: true,
+    );
+    h.expectEq(Mask.fromJson(mask.toJson()), mask);
+    final geq = mask.toFfmpegGeqFilter();
+    h.expectTrue(geq.contains('mod('), 'crossing parity in geq');
+    h.expectTrue(geq.contains('(1-('), 'invert applied');
+    h.expectThrows<FormatException>(
+      () => Mask.fromJson({
+        'type': 'polygon',
+        'points': [
+          {'x': 2, 'y': 0.5},
+        ],
+      }),
+    );
+  });
+
+  h.test('brush cutout: keep strokes cut out, erase punches holes', () {
+    final keep = BrushMask(
+      strokes: [
+        BrushStroke(
+          points: const [(x: 0.3, y: 0.5), (x: 0.7, y: 0.5)],
+          radius: 0.1,
+        ),
+      ],
+      feather: 0,
+    );
+    h.expectClose(keep.evaluateAlpha(0.5, 0.5), 1, 1e-9);
+    h.expectClose(keep.evaluateAlpha(0.5, 0.55), 1, 1e-9);
+    h.expectClose(keep.evaluateAlpha(0.5, 0.9), 0, 1e-9);
+    h.expectClose(keep.evaluateAlpha(0.05, 0.5), 0, 1e-9);
+    // Erase-only starts from the whole frame.
+    final eraseOnly = BrushMask(
+      strokes: [
+        BrushStroke(points: const [(x: 0.5, y: 0.5)], radius: 0.1, erase: true),
+      ],
+      feather: 0,
+    );
+    h.expectClose(eraseOnly.evaluateAlpha(0.5, 0.5), 0, 1e-9);
+    h.expectClose(eraseOnly.evaluateAlpha(0.1, 0.1), 1, 1e-9);
+    // Stroke order: erase after keep removes, keep after erase adds.
+    final ordered = BrushMask(
+      strokes: [
+        BrushStroke(points: const [(x: 0.5, y: 0.5)], radius: 0.2),
+        BrushStroke(
+            points: const [(x: 0.5, y: 0.5)], radius: 0.05, erase: true),
+      ],
+      feather: 0,
+    );
+    h.expectClose(ordered.evaluateAlpha(0.5, 0.5), 0, 1e-9);
+    h.expectClose(ordered.evaluateAlpha(0.62, 0.5), 1, 1e-9);
+    final feathered = BrushMask(
+      strokes: [
+        BrushStroke(points: const [(x: 0.5, y: 0.5)], radius: 0.1),
+      ],
+      feather: 0.1,
+    );
+    h.expectClose(feathered.evaluateAlpha(0.6, 0.5), 0.5, 1e-9);
+    h.expectThrows<ArgumentError>(() => BrushMask(strokes: const []));
+  });
+
+  h.test('brush mask json round trip + geq expression', () {
+    final mask = BrushMask(
+      strokes: [
+        BrushStroke(
+          points: const [(x: 0.3, y: 0.4), (x: 0.6, y: 0.6)],
+          radius: 0.08,
+        ),
+        BrushStroke(
+            points: const [(x: 0.5, y: 0.5)], radius: 0.03, erase: true),
+      ],
+      feather: 0.02,
+    );
+    h.expectEq(Mask.fromJson(mask.toJson()), mask);
+    final geq = mask.toFfmpegGeqFilter();
+    h.expectTrue(geq.startsWith('format=rgba,geq='));
+    h.expectTrue(geq.contains('max('), 'keep stroke max-combines');
+    h.expectTrue(geq.contains('(1-('), 'erase stroke multiplies out');
+  });
 }

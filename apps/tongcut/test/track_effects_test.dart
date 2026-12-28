@@ -22,7 +22,7 @@ import 'package:tongcut_track/tongcut_track.dart' as track;
 /// Effects sheet -> undoable clip properties -> .tongcut
 /// round-trip -> preview layer detail/outline -> export
 /// filtergraph, with real-FFmpeg synthetic pixel checks.
-/// Motion tracking has no engine and must stay labelled NOT RUN.
+/// Motion tracking + attach is covered in motion_tracking_test.dart.
 class _FakeGateway extends MediaGateway {
   @override
   String? get exportVideoEncoder => null;
@@ -452,7 +452,7 @@ void main() {
     });
     tearDown(() => controller.dispose());
 
-    testWidgets('PiP add, mask/chroma/blend/stabilize, tracking NOT RUN', (
+    testWidgets('PiP add, mask/chroma/blend/stabilize, tracking section', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(1440, 900);
@@ -507,9 +507,9 @@ void main() {
         track.DeshakeSettings.strong,
       );
 
-      await tester.ensureVisible(find.byKey(const Key('fx-tracking-not-run')));
-      expect(find.byKey(const Key('fx-tracking-not-run')), findsOneWidget);
-      expect(find.textContaining('NOT RUN'), findsWidgets);
+      await tester.ensureVisible(find.byKey(const Key('fx-track-run')));
+      expect(find.byKey(const Key('fx-track-run')), findsOneWidget);
+      expect(find.textContaining('Motion tracking'), findsWidgets);
 
       // Close sheet: preview outline + layer detail show effects.
       await tester.tap(find.byIcon(Icons.close).last);

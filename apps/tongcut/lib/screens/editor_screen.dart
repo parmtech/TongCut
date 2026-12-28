@@ -22,6 +22,7 @@ import '../editor/clip_sheet.dart';
 import '../editor/motion_sheet.dart';
 import '../editor/svg_sticker.dart';
 import '../editor/track_effects.dart';
+import '../editor/motion_tracking.dart';
 import '../editor/text_animation.dart';
 import '../editor/tool_sheets.dart';
 import '../l10n/app_locale.dart';
@@ -896,13 +897,22 @@ class _PreviewStage extends StatelessWidget {
 /// frame applies itself (despill via the labelled graph still).
 List<String> _outlineLabels(EditorController controller, core.Clip clip) {
   final labels = trackEffectsForClipOrIdentity(clip).describe();
+  final attach = motionAttachForClipOrNull(clip);
+  if (attach != null) labels.add('track-${attach.mode.name}');
   final anim = layerAnimationForClipOrNone(clip);
   if (anim.isActive && clip.id != controller.clipAtPlayhead?.id) {
     labels.add('anim:${describeLayerAnimation(anim)}');
   }
   if (clip.id == controller.clipAtPlayhead?.id) {
+    // Base linear/circle/rect mask + chroma apply in the shader
+    // frame; polygon/brush masks preview via the labelled graph
+    // still, so their label stays.
     labels.removeWhere(
-      (label) => label == 'chroma' || label.startsWith('mask-'),
+      (label) =>
+          label == 'chroma' ||
+          label == 'mask-linear' ||
+          label == 'mask-circle' ||
+          label == 'mask-rect',
     );
   }
   return labels;
@@ -916,10 +926,10 @@ List<core.Clip> _trackEffectClipsAt(EditorController controller) => [
     if (!track.hidden &&
         (track.type == core.TrackType.video ||
             track.type == core.TrackType.overlay ||
+            track.type == core.TrackType.text ||
             (track.type == core.TrackType.sticker)))
       if (track.clipAt(controller.playhead) case final clip?)
-        if (clip.mediaId != null && _outlineLabels(controller, clip).isNotEmpty)
-          clip,
+        if (_outlineLabels(controller, clip).isNotEmpty) clip,
 ];
 
 /// Outline + label for one clip's track effects at the geometry
@@ -932,15 +942,29 @@ Widget _trackEffectsOutline(
 ) {
   final fx = trackEffectsForClipOrIdentity(clip);
   final pip = fx.pip;
-  final left = pip == null ? 6.0 : pip.x * constraints.maxWidth;
-  final top = pip == null ? 6.0 : pip.y * constraints.maxHeight;
+  final attach = motionAttachForClipOrNull(clip);
+  final attachPose = attach?.evaluateAt(controller.playhead);
   final width = pip == null
-      ? constraints.maxWidth - 12
+      ? (attachPose == null
+            ? constraints.maxWidth - 12
+            : constraints.maxWidth * 0.3 * attachPose.scale)
       : pip.widthFraction * constraints.maxWidth;
   final height = pip == null
-      ? constraints.maxHeight - 12
+      ? (attachPose == null
+            ? constraints.maxHeight - 12
+            : constraints.maxHeight * 0.3 * attachPose.scale)
       : (pip.heightFraction ?? pip.widthFraction * 9 / 16) *
             constraints.maxHeight;
+  final left = pip != null
+      ? pip.x * constraints.maxWidth
+      : attachPose == null
+      ? 6.0
+      : attachPose.centreX * constraints.maxWidth - width / 2;
+  final top = pip != null
+      ? pip.y * constraints.maxHeight
+      : attachPose == null
+      ? 6.0
+      : attachPose.centreY * constraints.maxHeight - height / 2;
   final maskType = fx.mask?.toJson()['type'];
   return Positioned(
     left: left,
@@ -1010,9 +1034,12 @@ Widget _overlayPositioned(
   // anchor/size export overlays its rasterised PNG.
   final shapeId = overlay.properties['stickerShapeId'];
   if (shapeId is String) {
+    final attach = motionAttachForClipOrNull(overlay);
+    final attachPose = attach?.evaluateAt(controller.playhead);
     final side =
         _overlayNum(overlay, 'stickerSizeFraction', 0.27) *
-        constraints.maxHeight;
+        constraints.maxHeight *
+        ((attach?.followScale ?? false) ? attachPose!.scale : 1);
     // Layer animation transform, same formulas export emits.
     final layerAnim = evaluateLayerAnimation(
       layerAnimationForClipOrNone(overlay),
@@ -1021,10 +1048,14 @@ Widget _overlayPositioned(
     );
     return Positioned(
       left:
-          _overlayNum(overlay, 'textX', 0.35) * constraints.maxWidth +
+          (attachPose == null
+              ? _overlayNum(overlay, 'textX', 0.35) * constraints.maxWidth
+              : attachPose.centreX * constraints.maxWidth - side / 2) +
           layerAnim.dx * constraints.maxWidth,
       top:
-          _overlayNum(overlay, 'textY', 0.3) * constraints.maxHeight +
+          (attachPose == null
+              ? _overlayNum(overlay, 'textY', 0.3) * constraints.maxHeight
+              : attachPose.centreY * constraints.maxHeight - side / 2) +
           layerAnim.dy * constraints.maxHeight,
       width: side,
       height: side,
@@ -1032,7 +1063,11 @@ Widget _overlayPositioned(
         child: Opacity(
           opacity: layerAnim.opacity,
           child: Transform.rotate(
-            angle: layerAnim.rotationDeg * 3.141592653589793 / 180,
+            angle:
+                layerAnim.rotationDeg * 3.141592653589793 / 180 +
+                ((attach?.followRotation ?? false)
+                    ? attachPose!.rotationRad
+                    : 0),
             child: Transform.scale(
               scale: layerAnim.scale,
               child: SvgStickerWidget(
@@ -1053,8 +1088,12 @@ Widget _overlayPositioned(
   final marginY =
       _overlayNum(overlay, 'captionMarginYFraction', 0.05) *
       constraints.maxHeight;
+  final attach = motionAttachForClipOrNull(overlay);
+  final attachPose = attach?.evaluateAt(controller.playhead);
   final fontSize =
-      _overlayNum(overlay, 'fontSizeFraction', 0.05) * constraints.maxHeight;
+      _overlayNum(overlay, 'fontSizeFraction', 0.05) *
+      constraints.maxHeight *
+      ((attach?.followScale ?? false) ? attachPose!.scale : 1);
   final strokeWidth =
       _overlayNum(overlay, 'captionStrokeWidthFraction', 0) *
       constraints.maxHeight;
@@ -1223,18 +1262,24 @@ Widget _overlayPositioned(
     },
   );
   return Positioned(
-    left: styled
+    left: attachPose != null
+        ? 0
+        : styled
         ? marginX
         : _overlayNum(overlay, 'textX', 0.05) * constraints.maxWidth,
-    right: styled ? marginX : TcSpacing.sm,
-    top: styled
+    right: attachPose != null ? 0 : (styled ? marginX : TcSpacing.sm),
+    top: attachPose != null
+        ? attachPose.centreY * constraints.maxHeight - fontSize * 0.6
+        : styled
         ? switch (position) {
             'bottom' => null,
             'center' => 0.0,
             _ => marginY,
           }
         : _overlayNum(overlay, 'textY', 0.85) * constraints.maxHeight,
-    bottom: styled
+    bottom: attachPose != null
+        ? null
+        : styled
         ? switch (position) {
             'bottom' => marginY,
             'center' => 0.0,
@@ -1242,7 +1287,11 @@ Widget _overlayPositioned(
           }
         : null,
     child: Align(
-      alignment: styled ? alignment : Alignment.centerLeft,
+      alignment: attachPose != null
+          ? Alignment(attachPose.centreX * 2 - 1, 0)
+          : styled
+          ? alignment
+          : Alignment.centerLeft,
       child: Transform.translate(
         offset: Offset(
           frame.offsetXFraction * constraints.maxHeight +
