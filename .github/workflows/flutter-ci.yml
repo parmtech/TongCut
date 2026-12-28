@@ -10,15 +10,19 @@ jobs:
     # Sharded across runners: the single-runner per-file loop
     # repeatedly OOM-killed (exit 143, e.g. in draft_store_test
     # on the asset-pack head) even with swap, as the suite grows.
-    # Each shard is a separate runner running every 16th file:
-    # same tests, same env, a sixteenth of the cumulative load.
+    # Each shard is a separate runner running every 32nd file:
+    # same tests, same env, a thirty-second of the cumulative load.
     # (8 shards OOM-killed exit 143 in e2e_proof repeatedly as
     # the suite grew — shard 6 on main fbc16d49 and on the
-    # export-queue PR head, 5/5 attempts — so shard finer.)
+    # export-queue PR head, 5/5 attempts — so shard finer.
+    # 16 shards did the same on the text-style-depth head:
+    # shard 15 exit 143 in e2e_proof on 4/4 attempts incl.
+    # in-step retries, while e2e_proof passes locally — so
+    # shard finer again.)
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +89,7 @@ jobs:
           index=0
           for file in test/*_test.dart; do
             index=$((index + 1))
-            if [ $((index % 16)) -ne ${{ matrix.shard }} ]; then
+            if [ $((index % 32)) -ne ${{ matrix.shard }} ]; then
               continue
             fi
             echo "== $file"
