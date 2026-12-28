@@ -1,6 +1,7 @@
-/// N4d Effects-sheet sections: PiP overlay add, mask, chroma key,
-/// blend modes, PiP placement, stabilization, optical-flow slow
-/// motion, and the honest motion-tracking NOT RUN label.
+/// Effects-sheet sections: PiP overlay add, mask (incl. custom
+/// polygon + brush cutout), chroma key, blend modes, PiP placement,
+/// stabilization, optical-flow slow motion, and motion tracking +
+/// layer attach (classic CV, no AI).
 ///
 /// Every control commits through
 /// [EditorController.setSelectedTrackEffects] (one undoable
@@ -19,6 +20,8 @@ import 'package:tongcut_media/tongcut_media.dart' as media;
 
 import '../design/tokens.dart';
 import 'editor_controller.dart';
+import 'mask_editor.dart';
+import 'motion_tracking.dart';
 import 'track_effects.dart';
 
 class _FxNote extends StatelessWidget {
@@ -162,15 +165,15 @@ class TrackEffectsSection extends StatelessWidget {
         track?.type == core.TrackType.overlay ||
         (track?.type == core.TrackType.sticker && clip?.mediaId != null);
     if (clip == null || (!isVideo && !isOverlay)) {
-      return const Column(
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _FxTitle('Mask / chroma / blend / stabilize'),
-          _FxNote(
+          const _FxTitle('Mask / chroma / blend / stabilize'),
+          const _FxNote(
             'Select a video or overlay clip to mask, key, blend, '
             'place as PiP, or stabilize it.',
           ),
-          _TrackingNote(),
+          MotionTrackingSection(controller: controller),
         ],
       );
     }
@@ -185,7 +188,7 @@ class TrackEffectsSection extends StatelessWidget {
           'in the shader (despill: labelled FFmpeg graph still); '
           'overlay blend/PiP/stabilize are outlined in preview.',
         ),
-        _maskControls(fx),
+        _maskControls(context, fx),
         _chromaControls(fx),
         if (isOverlay) ...[
           _blendControls(fx),
@@ -197,7 +200,7 @@ class TrackEffectsSection extends StatelessWidget {
           ),
         _stabilizeControls(fx),
         _opticalControls(clip, fx),
-        const _TrackingNote(),
+        MotionTrackingSection(controller: controller),
         OutlinedButton(
           key: const Key('fx-clear-all'),
           onPressed: fx.isIdentity
@@ -209,18 +212,20 @@ class TrackEffectsSection extends StatelessWidget {
     );
   }
 
-  Widget _maskControls(ClipTrackEffects fx) {
+  Widget _maskControls(BuildContext context, ClipTrackEffects fx) {
     final mask = fx.mask;
     final type = mask?.toJson()['type'] as String? ?? 'none';
     double sizeOf(colour.Mask m) => switch (m) {
       colour.LinearMask() => m.position,
       colour.CircleMask() => m.radiusX,
       colour.RectMask() => m.width,
+      colour.PolygonMask() || colour.BrushMask() => 0.5,
     };
     double angleOf(colour.Mask m) => switch (m) {
       colour.LinearMask() => m.angleDegrees,
       colour.CircleMask() => m.rotationDegrees,
       colour.RectMask() => m.rotationDegrees,
+      colour.PolygonMask() || colour.BrushMask() => 0,
     };
     colour.Mask resized(colour.Mask m, double size) => switch (m) {
       colour.LinearMask() => colour.LinearMask(
@@ -250,6 +255,7 @@ class TrackEffectsSection extends StatelessWidget {
         feather: m.feather,
         invert: m.invert,
       ),
+      colour.PolygonMask() || colour.BrushMask() => m,
     };
     colour.Mask rotated(colour.Mask m, double angle) => switch (m) {
       colour.LinearMask() => colour.LinearMask(
@@ -277,6 +283,7 @@ class TrackEffectsSection extends StatelessWidget {
         feather: m.feather,
         invert: m.invert,
       ),
+      colour.PolygonMask() || colour.BrushMask() => m,
     };
     colour.Mask withFeatherInvert(
       colour.Mask m, {
@@ -296,7 +303,14 @@ class TrackEffectsSection extends StatelessWidget {
         Wrap(
           spacing: TcSpacing.xs,
           children: [
-            for (final t in const ['none', 'linear', 'circle', 'rect'])
+            for (final t in const [
+              'none',
+              'linear',
+              'circle',
+              'rect',
+              'polygon',
+              'brush',
+            ])
               ChoiceChip(
                 key: Key('fx-mask-$t'),
                 label: Text(t),
@@ -310,15 +324,34 @@ class TrackEffectsSection extends StatelessWidget {
           ],
         ),
         if (mask != null) ...[
-          _FxSlider(
-            sliderKey: const Key('fx-mask-size'),
-            label: type == 'linear' ? 'Position' : 'Size',
-            value: sizeOf(mask),
-            min: 0.05,
-            max: 1,
-            divisions: 38,
-            onCommit: (v) => _commit(fx.copyWith(mask: resized(mask, v))),
-          ),
+          if (mask is colour.PolygonMask || mask is colour.BrushMask)
+            OutlinedButton(
+              key: const Key('fx-mask-edit-shape'),
+              onPressed: () async {
+                final canvas = controller.project.canvas;
+                final edited = await showMaskEditor(
+                  context,
+                  initial: mask,
+                  aspectRatio: canvas.width / canvas.height,
+                );
+                if (edited != null) _commit(fx.copyWith(mask: edited));
+              },
+              child: Text(
+                mask is colour.PolygonMask
+                    ? 'Edit shape points (${mask.points.length})'
+                    : 'Edit brush strokes (${(mask as colour.BrushMask).strokes.length})',
+              ),
+            ),
+          if (mask is! colour.PolygonMask && mask is! colour.BrushMask)
+            _FxSlider(
+              sliderKey: const Key('fx-mask-size'),
+              label: type == 'linear' ? 'Position' : 'Size',
+              value: sizeOf(mask),
+              min: 0.05,
+              max: 1,
+              divisions: 38,
+              onCommit: (v) => _commit(fx.copyWith(mask: resized(mask, v))),
+            ),
           _FxSlider(
             sliderKey: const Key('fx-mask-feather'),
             label: 'Feather',
@@ -329,16 +362,17 @@ class TrackEffectsSection extends StatelessWidget {
             onCommit: (v) =>
                 _commit(fx.copyWith(mask: withFeatherInvert(mask, feather: v))),
           ),
-          _FxSlider(
-            sliderKey: const Key('fx-mask-angle'),
-            label: 'Angle',
-            value: angleOf(mask),
-            min: -90,
-            max: 90,
-            divisions: 36,
-            format: (v) => '${v.toStringAsFixed(0)}°',
-            onCommit: (v) => _commit(fx.copyWith(mask: rotated(mask, v))),
-          ),
+          if (mask is! colour.PolygonMask && mask is! colour.BrushMask)
+            _FxSlider(
+              sliderKey: const Key('fx-mask-angle'),
+              label: 'Angle',
+              value: angleOf(mask),
+              min: -90,
+              max: 90,
+              divisions: 36,
+              format: (v) => '${v.toStringAsFixed(0)}°',
+              onCommit: (v) => _commit(fx.copyWith(mask: rotated(mask, v))),
+            ),
           SwitchListTile(
             key: const Key('fx-mask-invert'),
             dense: true,
@@ -666,19 +700,219 @@ class TrackEffectsSection extends StatelessWidget {
   }
 }
 
-class _TrackingNote extends StatelessWidget {
-  const _TrackingNote();
+/// Motion tracking + layer attach controls for the selected layer
+/// (overlay/text/sticker): seed a point or object rectangle on the
+/// base clip, run the classic-CV tracker, then follow/offset/
+/// correct/detach. Every commit is one undoable command; preview
+/// follows at the playhead and export encodes the same track.
+class MotionTrackingSection extends StatefulWidget {
+  const MotionTrackingSection({required this.controller, super.key});
+
+  final EditorController controller;
 
   @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.only(top: TcSpacing.md, bottom: TcSpacing.sm),
-    child: Text(
-      'Motion tracking: NOT RUN — no tracker engine is bundled '
-      'yet, so nothing here fakes attachment. Keyframe position/'
-      'scale manually in Edit; that is the honest substitute '
-      'until a tracker lands.',
-      key: Key('fx-tracking-not-run'),
-      style: TcType.caption,
-    ),
-  );
+  State<MotionTrackingSection> createState() => _MotionTrackingSectionState();
+}
+
+class _MotionTrackingSectionState extends State<MotionTrackingSection> {
+  MotionTrackMode _mode = MotionTrackMode.point;
+  double _seedX = 0.5;
+  double _seedY = 0.5;
+  double _objectW = 0.25;
+  double _objectH = 0.25;
+
+  EditorController get controller => widget.controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final clip = controller.selectedClip;
+    final track = clip == null ? null : controller.trackOfClip(clip.id);
+    final isLayer =
+        track?.type == core.TrackType.overlay ||
+        track?.type == core.TrackType.text ||
+        track?.type == core.TrackType.sticker;
+    final attach = controller.selectedMotionAttach;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _FxTitle('Motion tracking + layer attach'),
+        const _FxNote(
+          'Classic computer-vision template tracking (no AI): seed '
+          'a point or object on the base clip at the layer start; '
+          'this layer then follows it in preview and export. '
+          'Occlusion or blur drops confidence — low spans are '
+          'flagged, never hidden.',
+        ),
+        if (!isLayer)
+          const _FxNote(
+            'Select an overlay, text or sticker layer to attach it '
+            'to a tracked point/object.',
+          )
+        else ...[
+          Wrap(
+            spacing: TcSpacing.xs,
+            children: [
+              for (final mode in MotionTrackMode.values)
+                ChoiceChip(
+                  key: Key('fx-track-mode-${mode.name}'),
+                  label: Text(mode.name),
+                  selected: _mode == mode,
+                  onSelected: (_) => setState(() => _mode = mode),
+                ),
+            ],
+          ),
+          _FxSlider(
+            sliderKey: const Key('fx-track-seed-x'),
+            label: 'Seed X',
+            value: _seedX,
+            min: 0.02,
+            max: 0.98,
+            divisions: 48,
+            format: (v) => '${(v * 100).round()}%',
+            onCommit: (v) => setState(() => _seedX = v),
+          ),
+          _FxSlider(
+            sliderKey: const Key('fx-track-seed-y'),
+            label: 'Seed Y',
+            value: _seedY,
+            min: 0.02,
+            max: 0.98,
+            divisions: 48,
+            format: (v) => '${(v * 100).round()}%',
+            onCommit: (v) => setState(() => _seedY = v),
+          ),
+          if (_mode == MotionTrackMode.object) ...[
+            _FxSlider(
+              sliderKey: const Key('fx-track-object-w'),
+              label: 'Object width',
+              value: _objectW,
+              min: 0.05,
+              max: 0.8,
+              divisions: 30,
+              format: (v) => '${(v * 100).round()}%',
+              onCommit: (v) => setState(() => _objectW = v),
+            ),
+            _FxSlider(
+              sliderKey: const Key('fx-track-object-h'),
+              label: 'Object height',
+              value: _objectH,
+              min: 0.05,
+              max: 0.8,
+              divisions: 30,
+              format: (v) => '${(v * 100).round()}%',
+              onCommit: (v) => setState(() => _objectH = v),
+            ),
+          ],
+          FilledButton.tonal(
+            key: const Key('fx-track-run'),
+            onPressed: controller.trackingRunning
+                ? null
+                : () => controller.trackSelectedLayer(
+                    mode: _mode,
+                    seedX: _seedX,
+                    seedY: _seedY,
+                    objectWidthFraction: _objectW,
+                    objectHeightFraction: _objectH,
+                  ),
+            child: Text(
+              controller.trackingRunning
+                  ? 'Tracking…'
+                  : attach == null
+                  ? 'Track + attach layer'
+                  : 'Re-track + attach layer',
+            ),
+          ),
+          if (attach != null) ...[
+            _FxNote(
+              'Attached: ${attach.mode.name} track, '
+              '${attach.track.samples.length} samples, mean '
+              'confidence ${(attach.track.meanConfidence * 100).round()}%, '
+              'min ${(attach.track.minConfidence * 100).round()}%'
+              '${attach.track.lowConfidenceSpans().isEmpty ? '' : ', ${attach.track.lowConfidenceSpans().length} low-confidence span(s)'}'
+              '${attach.track.corrections.isEmpty ? '' : ', ${attach.track.corrections.length} manual correction(s)'}.',
+            ),
+            SwitchListTile(
+              key: const Key('fx-track-follow-scale'),
+              dense: true,
+              title: const Text('Follow scale'),
+              value: attach.followScale,
+              onChanged: (v) => controller.setSelectedMotionAttach(
+                attach.copyWith(followScale: v),
+              ),
+            ),
+            SwitchListTile(
+              key: const Key('fx-track-follow-rotation'),
+              dense: true,
+              title: const Text('Follow rotation'),
+              subtitle: const Text(
+                'Template tracking does not estimate rotation; '
+                'this applies to corrected/point-pair tracks. '
+                'Text layers cannot rotate in export.',
+                style: TcType.caption,
+              ),
+              value: attach.followRotation,
+              onChanged: (v) => controller.setSelectedMotionAttach(
+                attach.copyWith(followRotation: v),
+              ),
+            ),
+            _FxSlider(
+              sliderKey: const Key('fx-track-offset-x'),
+              label: 'Offset X',
+              value: attach.offsetX,
+              min: -0.5,
+              max: 0.5,
+              divisions: 40,
+              format: (v) => '${(v * 100).round()}%',
+              onCommit: (v) => controller.setSelectedMotionAttach(
+                attach.copyWith(offsetX: v),
+              ),
+            ),
+            _FxSlider(
+              sliderKey: const Key('fx-track-offset-y'),
+              label: 'Offset Y',
+              value: attach.offsetY,
+              min: -0.5,
+              max: 0.5,
+              divisions: 40,
+              format: (v) => '${(v * 100).round()}%',
+              onCommit: (v) => controller.setSelectedMotionAttach(
+                attach.copyWith(offsetY: v),
+              ),
+            ),
+            _FxSlider(
+              sliderKey: const Key('fx-track-correct-x'),
+              label: 'Correct centre X at playhead',
+              value: attach.evaluateAt(controller.playhead).centreX,
+              min: 0,
+              max: 1,
+              divisions: 50,
+              format: (v) => '${(v * 100).round()}%',
+              onCommit: (v) => controller.correctSelectedMotionAttach(
+                v,
+                attach.evaluateAt(controller.playhead).centreY,
+              ),
+            ),
+            _FxSlider(
+              sliderKey: const Key('fx-track-correct-y'),
+              label: 'Correct centre Y at playhead',
+              value: attach.evaluateAt(controller.playhead).centreY,
+              min: 0,
+              max: 1,
+              divisions: 50,
+              format: (v) => '${(v * 100).round()}%',
+              onCommit: (v) => controller.correctSelectedMotionAttach(
+                attach.evaluateAt(controller.playhead).centreX,
+                v,
+              ),
+            ),
+            OutlinedButton(
+              key: const Key('fx-track-detach'),
+              onPressed: () => controller.setSelectedMotionAttach(null),
+              child: const Text('Detach motion track'),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
 }

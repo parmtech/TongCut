@@ -826,6 +826,19 @@ class GpuPreviewProgram {
             mask.height,
             mask.cornerRadius,
           ),
+        // Custom polygon / brush cutout: no fixed-uniform shader
+        // form; type 0 (no mask) here and buildGpuPreviewProgram
+        // marks the graph unsupported so preview routes to the
+        // labelled FFmpeg graph still (identical geq alpha).
+        colour.PolygonMask() || colour.BrushMask() => (
+            0.0,
+            0.0,
+            0.5,
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+          ),
       };
       floats.addAll([
         type,
@@ -1150,6 +1163,15 @@ GpuPreviewProgram buildGpuPreviewProgram(
       'range-effect denoise (nlmeans) cannot be reproduced by '
       'the shader within tolerance; the FFmpeg graph still '
       'renders the identical export graph instead',
+    );
+  }
+  final mask = effects.mask;
+  if (mask is colour.PolygonMask || mask is colour.BrushMask) {
+    unsupported.add(
+      '${mask is colour.PolygonMask ? 'custom-shape (polygon)' : 'brush cutout'} '
+      'mask cannot be carried by the fixed GPU shader uniforms; '
+      'the FFmpeg graph still renders the identical geq mask '
+      'alpha instead',
     );
   }
   final chroma = effects.chromaKey;
