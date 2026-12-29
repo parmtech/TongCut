@@ -248,8 +248,12 @@ class ReorderClipCommand extends TimelineCommand {
 /// Duplicates a clip.
 class DuplicateClipCommand extends TimelineCommand {
   /// Creates the command.
-  const DuplicateClipCommand(this.clipId, this.newClipId,
-      {this.atStart, this.ripple = false});
+  const DuplicateClipCommand(
+    this.clipId,
+    this.newClipId, {
+    this.atStart,
+    this.ripple = false,
+  });
 
   /// Clip to duplicate.
   final String clipId;
@@ -267,8 +271,12 @@ class DuplicateClipCommand extends TimelineCommand {
   String get label => 'Duplicate clip';
 
   @override
-  Timeline applyToTimeline(Timeline timeline) => timeline
-      .duplicateClip(clipId, newClipId, atStart: atStart, ripple: ripple);
+  Timeline applyToTimeline(Timeline timeline) => timeline.duplicateClip(
+    clipId,
+    newClipId,
+    atStart: atStart,
+    ripple: ripple,
+  );
 }
 
 /// Changes a clip's playback speed.
@@ -297,10 +305,10 @@ class SetClipSpeedCommand extends TimelineCommand {
 
   @override
   Timeline applyToTimeline(Timeline timeline) => timeline.setClipSpeed(
-        clipId,
-        speed,
-        keepTimelineDuration: keepTimelineDuration,
-      );
+    clipId,
+    speed,
+    keepTimelineDuration: keepTimelineDuration,
+  );
 }
 
 /// Inserts/replaces a keyframe on a clip.
@@ -382,8 +390,12 @@ class RemoveTransitionCommand extends TimelineCommand {
 /// Replaces a clip's media, keeping timing/effects.
 class ReplaceClipMediaCommand extends TimelineCommand {
   /// Creates the command.
-  const ReplaceClipMediaCommand(this.clipId, this.newMediaId,
-      {this.sourceIn, this.clipLabel});
+  const ReplaceClipMediaCommand(
+    this.clipId,
+    this.newMediaId, {
+    this.sourceIn,
+    this.clipLabel,
+  });
 
   /// Clip whose media changes.
   final String clipId;
@@ -402,11 +414,11 @@ class ReplaceClipMediaCommand extends TimelineCommand {
 
   @override
   Timeline applyToTimeline(Timeline timeline) => timeline.replaceClipMedia(
-        clipId,
-        newMediaId,
-        sourceIn: sourceIn,
-        label: clipLabel,
-      );
+    clipId,
+    newMediaId,
+    sourceIn: sourceIn,
+    label: clipLabel,
+  );
 }
 
 /// Sets/clears reverse playback on a clip.
@@ -431,8 +443,11 @@ class SetClipReversedCommand extends TimelineCommand {
 /// Freezes/unfreezes a clip on one source frame.
 class SetClipFreezeFrameCommand extends TimelineCommand {
   /// Creates the command.
-  const SetClipFreezeFrameCommand(this.clipId,
-      {required this.freeze, this.atSource});
+  const SetClipFreezeFrameCommand(
+    this.clipId, {
+    required this.freeze,
+    this.atSource,
+  });
 
   /// Clip to freeze/unfreeze.
   final String clipId;
@@ -540,6 +555,34 @@ class AddMediaCommand extends Command {
 
   @override
   Project apply(Project project) => project.addMedia(asset);
+}
+
+/// Relinks one or more media assets to replacement files
+/// (slice 11). One command for a whole folder relink, so undo
+/// restores every previous reference at once.
+class RelinkMediaCommand extends Command {
+  /// Creates the command from replacement asset records
+  /// (same ids as the assets they replace).
+  const RelinkMediaCommand(this.replacements, {this.labelOverride});
+
+  final List<MediaAsset> replacements;
+  final String? labelOverride;
+
+  @override
+  String get label =>
+      labelOverride ??
+      (replacements.length == 1
+          ? 'Relink media'
+          : 'Relink ${replacements.length} media files');
+
+  @override
+  Project apply(Project project) {
+    var next = project;
+    for (final asset in replacements) {
+      next = next.replaceMediaAsset(asset);
+    }
+    return next;
+  }
 }
 
 class _HistoryEntry {

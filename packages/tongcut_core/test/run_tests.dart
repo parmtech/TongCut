@@ -10,6 +10,7 @@ import 'harness.dart';
 import 'suites/commands_suite.dart';
 import 'suites/format_suite.dart';
 import 'suites/keyframes_suite.dart';
+import 'suites/media_plugin_suite.dart';
 import 'suites/model_suite.dart';
 import 'suites/timeline_suite.dart';
 
@@ -20,5 +21,6 @@ void main() {
   registerKeyframesSuite(harness);
   registerFormatSuite(harness);
   registerCommandsSuite(harness);
+  registerMediaPluginSuite(harness);
   exit(harness.report());
 }

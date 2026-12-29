@@ -2193,6 +2193,7 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
         // video/body/photo effect libraries (own presets).
         LayerAnimationSection(controller: controller),
         EffectLibrarySection(controller: controller),
+        PluginEffectSection(controller: controller),
         // N4d: PiP overlay add + mask/chroma/blend/PiP/stabilize/
         // optical-flow for the selected clip (track_effects.dart).
         PipAddSection(controller: controller),

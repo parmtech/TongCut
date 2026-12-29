@@ -458,3 +458,172 @@ class _EffectLibrarySectionState extends State<EffectLibrarySection> {
     );
   }
 }
+
+/// Effect plugin section (slice 11): registered plugins and
+/// their declarative effects, typed parameter sliders, apply
+/// to selected clip / add as range, and honest missing-plugin
+/// labels for effects recorded by other builds. Plugins are
+/// declarative descriptors compiled by TongCut — no plugin
+/// code ever runs (see docs/EFFECT_PLUGIN_API.md).
+class PluginEffectSection extends StatefulWidget {
+  const PluginEffectSection({required this.controller, super.key});
+
+  final EditorController controller;
+
+  @override
+  State<PluginEffectSection> createState() => _PluginEffectSectionState();
+}
+
+class _PluginEffectSectionState extends State<PluginEffectSection> {
+  String? _pickedKey; // pluginId/effectId
+  final Map<String, double> _values = {};
+
+  EditorController get controller => widget.controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final clip = controller.selectedClip;
+    final track = clip == null ? null : controller.trackOfClip(clip.id);
+    final canTake =
+        clip != null &&
+        !isAdjustmentClip(clip) &&
+        (track?.type == core.TrackType.video ||
+            track?.type == core.TrackType.overlay ||
+            track?.type == core.TrackType.effect ||
+            (track?.type == core.TrackType.sticker && clip.mediaId != null));
+    final resolutions = controller.selectedPluginResolutions;
+    core.EffectPluginDescriptor? pickedPlugin;
+    core.PluginEffectDescriptor? pickedEffect;
+    for (final plugin in controller.effectPlugins) {
+      for (final effect in plugin.effects) {
+        if ('${plugin.id}/${effect.id}' == _pickedKey) {
+          pickedPlugin = plugin;
+          pickedEffect = effect;
+        }
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _Title('Effect plugins'),
+        const _Note(
+          'Declarative effect plugins compiled by TongCut '
+          '(preview = export). Plugin descriptors carry typed '
+          'parameters and an allowlisted graph template only — '
+          'no plugin code runs, ever. A project using a plugin '
+          'this build does not have labels it missing and '
+          'export refuses until it is removed or installed.',
+        ),
+        for (final plugin in controller.effectPlugins) ...[
+          _Note(
+            '${plugin.displayName} v${plugin.version} '
+            '(${plugin.id}, API ${plugin.apiVersion})',
+          ),
+          Wrap(
+            spacing: TcSpacing.xs,
+            runSpacing: TcSpacing.xs,
+            children: [
+              for (final effect in plugin.effects)
+                ChoiceChip(
+                  key: Key('plugin-effect-${effect.id}'),
+                  label: Text(effect.label),
+                  selected: _pickedKey == '${plugin.id}/${effect.id}',
+                  onSelected: (_) => setState(() {
+                    _pickedKey = '${plugin.id}/${effect.id}';
+                    _values
+                      ..clear()
+                      ..addEntries([
+                        for (final param in effect.params)
+                          if (param.defaultValue is num)
+                            MapEntry(
+                              param.id,
+                              (param.defaultValue as num).toDouble(),
+                            ),
+                      ]);
+                  }),
+                ),
+            ],
+          ),
+        ],
+        if (pickedPlugin != null && pickedEffect != null) ...[
+          _Note(pickedEffect.description),
+          for (final param in pickedEffect.params)
+            if (param.type == core.PluginParamType.number ||
+                param.type == core.PluginParamType.integer)
+              _DraftSlider(
+                sliderKey: Key('plugin-param-${param.id}'),
+                label: param.label,
+                value:
+                    _values[param.id] ?? (param.defaultValue as num).toDouble(),
+                min: param.min!,
+                max: param.max!,
+                divisions: 20,
+                format: (v) => v.toStringAsFixed(2),
+                onCommit: (v) => setState(() => _values[param.id] = v),
+              ),
+          Wrap(
+            spacing: TcSpacing.xs,
+            children: [
+              FilledButton(
+                key: const Key('plugin-effect-apply'),
+                onPressed: canTake
+                    ? () => controller.setSelectedPluginEffect(
+                        pickedPlugin!.id,
+                        pickedEffect!.id,
+                        {..._values},
+                      )
+                    : null,
+                child: const Text('Apply to selected clip'),
+              ),
+              OutlinedButton(
+                key: const Key('plugin-effect-add-range'),
+                onPressed: () {
+                  controller.addPluginEffectRangeClip(
+                    pluginId: pickedPlugin!.id,
+                    effectId: pickedEffect!.id,
+                    params: {..._values},
+                  );
+                  Navigator.of(context).pop();
+                },
+                child: const Text('Add as 3s range'),
+              ),
+            ],
+          ),
+        ],
+        if (!canTake)
+          const _Note(
+            'Select a video, overlay, photo or effect clip to '
+            'apply plugin effects to it; adding as a range '
+            'always works.',
+          ),
+        if (resolutions.isNotEmpty) ...[
+          const _Title('Plugin effects on selected clip'),
+          for (final resolution in resolutions)
+            ListTile(
+              dense: true,
+              title: Text(
+                resolution.isOk ? resolution.effect!.label : resolution.detail,
+                key: Key('plugin-resolution-${resolution.applied.pluginId}'),
+              ),
+              subtitle: Text(
+                resolution.isOk
+                    ? resolution.detail
+                    : 'Not applied — export will refuse until '
+                          'removed or the plugin is installed.',
+                style: TcType.caption,
+              ),
+              trailing: IconButton(
+                key: Key('plugin-effect-remove-${resolution.applied.effectId}'),
+                icon: const Icon(Icons.close),
+                tooltip: 'Remove plugin effect',
+                onPressed: () => controller.removeSelectedPluginEffect(
+                  resolution.applied.pluginId,
+                  resolution.applied.effectId,
+                ),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+}

@@ -20,6 +20,8 @@ import 'audio_fx.dart';
 import 'caption_io.dart';
 import 'colour_grade.dart';
 import 'effect_library.dart';
+import 'effect_plugin.dart';
+import 'media_depth.dart';
 import 'layer_animation.dart';
 import 'ios_media.dart';
 import 'native_media_bridge.dart';
@@ -73,6 +75,8 @@ class EditorController extends ChangeNotifier {
     this.proxyCacheDir,
     this.injectedProxyManager,
     this.waveformCacheDir,
+    this.mediaLibraryDir,
+    this.importModeDefault = core.MediaReferenceMode.linked,
     ExportBackgroundKeeper? exportBackgroundKeeper,
   }) : exportBackgroundKeeper =
            exportBackgroundKeeper ?? PlatformExportBackgroundKeeper(),
@@ -130,6 +134,20 @@ class EditorController extends ChangeNotifier {
 
   /// Waveform peaks cache directory provided by the shell, if any.
   final Directory? waveformCacheDir;
+
+  /// Where copy-mode imports are stored (`<dir>/<projectId>/…`).
+  /// The shell passes the app media library beside drafts; null
+  /// falls back to the native imports dir / temp (labelled in
+  /// the import status, never silent).
+  final Directory? mediaLibraryDir;
+
+  /// Remembered import choice (Settings); the import dialog
+  /// overrides per import.
+  core.MediaReferenceMode importModeDefault;
+
+  /// Media ids verified missing by a restore/health pass
+  /// (legacy assets without recorded identity).
+  final Set<String> _verifiedMissingIds = {};
   ProxyManager? _proxyManager;
 
   /// Generated-proxy manager (proxy slice). Cache lives in
@@ -515,7 +533,16 @@ class EditorController extends ChangeNotifier {
   /// the video track (audio media goes to the audio track). Returns
   /// true on success; on failure [status] explains honestly and the
   /// project is untouched.
-  Future<bool> importFile(String path) async {
+  Future<bool> importFile(
+    String path, {
+    core.MediaReferenceMode? mode,
+
+    /// True when [path] is already an app-private copy (system
+    /// picker, generated sample): recorded as copied without
+    /// copying again, whatever [mode] asked — the picker gives
+    /// TongCut a copy and no original path to link.
+    bool sourceAlreadyCopied = false,
+  }) async {
     final trimmed = path.trim();
     if (trimmed.isEmpty) {
       _setStatus('Enter a media file path to import.');
@@ -543,17 +570,56 @@ class EditorController extends ChangeNotifier {
         );
         return false;
       }
-      _bin[id] = asset;
-      _maybeGenerateProxy(asset);
-      _ensureWaveform(asset);
+      final effectiveMode = sourceAlreadyCopied
+          ? core.MediaReferenceMode.copied
+          : (mode ?? importModeDefault);
+      var binAsset = asset;
+      String? originalUri;
+      if (effectiveMode == core.MediaReferenceMode.copied &&
+          !sourceAlreadyCopied) {
+        final libraryDir =
+            mediaLibraryDir ??
+            Directory(
+              nativeBridge != null
+                  ? await nativeBridge!.importsDir()
+                  : '${Directory.systemTemp.path}/tongcut-imported-media',
+            );
+        final copyPath = await copyMediaIntoProject(
+          sourcePath: trimmed,
+          libraryDir: libraryDir,
+          projectId: project.id,
+          mediaId: id,
+        );
+        originalUri = trimmed;
+        binAsset = asset.copyWith(uri: copyPath);
+      }
+      final observed = await observeMediaFile(binAsset.uri);
+      final coreAsset = core.MediaAsset(
+        id: binAsset.id,
+        uri: binAsset.uri,
+        kind: core.MediaKind.values.byName(binAsset.kind.name),
+        mode: effectiveMode,
+        duration: binAsset.duration,
+        width: binAsset.probe.displayWidth,
+        height: binAsset.probe.displayHeight,
+        displayName: binAsset.displayName,
+        originalUri: originalUri,
+        fileSizeBytes: observed.fileSizeBytes,
+        fileModifiedAt: observed.fileModifiedAt,
+        contentHash: observed.contentHash,
+      );
+      _bin[id] = binAsset;
+      _maybeGenerateProxy(binAsset);
+      _ensureWaveform(binAsset);
       _warnings = [
         for (final issue in validation.issues)
           if (!issue.isError) issue.message,
       ];
-      _appendClipFor(asset);
+      _appendClipFor(binAsset, coreAsset: coreAsset);
       _setStatus(
-        'Imported ${asset.displayName} '
-        '(${asset.kind.name}, ${_formatDuration(asset.duration)}) '
+        'Imported ${binAsset.displayName} '
+        '(${binAsset.kind.name}, ${_formatDuration(binAsset.duration)}, '
+        '${effectiveMode == core.MediaReferenceMode.copied ? 'copied into project storage' : 'linked to the original file'}) '
         'and added it to the timeline.',
       );
       return true;
@@ -562,6 +628,13 @@ class EditorController extends ChangeNotifier {
       return false;
     } on MediaGatewayException catch (e) {
       _setStatus('Import failed: ${e.message}');
+      return false;
+    } on FileSystemException catch (e) {
+      _setStatus(
+        'Import failed: ${e.message} (${e.path}). '
+        'Nothing was imported; copy-mode import never silently '
+        'falls back to linking.',
+      );
       return false;
     } finally {
       _busy = false;
@@ -601,7 +674,8 @@ class EditorController extends ChangeNotifier {
     }
     var imported = 0;
     for (final path in paths) {
-      if (await importFile(path)) imported++;
+      // Picker paths are app-private copies already.
+      if (await importFile(path, sourceAlreadyCopied: true)) imported++;
     }
     if (paths.length > 1) {
       _setStatus(
@@ -640,10 +714,13 @@ class EditorController extends ChangeNotifier {
       return false;
     }
     _busy = false;
-    return importFile(path);
+    return importFile(path, sourceAlreadyCopied: true);
   }
 
-  void _appendClipFor(media.ProbedMediaAsset asset) {
+  void _appendClipFor(
+    media.ProbedMediaAsset asset, {
+    core.MediaAsset? coreAsset,
+  }) {
     final isAudio = asset.kind == media.MediaKind.audio;
     final trackType = isAudio ? core.TrackType.audio : core.TrackType.video;
     var track = timeline.tracks.where((t) => t.type == trackType).firstOrNull;
@@ -657,10 +734,13 @@ class EditorController extends ChangeNotifier {
       mediaId: asset.id,
       label: asset.displayName,
     );
-    final coreAsset = core.MediaAsset.fromJson(asset.toCoreMediaJson());
+    final resolvedCoreAsset =
+        coreAsset ?? core.MediaAsset.fromJson(asset.toCoreMediaJson());
     _session.execute(
       core.TransformProjectCommand('Import ${asset.displayName}', (p) {
-        var next = p.mediaById(asset.id) == null ? p.addMedia(coreAsset) : p;
+        var next = p.mediaById(asset.id) == null
+            ? p.addMedia(resolvedCoreAsset)
+            : p;
         var tl = next.timeline;
         track = tl.tracks.where((t) => t.type == trackType).firstOrNull;
         if (track == null) {
@@ -1174,6 +1254,511 @@ class EditorController extends ChangeNotifier {
     _refreshPreview();
   }
 
+  // --- project/media depth (slice 11) ---------------------------------
+  // Link/copy health, missing-media detection, relink/repair.
+  // Core decides (media_link.dart); here we stat/hash/probe.
+
+  /// Health of every project media asset (sync, size/mtime;
+  /// hash-verified on restore/relink). Missing counts only
+  /// when identity was recorded or a restore pass verified it,
+  /// so a just-probed import is never reported missing.
+  List<core.MediaHealth> get mediaHealth => core.projectMediaHealth(
+    project,
+    (asset) => _bin.containsKey(asset.id) && !asset.hasIdentity
+        ? const core.MediaFileObservation(exists: true)
+        : observeMediaFileSync(asset.uri),
+  );
+
+  /// Missing media the user must relink (honest list for UI).
+  List<core.MediaHealth> get missingMedia => [
+    for (final health in mediaHealth)
+      if (health.isMissing &&
+          (health.asset?.hasIdentity == true ||
+              _verifiedMissingIds.contains(health.mediaId) ||
+              health.availability == core.MediaAvailability.missingReference))
+        health,
+  ];
+
+  /// Present-but-changed media (identity mismatch).
+  List<core.MediaHealth> get changedMedia => [
+    for (final health in mediaHealth)
+      if (health.availability == core.MediaAvailability.changed) health,
+  ];
+
+  bool get hasMissingMedia => missingMedia.isNotEmpty;
+
+  /// Rebuilds the media bin from the project's asset records
+  /// when a draft opens: present files are probed back into
+  /// the bin, missing/changed files are listed honestly in
+  /// [missingMedia]/[changedMedia] and the status line.
+  /// Returns (restored, missing, changed) counts.
+  Future<({int restored, int missing, int changed})> restoreMediaBin() async {
+    var restored = 0;
+    var missing = 0;
+    var changed = 0;
+    for (final asset in project.mediaAssets) {
+      if (_bin.containsKey(asset.id)) continue;
+      final observed = await observeMediaFile(asset.uri);
+      final health = core.evaluateMediaHealth(asset, observed);
+      if (health.isMissing) {
+        _verifiedMissingIds.add(asset.id);
+        missing++;
+        continue;
+      }
+      if (health.availability == core.MediaAvailability.changed) {
+        changed++;
+      }
+      try {
+        final json = await gateway.probeJson(asset.uri);
+        final probed = media.FfprobeParser.parseAsset(
+          json,
+          id: asset.id,
+          uri: asset.uri,
+          importedAt: _clock().toUtc(),
+        );
+        if (probed.kind.name != asset.kind.name) {
+          _verifiedMissingIds.add(asset.id);
+          missing++;
+          continue;
+        }
+        _bin[asset.id] = probed;
+        _verifiedMissingIds.remove(asset.id);
+        restored++;
+      } on Object {
+        _verifiedMissingIds.add(asset.id);
+        missing++;
+      }
+    }
+    if (missing > 0 || changed > 0) {
+      _setStatus(
+        'Project media: $restored restored'
+        '${missing > 0 ? ', $missing missing — relink before exporting' : ''}'
+        '${changed > 0 ? ', $changed changed on disk — accept or relink' : ''}.',
+      );
+    } else if (restored > 0) {
+      _setStatus('Project media restored: $restored file(s) present.');
+    }
+    notifyListeners();
+    _refreshPreview();
+    return (restored: restored, missing: missing, changed: changed);
+  }
+
+  Future<core.RelinkCandidate> _probeCandidate(String path) async {
+    final json = await gateway.probeJson(path);
+    final probed = media.FfprobeParser.parseAsset(
+      json,
+      id: 'relink-candidate',
+      uri: path,
+      importedAt: _clock().toUtc(),
+    );
+    final observed = await observeMediaFile(path);
+    return core.RelinkCandidate(
+      uri: path,
+      kind: core.MediaKind.values.byName(probed.kind.name),
+      duration: probed.duration,
+      width: probed.probe.displayWidth,
+      height: probed.probe.displayHeight,
+      fileSizeBytes: observed.fileSizeBytes,
+      fileModifiedAt: observed.fileModifiedAt,
+      contentHash: observed.contentHash,
+    );
+  }
+
+  /// Validates [path] as a replacement for [mediaId] without
+  /// changing the project (UI shows warnings, then confirms).
+  Future<core.RelinkVerdict> checkRelink(String mediaId, String path) async {
+    final asset = project.mediaById(mediaId);
+    if (asset == null) {
+      return core.RelinkVerdict(
+        refusals: ['Media "$mediaId" is not in this project.'],
+      );
+    }
+    try {
+      final candidate = await _probeCandidate(path.trim());
+      return core.validateRelink(
+        asset,
+        candidate,
+        requiredSourceOut: core.requiredSourceOutFor(project, mediaId),
+      );
+    } on Object catch (e) {
+      return core.RelinkVerdict(
+        refusals: ['Replacement could not be probed: $e'],
+      );
+    }
+  }
+
+  /// Relinks [mediaId] to [path]. Refusals never apply;
+  /// warnings apply only with [acceptWarnings]. One undoable
+  /// command; the bin entry follows the new file.
+  Future<bool> relinkMedia(
+    String mediaId,
+    String path, {
+    bool acceptWarnings = false,
+    core.MediaReferenceMode mode = core.MediaReferenceMode.linked,
+  }) async {
+    final asset = project.mediaById(mediaId);
+    if (asset == null) {
+      _setStatus('Relink failed: media "$mediaId" is not in this project.');
+      notifyListeners();
+      return false;
+    }
+    final core.RelinkCandidate candidate;
+    try {
+      candidate = await _probeCandidate(path.trim());
+    } on Object catch (e) {
+      _setStatus('Relink failed: replacement could not be probed ($e).');
+      notifyListeners();
+      return false;
+    }
+    final verdict = core.validateRelink(
+      asset,
+      candidate,
+      requiredSourceOut: core.requiredSourceOutFor(project, mediaId),
+    );
+    if (verdict.isRefused) {
+      _setStatus('Relink refused: ${verdict.summary}');
+      notifyListeners();
+      return false;
+    }
+    if (verdict.needsConfirmation && !acceptWarnings) {
+      _setStatus(
+        'Relink needs confirmation: ${verdict.summary} '
+        'Confirm to relink "${asset.displayName}" anyway.',
+      );
+      notifyListeners();
+      return false;
+    }
+    var effectiveCandidate = candidate;
+    String? originalUri;
+    if (mode == core.MediaReferenceMode.copied) {
+      try {
+        final libraryDir =
+            mediaLibraryDir ??
+            Directory(
+              nativeBridge != null
+                  ? await nativeBridge!.importsDir()
+                  : '${Directory.systemTemp.path}/tongcut-imported-media',
+            );
+        final copyPath = await copyMediaIntoProject(
+          sourcePath: candidate.uri,
+          libraryDir: libraryDir,
+          projectId: project.id,
+          mediaId: mediaId,
+        );
+        originalUri = candidate.uri;
+        final observed = await observeMediaFile(copyPath);
+        effectiveCandidate = core.RelinkCandidate(
+          uri: copyPath,
+          kind: candidate.kind,
+          duration: candidate.duration,
+          width: candidate.width,
+          height: candidate.height,
+          fileSizeBytes: observed.fileSizeBytes,
+          fileModifiedAt: observed.fileModifiedAt,
+          contentHash: observed.contentHash,
+        );
+      } on FileSystemException catch (e) {
+        _setStatus('Relink failed: could not copy replacement (${e.message}).');
+        notifyListeners();
+        return false;
+      }
+    }
+    final replacement = core.relinkedAsset(
+      asset,
+      effectiveCandidate,
+      mode: mode,
+      originalUri: originalUri,
+    );
+    _session.execute(core.RelinkMediaCommand([replacement]));
+    _verifiedMissingIds.remove(mediaId);
+    try {
+      final json = await gateway.probeJson(replacement.uri);
+      _bin[mediaId] = media.FfprobeParser.parseAsset(
+        json,
+        id: mediaId,
+        uri: replacement.uri,
+        importedAt: _clock().toUtc(),
+      );
+    } on Object {
+      _bin.remove(mediaId);
+    }
+    _setStatus(
+      'Relinked "${asset.displayName}" to ${replacement.uri} '
+      '(${mode.name})${verdict.warnings.isEmpty ? '' : ' — accepted: ${verdict.warnings.join(' ')}'} '
+      '(undoable).',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return true;
+  }
+
+  /// Relinks every missing asset found in [folderPath]
+  /// (hash → name+size → unique name; ambiguous/unmatched are
+  /// reported, never guessed). Matched candidates are probed
+  /// and validated; refusals are skipped and reported. All
+  /// applied relinks are one undoable command.
+  Future<({int relinked, int unmatched, int ambiguous, int refused})>
+  relinkAllFromFolder(String folderPath) async {
+    final missingAssets = [
+      for (final health in missingMedia)
+        if (health.asset != null) health.asset!,
+    ];
+    if (missingAssets.isEmpty) {
+      _setStatus('No missing media to relink.');
+      notifyListeners();
+      return (relinked: 0, unmatched: 0, ambiguous: 0, refused: 0);
+    }
+    final List<core.RelinkCandidate> scanned;
+    try {
+      scanned = await scanRelinkFolder(folderPath.trim());
+    } on FileSystemException catch (e) {
+      _setStatus('Relink-all failed: ${e.message} (${e.path}).');
+      notifyListeners();
+      return (
+        relinked: 0,
+        unmatched: missingAssets.length,
+        ambiguous: 0,
+        refused: 0,
+      );
+    }
+    final plan = core.planFolderRelink(missingAssets, scanned);
+    final replacements = <core.MediaAsset>[];
+    final notes = <String>[];
+    var refused = 0;
+    for (final match in plan.matches) {
+      try {
+        final candidate = await _probeCandidate(match.candidate.uri);
+        final verdict = core.validateRelink(
+          match.asset,
+          candidate,
+          requiredSourceOut: core.requiredSourceOutFor(project, match.asset.id),
+        );
+        if (verdict.isRefused) {
+          refused++;
+          notes.add('"${match.asset.displayName}" refused: ${verdict.summary}');
+          continue;
+        }
+        if (verdict.warnings.isNotEmpty) {
+          notes.add(
+            '"${match.asset.displayName}" (${match.matchedBy}): '
+            '${verdict.warnings.join(' ')}',
+          );
+        }
+        replacements.add(core.relinkedAsset(match.asset, candidate));
+      } on Object catch (e) {
+        refused++;
+        notes.add('"${match.asset.displayName}" could not be probed: $e');
+      }
+    }
+    if (replacements.isNotEmpty) {
+      _session.execute(
+        core.RelinkMediaCommand(
+          replacements,
+          labelOverride: 'Relink ${replacements.length} media files',
+        ),
+      );
+      for (final replacement in replacements) {
+        _verifiedMissingIds.remove(replacement.id);
+        try {
+          final json = await gateway.probeJson(replacement.uri);
+          _bin[replacement.id] = media.FfprobeParser.parseAsset(
+            json,
+            id: replacement.id,
+            uri: replacement.uri,
+            importedAt: _clock().toUtc(),
+          );
+        } on Object {
+          _bin.remove(replacement.id);
+        }
+      }
+    }
+    _setStatus(
+      'Relink-all from $folderPath: ${replacements.length} relinked, '
+      '${plan.unmatched.length} not found, '
+      '${plan.ambiguous.length} ambiguous (relink those by hand), '
+      '$refused refused.'
+      '${notes.isEmpty ? '' : ' ${notes.join(' ')}'}',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return (
+      relinked: replacements.length,
+      unmatched: plan.unmatched.length,
+      ambiguous: plan.ambiguous.length,
+      refused: refused,
+    );
+  }
+
+  /// Accepts a changed-on-disk file as the media (refreshes
+  /// recorded identity, undoable). The alternative is relink.
+  Future<bool> acceptChangedMedia(String mediaId) async {
+    final asset = project.mediaById(mediaId);
+    if (asset == null) return false;
+    final observed = await observeMediaFile(asset.uri);
+    if (!observed.exists) {
+      _setStatus(
+        'Cannot accept "${asset.displayName}": the file is missing. '
+        'Relink it instead.',
+      );
+      notifyListeners();
+      return false;
+    }
+    _session.execute(
+      core.RelinkMediaCommand([
+        asset.copyWith(
+          fileSizeBytes: observed.fileSizeBytes,
+          fileModifiedAt: observed.fileModifiedAt,
+          contentHash: observed.contentHash,
+          proxyUri: null,
+        ),
+      ], labelOverride: 'Accept changed media'),
+    );
+    _setStatus(
+      'Accepted changed file for "${asset.displayName}" '
+      '(identity refreshed, undoable).',
+    );
+    notifyListeners();
+    _refreshPreview();
+    return true;
+  }
+
+  // --- effect plugins (slice 11) --------------------------------------
+
+  /// Plugins registered in this build (sample plugin included).
+  List<core.EffectPluginDescriptor> get effectPlugins =>
+      effectPluginRegistry.plugins;
+
+  /// Plugin stack on the selected clip + resolutions
+  /// (missing/incompatible labelled, never silent).
+  List<core.PluginResolution> get selectedPluginResolutions {
+    final clip = selectedClip;
+    return clip == null ? const [] : pluginResolutionsForClip(clip);
+  }
+
+  /// Applies/replaces one plugin effect on the selected clip
+  /// with validated [params], undoable. Records plugin id +
+  /// version in the project.
+  bool setSelectedPluginEffect(
+    String pluginId,
+    String effectId,
+    Map<String, Object?> params,
+  ) {
+    final clip = selectedClip;
+    if (clip == null) {
+      _setStatus('Select a clip first, then apply a plugin effect.');
+      notifyListeners();
+      return false;
+    }
+    final plugin = effectPluginRegistry.pluginById(pluginId);
+    final effect = plugin?.effectById(effectId);
+    if (plugin == null || effect == null) {
+      _setStatus(
+        'Plugin effect "$pluginId/$effectId" is not available in '
+        'this build; nothing applied.',
+      );
+      notifyListeners();
+      return false;
+    }
+    final Map<String, Object?> validated;
+    try {
+      validated = effect.validateParams(pluginId, params);
+    } on FormatException catch (e) {
+      _setStatus('Plugin effect refused: ${e.message}');
+      notifyListeners();
+      return false;
+    }
+    final stack = [...pluginEffectsForClipOrEmpty(clip)];
+    final applied = core.AppliedPluginEffect(
+      pluginId: pluginId,
+      pluginVersion: plugin.version,
+      effectId: effectId,
+      params: validated,
+    );
+    final index = stack.indexWhere(
+      (e) => e.pluginId == pluginId && e.effectId == effectId,
+    );
+    if (index >= 0) {
+      stack[index] = applied;
+    } else {
+      stack.add(applied);
+    }
+    updateClip(
+      clip.id,
+      properties: core.pluginEffectsProperties(stack),
+      commandLabel: 'Plugin effect',
+      status:
+          '${effect.label} (${plugin.displayName} v${plugin.version}) '
+          'on "${clip.label}" — preview and export compile the '
+          'same declarative graph.',
+    );
+    return true;
+  }
+
+  /// Removes one plugin effect from the selected clip (or all
+  /// when [pluginId] is null), undoable. Also the way to clear
+  /// a missing-plugin effect.
+  void removeSelectedPluginEffect([String? pluginId, String? effectId]) {
+    final clip = selectedClip;
+    if (clip == null) return;
+    final stack = [
+      for (final e in pluginEffectsForClipOrEmpty(clip))
+        if (pluginId != null &&
+            !(e.pluginId == pluginId &&
+                (effectId == null || e.effectId == effectId)))
+          e,
+    ];
+    updateClip(
+      clip.id,
+      properties: core.pluginEffectsProperties(stack),
+      commandLabel: 'Plugin effect',
+      status: pluginId == null
+          ? 'Plugin effects cleared on "${clip.label}".'
+          : 'Plugin effect removed from "${clip.label}".',
+    );
+  }
+
+  /// Adds a timed effect-range clip carrying one plugin effect.
+  core.Clip? addPluginEffectRangeClip({
+    required String pluginId,
+    required String effectId,
+    Map<String, Object?> params = const {},
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    final plugin = effectPluginRegistry.pluginById(pluginId);
+    final effect = plugin?.effectById(effectId);
+    if (plugin == null || effect == null) {
+      _setStatus(
+        'Plugin effect "$pluginId/$effectId" is not available in '
+        'this build; nothing added.',
+      );
+      notifyListeners();
+      return null;
+    }
+    final validated = effect.validateParams(pluginId, params);
+    return _addGeneratedClip(
+      type: core.TrackType.effect,
+      trackName: 'Effects',
+      idPrefix: 'effect',
+      label: effect.label,
+      duration: duration,
+      properties: {
+        'effect': 'plugin',
+        ...core.pluginEffectsProperties([
+          core.AppliedPluginEffect(
+            pluginId: pluginId,
+            pluginVersion: plugin.version,
+            effectId: effectId,
+            params: validated,
+          ),
+        ]),
+      },
+      status:
+          '${effect.label} range added at the playhead for '
+          '${duration.inSeconds}s (whole frame in export; preview '
+          'graph still at the playhead).',
+    );
+  }
+
   // --- desktop/tablet input (slice 8) -----------------------------------
   // Drag-drop import, bin placement at a drop point, and the
   // navigation actions keyboard shortcuts / menus drive. All edits
@@ -1187,6 +1772,7 @@ class EditorController extends ChangeNotifier {
   Future<({int imported, int refused})> importDroppedFiles(
     List<String> paths, {
     int refusedOverCap = 0,
+    core.MediaReferenceMode? mode,
   }) async {
     if (paths.isEmpty) {
       _setStatus(
@@ -1201,7 +1787,7 @@ class EditorController extends ChangeNotifier {
     var imported = 0;
     final refusals = <String>[];
     for (final path in paths) {
-      if (await importFile(path)) {
+      if (await importFile(path, mode: mode)) {
         imported++;
       } else {
         // importFile already set the honest per-file reason.
@@ -5970,6 +6556,7 @@ class EditorController extends ChangeNotifier {
       final rangeClip = track.clipAt(_playhead);
       if (rangeClip != null &&
           (libraryEffectsForClipOrEmpty(rangeClip).isNotEmpty ||
+              hasPluginEffects(rangeClip) ||
               layerAnimationForClipOrNone(rangeClip).isActive)) {
         rangeNeedsGraphStill = true;
       }
@@ -5978,6 +6565,7 @@ class EditorController extends ChangeNotifier {
         (!project.canvas.transformIsIdentity &&
             motionNodeForClip(clip) != null) ||
         libraryEffectsForClipOrEmpty(clip).isNotEmpty ||
+        hasPluginEffects(clip) ||
         rangeNeedsGraphStill;
     // Load every grade LUT (clip + adjustment layers) and the
     // canvas background image before the routing decision: the
@@ -6189,7 +6777,7 @@ class EditorController extends ChangeNotifier {
               ? 'Preview frame could not be rendered by FFmpeg '
                     'graph still; export graph is unchanged.'
               : 'FFmpeg graph still (preview = export): '
-                    '${previewProgram?.unsupportedReasons.join('; ') ?? (libraryEffectsForClipOrEmpty(clip).isNotEmpty || rangeNeedsGraphStill ? 'effect library / animated range effect' : 'canvas ${project.canvas.backgroundKind.name} background / transform')}',
+                    '${previewProgram?.unsupportedReasons.join('; ') ?? (libraryEffectsForClipOrEmpty(clip).isNotEmpty || hasPluginEffects(clip) || rangeNeedsGraphStill ? 'effect library / plugin / animated range effect' : 'canvas ${project.canvas.backgroundKind.name} background / transform')}',
         );
         if (!_disposed) notifyListeners();
         return;
@@ -6383,6 +6971,19 @@ class EditorController extends ChangeNotifier {
         jobs: [],
         refusals: ['Nothing to export.'],
       );
+    }
+    // Slice 11: missing/changed media refuses export honestly,
+    // listing every file — never a silent placeholder encode.
+    final missing = missingMedia;
+    final changed = changedMedia;
+    if (missing.isNotEmpty || changed.isNotEmpty) {
+      final message =
+          'Export refused: '
+          '${missing.isNotEmpty ? '${missing.length} media file(s) missing (${missing.map((h) => h.label).join('; ')}). Relink them first. ' : ''}'
+          '${changed.isNotEmpty ? '${changed.length} media file(s) changed on disk (${changed.map((h) => h.label).join('; ')}). Accept or relink them first.' : ''}';
+      _setStatus(message);
+      _notifyExport();
+      return ExportEnqueueResult(jobs: const [], refusals: [message]);
     }
     // Fail closed: export inputs must be originals, never a
     // generated proxy / proxy-cache file.
