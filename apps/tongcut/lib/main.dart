@@ -101,6 +101,15 @@ Never _smokeForceExit(int code) {
 /// be located must not block startup — the switcher then works
 /// session-only and says so when a save fails.
 Future<void> main() async {
+  // .started FIRST, before ensureInitialized (round 4): native
+  // willFinish+didFinish fired on the macOS runner but no
+  // .started appeared, so the stall is engine startup / Dart
+  // isolate spawn / awakeFromNib -- or ensureInitialized itself.
+  // Writing .started as the literal first statement removes the
+  // last Dart-side ambiguity. Smoke only; normal launches skip.
+  if (Platform.environment['TONGCUT_HEADLESS_SMOKE'] == '1') {
+    _smokeWriteDiag('.started', 'TONGCUT_SMOKE_MAIN');
+  }
   WidgetsFlutterBinding.ensureInitialized();
   // N6 headless launch smoke (CI app-binary proof,
   // docs/E2E_PROOF.md): with TONGCUT_HEADLESS_SMOKE=1 the app
@@ -119,10 +128,7 @@ Future<void> main() async {
   // can only fail the proof, never fake it.
   final smoke = Platform.environment['TONGCUT_HEADLESS_SMOKE'] == '1';
   if (smoke) {
-    // First diagnostic, synchronously, before anything can block:
-    // if CI sees no .started sidecar, Dart main never ran (engine
-    // / signing / sandbox stall before user code).
-    _smokeWriteDiag('.started', 'TONGCUT_SMOKE_MAIN');
+    // .started already written as main()'s first statement above.
     var firstFrameDrawn = false;
     var markerWritten = false;
     // Watchdog is NOT disarmed by the first frame: it is the

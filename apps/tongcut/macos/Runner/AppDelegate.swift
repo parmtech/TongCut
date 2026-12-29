@@ -66,4 +66,14 @@ class AppDelegate: FlutterAppDelegate {
     smokeDiagnostic(stage: "didFinishLaunching")
     super.applicationDidFinishLaunching(notification)
   }
+
+  // Round 4: didFinish fired but Dart main never ran. If
+  // didBecomeActive also fires, AppKit activation completed and
+  // the stall is purely engine/isolate; if it never fires, the
+  // runner GUI session never activates the app (window-server /
+  // TCC / session stall) and the engine may be waiting on that.
+  override func applicationDidBecomeActive(_ notification: Notification) {
+    smokeDiagnostic(stage: "didBecomeActive")
+    super.applicationDidBecomeActive(notification)
+  }
 }

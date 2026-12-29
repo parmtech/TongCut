@@ -23,24 +23,58 @@ class MainFlutterWindow: NSWindow {
   // DecoderTextureBridge.swift). Retained for the window's life.
   private var decoderTextureBridge: DecoderTextureBridge?
 
+
+  // Slice 15 launch-smoke stage diagnostic (round 4): native
+  // willFinish+didFinish fired on the macOS runner but Dart
+  // .started never appeared, so the stall is in awakeFromNib /
+  // engine startup / isolate spawn. Append a stage line to the
+  // same native diag file AppDelegate writes, smoke env only.
+  private func smokeStage(_ stage: String) {
+    let env = ProcessInfo.processInfo.environment
+    guard env["TONGCUT_HEADLESS_SMOKE"] != nil
+      || env["TONGCUT_SMOKE_MARKER_FILE"] != nil
+    else { return }
+    NSLog("TONGCUT_SMOKE_NATIVE stage=%@", stage)
+    let line = "TONGCUT_SMOKE_NATIVE stage=\(stage)\n"
+    guard let support = FileManager.default.urls(
+      for: .applicationSupportDirectory, in: .userDomainMask
+    ).first else { return }
+    try? FileManager.default.createDirectory(
+      at: support, withIntermediateDirectories: true
+    )
+    let file = support.appendingPathComponent("tongcut-smoke-native.txt")
+    if let handle = try? FileHandle(forWritingTo: file) {
+      handle.seekToEndOfFile()
+      handle.write(Data(line.utf8))
+      try? handle.close()
+    } else {
+      try? line.write(to: file, atomically: true, encoding: .utf8)
+    }
+  }
+
   override func awakeFromNib() {
+    smokeStage("awakeFromNib-enter")
     let flutterViewController = FlutterViewController()
+    smokeStage("flutterViewController-created")
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
 
+    smokeStage("before-registerPlugins")
     RegisterGeneratedPlugins(registry: flutterViewController)
+    smokeStage("after-registerPlugins")
 
-    // FlutterMacOS registrar: non-optional, messenger/textures
-    // are properties (unlike iOS methods).
-    let registrar = flutterViewController.registrar(
+    smokeStage("before-decoderBridge")
+    if let registrar = flutterViewController.registrar(
       forPlugin: "DecoderTextureBridge"
-    )
-    decoderTextureBridge = DecoderTextureBridge(
-      messenger: registrar.messenger,
-      textureRegistry: registrar.textures
-    )
+    ) {
+      decoderTextureBridge = DecoderTextureBridge(
+        messenger: registrar.messenger(),
+        textureRegistry: registrar.textures()
+      )
+    }
 
+    smokeStage("after-decoderBridge")
     let channel = FlutterMethodChannel(
       name: "au.parmtech.tongcut/preview_audio",
       binaryMessenger: flutterViewController.engine.binaryMessenger
@@ -303,7 +337,9 @@ class MainFlutterWindow: NSWindow {
     self.contentView = container
     container.registerForDraggedTypes([.fileURL])
 
+    smokeStage("before-superAwakeFromNib")
     super.awakeFromNib()
+    smokeStage("after-superAwakeFromNib")
   }
 
 }

@@ -600,6 +600,19 @@ jobs:
             fb="$(find "$DARWIN_TMP" -maxdepth 3 -name 'tongcut-smoke-marker.txt' 2>/dev/null | head -1)"
             [ -n "$fb" ] && grep -q TONGCUT_SMOKE_READY "$fb" 2>/dev/null
           }
+          # Round 4 diagnostic: native didFinish fired, Dart main never
+          # ran, both methods 124. Sample the hung process before killing
+          # it so the annotation shows WHERE it is stuck (engine thread,
+          # Metal, TCC, window server...). Bounded: top frames only.
+          capture_sample() {
+            pid="$(pgrep -f 'tongcut.app/Contents/MacOS/tongcut' | head -1 || true)"
+            if [ -n "$pid" ]; then
+              echo "sampling hung tongcut pid=$pid"
+              sample "$pid" 3 -mayDie > "/tmp/tongcut-sample-$1.txt" 2>&1 || true
+            else
+              echo "no tongcut process to sample ($1)" > "/tmp/tongcut-sample-$1.txt"
+            fi
+          }
           clean_attempt() {
             rm -f "$MARKER" "$MARKER.started" "$MARKER.runapp" \
               "$MARKER.timeout" "$MARKER.marker-error" "$NATIVE_DIAG"
@@ -631,7 +644,15 @@ jobs:
             if [ "$method" = direct ]; then
               TONGCUT_HEADLESS_SMOKE=1 \
               TONGCUT_SMOKE_MARKER_FILE="$MARKER" \
-                "$TIMEOUT_BIN" 60 "$BIN" > "/tmp/tongcut-macos-smoke-$method.log" 2>&1
+                "$TIMEOUT_BIN" 60 "$BIN" > "/tmp/tongcut-macos-smoke-$method.log" 2>&1 &
+                smoke_pid=$!
+                # Poll up to 50s; sample only if still hung then.
+                for _ in $(seq 1 50); do
+                  kill -0 "$smoke_pid" 2>/dev/null || break
+                  sleep 1
+                done
+                if kill -0 "$smoke_pid" 2>/dev/null; then capture_sample direct; fi
+                wait "$smoke_pid"
               code=$?
             else
               "$TIMEOUT_BIN" 75 open -W -n \
@@ -643,6 +664,7 @@ jobs:
               code=$?
               # timeout kills open, not the app: reap any leftover.
               if pgrep -f 'tongcut.app/Contents/MacOS/tongcut' >/dev/null 2>&1; then
+                capture_sample launchservices
                 echo "launchservices: app still running after open returned code=$code"
                 pkill -f 'tongcut.app/Contents/MacOS/tongcut' 2>/dev/null || true
                 code=124
@@ -680,6 +702,12 @@ jobs:
             diag="$diag spctl=[$(spctl -a -vv "$APP" 2>&1 | tail -3 | tr '\n' ';')]"
             diag="$diag directlog=[$(tail -10 /tmp/tongcut-macos-smoke-direct.log 2>/dev/null | tr '\n' '|')]"
             diag="$diag lslog=[$(tail -10 /tmp/tongcut-macos-smoke-launchservices.log 2>/dev/null | tr '\n' '|')]"
+            for m in direct launchservices; do
+              if [ -f "/tmp/tongcut-sample-$m.txt" ]; then
+                diag="$diag sample-$m=[$(grep -E '^[[:space:]]*[0-9]+ ' "/tmp/tongcut-sample-$m.txt" 2>/dev/null | head -25 | sed 's/^[[:space:]]*//' | tr '\n' ';' | cut -c1-1500)]"
+              fi
+            done
+            diag="$diag ulog=[$(log show --last 3m --predicate 'process == "tongcut"' --style compact 2>/dev/null | tail -8 | tr '\n' '|' | cut -c1-800)]"
             echo "::error::macOS launch smoke FAILED $diag" | sed 's/%/%25/g'
             exit 1
           fi
