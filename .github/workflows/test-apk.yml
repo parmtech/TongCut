@@ -1,0 +1,125 @@
+name: test-apk
+# Owner-requested test APK: manual only, builds arm64 release APK
+# (debug-signed fallback, bundled LGPL FFmpeg) and publishes it as
+# a prerelease asset for device testing. Never submits to a store.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  arm64-apk:
+    name: arm64-v8a bundled FFmpeg APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+      - name: Install staging tools
+        run: sudo apt-get update && sudo apt-get install -y patchelf nasm meson ninja-build pkg-config cmake
+      - name: Fetch + PGP/SHA256 verify pinned FFmpeg
+        run: native/ffmpeg/scripts/fetch-verify.sh
+      - name: Cache Android external deps (arm64-v8a)
+        uses: actions/cache@v4
+        with:
+          path: third_party/deps/android/arm64-v8a
+          key: android-deps-arm64-v8a-${{ hashFiles('native/ffmpeg/DEPS_PIN.txt', 'native/ffmpeg/scripts/build-deps-android.sh') }}
+      - name: Cross-build pinned external deps (arm64-v8a)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          native/ffmpeg/scripts/build-deps-android.sh arm64-v8a 2>&1 | tee /tmp/deps-arm64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps: $(grep -E 'FAIL|ERROR|error:' /tmp/deps-arm64.log | tail -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::deps tail: $(tail -25 /tmp/deps-arm64.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - name: Build Android arm64-v8a LGPL FFmpeg (with CLI executables)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          TC_DEPS_PREFIX: ${{ github.workspace }}/third_party/deps/android
+        run: |
+          native/ffmpeg/scripts/build-android.sh --with-programs \
+            2>&1 | tee /tmp/build-arm64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/build-arm64.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -25 third_party/build/android/arm64-v8a/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/check-no-gpl.sh \
+            third_party/build/android/arm64-v8a
+          ls -la third_party/prefix/android/arm64-v8a/lib/ \
+                 third_party/prefix/android/arm64-v8a/bin/
+      - name: Stage into jniLibs/arm64-v8a (unversioned .so + executables)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          TC_DEPS_PREFIX: ${{ github.workspace }}/third_party/deps/android/arm64-v8a
+        run: |
+          export TC_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          native/ffmpeg/scripts/stage-android.sh arm64-v8a 2>&1 | tee /tmp/stage-arm64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/stage-arm64.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '17'}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - working-directory: apps/tongcut
+        run: flutter pub get
+      - name: Kotlin unit tests (picker/export file rules)
+        working-directory: apps/tongcut/android
+        env:
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
+        run: |
+          ./gradlew --no-daemon :app:testDebugUnitTest 2>&1 | tee /tmp/gradle-test.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|e: file|FAILURE|What went wrong|FAILED|AssertionError|expected' /tmp/gradle-test.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - name: Build arm64 release APK (debug-signed fallback, not for store)
+        working-directory: apps/tongcut
+        env:
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
+        run: |
+          flutter build apk --release --target-platform android-arm64 2>&1 | tee /tmp/flutter-apk.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|e: file|FAILURE|What went wrong|FAILED' /tmp/flutter-apk.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - name: Verify APK packaging (jniLibs + licence assets)
+        run: |
+          APK=apps/tongcut/build/app/outputs/flutter-apk/app-release.apk
+          test -s "$APK"
+          unzip -l "$APK" | tee /tmp/apk-contents.txt
+          for f in lib/arm64-v8a/libffmpeg.so \
+                   lib/arm64-v8a/libffprobe.so \
+                   lib/arm64-v8a/libavcodec.so \
+                   lib/arm64-v8a/libavformat.so \
+                   lib/arm64-v8a/libavfilter.so \
+                   lib/arm64-v8a/libavdevice.so \
+                   lib/arm64-v8a/libavutil.so \
+                   lib/arm64-v8a/libswscale.so \
+                   lib/arm64-v8a/libswresample.so \
+                   lib/arm64-v8a/libass.so \
+                   lib/arm64-v8a/libfreetype.so \
+                   lib/arm64-v8a/libfribidi.so \
+                   lib/arm64-v8a/libharfbuzz.so \
+                   lib/arm64-v8a/libmp3lame.so \
+                   lib/arm64-v8a/libopus.so \
+                   lib/arm64-v8a/libopenh264.so \
+                   lib/arm64-v8a/libkvazaar.so \
+                   lib/arm64-v8a/libvpx.so \
+                   lib/arm64-v8a/libSvtAv1Enc.so \
+                   assets/flutter_assets/assets/fonts/NotoSans-Regular.ttf \
+                   assets/flutter_assets/assets/fonts/NotoSansGurmukhi-Bold.ttf \
+                   assets/flutter_assets/assets/fonts/BebasNeue-Regular.ttf \
+                   assets/flutter_assets/assets/fonts/licenses/NotoSansGurmukhi-OFL.txt \
+                   assets/ffmpeg/LICENCE_NOTICES.md \
+                   assets/ffmpeg/BUILD_INFO.txt; do
+            grep -q "$f" /tmp/apk-contents.txt || {
+              echo "::error::$f missing from APK"; exit 1; }
+          done
+          if grep -qE 'lib/(armeabi-v7a|x86|x86_64)/' /tmp/apk-contents.txt; then
+            echo "::error::unexpected non-arm64 native libs in shipped APK"
+            exit 1
+          fi
+          sha256sum "$APK" | tee /tmp/apk-sha256.txt
+          ls -lh "$APK"
+      - name: Publish test APK prerelease (owner-requested)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=apps/tongcut/build/app/outputs/flutter-apk/app-release.apk
+          cp "$APK" TongCut-test-arm64.apk
+          sha256sum TongCut-test-arm64.apk | tee TongCut-test-sha256.txt
+          TAG="test-apk-${GITHUB_SHA::8}"
+          gh release create "$TAG" TongCut-test-arm64.apk TongCut-test-sha256.txt \
+            --title "TongCut test APK ${GITHUB_SHA::8}" \
+            --notes "Owner-requested test build from main ${GITHUB_SHA}. Debug-signed fallback, arm64 only, not for store. Device testing not yet done." \
+            --prerelease --target "$GITHUB_SHA" || gh release upload "$TAG" TongCut-test-arm64.apk TongCut-test-sha256.txt --clobber
