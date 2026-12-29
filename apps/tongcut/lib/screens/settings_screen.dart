@@ -8,6 +8,8 @@ import '../design/tokens.dart';
 import '../editor/export_dialog.dart';
 import '../l10n/app_locale.dart';
 import '../settings/app_settings.dart';
+import '../settings/crash_reports.dart';
+import '../share/share_sheet.dart';
 
 /// Real Settings screen: language (EN/PA/HI), export defaults,
 /// proxy editing, autosave, storage/cache, accessibility,
@@ -22,6 +24,8 @@ class SettingsScreen extends StatefulWidget {
     required this.settingsController,
     this.draftsRoot,
     this.systemTemp,
+    this.crashStore,
+    this.shareService,
   });
 
   final AppLocaleController localeController;
@@ -34,12 +38,20 @@ class SettingsScreen extends StatefulWidget {
   /// Injectable temp dir for cache tests.
   final Directory? systemTemp;
 
+  /// Opt-in crash-report store (slice 14); null shows the
+  /// unavailable note instead of controls.
+  final CrashReportStore? crashStore;
+
+  /// Share service for the explicit Share-report tap.
+  final ShareService? shareService;
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
   int? _draftsBytes;
+  String? _crashNote;
   int? _cacheBytes;
   String? _storageNote;
 
@@ -401,6 +413,112 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         style: TcType.caption,
                       ),
                     ),
+                    SwitchListTile(
+                      key: const Key('settings-crash-toggle'),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        context.t('Save crash reports on this device'),
+                      ),
+                      subtitle: Text(
+                        context.t(
+                          'Off by default. When on, TongCut saves a redacted crash log on this device only (paths and media names removed). There is no upload — a report is shared only when you tap Share report.',
+                        ),
+                        style: TcType.caption,
+                      ),
+                      value: settings.crashReporting,
+                      onChanged: widget.crashStore == null
+                          ? null
+                          : (v) => update(
+                              widget.settingsController.settings.copyWith(
+                                crashReporting: v,
+                              ),
+                            ),
+                    ),
+                    if (widget.crashStore == null)
+                      Text(
+                        context.t(
+                          'Crash report storage is unavailable until your drafts folder is open.',
+                        ),
+                        key: const Key('settings-crash-unavailable'),
+                        style: TcType.caption,
+                      )
+                    else
+                      AnimatedBuilder(
+                        animation: widget.crashStore!,
+                        builder: (context, _) {
+                          final store = widget.crashStore!;
+                          final count = store.count;
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                count == 0
+                                    ? context.t('No crash reports saved.')
+                                    : context.t('Saved crash reports: {0}', [
+                                        count,
+                                      ]),
+                                key: const Key('settings-crash-count'),
+                                style: TcType.caption,
+                              ),
+                              Wrap(
+                                spacing: TcSpacing.xs,
+                                children: [
+                                  OutlinedButton(
+                                    key: const Key('settings-crash-view'),
+                                    onPressed: count == 0
+                                        ? null
+                                        : () => showCrashReportDialog(
+                                            context,
+                                            store,
+                                            shareService: widget.shareService,
+                                          ),
+                                    child: Text(context.t('View report')),
+                                  ),
+                                  OutlinedButton(
+                                    key: const Key('settings-crash-share'),
+                                    onPressed: count == 0
+                                        ? null
+                                        : () async {
+                                            final report = store.latest;
+                                            if (report == null) return;
+                                            final file = store.exportTextFile(
+                                              report,
+                                            );
+                                            if (file == null) return;
+                                            final service =
+                                                widget.shareService ??
+                                                PlatformShareService();
+                                            await service.shareFile(
+                                              file.path,
+                                              subject: 'TongCut crash report',
+                                            );
+                                          },
+                                    child: Text(context.t('Share report')),
+                                  ),
+                                  OutlinedButton(
+                                    key: const Key('settings-crash-delete'),
+                                    onPressed: count == 0
+                                        ? null
+                                        : () {
+                                            store.deleteAll();
+                                            setState(
+                                              () => _crashNote = 'deleted',
+                                            );
+                                          },
+                                    child: Text(context.t('Delete reports')),
+                                  ),
+                                ],
+                              ),
+                              if (_crashNote != null)
+                                Text(
+                                  context.t('Crash reports deleted.'),
+                                  key: const Key('settings-crash-note'),
+                                  style: TcType.caption,
+                                ),
+                            ],
+                          );
+                        },
+                      ),
                   ]),
                   _section('About', [
                     ListTile(

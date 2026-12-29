@@ -1,0 +1,69 @@
+{
+  "format": "tongcut-perf-baseline",
+  "version": 1,
+  "host": "dev host linux x64 (shared, flutter test JIT) 2026-12-29",
+  "measuredAt": "2026-12-29T01:53:21.824513Z",
+  "note": "Baseline measured 2026-12-29 on the dev host (linux x64, shared, flutter test JIT) from test/perf_gate_test.dart full mode. Host-only synthetic workloads: NOT device fps, NOT hardware export time, NOT shipped-binary cold start. Gate fails only >2x median AND >5ms over baseline (docs/PERF_GATES.md). Refresh deliberately by hand from a perf-results artifact; never auto-commit CI numbers.",
+  "workloads": {
+    "first_frame_pump": {
+      "medianMs": 20.362,
+      "minMs": 14.95,
+      "iterations": 5,
+      "unit": "pump TongCutApp shell (empty home) to first frame, host widget test"
+    },
+    "timeline_split_500clips": {
+      "medianMs": 20.884,
+      "minMs": 20.456,
+      "iterations": 7,
+      "unit": "100 splits on a 500-clip timeline"
+    },
+    "timeline_trim_500clips": {
+      "medianMs": 14.429,
+      "minMs": 13.966,
+      "iterations": 7,
+      "unit": "100 tail trims on a 500-clip timeline"
+    },
+    "timeline_undo_500clips": {
+      "medianMs": 10.028,
+      "minMs": 9.724,
+      "iterations": 7,
+      "unit": "50 split commands + 50 undos on 500 clips"
+    },
+    "project_serialize_500clips": {
+      "medianMs": 83.961,
+      "minMs": 80.93,
+      "iterations": 7,
+      "unit": "5x .tongcut encode+decode of 500 clips"
+    },
+    "preview_resolve": {
+      "medianMs": 6.047,
+      "minMs": 5.192,
+      "iterations": 7,
+      "unit": "20x GPU program resolve + preview descriptor"
+    },
+    "grade_bake": {
+      "medianMs": 11.171,
+      "minMs": 10.675,
+      "iterations": 7,
+      "unit": "1x 33^3 grade LUT bake (advanced grade point ops)"
+    },
+    "export_planner_500clips": {
+      "medianMs": 112.622,
+      "minMs": 86.022,
+      "iterations": 5,
+      "unit": "1x planExport graph build for 500 clips"
+    },
+    "sticker_raster_480": {
+      "medianMs": 70.934,
+      "minMs": 69.963,
+      "iterations": 7,
+      "unit": "5x animated-sticker frame raster at 480px"
+    },
+    "catalog_lookup": {
+      "medianMs": 0.636,
+      "minMs": 0.439,
+      "iterations": 7,
+      "unit": "2000x PA catalog lookups (call + strict)"
+    }
+  }
+}

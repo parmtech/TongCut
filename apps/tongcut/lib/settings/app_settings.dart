@@ -29,6 +29,7 @@ class AppSettings {
     this.autosave = true,
     this.respectLargeText = true,
     this.importMode = 'linked',
+    this.crashReporting = false,
   });
 
   /// Default resolution tier preselected in the export dialog.
@@ -62,6 +63,12 @@ class AppSettings {
 
   bool get importCopiesMedia => importMode == 'copied';
 
+  /// Opt-in crash capture (slice 14): OFF by default. When on,
+  /// uncaught errors are saved to a redacted local log only —
+  /// there is no upload endpoint; a report leaves the device
+  /// only via the user's explicit Share tap.
+  final bool crashReporting;
+
   AppSettings copyWith({
     ResolutionTier? exportTier,
     String? exportFormatId,
@@ -69,6 +76,7 @@ class AppSettings {
     bool? autosave,
     bool? respectLargeText,
     String? importMode,
+    bool? crashReporting,
   }) => AppSettings(
     exportTier: exportTier ?? this.exportTier,
     exportFormatId: exportFormatId ?? this.exportFormatId,
@@ -76,6 +84,7 @@ class AppSettings {
     autosave: autosave ?? this.autosave,
     respectLargeText: respectLargeText ?? this.respectLargeText,
     importMode: importMode ?? this.importMode,
+    crashReporting: crashReporting ?? this.crashReporting,
   );
 
   Map<String, Object?> toJson() => {
@@ -85,6 +94,7 @@ class AppSettings {
     'autosave': autosave,
     'respectLargeText': respectLargeText,
     'importMode': importMode,
+    'crashReporting': crashReporting,
   };
 
   /// Tolerant parse: missing/wrong-typed/unknown values fall back
@@ -107,6 +117,7 @@ class AppSettings {
       autosave: flag('autosave', true),
       respectLargeText: flag('respectLargeText', true),
       importMode: json['importMode'] == 'copied' ? 'copied' : 'linked',
+      crashReporting: flag('crashReporting', false),
     );
   }
 
@@ -118,7 +129,8 @@ class AppSettings {
       other.proxyEditing == proxyEditing &&
       other.autosave == autosave &&
       other.respectLargeText == respectLargeText &&
-      other.importMode == importMode;
+      other.importMode == importMode &&
+      other.crashReporting == crashReporting;
 
   @override
   int get hashCode => Object.hash(
@@ -128,6 +140,7 @@ class AppSettings {
     autosave,
     respectLargeText,
     importMode,
+    crashReporting,
   );
 }
 

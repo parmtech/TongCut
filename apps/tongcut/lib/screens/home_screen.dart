@@ -14,6 +14,7 @@ import '../home/template_catalog.dart';
 import '../home/user_template.dart';
 import '../l10n/app_locale.dart';
 import '../settings/app_settings.dart';
+import '../settings/crash_reports.dart';
 import '../share/share_sheet.dart';
 import 'editor_screen.dart';
 import 'photo_screen.dart';
@@ -43,6 +44,7 @@ class HomeScreen extends StatefulWidget {
     this.storeLoader,
     this.clock,
     this.shareService,
+    this.crashStore,
   });
 
   /// Injectable for tests; defaults to [openDefaultDraftStore]
@@ -58,6 +60,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Share-sheet service for template files; injected in tests.
   final ShareService? shareService;
+
+  /// Opt-in crash-report store for Settings; null hides controls.
+  final CrashReportStore? crashStore;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -553,6 +558,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     localeController: localeController,
                     settingsController: settingsController,
                     draftsRoot: _storeOrNull?.root,
+                    crashStore: widget.crashStore,
+                    shareService: widget.shareService,
                   ),
                 ),
               );

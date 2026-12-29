@@ -7,6 +7,7 @@ import 'package:tongcut_l10n/tongcut_l10n.dart';
 import 'design/theme.dart';
 import 'l10n/app_locale.dart';
 import 'settings/app_settings.dart';
+import 'settings/crash_reports.dart';
 import 'screens/home_screen.dart';
 
 /// App entry: resolves the saved UI language (else the OS locale,
@@ -18,12 +19,23 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   AppLocaleController controller;
   AppSettingsController? settingsController;
+  CrashReportStore? crashStore;
   try {
     final settingsFile = await resolveLocaleSettingsFile();
     settingsController = AppSettingsController(
       initial: AppSettingsController.readSaved(settingsFile),
       settingsFile: settingsFile,
     );
+    // Slice 14 opt-in crash capture: local log beside the
+    // settings file (app-support on mobile). Consent comes from
+    // the saved setting (OFF by default); if the settings root
+    // cannot be resolved, capture stays off — consent unknown
+    // means no capture, never a temp-folder fallback.
+    crashStore = CrashReportStore(
+      Directory('${settingsFile.parent.path}/crash-reports'),
+      enabled: settingsController.settings.crashReporting,
+    );
+    installCrashCapture(crashStore);
     controller = AppLocaleController(
       initial: AppLocaleController.resolveInitial(
         saved: AppLocaleController.readSavedLocale(settingsFile),
@@ -42,12 +54,15 @@ Future<void> main() async {
       ),
     );
   }
-  runApp(
-    TongCutApp(
-      localeController: controller,
-      settingsController: settingsController,
-    ),
-  );
+  runWithCrashCapture(crashStore, () {
+    runApp(
+      TongCutApp(
+        localeController: controller,
+        settingsController: settingsController,
+        crashStore: crashStore,
+      ),
+    );
+  });
   // N6 headless launch smoke (CI desktop bundle proof,
   // docs/E2E_PROOF.md): with TONGCUT_HEADLESS_SMOKE=1 the app
   // prints a marker once the first frame has drawn, then exits 0.
@@ -77,6 +92,7 @@ class TongCutApp extends StatefulWidget {
     super.key,
     this.localeController,
     this.settingsController,
+    this.crashStore,
     this.home,
   });
 
@@ -86,6 +102,10 @@ class TongCutApp extends StatefulWidget {
 
   /// Injectable for tests; defaults to session-only defaults.
   final AppSettingsController? settingsController;
+
+  /// Opt-in crash-report store (slice 14); null disables the
+  /// next-launch notice and Settings crash controls.
+  final CrashReportStore? crashStore;
 
   /// Injectable home for tests/screenshots; defaults to [HomeScreen].
   final Widget? home;
@@ -107,10 +127,18 @@ class _TongCutAppState extends State<TongCutApp> {
     _localeController = widget.localeController ?? AppLocaleController();
     _ownsSettings = widget.settingsController == null;
     _settingsController = widget.settingsController ?? AppSettingsController();
+    _syncCrashConsent();
+    _settingsController.addListener(_syncCrashConsent);
+  }
+
+  /// The Settings toggle is the consent gate for capture.
+  void _syncCrashConsent() {
+    widget.crashStore?.enabled = _settingsController.settings.crashReporting;
   }
 
   @override
   void dispose() {
+    _settingsController.removeListener(_syncCrashConsent);
     if (_ownsController) _localeController.dispose();
     if (_ownsSettings) _settingsController.dispose();
     super.dispose();
@@ -162,7 +190,20 @@ class _TongCutAppState extends State<TongCutApp> {
                   child: styled,
                 );
               },
-              home: widget.home ?? const HomeScreen(),
+              home:
+                  widget.home ??
+                  Column(
+                    children: [
+                      if (widget.crashStore != null)
+                        SafeArea(
+                          bottom: false,
+                          child: CrashNoticeBanner(store: widget.crashStore!),
+                        ),
+                      Expanded(
+                        child: HomeScreen(crashStore: widget.crashStore),
+                      ),
+                    ],
+                  ),
             ),
           ),
         );

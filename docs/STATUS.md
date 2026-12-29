@@ -345,8 +345,12 @@ device behaviour stays NOT RUN until recorded.
    (Settings is a real screen since #110 — docs/SETTINGS.md;
    proxies since #111, share sheet since #116, all device
    NOT RUN.)
-9. Performance gates: preview fps, 1080p/4K export time, peak
-   memory, low-end proxy smoothness — unmeasured everywhere.
+9. Performance gates: host regression harness landed (slice 14 —
+   10 synthetic workloads, median vs committed baseline, CI gate
+   >2x + 5ms, docs/PERF_GATES.md; opt-in local crash reporting
+   alongside, docs/CRASH_REPORTING.md). Device preview fps,
+   1080p/4K export time, peak memory, low-end proxy smoothness —
+   still unmeasured on hardware (NOT RUN).
 
 10. Remaining depth gaps (wired ≠ premium-complete): beauty not
     applied (item 5); effected-graph preview still FFmpeg-still

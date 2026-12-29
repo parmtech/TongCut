@@ -3800,4 +3800,38 @@ const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
     pa: 'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ · ਕੈਪਸ਼ਨ ਨਮੂਨਾ',
     hi: 'सत श्री अकाल · कैप्शन नमूना'
   ),
+  // Slice 14 crash reporting (opt-in, local only, no upload).
+  'Crash report': (pa: 'ਕ੍ਰੈਸ਼ ਰਿਪੋਰਟ', hi: 'क्रैश रिपोर्ट'),
+  'View report': (pa: 'ਰਿਪੋਰਟ ਵੇਖੋ', hi: 'रिपोर्ट देखें'),
+  'Share report': (pa: 'ਰਿਪੋਰਟ ਸਾਂਝੀ ਕਰੋ', hi: 'रिपोर्ट साझा करें'),
+  'Delete reports': (pa: 'ਰਿਪੋਰਟਾਂ ਮਿਟਾਓ', hi: 'रिपोर्टें हटाएँ'),
+  'Dismiss': (pa: 'ਬੰਦ ਕਰੋ', hi: 'बंद करें'),
+  'TongCut hit a problem last time and saved a crash report on this device. Nothing was uploaded. You can view it, share it, or delete it.': (
+    pa: 'ਪਿਛਲੀ ਵਾਰ TongCut ਵਿੱਚ ਸਮੱਸਿਆ ਆਈ ਅਤੇ ਇਸ ਡਿਵਾਈਸ \'ਤੇ ਕ੍ਰੈਸ਼ ਰਿਪੋਰਟ ਸੰਭਾਲੀ ਗਈ। ਕੁਝ ਵੀ ਅੱਪਲੋਡ ਨਹੀਂ ਹੋਇਆ। ਤੁਸੀਂ ਇਸਨੂੰ ਵੇਖ, ਸਾਂਝਾ ਜਾਂ ਮਿਟਾ ਸਕਦੇ ਹੋ।',
+    hi: 'पिछली बार TongCut में समस्या आई और इस डिवाइस पर क्रैश रिपोर्ट सहेजी गई। कुछ भी अपलोड नहीं हुआ। आप इसे देख, साझा या हटा सकते हैं।'
+  ),
+  'Save crash reports on this device': (
+    pa: 'ਇਸ ਡਿਵਾਈਸ \'ਤੇ ਕ੍ਰੈਸ਼ ਰਿਪੋਰਟਾਂ ਸੰਭਾਲੋ',
+    hi: 'इस डिवाइस पर क्रैश रिपोर्ट सहेजें'
+  ),
+  'Off by default. When on, TongCut saves a redacted crash log on this device only (paths and media names removed). There is no upload — a report is shared only when you tap Share report.': (
+    pa: 'ਮੂਲ ਰੂਪ ਵਿੱਚ ਬੰਦ। ਚਾਲੂ ਹੋਣ \'ਤੇ TongCut ਸਿਰਫ਼ ਇਸ ਡਿਵਾਈਸ \'ਤੇ ਸਾਫ਼ ਕੀਤਾ ਕ੍ਰੈਸ਼ ਲਾਗ ਸੰਭਾਲਦਾ ਹੈ (ਰਸਤੇ ਅਤੇ ਮੀਡੀਆ ਨਾਂ ਹਟਾਏ ਗਏ)। ਕੋਈ ਅੱਪਲੋਡ ਨਹੀਂ — ਰਿਪੋਰਟ ਸਿਰਫ਼ ਤਦ ਸਾਂਝੀ ਹੁੰਦੀ ਹੈ ਜਦੋਂ ਤੁਸੀਂ ਰਿਪੋਰਟ ਸਾਂਝੀ ਕਰੋ ਦਬਾਉਂਦੇ ਹੋ।',
+    hi: 'डिफ़ॉल्ट रूप से बंद। चालू होने पर TongCut केवल इस डिवाइस पर साफ़ किया क्रैश लॉग सहेजता है (पथ और मीडिया नाम हटाए गए)। कोई अपलोड नहीं — रिपोर्ट केवल तब साझा होती है जब आप रिपोर्ट साझा करें दबाते हैं।'
+  ),
+  'Saved crash reports: {0}': (
+    pa: 'ਸੰਭਾਲੀਆਂ ਕ੍ਰੈਸ਼ ਰਿਪੋਰਟਾਂ: {0}',
+    hi: 'सहेजी गई क्रैश रिपोर्टें: {0}'
+  ),
+  'No crash reports saved.': (
+    pa: 'ਕੋਈ ਕ੍ਰੈਸ਼ ਰਿਪੋਰਟ ਸੰਭਾਲੀ ਨਹੀਂ ਗਈ।',
+    hi: 'कोई क्रैश रिपोर्ट सहेजी नहीं गई।'
+  ),
+  'Crash reports deleted.': (
+    pa: 'ਕ੍ਰੈਸ਼ ਰਿਪੋਰਟਾਂ ਮਿਟਾ ਦਿੱਤੀਆਂ ਗਈਆਂ।',
+    hi: 'क्रैश रिपोर्टें हटा दी गईं।'
+  ),
+  'Crash report storage is unavailable until your drafts folder is open.': (
+    pa: 'ਕ੍ਰੈਸ਼ ਰਿਪੋਰਟ ਸਟੋਰੇਜ ਉਦੋਂ ਤੱਕ ਉਪਲਬਧ ਨਹੀਂ ਜਦੋਂ ਤੱਕ ਤੁਹਾਡਾ ਡਰਾਫਟ ਫੋਲਡਰ ਨਹੀਂ ਖੁੱਲ੍ਹਦਾ।',
+    hi: 'क्रैश रिपोर्ट स्टोरेज तब तक उपलब्ध नहीं है जब तक आपका ड्राफ़्ट फ़ोल्डर नहीं खुलता।'
+  ),
 };
