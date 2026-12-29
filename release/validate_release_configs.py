@@ -183,6 +183,27 @@ check("release macos verifies software encoder in-bundle",
 check("release macos deps builder script exists",
       (ROOT / "native/ffmpeg/scripts/build-deps-macos.sh").exists())
 
+# Slice 15: macOS release is universal (both archs built,
+# lipo-merged, arch-asserted) and Linux release deps come from
+# pinned sources, not distro codec packages.
+check("release macos builds both archs universal",
+      'TC_MACOS_ARCHS="arm64 x86_64"' in macos_section
+      and "make-universal-macos.sh" in macos_section
+      and "verify-universal-macos.sh" in macos_section)
+check("release macos universal scripts exist",
+      (ROOT / "native/ffmpeg/scripts/make-universal-macos.sh").exists()
+      and (ROOT / "native/ffmpeg/scripts/verify-universal-macos.sh").exists())
+linux_section = job_section("linux")
+check("release linux builds pinned deps from source",
+      "build-deps-linux.sh" in linux_section
+      and "check-deps-pin.sh" in linux_section)
+check("release linux installs no distro codec -dev packages",
+      "libopus-dev" not in linux_section
+      and "libvpx-dev" not in linux_section
+      and "libopenh264-dev" not in linux_section)
+check("release linux deps builder script exists",
+      (ROOT / "native/ffmpeg/scripts/build-deps-linux.sh").exists())
+
 # Honesty gates.
 matrix = read("docs/DEVICE_MATRIX.md")
 check("device matrix has NOT RUN cells", matrix.count("NOT RUN") >= 10)

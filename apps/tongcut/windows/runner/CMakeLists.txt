@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME} WIN32
   "main.cpp"
   "utils.cpp"
   "win32_window.cpp"
+  "share_windows.cpp"
   "voice_recorder_windows.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
   "Runner.rc"
@@ -37,6 +38,10 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 # WinMM waveIn microphone capture (voiceover, audio slice 3).
 target_link_libraries(${BINARY_NAME} PRIVATE "winmm.lib")
+# WinRT DataTransferManager share UI (slice 15): C++/WinRT headers
+# ship with the Windows SDK; windowsapp.lib is the WinRT umbrella
+# import library (RoInitialize + activation).
+target_link_libraries(${BINARY_NAME} PRIVATE "windowsapp.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

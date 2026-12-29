@@ -6,22 +6,28 @@
 # URL and hashing it. Bump = one dep at a time, re-record hash, rerun
 # encoder probe + licence gate before merge; never float.
 #
-# How pins are consumed today (honest scope):
+# How pins are consumed today (honest scope, slice 15):
 #  * kvazaar, nv-codec-headers, libvpl: built FROM THESE PINS (fetch +
-#    SHA-256 verify, fail closed) by scripts/build-deps-windows.sh in
+#    SHA-256 verify, fail closed) by scripts/build-deps-pinned.sh in
 #    Windows CI, and usable the same way on Linux.
-#  * Android (K2, build-deps-android.sh) and macOS (packaging slice,
-#    build-deps-macos.sh, host arch only): the shipped dep set is
-#    built FROM THESE PINS per ABI/arch, SHA-256 verified fail-closed;
-#    no distro/Homebrew codec libraries are linked there.
-#  * opus/lame/vpx/openh264/svtav1/aom/dav1d/ass(+freetype/fribidi/
-#    harfbuzz)/webp/zlib/amf-headers: CI bootstrap uses distro/MSYS2
-#    packages and records their exact versions in the build artifact
-#    (pacman -Q / dpkg -l). Those package versions may differ from the
-#    pins below; the pins are the source-build target every shipping
-#    build must use (per-platform cross-build or matching vcpkg
-#    baseline). A shipping build must not silently use an unrecorded
-#    package version -- that remains a release gate, not yet claimed.
+#  * Android (build-deps-android.sh), macOS (build-deps-macos.sh,
+#    arm64 + x86_64 cross, lipo-merged universal) and Linux
+#    (build-deps-linux.sh): the shipped dep set is built FROM
+#    THESE PINS per ABI/arch, SHA-256 verified fail-closed; no
+#    distro/Homebrew codec libraries are linked there. Linux CI
+#    caches the built prefix keyed on this file + the build
+#    script; a cache hit still verifies the marker (deps, arch,
+#    pin-file hash) before skipping.
+#  * Windows: opus/lame/vpx/openh264/svtav1/dav1d/ass(+freetype/
+#    fribidi/harfbuzz)/webp/zlib/amf-headers still come from
+#    MSYS2 packages in CI, exact versions recorded in the build
+#    artifact (pacman -Q). Those package versions may differ
+#    from the pins below; the pins are the source-build target.
+#    A shipping build must not silently use an unrecorded package
+#    version -- that remains a release gate, not yet claimed.
+#  * Linux libva/libdrm are NOT pinned here by design: they are
+#    the host VAAPI driver interface (docs/PACKAGING_CI_DEPTH.md).
+#
 opus|1.5.2|BSD-3-Clause|https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz|65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
 lame|3.100|LGPL-2.0-or-later|https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz|ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
 vpx|1.15.2|BSD-3-Clause|https://github.com/webmproject/libvpx/archive/refs/tags/v1.15.2.tar.gz|26fcd3db88045dee380e581862a6ef106f49b74b6396ee95c2993a260b4636aa

@@ -22,5 +22,10 @@ void main() {
   registerFormatSuite(harness);
   registerCommandsSuite(harness);
   registerMediaPluginSuite(harness);
-  exit(harness.report());
+  // exitCode, not exit(): the coverage gate
+  // (tools/coverage/core_coverage.sh) collects via
+  // --pause-isolates-on-exit, which dart:io exit() bypasses.
+  // The suites are synchronous, so the VM exits with this code
+  // as soon as main returns.
+  exitCode = harness.report();
 }

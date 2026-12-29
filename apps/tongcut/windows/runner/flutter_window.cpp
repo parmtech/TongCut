@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "share_windows.h"
 #include "voice_recorder_windows.h"
 
 namespace {
@@ -143,6 +144,10 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   RegisterVoiceRecorderChannel(
       flutter_controller_->engine()->messenger());
+  // Slice 15 native share UI (au.parmtech.tongcut/share): WinRT
+  // DataTransferManager interop anchored to this window.
+  RegisterShareChannel(flutter_controller_->engine()->messenger(),
+                       GetHandle());
   // Slice 8 file drag-drop: OLE drop target on the Flutter view.
   file_drop_channel_ = std::make_shared<flutter::MethodChannel<>>(
       flutter_controller_->engine()->messenger(),

@@ -1,10 +1,10 @@
 name: core-ci
 on:
   pull_request:
-    paths: ['packages/**', '.github/workflows/core-ci.yml']
+    paths: ['packages/**', 'tools/coverage/**', '.github/workflows/core-ci.yml']
   push:
     branches: [main]
-    paths: ['packages/**', '.github/workflows/core-ci.yml']
+    paths: ['packages/**', 'tools/coverage/**', '.github/workflows/core-ci.yml']
 jobs:
   core:
     runs-on: ubuntu-latest
@@ -29,3 +29,32 @@ jobs:
         run: dart analyze
       - working-directory: packages/tongcut_colour
         run: dart test/run_tests.dart
+  # Slice 15 (9.8): tongcut_core line-coverage gate. Measured
+  # 90.76% (2003/2207 lib lines, 2026-12-29 local, core tests
+  # 96/96); floor 90.0% in tools/coverage/core_coverage_floor.txt.
+  # The blueprint's 90% is claimed only because the measurement
+  # reaches it -- raise the floor only with a new measurement.
+  core-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - name: tongcut_core coverage gate (floor from measurement)
+        run: |
+          tools/coverage/core_coverage.sh "$PWD/coverage-out" \
+            2>&1 | tee /tmp/core-coverage.log
+          code=${PIPESTATUS[0]}
+          grep -E 'tongcut_core line coverage|Tests:' /tmp/core-coverage.log || true
+          test "$code" -eq 0 || {
+            echo "::error::core coverage gate failed code=$code $(grep -E 'FAIL|ERROR|coverage' /tmp/core-coverage.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"
+            echo "::error::tail: $(tail -20 /tmp/core-coverage.log | sed 's/%/%25/g' | tr '\n' '|')"
+            exit 1
+          }
+      - name: Upload coverage lcov
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tongcut-core-coverage
+          path: coverage-out/lcov.info
+          if-no-files-found: warn

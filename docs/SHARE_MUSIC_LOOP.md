@@ -19,8 +19,8 @@ user then sent the file anywhere is not claimed.
 | Android | `ACTION_SEND` chooser, file as a `FileProvider` content URI (`res/xml/file_paths.xml`: app-private files/cache + app-specific external only, temporary read grant to the chosen app, no storage permission), real MIME type |
 | iOS/iPad | `UIActivityViewController` with the file URL (+ text, subject), popover-anchored on iPad |
 | macOS | `NSSharingServicePicker` anchored to the window content view |
-| Windows | **No native share sheet wired yet** (needs packaged-app WinRT interop): fallback opens Explorer with the file selected and copies the path; the result message says exactly that |
-| Linux | **No standard share sheet**: fallback opens the containing folder (`xdg-open`) and copies the path; stated plainly |
+| Windows | Real share UI via WinRT `DataTransferManager` interop for unpackaged desktop apps (slice 15, `windows/runner/share_windows.cpp`); if it cannot be shown, fallback opens Explorer with the file selected and copies the path, and the result message says the sheet did not open |
+| Linux | **No standard share sheet exists to wire** (xdg-desktop-portal has no share interface — checked slice 15; Email/OpenURI/FileTransfer are not share sheets): fallback opens the containing folder (`xdg-open`) and copies the path; stated plainly |
 
 Wired in two places:
 
@@ -74,8 +74,10 @@ editor (phone) — headless renders, not device screenshots.
 - Real Android chooser / iOS activity sheet / macOS sharing
   picker on devices, and any real share destination — NOT RUN
   (native code is CI compile evidence only).
-- Windows WinRT share UI and any Linux share sheet — not wired;
-  folder+clipboard fallback only, as stated in the UI result.
+- Windows WinRT share UI is wired (slice 15) but a real share
+  destination on Windows hardware is NOT RUN; Linux has no
+  share sheet to wire (no portal interface), folder+clipboard
+  fallback only, as stated in the UI result.
 - Beat *detection*, beat markers/waveform, crossfaded loop
   joins, larger music catalogue — not in this slice. Loop joins
   are butt joins of the own generated loops.

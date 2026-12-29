@@ -7,11 +7,15 @@
 # (docs/DESKTOP_FFMPEG.md, docs/RELEASE_CHECKLIST.md gate).
 #
 # Usage: build-deps-macos.sh [arch] [dep...]
-#   arch: arm64 | x86_64 (default: host arch). The build is native:
-#         arch must equal `uname -m`. A universal (arm64+x86_64)
-#         bundle still needs a cross build + lipo step and stays a
-#         documented release gate; CI runners are arm64, which is
-#         the shipped slice today.
+#   arch: arm64 | x86_64 (default: host arch). Cross builds are
+#         supported (slice 15, blueprint 9.5): on an arm64 CI
+#         runner, `build-deps-macos.sh x86_64` cross-compiles with
+#         clang -arch + a generated meson cross file + autotools
+#         --host, so CI can lipo a universal (arm64+x86_64) bundle
+#         (scripts/make-universal-macos.sh). The x86_64 slice is
+#         compile/link-verified + lipo-arch-asserted in CI; it is
+#         NOT executed there (no Intel runner) -- execution proof
+#         is the host-arch slice only.
 #   deps default: freetype fribidi harfbuzz ass lame opus openh264
 #                 kvazaar vpx svtav1 dav1d webp
 # Installs shared libraries + pkg-config files into
@@ -57,13 +61,19 @@ case "$ARCH" in
   x86_64) vpx_target=x86_64-darwin20-gcc ;;
   *) echo "ERROR: unsupported arch: $ARCH" >&2; exit 1 ;;
 esac
-[[ "$ARCH" == "$(uname -m)" ]] || {
-  echo "ERROR: native build only: arch $ARCH != host $(uname -m)" >&2
-  echo "Universal/cross macOS deps are a documented release gate" >&2
-  echo "(docs/DESKTOP_FFMPEG.md); build on a $ARCH host instead." >&2
-  exit 1; }
+CROSS=0
+[[ "$ARCH" == "$(uname -m)" ]] || CROSS=1
+echo "macOS deps arch=$ARCH host=$(uname -m) cross=$CROSS"
 [[ "$(uname -s)" == "Darwin" ]] || {
   echo "ERROR: build-deps-macos.sh runs on macOS only" >&2; exit 1; }
+
+# Fail closed on unknown dep names before any tool/fetch work.
+for dep in $DEPS; do
+  case "$dep" in
+    freetype|fribidi|harfbuzz|ass|lame|opus|openh264|kvazaar|vpx|svtav1|dav1d|webp) ;;
+    *) echo "FAIL: unknown dep '$dep'" >&2; exit 1 ;;
+  esac
+done
 
 for tool in clang clang++ meson ninja cmake pkg-config curl tar lipo otool; do
   command -v "$tool" >/dev/null || {
@@ -80,7 +90,8 @@ BUILDS="$(cd "$BUILDS" && pwd)"
 
 MARKER="$PREFIX/.tongcut-deps-complete"
 if [[ -f "$MARKER" && "${TC_FORCE_DEPS:-0}" != "1" ]] \
-   && grep -qx "deps=$DEPS" "$MARKER" && grep -qx "arch=$ARCH" "$MARKER"; then
+   && grep -qx "deps=$DEPS" "$MARKER" && grep -qx "arch=$ARCH" "$MARKER" \
+   && grep -qx "pin_sha256=$(shasum -a 256 "$PIN" | cut -d' ' -f1)" "$MARKER"; then
   echo "OK macOS deps ($ARCH) already built -> $PREFIX (TC_FORCE_DEPS=1 to rebuild)"
   exit 0
 fi
@@ -90,6 +101,35 @@ fi
 export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
 export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
 export MACOSX_DEPLOYMENT_TARGET="$MIN"
+
+# Meson cross file (only used when CROSS=1): without it meson
+# probes the build machine and can bake arm64 assumptions (and
+# try to run x86_64 test programs) into an x86_64 build.
+CROSS_FILE="$BUILDS/meson-cross-$ARCH.txt"
+if [[ "$CROSS" == "1" ]]; then
+  case "$ARCH" in
+    arm64)  cpu_family=aarch64 ;;
+    x86_64) cpu_family=x86_64 ;;
+  esac
+  cat > "$CROSS_FILE" <<EOF
+[binaries]
+c = ['clang', '-arch', '$ARCH', '-mmacosx-version-min=$MIN']
+cpp = ['clang++', '-arch', '$ARCH', '-mmacosx-version-min=$MIN']
+ar = 'ar'
+strip = 'strip'
+pkgconfig = 'pkg-config'
+[host_machine]
+system = 'darwin'
+cpu_family = '$cpu_family'
+cpu = '$ARCH'
+endian = 'little'
+[built-in options]
+c_args = ['-arch', '$ARCH', '-mmacosx-version-min=$MIN']
+cpp_args = ['-arch', '$ARCH', '-mmacosx-version-min=$MIN']
+c_link_args = ['-arch', '$ARCH', '-mmacosx-version-min=$MIN']
+cpp_link_args = ['-arch', '$ARCH', '-mmacosx-version-min=$MIN']
+EOF
+fi
 
 fetch() { # $1=name -> sets SRC, verifies pin hash fail-closed
   local name="$1" row version url sha file
@@ -111,7 +151,9 @@ fetch() { # $1=name -> sets SRC, verifies pin hash fail-closed
 meson_build() { # $1=name, rest = -D options
   local name="$1"; shift
   rm -rf "$BUILDS/$name"
-  meson setup "$BUILDS/$name" "$SRC" \
+  local cross_args=()
+  [[ "$CROSS" == "1" ]] && cross_args=(--cross-file "$CROSS_FILE")
+  meson setup "$BUILDS/$name" "$SRC" ${cross_args[@]+"${cross_args[@]}"} \
     --prefix "$PREFIX" --libdir lib \
     -Ddefault_library=shared -Dbuildtype=release \
     -Dwrap_mode=nodownload \
@@ -126,6 +168,8 @@ meson_build() { # $1=name, rest = -D options
 
 autotools_build() { # $1=name, rest = configure options
   local name="$1"; shift
+  local host_args=()
+  [[ "$CROSS" == "1" ]] && host_args=(--host="$ARCH-apple-darwin")
   rm -rf "$BUILDS/$name"; mkdir -p "$BUILDS/$name"
   (cd "$BUILDS/$name" && \
     CC="clang -arch $ARCH" CXX="clang++ -arch $ARCH" \
@@ -133,6 +177,7 @@ autotools_build() { # $1=name, rest = configure options
     CXXFLAGS="-fPIC -O2 -mmacosx-version-min=$MIN -I$PREFIX/include" \
     LDFLAGS="-mmacosx-version-min=$MIN -L$PREFIX/lib" \
     "$SRC/configure" --prefix="$PREFIX" \
+      ${host_args[@]+"${host_args[@]}"} \
       --enable-shared --disable-static --with-pic "$@")
   make -C "$BUILDS/$name" -j "$JOBS"
   make -C "$BUILDS/$name" install
@@ -141,7 +186,14 @@ autotools_build() { # $1=name, rest = configure options
 cmake_build() { # $1=name, rest = -D options
   local name="$1"; shift
   rm -rf "$BUILDS/$name"
+  # Cross: CMAKE_SYSTEM_PROCESSOR must name the TARGET arch, or
+  # kvazaar/SVT-AV1/libwebp SIMD detection keys off the arm64
+  # host and feeds NEON flags to an x86_64 compile (and vice
+  # versa).
+  local processor_args=()
+  [[ "$CROSS" == "1" ]] && processor_args=(-DCMAKE_SYSTEM_PROCESSOR="$ARCH")
   cmake -S "$SRC" -B "$BUILDS/$name" -G Ninja \
+    ${processor_args[@]+"${processor_args[@]}"} \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
     -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON \
     -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
@@ -289,6 +341,7 @@ done
   echo "arch=$ARCH"
   echo "deps=$DEPS"
   echo "min_macos=$MIN"
+  echo "pin_sha256=$(shasum -a 256 "$PIN" | cut -d' ' -f1)"
   (cd "$PREFIX/lib" && find . -maxdepth 1 -name "*.dylib" -type f \
     -exec shasum -a 256 {} + | sort -k2)
 } > "$MARKER"

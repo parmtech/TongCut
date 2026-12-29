@@ -535,6 +535,7 @@ void main() {
         SharePlatform.android,
         SharePlatform.ios,
         SharePlatform.macos,
+        SharePlatform.windows,
       ]) {
         MethodCall? call;
         final channel = MethodChannel('test-share-${platform.name}');
@@ -616,24 +617,51 @@ void main() {
       expect(called, isFalse);
     });
 
-    test('Windows fallback: Explorer select + clipboard, stated', () async {
-      final commands = <(String, List<String>)>[];
-      String? copied;
-      final service = PlatformShareService(
-        platform: SharePlatform.windows,
-        processRunner: (e, a) async {
-          commands.add((e, a));
-          return 1;
-        },
-        clipboardWriter: (t) async => copied = t,
-      );
-      expect(service.hasNativeShareSheet, isFalse);
-      final result = await service.shareFile(exported.path);
-      expect(result.outcome, ShareOutcome.fallbackFolderOpened);
-      expect(commands.single.$1, 'explorer.exe');
-      expect(commands.single.$2, ['/select,', exported.path]);
-      expect(copied, exported.path);
-      expect(result.message, contains('no native share sheet on Windows'));
+    test('Windows native sheet failure falls back honestly', () async {
+      // Slice 15: Windows has a real WinRT share UI; when it
+      // cannot be shown (channel returns false / is unwired) the
+      // Explorer-select + clipboard fallback runs and the message
+      // says the sheet did not open -- never that it did.
+      for (final wired in [true, false]) {
+        final commands = <(String, List<String>)>[];
+        String? copied;
+        final channel = MethodChannel('test-share-windows-$wired');
+        if (wired) {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, (c) async => false);
+          addTearDown(
+            () => TestDefaultBinaryMessengerBinding
+                .instance
+                .defaultBinaryMessenger
+                .setMockMethodCallHandler(channel, null),
+          );
+        }
+        final service = PlatformShareService(
+          platform: SharePlatform.windows,
+          channel: channel,
+          processRunner: (e, a) async {
+            commands.add((e, a));
+            return 1;
+          },
+          clipboardWriter: (t) async => copied = t,
+        );
+        expect(service.hasNativeShareSheet, isTrue);
+        final result = await service.shareFile(exported.path);
+        expect(result.outcome, ShareOutcome.fallbackFolderOpened);
+        expect(commands.single.$1, 'explorer.exe');
+        expect(commands.single.$2, ['/select,', exported.path]);
+        expect(copied, exported.path);
+        expect(
+          result.message,
+          contains(
+            wired
+                ? 'The Windows share sheet did not open'
+                : 'No share sheet is wired in this Windows build',
+          ),
+        );
+        expect(result.message, isNot(contains('Share sheet opened')));
+      }
+      expect(SharePlatform.linux.hasNativeShareSheet, isFalse);
     });
 
     test('Linux fallback: xdg-open folder; failure still copies', () async {

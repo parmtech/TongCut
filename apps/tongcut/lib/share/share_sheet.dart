@@ -12,14 +12,21 @@ import 'package:flutter/services.dart';
 ///   popover on iPad so it cannot crash there.
 /// - **macOS**: `NSSharingServicePicker` anchored to the window's
 ///   content view.
-/// - **Windows / Linux**: there is no native share sheet wired in
-///   TongCut on these platforms yet (Windows' share UI needs
-///   packaged-app WinRT interop; Linux has no standard sheet), so
-///   the fallback is stated plainly: the file's folder is opened
-///   (Explorer with the file selected / the file manager at the
-///   folder) and the file path is copied to the clipboard. The
-///   result message says exactly that — it never claims a share
-///   sheet appeared.
+/// - **Windows** (slice 15): the real Windows share UI via WinRT
+///   `DataTransferManager` interop for unpackaged desktop apps
+///   (`IDataTransferManagerInterop::GetForWindow` +
+///   `ShowShareUIForWindow`, runner/share_windows.cpp). If the
+///   share UI cannot be shown (old Windows, interop failure), the
+///   honest fallback below runs and the message says the sheet
+///   did not open — it never claims a share sheet appeared.
+/// - **Linux**: there is no native share sheet to wire.
+///   xdg-desktop-portal has no share interface (checked slice 15:
+///   the portal set has Email, OpenURI and FileTransfer, none of
+///   which is a share sheet — Email would mislabel a mail compose
+///   as sharing, OpenURI opens the file in an app, FileTransfer
+///   moves files between sandboxed apps). So the fallback is
+///   stated plainly: the file manager is opened at the file's
+///   folder and the file path is copied to the clipboard.
 ///
 /// The native calls return once the sheet is *presented*; whether
 /// the user then sent the file anywhere is the system's business
@@ -49,10 +56,11 @@ extension SharePlatformLabel on SharePlatform {
 
   /// True where a real OS share sheet is wired.
   bool get hasNativeShareSheet => switch (this) {
-    SharePlatform.android || SharePlatform.ios || SharePlatform.macos => true,
-    SharePlatform.windows ||
-    SharePlatform.linux ||
-    SharePlatform.other => false,
+    SharePlatform.android ||
+    SharePlatform.ios ||
+    SharePlatform.macos ||
+    SharePlatform.windows => true,
+    SharePlatform.linux || SharePlatform.other => false,
   };
 }
 
@@ -148,8 +156,9 @@ typedef ShareClipboardWriter = Future<void> Function(String text);
 
 /// Default [ShareService]: method channel
 /// `au.parmtech.tongcut/share` (`shareFile` {path, mimeType,
-/// subject, text} -> true once presented) on Android/iOS/macOS,
-/// folder+clipboard fallback on Windows/Linux.
+/// subject, text} -> true once presented) on Android/iOS/macOS/
+/// Windows, folder+clipboard fallback on Linux (and on Windows
+/// when the share UI cannot be shown).
 class PlatformShareService implements ShareService {
   PlatformShareService({
     SharePlatform? platform,
@@ -204,6 +213,7 @@ class PlatformShareService implements ShareService {
       );
     }
     if (hasNativeShareSheet) {
+      String? nativeFailure;
       try {
         final shown = await _channel.invokeMethod<bool>('shareFile', {
           'path': path,
@@ -215,35 +225,41 @@ class PlatformShareService implements ShareService {
           return ShareResult(
             outcome: ShareOutcome.nativeSheetShown,
             path: path,
-            message: 'Share sheet opened for ${path.split('/').last}.',
+            message:
+                'Share sheet opened for '
+                '${path.split(RegExp(r'[/\\]')).last}.',
           );
         }
-        return ShareResult(
-          outcome: ShareOutcome.failed,
-          path: path,
-          message:
-              'The ${platform.label} share sheet did not open. '
-              'The file is at $path.',
-        );
+        nativeFailure = 'The ${platform.label} share sheet did not open';
       } on MissingPluginException {
-        return ShareResult(
-          outcome: ShareOutcome.failed,
-          path: path,
-          message:
-              'No share sheet is wired in this ${platform.label} '
-              'build. The file is at $path.',
-        );
+        nativeFailure =
+            'No share sheet is wired in this ${platform.label} build';
       } on PlatformException catch (e) {
+        nativeFailure =
+            'Sharing failed on ${platform.label}: '
+            '${e.message ?? e.code}';
+      }
+      // Windows keeps a real fallback (Explorer select + clipboard)
+      // when the WinRT share UI cannot be shown; the other native
+      // platforms have no equivalent, so the failure stands.
+      if (platform != SharePlatform.windows) {
         return ShareResult(
           outcome: ShareOutcome.failed,
           path: path,
-          message:
-              'Sharing failed on ${platform.label}: '
-              '${e.message ?? e.code}. The file is at $path.',
+          message: '$nativeFailure. The file is at $path.',
         );
       }
+      return _fallback(path, reason: nativeFailure);
     }
-    // Windows/Linux/other fallback, stated as what it is.
+    return _fallback(
+      path,
+      reason: 'TongCut has no native share sheet on ${platform.label} yet',
+    );
+  }
+
+  /// Folder+clipboard fallback, stated as what it is. [reason]
+  /// says why no native sheet was shown.
+  Future<ShareResult> _fallback(String path, {required String reason}) async {
     var copied = false;
     try {
       await _clipboardWriter(path);
@@ -261,8 +277,7 @@ class PlatformShareService implements ShareService {
         opened = false;
       }
     }
-    final noSheet =
-        'TongCut has no native share sheet on ${platform.label} yet';
+    final noSheet = reason;
     if (opened) {
       return ShareResult(
         outcome: ShareOutcome.fallbackFolderOpened,

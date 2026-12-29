@@ -10,6 +10,9 @@
 #   prefix  linux:   third_party/prefix/linux
 #           windows: third_party/prefix/windows-x64
 #           macos:   third_party/prefix/macos/<host-arch>
+#                    (universal: pass third_party/prefix/macos/universal
+#                    + TC_DEPS_PREFIX=third_party/deps/macos/universal,
+#                    from scripts/make-universal-macos.sh, slice 15)
 #   dest    apps/tongcut/<platform>/ffmpeg-bundle
 #
 # Bundle layout (what the app resolver in media_gateway.dart and
@@ -218,7 +221,11 @@ stage_macos() {
       chmod 755 "$DEST/lib/$dep_name"
       install_name_tool -id "@rpath/$dep_name" "$DEST/lib/$dep_name"
       queue+=("$DEST/lib/$dep_name")
-    done < <(otool -L "$file" | tail -n +2 | awk '{print $1}')
+    # Dep lines start with a tab. For a universal (fat) binary
+    # otool -L prints one section per arch with unindented
+    # "<file> (architecture <arch>):" headers -- the tab filter
+    # keeps those headers out of the dep list (slice 15).
+    done < <(otool -L "$file" | awk '/^\t/ {print $1}' | sort -u)
   done
   local f
   for f in "$DEST/ffmpeg" "$DEST/ffprobe"; do

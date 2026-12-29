@@ -63,17 +63,30 @@ Future<void> main() async {
       ),
     );
   });
-  // N6 headless launch smoke (CI desktop bundle proof,
+  // N6 headless launch smoke (CI app-binary proof,
   // docs/E2E_PROOF.md): with TONGCUT_HEADLESS_SMOKE=1 the app
   // prints a marker once the first frame has drawn, then exits 0.
-  // Unset in every normal launch; no behaviour change otherwise.
-  // This proves the built binary starts and renders its first
-  // frame under a virtual display — not device behaviour.
+  // Slice 15: TONGCUT_SMOKE_MARKER_FILE=<path> also writes the
+  // marker to that file, for platforms where a GUI binary's
+  // stdout is not capturable by CI (Windows GUI subsystem, iOS
+  // simulator console). Unset in every normal launch; no
+  // behaviour change otherwise. This proves the built binary
+  // starts and renders its first frame — not device behaviour.
   if (Platform.environment['TONGCUT_HEADLESS_SMOKE'] == '1') {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await Future<void>.delayed(const Duration(milliseconds: 750));
       stdout.writeln('TONGCUT_SMOKE_READY');
       await stdout.flush();
+      final markerFile = Platform.environment['TONGCUT_SMOKE_MARKER_FILE'];
+      if (markerFile != null && markerFile.isNotEmpty) {
+        try {
+          await File(markerFile).writeAsString('TONGCUT_SMOKE_READY\n');
+        } on Object {
+          // Marker write failure must not mask the launch proof:
+          // CI also checks the exit code / stdout where available,
+          // and a missing marker file fails the CI step honestly.
+        }
+      }
       exit(0);
     });
   }
