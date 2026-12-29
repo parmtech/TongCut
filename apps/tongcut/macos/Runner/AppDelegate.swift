@@ -12,34 +12,58 @@ class AppDelegate: FlutterAppDelegate {
   }
 
   // Slice 15 launch-smoke native diagnostic (PR #142 macOS exit
-  // 124, no Dart .started sidecar): when the smoke env is set,
-  // drop a file in Application Support (sandbox-redirected into
-  // the app container) as soon as AppKit finishes launching.
-  // CI reads it to tell "native app never launched" (sandbox /
-  // signing / Gatekeeper stall before any user code) apart from
-  // "native launched, Dart main never ran" (engine/plugin stall)
-  // and "Dart ran, no first frame". Diagnostic only: the proof
-  // bar stays the Dart first-frame marker + exit 0. Normal
-  // launches (env unset) write nothing.
-  override func applicationDidFinishLaunching(_ notification: Notification) {
-    super.applicationDidFinishLaunching(notification)
+  // 124, no Dart .started sidecar, round 3): drop a file in
+  // Application Support (sandbox-redirected into the app
+  // container) at BOTH will-finish and did-finish launching,
+  // before super, whenever either smoke env var is present.
+  // Round 2 wrote only in didFinishLaunching and only when
+  // TONGCUT_HEADLESS_SMOKE == "1", and CI saw no native file at
+  // all -- which could not distinguish "env never reached the
+  // app" from "didFinishLaunching never fired" from "super
+  // blocked". Now env key NAMES seen (never values, except the
+  // marker path CI itself set) go to NSLog unconditionally, and
+  // the file records each stage. Diagnostic only: proof bar
+  // stays Dart first-frame marker + process self-exit. Normal
+  // launches (both env vars unset) write no file.
+  private func smokeDiagnostic(stage: String) {
     let env = ProcessInfo.processInfo.environment
-    guard env["TONGCUT_HEADLESS_SMOKE"] == "1" else { return }
-    let marker = env["TONGCUT_SMOKE_MARKER_FILE"] ?? "(unset)"
-    let line = "TONGCUT_SMOKE_NATIVE_LAUNCHED bundle="
-      + (Bundle.main.bundleIdentifier ?? "(none)")
-      + " marker=\(marker)\n"
-    NSLog("%@", line)
-    if let support = FileManager.default.urls(
+    let tongcutKeys = env.keys.filter { $0.hasPrefix("TONGCUT_") }.sorted()
+    NSLog(
+      "TONGCUT_SMOKE_NATIVE stage=%@ tongcutEnvKeys=%@",
+      stage, tongcutKeys.joined(separator: ",")
+    )
+    guard env["TONGCUT_HEADLESS_SMOKE"] != nil
+      || env["TONGCUT_SMOKE_MARKER_FILE"] != nil
+    else { return }
+    let line = "TONGCUT_SMOKE_NATIVE stage=\(stage)"
+      + " bundle=" + (Bundle.main.bundleIdentifier ?? "(none)")
+      + " smoke=" + (env["TONGCUT_HEADLESS_SMOKE"] ?? "(unset)")
+      + " marker=" + (env["TONGCUT_SMOKE_MARKER_FILE"] ?? "(unset)")
+      + " tongcutEnvKeys=" + tongcutKeys.joined(separator: ",")
+      + "\n"
+    guard let support = FileManager.default.urls(
       for: .applicationSupportDirectory, in: .userDomainMask
-    ).first {
-      try? FileManager.default.createDirectory(
-        at: support, withIntermediateDirectories: true
-      )
-      try? line.write(
-        to: support.appendingPathComponent("tongcut-smoke-native.txt"),
-        atomically: true, encoding: .utf8
-      )
+    ).first else { return }
+    try? FileManager.default.createDirectory(
+      at: support, withIntermediateDirectories: true
+    )
+    let file = support.appendingPathComponent("tongcut-smoke-native.txt")
+    if let handle = try? FileHandle(forWritingTo: file) {
+      handle.seekToEndOfFile()
+      handle.write(Data(line.utf8))
+      try? handle.close()
+    } else {
+      try? line.write(to: file, atomically: true, encoding: .utf8)
     }
+  }
+
+  override func applicationWillFinishLaunching(_ notification: Notification) {
+    smokeDiagnostic(stage: "willFinishLaunching")
+    super.applicationWillFinishLaunching(notification)
+  }
+
+  override func applicationDidFinishLaunching(_ notification: Notification) {
+    smokeDiagnostic(stage: "didFinishLaunching")
+    super.applicationDidFinishLaunching(notification)
   }
 }

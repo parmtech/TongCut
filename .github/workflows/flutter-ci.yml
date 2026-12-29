@@ -578,81 +578,86 @@ jobs:
       # the TONGCUT_HEADLESS_SMOKE hook (marker file + stdout).
       # Launch/first-frame only, host arch; not a device run.
       - name: Headless launch smoke (macOS app binary)
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
           BIN="$(find "$APP/Contents/MacOS" -type f | head -1)"
           test -n "$BIN" && test -x "$BIN" || { echo "::error::macOS executable not found in $APP/Contents/MacOS"; ls -la "$APP/Contents/MacOS" || true; exit 1; }
-          # The Release build is App-Sandboxed
-          # (macos/Runner/Release.entitlements), so the app
-          # cannot write a marker under /tmp -- that path is
-          # outside its container and the write is denied. Point
-          # the marker (and the .started/.runapp/.timeout
-          # sidecars main.dart drops next to it) inside the app
-          # container, the one place the sandboxed process can
-          # always write.
+          # Release build is App-Sandboxed, marker must live in
+          # the app container. Do NOT mkdir the container
+          # (hand-made container stalls sandbox setup, round 2);
+          # remove stale container so system first-launch
+          # creation is what gets proven.
           MARKER="$HOME/Library/Containers/au.parmtech.tongcut/Data/tmp/tongcut-smoke-marker.txt"
-          # Do NOT mkdir the container: a hand-made
-          # ~/Library/Containers/<id> (no containermanagerd
-          # metadata) can stall/deny sandbox setup before Dart
-          # main runs -- PR #142 exit 124 x2, no .started, no
-          # watchdog. Let the system create the container on
-          # launch; main.dart/AppDelegate create their own dirs
-          # inside it. Remove any stale container so this run
-          # proves first-launch container creation too.
           rm -rf "$HOME/Library/Containers/au.parmtech.tongcut"
-          # Ad-hoc signed CI build: strip any quarantine xattr so
-          # Gatekeeper cannot stall the direct-exec launch.
           xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
           NATIVE_DIAG="$HOME/Library/Containers/au.parmtech.tongcut/Data/Library/Application Support/tongcut-smoke-native.txt"
-          # Sandbox temp fallback marker (main.dart writes there
-          # only if the container marker path is unwritable).
           DARWIN_TMP="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)"
-          # GNU timeout is gtimeout on macOS (coreutils, installed
-          # in the deps step); never assume `timeout` exists here.
           TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || true)"
           test -n "$TIMEOUT_BIN" || { echo "::error::no timeout/gtimeout on runner"; exit 1; }
-          # One retry: a cold GUI session on a shared macOS runner
-          # can stall the first launch (PR #142: exit 124, dead
-          # channel). Both attempts must meet the same bar --
-          # marker file written by the app after its first frame
-          # AND exit 0; the retry cannot fake either. A marker
-          # with a timeout kill (124) is NOT a pass: it proves
-          # the first frame drew but the process could not exit
-          # even via the watchdog's _exit, which is a real
-          # teardown hang we want red, not silently accepted.
-          # It is labelled as such in the annotation below.
-          code=1
-          codes=""
-          for attempt in 1 2; do
+          marker_ok() {
+            grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null && return 0
+            fb="$(find "$DARWIN_TMP" -maxdepth 3 -name 'tongcut-smoke-marker.txt' 2>/dev/null | head -1)"
+            [ -n "$fb" ] && grep -q TONGCUT_SMOKE_READY "$fb" 2>/dev/null
+          }
+          clean_attempt() {
             rm -f "$MARKER" "$MARKER.started" "$MARKER.runapp" \
               "$MARKER.timeout" "$MARKER.marker-error" "$NATIVE_DIAG"
             find "$DARWIN_TMP" -maxdepth 3 \
               -name 'tongcut-smoke-marker.txt*' -delete 2>/dev/null || true
+            pkill -f 'tongcut.app/Contents/MacOS/tongcut' 2>/dev/null || true
+          }
+          # Two launch methods, same proof bar both times:
+          # first-frame marker AND the app process exits on its
+          # own within the bound (smoke hook force-exits after
+          # marker; watchdog exits 3/4 without marker). A marker
+          # with a timeout kill is NOT a pass.
+          # Attempt 1 direct-exec: real exit code, env inherited.
+          # Attempt 2 LaunchServices (open -W -n --env): the way
+          # a user launches it; round 3 added because direct-exec
+          # hung 124x2 with no native diagnostic, no .started --
+          # either env/AppKit session handling differs under
+          # direct exec on the runner, or didFinishLaunching
+          # never fired. open's exit code is NOT the app's, so
+          # attempt 2 passes only on marker + open returning
+          # before timeout (app self-exited) + no app process
+          # left running.
+          passed=""
+          codes=""
+          for method in direct launchservices; do
+            clean_attempt
+            sleep 2
             set +e
-            TONGCUT_HEADLESS_SMOKE=1 \
-            TONGCUT_SMOKE_MARKER_FILE="$MARKER" \
-              "$TIMEOUT_BIN" 60 "$BIN" > /tmp/tongcut-macos-smoke.log 2>&1
-            code=$?
+            if [ "$method" = direct ]; then
+              TONGCUT_HEADLESS_SMOKE=1 \
+              TONGCUT_SMOKE_MARKER_FILE="$MARKER" \
+                "$TIMEOUT_BIN" 60 "$BIN" > "/tmp/tongcut-macos-smoke-$method.log" 2>&1
+              code=$?
+            else
+              "$TIMEOUT_BIN" 75 open -W -n \
+                --env TONGCUT_HEADLESS_SMOKE=1 \
+                --env "TONGCUT_SMOKE_MARKER_FILE=$MARKER" \
+                --stdout "/tmp/tongcut-macos-smoke-$method.log" \
+                --stderr "/tmp/tongcut-macos-smoke-$method.log" \
+                "$APP"
+              code=$?
+              # timeout kills open, not the app: reap any leftover.
+              if pgrep -f 'tongcut.app/Contents/MacOS/tongcut' >/dev/null 2>&1; then
+                echo "launchservices: app still running after open returned code=$code"
+                pkill -f 'tongcut.app/Contents/MacOS/tongcut' 2>/dev/null || true
+                code=124
+              fi
+            fi
             set -e
-            codes="$codes attempt$attempt=$code"
-            echo "macOS launch smoke attempt $attempt exit $code"
-            cat /tmp/tongcut-macos-smoke.log
-            FALLBACK_MARKER="$(find "$DARWIN_TMP" -maxdepth 3 -name 'tongcut-smoke-marker.txt' 2>/dev/null | head -1)"
-            if [ "$code" -eq 0 ] && { grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null || { [ -n "$FALLBACK_MARKER" ] && grep -q TONGCUT_SMOKE_READY "$FALLBACK_MARKER" 2>/dev/null; }; }; then
-              echo "macOS smoke marker found: container=$MARKER fallback=${FALLBACK_MARKER:-none}"
+            codes="$codes $method=$code"
+            echo "macOS launch smoke $method exit $code"
+            cat "/tmp/tongcut-macos-smoke-$method.log" 2>/dev/null || true
+            if [ "$code" -eq 0 ] && marker_ok; then
+              passed="$method"
               break
             fi
           done
-          FALLBACK_MARKER="$(find "$DARWIN_TMP" -maxdepth 3 -name 'tongcut-smoke-marker.txt' 2>/dev/null | head -1)"
-          if [ "$code" -ne 0 ] || ! { grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null || { [ -n "$FALLBACK_MARKER" ] && grep -q TONGCUT_SMOKE_READY "$FALLBACK_MARKER" 2>/dev/null; }; }; then
-            # One annotation with everything needed to tell the
-            # failure stages apart (job logs are not readable
-            # through our tooling): attempt codes, marker and
-            # sidecar existence/content (.started = Dart main
-            # ran, .runapp = runApp called, .timeout = watchdog
-            # fired, marker = first frame drawn), binary type,
-            # archs, signing, and the log tail.
+          if [ -z "$passed" ]; then
             diag="codes:$codes"
             for f in "$MARKER" "$MARKER.started" "$MARKER.runapp" "$MARKER.timeout" "$MARKER.marker-error"; do
               if [ -f "$f" ]; then
@@ -673,11 +678,12 @@ jobs:
             diag="$diag codesign=[$(codesign -dv "$APP" 2>&1 | tail -6 | tr '\n' ';')]"
             diag="$diag codesignverify=[$(codesign --verify --deep --strict "$APP" 2>&1 | tail -3 | tr '\n' ';')]"
             diag="$diag spctl=[$(spctl -a -vv "$APP" 2>&1 | tail -3 | tr '\n' ';')]"
-            diag="$diag logtail=[$(tail -15 /tmp/tongcut-macos-smoke.log | tr '\n' '|')]"
+            diag="$diag directlog=[$(tail -10 /tmp/tongcut-macos-smoke-direct.log 2>/dev/null | tr '\n' '|')]"
+            diag="$diag lslog=[$(tail -10 /tmp/tongcut-macos-smoke-launchservices.log 2>/dev/null | tr '\n' '|')]"
             echo "::error::macOS launch smoke FAILED $diag" | sed 's/%/%25/g'
             exit 1
           fi
-          echo "OK macOS app-binary launch smoke (first frame, exit 0)"
+          echo "OK macOS app-binary launch smoke via $passed (first frame marker, process self-exited)"
       - working-directory: apps/tongcut
         run: |
           flutter build ios --release --no-codesign \
