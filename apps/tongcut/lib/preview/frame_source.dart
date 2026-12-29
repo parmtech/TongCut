@@ -5,8 +5,10 @@
 ///
 /// 1. **Platform decoder texture** — Android `MediaPlayer`
 ///    (MediaCodec underneath) rendering into a Flutter
-///    `TextureRegistry.SurfaceProducer` surface, shown with the
-///    `Texture` widget. Zero copy, hardware decoded.
+///    `TextureRegistry.SurfaceProducer` surface, or iOS/macOS
+///    `AVPlayer` + `AVPlayerItemVideoOutput` feeding a
+///    `FlutterTexture` `CVPixelBuffer`, shown with the `Texture`
+///    widget. Hardware decoded.
 /// 2. **FFmpeg still frame** — the existing path: FFmpeg extracts a
 ///    still, Dart decodes it to a `ui.Image`, and the I2 fragment
 ///    shader renders the export [RenderGraph] over it.
@@ -27,15 +29,24 @@
 /// texture can lift the identity restriction; until it exists and
 /// is device-proven, the restriction stays.
 ///
-/// Platform state (honest, this slice):
+/// Platform state (honest, slice 10):
 /// - Android: decoder texture implemented
 ///   (`DecoderTextureBridge.kt`, channel
 ///   `au.parmtech.tongcut/decoder_texture`). Compile/CI evidence
 ///   only — real-device playback/seek is NOT RUN.
-/// - iOS/macOS: AVPlayerItemVideoOutput/Metal texture NOT
-///   implemented yet; selection falls back with that reason.
-/// - Windows/Linux desktop: no decoder-texture implementation;
-///   selection falls back (system/bundled FFmpeg still path).
+/// - iOS/macOS: decoder texture implemented
+///   (`DecoderTextureBridge.swift`, same channel;
+///   AVPlayerItemVideoOutput -> CVPixelBuffer -> FlutterTexture),
+///   identity graphs only, non-identity rotation metadata fails
+///   open to the still path. Compile/CI evidence only —
+///   real-device playback/seek is NOT RUN.
+/// - Windows/Linux desktop: no decoder-texture implementation
+///   (Media Foundation / GStreamer-VAAPI native plugin required;
+///   see docs/DECODER_TEXTURE_PREVIEW.md); selection falls back.
+/// - Effected graphs: no native GL/Metal compositor exists yet on
+///   any platform (spike + seam: preview/native_compositor.dart).
+///   Effected live preview is NOT claimed; the labelled still
+///   path carries every effected graph.
 library;
 
 import 'dart:io';
@@ -125,8 +136,14 @@ bool graphIsVisualIdentity(RenderGraph graph) {
 /// Picks the preview frame source honestly.
 ///
 /// [decoderTextureAvailable] is whether this build/platform has a
-/// decoder-texture implementation wired (Android today).
+/// decoder-texture implementation wired (Android/iOS/macOS).
 /// [stillFrameAvailable] is whether the FFmpeg still path can run.
+/// [nativeCompositorEffectedAvailable] is the native-compositor
+/// seam (preview/native_compositor.dart): it may only be true when
+/// a native GL/Metal compositor reports effected live preview AND
+/// its preview-vs-export parity has been measured within budget.
+/// No platform satisfies that today, so the controller never passes
+/// true; the parameter exists so the gate is tested, not faked.
 /// There is deliberately no "show the raw texture under effects"
 /// outcome.
 PreviewFrameSourceDecision selectPreviewFrameSource({
@@ -134,14 +151,27 @@ PreviewFrameSourceDecision selectPreviewFrameSource({
   required bool decoderTextureAvailable,
   required RenderGraph graph,
   bool stillFrameAvailable = true,
+  bool nativeCompositorEffectedAvailable = false,
 }) {
   final identity = graphIsVisualIdentity(graph);
-  if (platform == PreviewPlatform.android && decoderTextureAvailable) {
+  final hasImplementation =
+      platform == PreviewPlatform.android ||
+      platform == PreviewPlatform.ios ||
+      platform == PreviewPlatform.macos;
+  if (hasImplementation && decoderTextureAvailable) {
     if (identity) {
-      return const PreviewFrameSourceDecision(
+      return PreviewFrameSourceDecision(
         PreviewFrameSourceKind.decoderTexture,
-        'Android decoder texture — identity graph, hardware '
-        'frame = export picture. Device proof NOT RUN.',
+        '${platform.name} decoder texture — identity graph, '
+        'hardware frame = export picture. Device proof NOT RUN.',
+      );
+    }
+    if (nativeCompositorEffectedAvailable) {
+      return PreviewFrameSourceDecision(
+        PreviewFrameSourceKind.decoderTexture,
+        '${platform.name} native compositor over decoder '
+        'texture — effected graph, parity measured. '
+        'Device proof NOT RUN.',
       );
     }
     if (!stillFrameAvailable) {
@@ -168,7 +198,8 @@ PreviewFrameSourceDecision selectPreviewFrameSource({
   final reason = switch (platform) {
     PreviewPlatform.ios || PreviewPlatform.macos =>
       'FFmpeg still → shader: ${platform.name} decoder texture '
-          'not implemented yet (AVPlayerItemVideoOutput/Metal).',
+          'unavailable in this build '
+          '(AVPlayerItemVideoOutput bridge not registered).',
     PreviewPlatform.windows || PreviewPlatform.linux =>
       'FFmpeg still → shader: no ${platform.name} desktop '
           'decoder texture.',
@@ -215,9 +246,11 @@ abstract interface class DecoderTextureSession {
   Future<void> dispose();
 }
 
-/// Android session over `au.parmtech.tongcut/decoder_texture`
-/// (MediaPlayer → SurfaceProducer; see DecoderTextureBridge.kt).
-/// On platforms without the native side every call throws
+/// Session over `au.parmtech.tongcut/decoder_texture`: Android
+/// MediaPlayer → SurfaceProducer (DecoderTextureBridge.kt) and
+/// iOS/macOS AVPlayerItemVideoOutput → CVPixelBuffer
+/// (DecoderTextureBridge.swift) speak the same contract. On
+/// platforms without the native side every call throws
 /// [DecoderTextureException], which selection/fallback handles.
 class MethodChannelDecoderTextureSession implements DecoderTextureSession {
   MethodChannelDecoderTextureSession([MethodChannel? channel])
@@ -294,8 +327,10 @@ class MethodChannelDecoderTextureSession implements DecoderTextureSession {
 }
 
 /// Whether this build wires a decoder-texture implementation for
-/// [platform]. Android only in this slice; iOS/macOS/desktop are
-/// honest fallbacks until their implementations land + device
-/// proof exists.
+/// [platform]. Android + iOS + macOS (identity graphs only;
+/// device proof NOT RUN on all three). Windows/Linux are honest
+/// fallbacks until a native decoder-texture plugin lands.
 bool decoderTextureImplementedFor(PreviewPlatform platform) =>
-    platform == PreviewPlatform.android;
+    platform == PreviewPlatform.android ||
+    platform == PreviewPlatform.ios ||
+    platform == PreviewPlatform.macos;

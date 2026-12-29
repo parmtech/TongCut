@@ -19,6 +19,9 @@ class MainFlutterWindow: NSWindow {
   // imports (sandbox-safe real paths for FFmpeg) and reported
   // to Dart, which probes/validates like a picked import.
   private var fileDropChannel: FlutterMethodChannel?
+  // Slice 10 decoder-texture preview (identity graphs only;
+  // DecoderTextureBridge.swift). Retained for the window's life.
+  private var decoderTextureBridge: DecoderTextureBridge?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -27,6 +30,16 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+
+    // FlutterMacOS registrar: non-optional, messenger/textures
+    // are properties (unlike iOS methods).
+    let registrar = flutterViewController.registrar(
+      forPlugin: "DecoderTextureBridge"
+    )
+    decoderTextureBridge = DecoderTextureBridge(
+      messenger: registrar.messenger,
+      textureRegistry: registrar.textures
+    )
 
     let channel = FlutterMethodChannel(
       name: "au.parmtech.tongcut/preview_audio",

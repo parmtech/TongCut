@@ -161,23 +161,31 @@ graph (`compileGraph` + post chain) and labels it
 stage. The unfiltered clip is never shown as preview. A
 decoder texture is never used while effects are active.
 
-## Decoder texture on iOS/macOS/desktop (feasibility audit)
+## Decoder texture on iOS/macOS/desktop (audit + slice 10)
 
-Not feasible in Dart/Flutter alone, and not faked:
+Identity-graph decoder texture is now implemented on Android,
+iOS and macOS (native bridges, compile/CI evidence only, device
+NOT RUN); effected live preview and desktop decoder texture are
+not, and are not faked. Detail: docs/DECODER_TEXTURE_PREVIEW.md.
 
 - Flutter fragment shaders sample only `ui.Image`
   (`FragmentShader.setImageSampler`). There is no Dart API to
   sample an external platform texture (Android SurfaceTexture,
   iOS/macOS `CVPixelBuffer`, desktop GL/D3D texture) inside a
   custom fragment shader, on any platform.
-- **iOS/macOS identity-graph texture** is feasible only as
-  native plugin work: AVPlayer + `AVPlayerItemVideoOutput`
+- **iOS/macOS identity-graph texture** landed in slice 10 as
+  native work: AVPlayer + `AVPlayerItemVideoOutput`
   (`copyPixelBuffer`) feeding a `FlutterTexture`
-  (`CVPixelBuffer`) registered with the texture registry, plus
-  a method channel mirroring the Android bridge, seek/rotation/
-  lifecycle handling, and device proof. Effected graphs would
-  additionally need a native Metal compositor running the same
-  shader math over the pixel buffer.
+  (`CVPixelBuffer`) registered with the texture registry, the
+  same method channel as Android, zero-tolerance seek,
+  rotation metadata failing open to the still path, dispose/
+  timeout handling. Device proof still NOT RUN. Effected graphs
+  would additionally need a native Metal compositor running the
+  same shader math over the pixel buffer — spike concluded that
+  port + measured parity + device fps is its own slice; the
+  tested capability/parity seam is in
+  `lib/preview/native_compositor.dart`, effected=false
+  everywhere today.
 - **Desktop (Windows/Linux)** has no standard Flutter decoder
   texture: identity preview would need a native plugin wrapping
   Media Foundation (Windows) or GStreamer/VAAPI (Linux) decode
@@ -185,10 +193,11 @@ Not feasible in Dart/Flutter alone, and not faked:
   per-embedder texture-type constraints; effected preview needs
   a native GL/D3D compositor. That is a native-engine slice,
   not a Dart slice.
-- Until that native work lands and is device-proven, iOS/macOS/
-  desktop keep the labelled FFmpeg-still → shader path (reason
-  shown in the stage), and Android keeps decoder texture for
-  identity graphs only. Detail: docs/DECODER_TEXTURE_PREVIEW.md.
+- Until a compositor lands and is device-proven, effected
+  graphs on every platform and all graphs on desktop keep the
+  labelled FFmpeg-still → shader path (reason shown in the
+  stage); Android/iOS/macOS use decoder texture for identity
+  graphs only.
 
 ## NOT RUN
 
@@ -198,5 +207,6 @@ Not feasible in Dart/Flutter alone, and not faked:
   real device (headless compile + CPU reference only).
 - Real green-screen footage chroma/despill quality; real-footage
   blur/mask/denoise quality.
-- iOS/macOS/desktop decoder texture; native GL/Metal compositor
-  for effected live preview.
+- iOS/macOS decoder-texture device playback/seek/rotation;
+  desktop decoder texture; native GL/Metal compositor for
+  effected live preview (spike + seam only).

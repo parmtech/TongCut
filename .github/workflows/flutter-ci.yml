@@ -110,7 +110,7 @@ jobs:
             # and the loop retries in a fresh process. A real
             # test failure (any other code) still fails at once.
             trap '' TERM
-            while { [ "$code" -eq 143 ] || [ "$code" -eq 137 ]; } && [ "$attempt" -lt 6 ]; do
+            while { [ "$code" -eq 143 ] || [ "$code" -eq 137 ] || [ "$code" -eq 124 ]; } && [ "$attempt" -lt 6 ]; do
               # Exit 143 = runner OOM/SIGTERM kill (documented
               # above; e2e_proof on main fbc16d49, repeatedly on
               # the export-queue head, and on every attempt on
@@ -135,7 +135,11 @@ jobs:
               # Heap cap + arena cap keep the Dart VM / glibc
               # from ballooning into the runner memory kill;
               # same tests, same asserts.
-              ( trap - TERM; exec env DART_VM_OPTIONS=--old_gen_heap_size=2048 MALLOC_ARENA_MAX=2 flutter test --no-pub --no-track-widget-creation --concurrency=1 "$file" ) 2>&1 | tee "/tmp/flutter-test.log"
+              # timeout bounds a hung attempt (slice-9 shard 16 sat
+              # in_progress ~40 min until force-cancelled; e2e
+              # normally finishes in ~1 min): 124 is retryable
+              # like 143/137, any other code still fails at once.
+              ( trap - TERM; exec timeout -k 10 420 env DART_VM_OPTIONS=--old_gen_heap_size=2048 MALLOC_ARENA_MAX=2 flutter test --no-pub --no-track-widget-creation --concurrency=1 "$file" ) 2>&1 | tee "/tmp/flutter-test.log"
               code=${PIPESTATUS[0]}
               echo "::notice::ATTEMPT $file attempt $attempt code $code MEM $(free -m | awk 'NR==2{print $2,$3,$7}')"
             done
@@ -321,7 +325,9 @@ jobs:
       - working-directory: apps/tongcut
         env:
           TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
-        run: flutter build macos --release
+        run: |
+          flutter build macos --release 2>&1 | tee /tmp/build-macos-app.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAIL' /tmp/build-macos-app.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-macos-app.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - name: Prove bundled FFmpeg inside the macOS app
         run: |
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
@@ -333,4 +339,6 @@ jobs:
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
             "$APP/Contents/Resources/ffmpeg" h264_videotoolbox h264
       - working-directory: apps/tongcut
-        run: flutter build ios --release --no-codesign
+        run: |
+          flutter build ios --release --no-codesign 2>&1 | tee /tmp/build-ios-app.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAIL' /tmp/build-ios-app.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-ios-app.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }

@@ -73,6 +73,17 @@ class DecoderTextureBridge {
                     if (id != null) release(id)
                     result.success(null)
                 }
+                "compositorCapabilities" -> result.success(
+                    mapOf(
+                        "identityDecoderTexture" to true,
+                        "effectedLivePreview" to false,
+                        "backend" to "MediaPlayer/SurfaceProducer",
+                        "reason" to "No GL external-OES compositor yet: " +
+                            "effected graphs use the labelled " +
+                            "FFmpeg-still shader path " +
+                            "(preview = export).",
+                    ),
+                )
                 else -> result.notImplemented()
             }
         }

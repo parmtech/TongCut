@@ -28,6 +28,7 @@ test that did not happen.
 | Mobile drafts directory + photo export | Local flutter 135 pass / 0 fail / 15 skip + CI 12/12 on exact head `46ac4a8d` (M2, PR #94, main `55974f38`) | Host/CI evidence only; real-device drafts/photo publish **NOT RUN** |
 | Design screenshots from code | Local headless capture harness (M3, PR #93) | 15 headless renders of real screens; not device screenshots, no device behaviour proven |
 | Android decoder-texture preview (MediaPlayer → SurfaceProducer, identity graphs only) | Host selection/fallback tests + CI compile (decoder-texture slice) | Compile/host evidence only; real-device playback/seek/rotation **NOT RUN** — docs/DECODER_TEXTURE_PREVIEW.md |
+| iOS/macOS decoder-texture preview (AVPlayerItemVideoOutput → CVPixelBuffer, identity graphs only) | Host selection/fallback tests + CI compile (slice 10) | Compile/host evidence only; real-device playback/seek/rotation-metadata fallback **NOT RUN** — docs/DECODER_TEXTURE_PREVIEW.md |
 | Canvas depth / timeline completeness / shader-preview parity / audio depth 2 (#118/#121/#122/#123) | Local host + CI evidence as recorded in docs/STATUS.md rows (host pixel/export/parity/loudnorm proofs, headless screenshots from code) | Host/CI evidence only; real-device canvas/timeline/GPU-preview/waveform/loudness/extract/WebVTT behaviour and preview fps **NOT RUN** — docs/CANVAS.md, docs/TIMELINE_COMPLETENESS.md, docs/PREVIEW_PARITY.md, docs/AUDIO_DEPTH2.md |
 
 ## Real-device matrix — all NOT RUN until recorded

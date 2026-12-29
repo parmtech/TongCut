@@ -1,7 +1,8 @@
 /// Decoder-texture frame-source selection tests: identity graphs
-/// may use the Android decoder texture; effected graphs, other
-/// platforms and failures fall back to the FFmpeg-still shader path
-/// with the reason stated — never the raw texture under effects.
+/// may use the Android/iOS/macOS decoder texture; effected graphs,
+/// other platforms and failures fall back to the FFmpeg-still
+/// shader path with the reason stated — never the raw texture
+/// under effects.
 library;
 
 import 'dart:convert';
@@ -118,7 +119,31 @@ void main() {
       expect(d.kind, PreviewFrameSourceKind.unsupported);
     });
 
-    test('iOS/macOS fall back naming the unimplemented gate', () {
+    test('iOS/macOS identity graph uses decoder texture', () {
+      for (final platform in [PreviewPlatform.ios, PreviewPlatform.macos]) {
+        final d = selectPreviewFrameSource(
+          platform: platform,
+          decoderTextureAvailable: true,
+          graph: _graph(const []),
+        );
+        expect(d.kind, PreviewFrameSourceKind.decoderTexture);
+        expect(d.reason, contains('NOT RUN'));
+      }
+    });
+
+    test('iOS/macOS effected graph falls back, never raw', () {
+      for (final platform in [PreviewPlatform.ios, PreviewPlatform.macos]) {
+        final d = selectPreviewFrameSource(
+          platform: platform,
+          decoderTextureAvailable: true,
+          graph: _graph(const [FilterPresetNode(preset: FilterPreset.vivid)]),
+        );
+        expect(d.kind, PreviewFrameSourceKind.ffmpegStillShader);
+        expect(d.reason, contains('preview = export'));
+      }
+    });
+
+    test('iOS/macOS without bridge fall back naming the gate', () {
       for (final platform in [PreviewPlatform.ios, PreviewPlatform.macos]) {
         final d = selectPreviewFrameSource(
           platform: platform,
@@ -128,6 +153,27 @@ void main() {
         expect(d.kind, PreviewFrameSourceKind.ffmpegStillShader);
         expect(d.reason, contains('AVPlayerItemVideoOutput'));
       }
+    });
+
+    test('effected decoder texture only via compositor gate', () {
+      // Seam only: no platform passes this today (no native
+      // compositor, no measured parity — native_compositor.dart).
+      final gated = selectPreviewFrameSource(
+        platform: PreviewPlatform.ios,
+        decoderTextureAvailable: true,
+        graph: _graph(const [FilterPresetNode(preset: FilterPreset.vivid)]),
+        nativeCompositorEffectedAvailable: true,
+      );
+      expect(gated.kind, PreviewFrameSourceKind.decoderTexture);
+      expect(gated.reason, contains('native compositor'));
+      // Desktop has no decoder texture even if the gate were set.
+      final desktop = selectPreviewFrameSource(
+        platform: PreviewPlatform.windows,
+        decoderTextureAvailable: true,
+        graph: _graph(const []),
+        nativeCompositorEffectedAvailable: true,
+      );
+      expect(desktop.kind, PreviewFrameSourceKind.ffmpegStillShader);
     });
 
     test('desktop falls back honestly', () {
@@ -152,10 +198,19 @@ void main() {
       expect(d.kind, PreviewFrameSourceKind.unsupported);
     });
 
-    test('only Android claims a decoder-texture implementation', () {
-      expect(decoderTextureImplementedFor(PreviewPlatform.android), isTrue);
-      for (final platform in PreviewPlatform.values) {
-        if (platform == PreviewPlatform.android) continue;
+    test('Android/iOS/macOS claim decoder texture, desktop not', () {
+      for (final platform in [
+        PreviewPlatform.android,
+        PreviewPlatform.ios,
+        PreviewPlatform.macos,
+      ]) {
+        expect(decoderTextureImplementedFor(platform), isTrue);
+      }
+      for (final platform in [
+        PreviewPlatform.windows,
+        PreviewPlatform.linux,
+        PreviewPlatform.other,
+      ]) {
         expect(decoderTextureImplementedFor(platform), isFalse);
       }
     });
@@ -222,7 +277,27 @@ void main() {
     });
   });
 
-  group('EditorController wiring (fake session, Android selection)', () {
+  group('EditorController wiring (fake session, Android/iOS)', () {
+    test('iOS identity clip opens decoder texture too', () async {
+      final gateway = _FakeGateway();
+      final session = _FakeSession();
+      final controller = EditorController(
+        gateway: gateway,
+        decoderTextureSession: session,
+        previewPlatform: PreviewPlatform.ios,
+      );
+      addTearDown(controller.dispose);
+      await controller.importFile('/media/a.mp4');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(controller.previewTextureId, 42);
+      expect(
+        controller.previewFrameSource?.kind,
+        PreviewFrameSourceKind.decoderTexture,
+      );
+      expect(gateway.extractCalls, 0);
+      expect(session.opens, ['/media/a.mp4']);
+    });
+
     test('identity clip opens decoder texture, skips still extract', () async {
       final gateway = _FakeGateway();
       final session = _FakeSession();
