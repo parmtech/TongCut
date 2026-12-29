@@ -19,6 +19,7 @@ import 'adjustment_layer.dart';
 import 'editor_controller.dart';
 import 'effect_library.dart';
 import 'layer_animation.dart';
+import '../l10n/app_locale.dart';
 
 class _Note extends StatelessWidget {
   const _Note(this.text);
@@ -26,7 +27,7 @@ class _Note extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: TcSpacing.sm),
-    child: Text(text, style: TcType.caption),
+    child: Text(context.tStrict(text), style: TcType.caption),
   );
 }
 
@@ -36,7 +37,7 @@ class _Title extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: TcSpacing.md, bottom: TcSpacing.xs),
-    child: Text(text, style: TcType.title),
+    child: Text(context.tStrict(text), style: TcType.title),
   );
 }
 
@@ -80,6 +81,8 @@ class _DraftSliderState extends State<_DraftSlider> {
         Text('${widget.label} $shown', style: TcType.label),
         Slider(
           key: widget.sliderKey,
+          semanticFormatterCallback: (v) =>
+              '${widget.label} ${widget.format?.call(v) ?? v.toStringAsFixed(2)}',
           value: value.toDouble(),
           min: widget.min,
           max: widget.max,
@@ -205,7 +208,7 @@ class LayerAnimationSection extends StatelessWidget {
             for (final preset in LayerAnimIn.values)
               ChoiceChip(
                 key: Key('layer-anim-in-${preset.name}'),
-                label: Text(_inLabel(preset)),
+                label: Text(context.tKnown(_inLabel(preset))),
                 selected: set.animationIn == preset,
                 onSelected:
                     (isDrawtext && layerAnimInRotates(preset)) ||
@@ -218,7 +221,7 @@ class LayerAnimationSection extends StatelessWidget {
         if (set.animationIn != LayerAnimIn.none)
           _DraftSlider(
             sliderKey: const Key('layer-anim-in-duration'),
-            label: 'In duration',
+            label: context.t('In duration'),
             value: set.inDurationMs.toDouble(),
             min: 100,
             max: 3000,
@@ -234,7 +237,7 @@ class LayerAnimationSection extends StatelessWidget {
             for (final preset in LayerAnimOut.values)
               ChoiceChip(
                 key: Key('layer-anim-out-${preset.name}'),
-                label: Text(_outLabel(preset)),
+                label: Text(context.tKnown(_outLabel(preset))),
                 selected: set.animationOut == preset,
                 onSelected:
                     (isDrawtext && layerAnimOutRotates(preset)) ||
@@ -247,7 +250,7 @@ class LayerAnimationSection extends StatelessWidget {
         if (set.animationOut != LayerAnimOut.none)
           _DraftSlider(
             sliderKey: const Key('layer-anim-out-duration'),
-            label: 'Out duration',
+            label: context.t('Out duration'),
             value: set.outDurationMs.toDouble(),
             min: 100,
             max: 3000,
@@ -263,7 +266,7 @@ class LayerAnimationSection extends StatelessWidget {
             for (final preset in LayerAnimCombo.values)
               ChoiceChip(
                 key: Key('layer-anim-combo-${preset.name}'),
-                label: Text(_comboLabel(preset)),
+                label: Text(context.tKnown(_comboLabel(preset))),
                 selected: set.combo == preset,
                 onSelected:
                     (isDrawtext && layerAnimComboRotates(preset)) ||
@@ -277,7 +280,7 @@ class LayerAnimationSection extends StatelessWidget {
           OutlinedButton(
             key: const Key('layer-anim-clear'),
             onPressed: () => commit(LayerAnimationSet.none),
-            child: const Text('Clear animation'),
+            child: Text(context.t('Clear animation')),
           ),
       ],
     );
@@ -356,7 +359,7 @@ class _EffectLibrarySectionState extends State<EffectLibrarySection> {
             for (final preset in libraryEffectsIn(_category))
               ChoiceChip(
                 key: Key('effect-library-${preset.id}'),
-                label: Text(preset.label),
+                label: Text(context.tKnown(preset.label)),
                 selected: _pickedId == preset.id,
                 onSelected: (_) => setState(() {
                   _pickedId = preset.id;
@@ -375,7 +378,7 @@ class _EffectLibrarySectionState extends State<EffectLibrarySection> {
           ),
           _DraftSlider(
             sliderKey: const Key('effect-library-strength'),
-            label: 'Strength',
+            label: context.t('Strength'),
             value: _strength,
             min: 0.05,
             max: 1,
@@ -394,7 +397,7 @@ class _EffectLibrarySectionState extends State<EffectLibrarySection> {
                         _strength,
                       )
                     : null,
-                child: const Text('Apply to selected clip'),
+                child: Text(context.t('Apply to selected clip')),
               ),
               OutlinedButton(
                 key: const Key('effect-library-add-range'),
@@ -406,7 +409,7 @@ class _EffectLibrarySectionState extends State<EffectLibrarySection> {
                   );
                   Navigator.of(context).pop();
                 },
-                child: Text('Add as ${_rangeSeconds}s range'),
+                child: Text(context.t('Add as {0}s range', [_rangeSeconds])),
               ),
             ],
           ),
@@ -416,7 +419,7 @@ class _EffectLibrarySectionState extends State<EffectLibrarySection> {
               for (final seconds in const [1, 2, 3, 5])
                 ChoiceChip(
                   key: Key('effect-library-range-$seconds'),
-                  label: Text('${seconds}s'),
+                  label: Text(context.t('{0}s', [seconds])),
                   selected: _rangeSeconds == seconds,
                   onSelected: (_) => setState(() => _rangeSeconds = seconds),
                 ),
@@ -435,7 +438,7 @@ class _EffectLibrarySectionState extends State<EffectLibrarySection> {
           for (final applied in stack)
             ListTile(
               dense: true,
-              title: Text(applied.preset.label),
+              title: Text(context.tKnown(applied.preset.label)),
               subtitle: Text(
                 '${applied.preset.category.name} · '
                 '${(applied.strength * 100).round()}%',
@@ -444,7 +447,7 @@ class _EffectLibrarySectionState extends State<EffectLibrarySection> {
               trailing: IconButton(
                 key: Key('effect-library-remove-${applied.id}'),
                 icon: const Icon(Icons.close),
-                tooltip: 'Remove ${applied.preset.label}',
+                tooltip: context.t('Remove {0}', [applied.preset.label]),
                 onPressed: () =>
                     controller.removeSelectedLibraryEffect(applied.id),
               ),
@@ -452,7 +455,7 @@ class _EffectLibrarySectionState extends State<EffectLibrarySection> {
           OutlinedButton(
             key: const Key('effect-library-clear'),
             onPressed: () => controller.removeSelectedLibraryEffect(),
-            child: const Text('Clear all library effects'),
+            child: Text(context.t('Clear all library effects')),
           ),
         ],
       ],
@@ -527,7 +530,7 @@ class _PluginEffectSectionState extends State<PluginEffectSection> {
               for (final effect in plugin.effects)
                 ChoiceChip(
                   key: Key('plugin-effect-${effect.id}'),
-                  label: Text(effect.label),
+                  label: Text(context.tKnown(effect.label)),
                   selected: _pickedKey == '${plugin.id}/${effect.id}',
                   onSelected: (_) => setState(() {
                     _pickedKey = '${plugin.id}/${effect.id}';
@@ -574,7 +577,7 @@ class _PluginEffectSectionState extends State<PluginEffectSection> {
                         {..._values},
                       )
                     : null,
-                child: const Text('Apply to selected clip'),
+                child: Text(context.t('Apply to selected clip')),
               ),
               OutlinedButton(
                 key: const Key('plugin-effect-add-range'),
@@ -586,7 +589,7 @@ class _PluginEffectSectionState extends State<PluginEffectSection> {
                   );
                   Navigator.of(context).pop();
                 },
-                child: const Text('Add as 3s range'),
+                child: Text(context.t('Add as 3s range')),
               ),
             ],
           ),
@@ -616,7 +619,7 @@ class _PluginEffectSectionState extends State<PluginEffectSection> {
               trailing: IconButton(
                 key: Key('plugin-effect-remove-${resolution.applied.effectId}'),
                 icon: const Icon(Icons.close),
-                tooltip: 'Remove plugin effect',
+                tooltip: context.t('Remove plugin effect'),
                 onPressed: () => controller.removeSelectedPluginEffect(
                   resolution.applied.pluginId,
                   resolution.applied.effectId,

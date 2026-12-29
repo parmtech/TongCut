@@ -13,8 +13,8 @@ import '../settings/app_settings.dart';
 /// proxy editing, autosave, storage/cache, accessibility,
 /// privacy and about/licences. Every control writes through
 /// [AppSettingsController] / [AppLocaleController] and persists;
-/// labels without a catalog key stay English (stated in the
-/// language section, as before).
+/// Labels come from the full EN/PA/HI catalog (slice 13, no
+/// English fallback); native-speaker review is still NOT RUN.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
@@ -65,14 +65,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Clear cache?'),
+        title: Text(context.t('Clear cache?')),
         content: Text(
-          'This deletes TongCut cache files only '
-          '(${formatBytes(_cacheBytes ?? 0)}): generated proxy '
-          'files, preview-audio renders, sample clips and '
-          'installed caption fonts. Drafts, imported media, '
-          'exports and settings are not touched. Proxies are '
-          'regenerated when needed.',
+          context.t(
+            'This deletes TongCut cache files only ({0}): generated proxy files, preview-audio renders, sample clips and installed caption fonts. Drafts, imported media, exports and settings are not touched. Proxies are regenerated when needed.',
+            [formatBytes(_cacheBytes ?? 0)],
+          ),
         ),
         actions: [
           TextButton(
@@ -82,7 +80,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           FilledButton(
             key: const Key('settings-clear-cache-confirm'),
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Clear cache'),
+            child: Text(context.t('Clear cache')),
           ),
         ],
       ),
@@ -102,7 +100,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: TcType.title),
+          Semantics(
+            header: true,
+            child: Text(context.tKnown(title), style: TcType.title),
+          ),
           const SizedBox(height: TcSpacing.sm),
           ...children,
         ],
@@ -150,7 +151,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final textScale = MediaQuery.textScalerOf(context).scale(10) / 10;
         return Scaffold(
           key: const Key('settings-screen'),
-          appBar: AppBar(title: Text(strings[L10nKey.settings])),
+          appBar: AppBar(
+            title: Semantics(
+              header: true,
+              child: Text(strings[L10nKey.settings]),
+            ),
+          ),
           body: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 860),
@@ -186,12 +192,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         selected: locale == widget.localeController.locale,
                         onTap: () => widget.localeController.setLocale(locale),
                       ),
-                    const Text(
-                      'Punjabi (Gurmukhi) and Hindi (Devanagari) strings '
-                      'come from TongCut\'s own catalog and render with '
-                      'the bundled Noto fonts. They still need a '
-                      'native-speaker review before release; labels '
-                      'without a catalog entry yet stay in English.',
+                    Text(
+                      context.t(
+                        'Punjabi (Gurmukhi) and Hindi (Devanagari) strings come from TongCut\'s own catalog and render with the bundled Noto fonts. They still need a native-speaker review before release; labels without a catalog entry yet stay in English.',
+                      ),
                       key: Key('language-honest-note'),
                       style: TcType.caption,
                     ),
@@ -203,7 +207,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                   ]),
                   _section('Export defaults', [
-                    const Text('Format', style: TcType.label),
+                    Text(context.t('Format'), style: TcType.label),
                     const SizedBox(height: TcSpacing.xs),
                     _chips<ExportFormatOption>(
                       values: exportFormatOptions,
@@ -234,10 +238,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     const SizedBox(height: TcSpacing.sm),
-                    const Text(
-                      'Preselected when you open Export. You can still '
-                      'change format and resolution for each export; '
-                      'the encoder check still runs on this device.',
+                    Text(
+                      context.t(
+                        'Preselected when you open Export. You can still change format and resolution for each export; the encoder check still runs on this device.',
+                      ),
                       style: TcType.caption,
                     ),
                   ]),
@@ -245,13 +249,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     SwitchListTile(
                       key: const Key('settings-proxy-toggle'),
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Proxy editing'),
-                      subtitle: const Text(
-                        'Preview at half resolution, and large or '
-                        '4K clips get a generated low-resolution '
-                        'proxy file in the cache for smoother '
-                        'playback. Export always uses the original '
-                        'media at full quality.',
+                      title: Text(context.t('Proxy editing')),
+                      subtitle: Text(
+                        context.t(
+                          'Preview at half resolution, and large or 4K clips get a generated low-resolution proxy file in the cache for smoother playback. Export always uses the original media at full quality.',
+                        ),
                         style: TcType.caption,
                       ),
                       value: settings.proxyEditing,
@@ -264,14 +266,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ListTile(
                       key: const Key('settings-import-mode'),
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Imported media'),
-                      subtitle: const Text(
-                        'Link keeps the project referencing the '
-                        'original file (moving it needs a relink). '
-                        'Copy stores media in TongCut project '
-                        'storage. The import dialog can override '
-                        'per import; gallery/Files picker imports '
-                        'are always copies.',
+                      title: Text(context.t('Imported media')),
+                      subtitle: Text(
+                        context.t(
+                          'Link keeps the project referencing the original file (moving it needs a relink). Copy stores media in TongCut project storage. The import dialog can override per import; gallery/Files picker imports are always copies.',
+                        ),
                         style: TcType.caption,
                       ),
                     ),
@@ -280,7 +279,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: [
                         ChoiceChip(
                           key: const Key('settings-import-linked'),
-                          label: const Text('Link original'),
+                          label: Text(context.t('Link original')),
                           selected: !settings.importCopiesMedia,
                           onSelected: (_) => update(
                             widget.settingsController.settings.copyWith(
@@ -290,7 +289,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                         ChoiceChip(
                           key: const Key('settings-import-copied'),
-                          label: const Text('Copy into project'),
+                          label: Text(context.t('Copy into project')),
                           selected: settings.importCopiesMedia,
                           onSelected: (_) => update(
                             widget.settingsController.settings.copyWith(
@@ -303,11 +302,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     SwitchListTile(
                       key: const Key('settings-autosave-toggle'),
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Autosave'),
-                      subtitle: const Text(
-                        'Save a recovery snapshot while you edit. '
-                        'Turning this off still saves your draft when '
-                        'you leave the editor.',
+                      title: Text(context.t('Autosave')),
+                      subtitle: Text(
+                        context.t(
+                          'Save a recovery snapshot while you edit. Turning this off still saves your draft when you leave the editor.',
+                        ),
                         style: TcType.caption,
                       ),
                       value: settings.autosave,
@@ -320,9 +319,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ]),
                   _section('Storage', [
                     if (widget.draftsRoot == null)
-                      const Text(
-                        'Storage sizes are unavailable until your '
-                        'drafts folder is open.',
+                      Text(
+                        context.t(
+                          'Storage sizes are unavailable until your drafts folder is open.',
+                        ),
                         key: Key('settings-storage-unavailable'),
                         style: TcType.caption,
                       )
@@ -331,18 +331,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         key: const Key('settings-drafts-size'),
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.folder_outlined),
-                        title: const Text('Drafts & photo sessions'),
+                        title: Text(context.t('Drafts & photo sessions')),
                         trailing: Text(formatBytes(_draftsBytes ?? 0)),
                       ),
                       ListTile(
                         key: const Key('settings-cache-size'),
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.cached_outlined),
-                        title: const Text('Cache'),
-                        subtitle: const Text(
-                          'Generated proxy files, preview renders, '
-                          'sample clips, caption fonts. Safe to '
-                          'clear; proxies regenerate when needed.',
+                        title: Text(context.t('Cache')),
+                        subtitle: Text(
+                          context.t(
+                            'Generated proxy files, preview renders, sample clips, caption fonts. Safe to clear; proxies regenerate when needed.',
+                          ),
                           style: TcType.caption,
                         ),
                         trailing: Text(formatBytes(_cacheBytes ?? 0)),
@@ -355,7 +355,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ? null
                               : _confirmClearCache,
                           icon: const Icon(Icons.delete_outline),
-                          label: const Text('Clear cache'),
+                          label: Text(context.t('Clear cache')),
                         ),
                       ),
                     ],
@@ -372,13 +372,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     SwitchListTile(
                       key: const Key('settings-large-text-toggle'),
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Respect system large text'),
+                      title: Text(context.t('Respect system large text')),
                       subtitle: Text(
-                        'Follow your device text-size setting '
-                        '(currently ${(textScale * 100).round()}%). '
-                        'Turn off to keep TongCut text at standard '
-                        'size. Screen-reader traversal on real '
-                        'devices is not verified yet.',
+                        context.t(
+                          'Follow your device text-size setting (currently {0}%). Turn off to keep TongCut text at standard size. Screen-reader traversal on real devices is not verified yet.',
+                          [(textScale * 100).round()],
+                        ),
                         style: TcType.caption,
                       ),
                       value: settings.respectLargeText,
@@ -390,16 +389,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ]),
                   _section('Privacy', [
-                    const ListTile(
+                    ListTile(
                       key: Key('settings-privacy-offline'),
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.cloud_off_outlined),
-                      title: Text('Offline, no account, no upload'),
+                      title: Text(context.t('Offline, no account, no upload')),
                       subtitle: Text(
-                        'Editing, beauty and export happen on this '
-                        'device. TongCut does not upload your photos '
-                        'or videos, needs no account, and adds no '
-                        'watermark. AI features are not included.',
+                        context.t(
+                          'Editing, beauty and export happen on this device. TongCut does not upload your photos or videos, needs no account, and adds no watermark. AI features are not included.',
+                        ),
                         style: TcType.caption,
                       ),
                     ),
@@ -412,15 +410,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Icons.movie_creation,
                         color: TcColors.matteLemon,
                       ),
-                      title: const Text('TongCut'),
-                      subtitle: const Text(
-                        'Version $kTongCutVersion · offline premium '
-                        'video editor, own code and assets.',
+                      title: Text(context.t('TongCut')),
+                      subtitle: Text(
+                        context.t(
+                          'Version {0} · offline premium video editor, own code and assets.',
+                          [kTongCutVersion],
+                        ),
                         style: TcType.caption,
                       ),
                     ),
                     const SizedBox(height: TcSpacing.sm),
-                    const Text('Open-source licences', style: TcType.label),
+                    Text(
+                      context.t('Open-source licences'),
+                      style: TcType.label,
+                    ),
                     for (final notice in kLicenceNotices)
                       ExpansionTile(
                         key: Key('settings-licence-${notice.name}'),
@@ -442,7 +445,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ]),
                   if (widget.settingsController.persistenceError != null)
                     Text(
-                      widget.settingsController.persistenceError!,
+                      context.tStrict(
+                        widget.settingsController.persistenceError!,
+                      ),
                       key: const Key('settings-persistence-error'),
                       style: TcType.caption,
                     ),

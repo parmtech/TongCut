@@ -247,8 +247,8 @@ class _EditorScreenState extends State<EditorScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'How should TongCut store imported media?',
+                  Text(
+                    context.t('How should TongCut store imported media?'),
                     style: TcType.label,
                   ),
                   const SizedBox(height: TcSpacing.xs),
@@ -257,7 +257,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     children: [
                       ChoiceChip(
                         key: const Key('import-mode-linked'),
-                        label: const Text('Link original'),
+                        label: Text(context.t('Link original')),
                         selected: mode == core.MediaReferenceMode.linked,
                         onSelected: (_) => setDialogState(
                           () => mode = core.MediaReferenceMode.linked,
@@ -265,7 +265,7 @@ class _EditorScreenState extends State<EditorScreen> {
                       ),
                       ChoiceChip(
                         key: const Key('import-mode-copied'),
-                        label: const Text('Copy into project'),
+                        label: Text(context.t('Copy into project')),
                         selected: mode == core.MediaReferenceMode.copied,
                         onSelected: (_) => setDialogState(
                           () => mode = core.MediaReferenceMode.copied,
@@ -293,7 +293,7 @@ class _EditorScreenState extends State<EditorScreen> {
                                   .pop((path: ' gallery', mode: mode))
                         : null,
                     icon: const Icon(Icons.photo_library_outlined),
-                    label: const Text('Gallery'),
+                    label: Text(context.t('Gallery')),
                   ),
                   const SizedBox(height: TcSpacing.sm),
                   OutlinedButton.icon(
@@ -304,13 +304,14 @@ class _EditorScreenState extends State<EditorScreen> {
                                   .pop((path: ' files', mode: mode))
                         : null,
                     icon: const Icon(Icons.folder_open_outlined),
-                    label: const Text('Files'),
+                    label: Text(context.t('Files')),
                   ),
                   if (!_controller.canPickMedia) ...[
                     const SizedBox(height: TcSpacing.sm),
-                    const Text(
-                      'Gallery/Files picker is not available on this platform; '
-                      'enter a path below.',
+                    Text(
+                      context.t(
+                        'Gallery/Files picker is not available on this platform; enter a path below.',
+                      ),
                       style: TcType.caption,
                     ),
                   ],
@@ -319,8 +320,8 @@ class _EditorScreenState extends State<EditorScreen> {
                     key: const Key('import-path-field'),
                     controller: pathController,
                     autofocus: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Media file path',
+                    decoration: InputDecoration(
+                      labelText: context.t('Media file path'),
                       hintText: '/home/you/Videos/clip.mp4',
                     ),
                     onSubmitted: (v) =>
@@ -338,7 +339,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   onPressed: () =>
                       Navigator.of(context)
                           .pop((path: pathController.text, mode: mode)),
-                  child: const Text('Import'),
+                  child: Text(context.t('Import')),
                 ),
               ],
             ),
@@ -371,15 +372,15 @@ class _EditorScreenState extends State<EditorScreen> {
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Save as template'),
+        title: Text(context.t('Save as template')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Your media becomes placeholder slots; text, timing, '
-              'effects and bundled own music are kept. The template '
-              'can be reused and exported as a shareable file.',
+            Text(
+              context.t(
+                'Your media becomes placeholder slots; text, timing, effects and bundled own music are kept. The template can be reused and exported as a shareable file.',
+              ),
               style: TcType.caption,
             ),
             const SizedBox(height: TcSpacing.md),
@@ -387,7 +388,9 @@ class _EditorScreenState extends State<EditorScreen> {
               key: const Key('save-template-name-field'),
               controller: nameController,
               autofocus: true,
-              decoration: const InputDecoration(labelText: 'Template name'),
+              decoration: InputDecoration(
+                labelText: context.t('Template name'),
+              ),
               onSubmitted: (v) => Navigator.of(context).pop(v),
             ),
           ],
@@ -400,7 +403,7 @@ class _EditorScreenState extends State<EditorScreen> {
           FilledButton(
             key: const Key('save-template-confirm'),
             onPressed: () => Navigator.of(context).pop(nameController.text),
-            child: const Text('Save template'),
+            child: Text(context.t('Save template')),
           ),
         ],
       ),
@@ -409,7 +412,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final message = await widget.onSaveAsTemplate!(name.trim());
     if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+        .showSnackBar(SnackBar(content: Text(context.tStrict(message))));
   }
 
   Future<void> _exportDialog() async {
@@ -537,12 +540,12 @@ class _EditorScreenState extends State<EditorScreen> {
               '${result.refusals.join(' ')}';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
+        content: Text(context.tStrict(message)),
         action: result.jobs.isEmpty
             ? null
             : SnackBarAction(
                 key: const Key('export-queue-snackbar'),
-                label: 'Queue',
+                label: context.t('Queue'),
                 onPressed: () => showExportQueuePanel(context, _controller),
               ),
       ),
@@ -561,8 +564,9 @@ class _EditorScreenState extends State<EditorScreen> {
       text: 'Made with TongCut',
     );
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(result.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.tStrict(result.message))));
     }
   }
 
@@ -571,10 +575,11 @@ class _EditorScreenState extends State<EditorScreen> {
       case 'edit':
         if (_controller.selectedClip == null) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text(
-                'Select a clip, then edit keyframes, speed and '
-                'transitions (split/trim/reorder on the timeline)',
+                context.t(
+                  'Select a clip, then edit keyframes, speed and transitions (split/trim/reorder on the timeline)',
+                ),
               ),
             ),
           );
@@ -612,7 +617,9 @@ class _EditorScreenState extends State<EditorScreen> {
     final clip = _controller.selectedClip;
     if (clip == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a clip, then apply a filter')),
+        SnackBar(
+          content: Text(context.t('Select a clip, then apply a filter')),
+        ),
       );
       return;
     }
@@ -624,7 +631,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final clip = _controller.selectedClip;
     if (clip == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a clip, then apply beauty')),
+        SnackBar(content: Text(context.t('Select a clip, then apply beauty'))),
       );
       return;
     }
@@ -689,10 +696,11 @@ class _EditorScreenState extends State<EditorScreen> {
           _saveAsTemplateDialog();
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text(
-                'Drafts autosave as you edit; save-as-template is '
-                'available from a saved draft.',
+                context.t(
+                  'Drafts autosave as you edit; save-as-template is available from a saved draft.',
+                ),
               ),
             ),
           );
@@ -724,7 +732,7 @@ class _EditorScreenState extends State<EditorScreen> {
       _MenuGroup('File', [
         action(EditorActionId.importMedia, enabled: !controller.busy),
         _MenuEntry(
-          label: 'Add sample clip',
+          label: context.t('Add sample clip'),
           enabled: !controller.busy,
           onPressed: () => controller.addSampleClip(),
         ),
@@ -734,7 +742,7 @@ class _EditorScreenState extends State<EditorScreen> {
         ),
         action(EditorActionId.exportMedia),
         _MenuEntry(
-          label: 'Export queue',
+          label: context.t('Export queue'),
           onPressed: () => showExportQueuePanel(context, controller),
         ),
       ]),
@@ -771,7 +779,9 @@ class _EditorScreenState extends State<EditorScreen> {
           onPressed: () => setState(() => _showBinPanel = !_showBinPanel),
         ),
         _MenuEntry(
-          label: _showInspector ? 'Hide inspector' : 'Show inspector',
+          label: _showInspector
+              ? context.t('Hide inspector')
+              : context.t('Show inspector'),
           onPressed: () => setState(() => _showInspector = !_showInspector),
         ),
         action(EditorActionId.shortcutsHelp),
@@ -829,10 +839,10 @@ class _EditorScreenState extends State<EditorScreen> {
                               ? _onEditorAction(entry.action!)
                               : entry.onPressed?.call()
                         : null,
-                    child: Text(entry.label),
+                    child: Text(context.tKnown(entry.label)),
                   ),
               ],
-              child: Text(group.label),
+              child: Text(context.tKnown(group.label)),
             ),
         ],
       ),
@@ -848,14 +858,17 @@ class _EditorScreenState extends State<EditorScreen> {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          tooltip: 'Back to home',
+          tooltip: context.t('Back to home'),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: Text(
-          controller.project.name,
-          style: TcType.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        title: Semantics(
+          header: true,
+          child: Text(
+            context.tKnown(controller.project.name),
+            style: TcType.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         actions: [
           IconButton(
@@ -867,7 +880,7 @@ class _EditorScreenState extends State<EditorScreen> {
           IconButton(
             key: const Key('sample-button'),
             icon: const Icon(Icons.science_outlined),
-            tooltip: 'Add sample clip',
+            tooltip: context.t('Add sample clip'),
             onPressed: controller.busy
                 ? null
                 : () => controller.addSampleClip(),
@@ -876,7 +889,7 @@ class _EditorScreenState extends State<EditorScreen> {
             IconButton(
               key: const Key('save-template-button'),
               icon: const Icon(Icons.bookmark_add_outlined),
-              tooltip: 'Save as template',
+              tooltip: context.t('Save as template'),
               onPressed: _saveAsTemplateDialog,
             ),
           IconButton(
@@ -922,7 +935,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
                 child: const Icon(Icons.queue_outlined),
               ),
-              tooltip: 'Export queue (batch / background / cover)',
+              tooltip: context.t('Export queue (batch / background / cover)'),
               onPressed: () => showExportQueuePanel(context, controller),
             ),
           Padding(
@@ -1005,11 +1018,22 @@ class _EditorScreenState extends State<EditorScreen> {
                 MaterialBanner(
                   key: const Key('missing-media-banner'),
                   content: Text(
-                    '${controller.missingMedia.length} media file(s) '
-                    'missing'
-                    '${controller.changedMedia.isEmpty ? '' : ', ${controller.changedMedia.length} changed on disk'}'
-                    ' — export is refused until relinked'
-                    '${controller.missingMedia.isEmpty ? '' : ': ${controller.missingMedia.first.label}'}',
+                    context.t(
+                      '{0} media file(s) missing{1} — export is refused until relinked{2}',
+                      [
+                        controller.missingMedia.length,
+                        controller.changedMedia.isEmpty
+                            ? ''
+                            : context.t(', {0} changed on disk', [
+                                controller.changedMedia.length,
+                              ]),
+                        controller.missingMedia.isEmpty
+                            ? ''
+                            : context.t(': {0}', [
+                                controller.missingMedia.first.label,
+                              ]),
+                      ],
+                    ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1017,7 +1041,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     TextButton(
                       key: const Key('missing-media-relink'),
                       onPressed: _relinkDialog,
-                      child: const Text('Relink media'),
+                      child: Text(context.t('Relink media')),
                     ),
                   ],
                 ),
@@ -1034,8 +1058,10 @@ class _EditorScreenState extends State<EditorScreen> {
                     color: TcColors.carbon900.withValues(alpha: 0.55),
                   ),
                   alignment: Alignment.center,
-                  child: const Text(
-                    'Drop media files to import them to the timeline',
+                  child: Text(
+                    context.t(
+                      'Drop media files to import them to the timeline',
+                    ),
                     style: TcType.headline,
                     textAlign: TextAlign.center,
                   ),
@@ -1156,9 +1182,9 @@ class _PreviewStage extends StatelessWidget {
                       children: [
                         if (controller.previewTextureId != null)
                           Semantics(
-                            label:
-                                'Decoder texture preview (identity graph; '
-                                'hardware-decoded frame)',
+                            label: context.t(
+                              'Decoder texture preview (identity graph; hardware-decoded frame)',
+                            ),
                             child: Texture(
                               key: const Key('preview-decoder-texture'),
                               textureId: controller.previewTextureId!,
@@ -1186,30 +1212,33 @@ class _PreviewStage extends StatelessWidget {
                             gaplessPlayback: true,
                           )
                         else
-                          const Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.movie_creation_outlined,
-                                size: 32,
-                                color: TcColors.textMuted,
-                              ),
-                              SizedBox(height: TcSpacing.sm),
-                              Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: TcSpacing.md,
+                          SingleChildScrollView(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.movie_creation_outlined,
+                                  size: 32,
+                                  color: TcColors.textMuted,
                                 ),
-                                child: Text(
-                                  'Import media or add a sample clip — preview '
-                                  'frames come from the same render graph as export',
-                                  textAlign: TextAlign.center,
-                                  maxLines: 6,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TcType.bodySecondary,
+                                SizedBox(height: TcSpacing.sm),
+                                Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: TcSpacing.md,
+                                  ),
+                                  child: Text(
+                                    context.t(
+                                      'Import media or add a sample clip — preview frames come from the same render graph as export',
+                                    ),
+                                    textAlign: TextAlign.center,
+                                    maxLines: 6,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TcType.bodySecondary,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         // Transition blend: incoming frame over the
                         // outgoing one at the xfade progress export
@@ -1247,7 +1276,12 @@ class _PreviewStage extends StatelessWidget {
                 // the outline + label cover what export applies
                 // beyond the shader frame.
                 for (final fxClip in _trackEffectClipsAt(controller))
-                  _trackEffectsOutline(controller, fxClip, constraints),
+                  _trackEffectsOutline(
+                    context,
+                    controller,
+                    fxClip,
+                    constraints,
+                  ),
                 if (!controller.previewWholeFramePost &&
                     (controller.previewShaderEffects.rangeBlurSigma > 0 ||
                         controller.previewShaderEffects.rangePreset != null ||
@@ -1256,7 +1290,7 @@ class _PreviewStage extends StatelessWidget {
                             .previewShaderEffects
                             .adjustmentLayers
                             .isNotEmpty))
-                  const Positioned(
+                  Positioned(
                     left: TcSpacing.sm,
                     bottom: 72,
                     child: DecoratedBox(
@@ -1264,9 +1298,9 @@ class _PreviewStage extends StatelessWidget {
                       child: Padding(
                         padding: EdgeInsets.all(TcSpacing.xs),
                         child: Text(
-                          'Range/adjustment preview over base frame '
-                          'only on this backend; export applies over '
-                          'whole frame incl. overlay/text',
+                          context.t(
+                            'Range/adjustment preview over base frame only on this backend; export applies over whole frame incl. overlay/text',
+                          ),
                           key: Key('preview-post-base-only'),
                           style: TcType.caption,
                         ),
@@ -1398,6 +1432,7 @@ List<core.Clip> _trackEffectClipsAt(EditorController controller) => [
 /// export uses: the PiP box when placed, else the full frame
 /// (mask shape hinted by corner radius). Export-applied, labelled.
 Widget _trackEffectsOutline(
+  BuildContext context,
   EditorController controller,
   core.Clip clip,
   BoxConstraints constraints,
@@ -1451,7 +1486,9 @@ Widget _trackEffectsOutline(
           color: TcColors.carbon900,
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           child: Text(
-            '${_outlineLabels(controller, clip).join(' + ')} · export',
+            context.t('{0} · export', [
+              _outlineLabels(controller, clip).join(' + '),
+            ]),
             style: TcType.caption.copyWith(color: TcColors.matteLemon),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -1877,7 +1914,7 @@ class _MediaBin extends StatelessWidget {
                   : Icons.movie_outlined,
               size: 16,
             ),
-            label: Text(asset.displayName),
+            label: Text(context.tKnown(asset.displayName)),
             onPressed: () => controller.addBinAssetToTimeline(asset.id),
           );
           return LongPressDraggable<BinDragData>(
@@ -1889,7 +1926,7 @@ class _MediaBin extends StatelessWidget {
               color: Colors.transparent,
               child: Chip(
                 avatar: const Icon(Icons.movie_outlined, size: 16),
-                label: Text(asset.displayName),
+                label: Text(context.tKnown(asset.displayName)),
               ),
             ),
             child: chip,
@@ -1933,25 +1970,25 @@ class _MediaBinPanel extends StatelessWidget {
             ),
             child: Row(
               children: [
-                const Expanded(
-                  child: Text('Media bin', style: TcType.headline),
+                Expanded(
+                  child: Text(context.t('Media bin'), style: TcType.headline),
                 ),
                 IconButton(
                   key: const Key('bin-panel-import'),
                   icon: const Icon(Icons.file_open_outlined),
-                  tooltip: 'Import media',
+                  tooltip: context.t('Import media'),
                   onPressed: controller.busy ? null : onImport,
                 ),
               ],
             ),
           ),
           if (bin.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(horizontal: TcSpacing.md),
               child: Text(
-                'No media yet. Drag files from your file manager '
-                'onto the editor, or import — dropped files are '
-                'probed and validated like picked ones.',
+                context.t(
+                  'No media yet. Drag files from your file manager onto the editor, or import — dropped files are probed and validated like picked ones.',
+                ),
                 key: Key('bin-panel-empty'),
                 style: TcType.bodySecondary,
               ),
@@ -1981,14 +2018,19 @@ class _MediaBinPanel extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: Text(
-                      '${asset.kind.name}'
-                      '${asset.duration == null ? '' : ' · ${formatTimelineTime(asset.duration!)}'}'
-                      ' · drag to timeline',
+                      context.t('{0}{1} · drag to timeline', [
+                        asset.kind.name,
+                        asset.duration == null
+                            ? ''
+                            : context.t(' · {0}', [
+                                formatTimelineTime(asset.duration!),
+                              ]),
+                      ]),
                       style: TcType.caption,
                     ),
                     trailing: PopupMenuButton<String>(
                       key: Key('bin-panel-menu-${asset.id}'),
-                      tooltip: 'Media actions',
+                      tooltip: context.t('Media actions'),
                       onSelected: (value) {
                         if (value == 'add') {
                           controller.addBinAssetToTimeline(asset.id);
@@ -1997,14 +2039,14 @@ class _MediaBinPanel extends StatelessWidget {
                         }
                       },
                       itemBuilder: (context) => [
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'add',
-                          child: Text('Add to timeline end'),
+                          child: Text(context.t('Add to timeline end')),
                         ),
                         PopupMenuItem(
                           value: 'replace',
                           enabled: controller.selectedClip != null,
-                          child: const Text('Replace selected clip media'),
+                          child: Text(context.t('Replace selected clip media')),
                         ),
                       ],
                     ),
@@ -2017,7 +2059,7 @@ class _MediaBinPanel extends StatelessWidget {
                       color: Colors.transparent,
                       child: Chip(
                         avatar: const Icon(Icons.movie_outlined, size: 16),
-                        label: Text(asset.displayName),
+                        label: Text(context.tKnown(asset.displayName)),
                       ),
                     ),
                     child: tile,
@@ -2054,7 +2096,10 @@ class _StatusBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  [controller.status, ...controller.warnings].join(' '),
+                  [
+                    context.tStrict(controller.status),
+                    ...controller.warnings.map(context.tStrict),
+                  ].join(' '),
                   key: const Key('editor-status'),
                   style: TcType.caption,
                   overflow: TextOverflow.ellipsis,
@@ -2062,7 +2107,7 @@ class _StatusBar extends StatelessWidget {
                 ),
                 if (controller.proxyStatusLine != null)
                   Text(
-                    controller.proxyStatusLine!,
+                    context.tStrict(controller.proxyStatusLine!),
                     key: const Key('proxy-status'),
                     style: TcType.caption,
                     overflow: TextOverflow.ellipsis,
@@ -2080,31 +2125,35 @@ class _StatusBar extends StatelessWidget {
             TextButton(
               key: const Key('proxy-cancel'),
               onPressed: controller.cancelProxyGeneration,
-              child: const Text('Cancel proxy'),
+              child: Text(context.t('Cancel proxy')),
             ),
           if (exporting && controller.runningExportPauseSupported)
             TextButton(
               key: const Key('export-pause'),
               onPressed: () => controller.pauseExportJob(job.id),
-              child: Text('Pause ${(job.progress * 100).round()}%'),
+              child: Text(
+                context.t('Pause {0}%', [(job.progress * 100).round()]),
+              ),
             ),
           if (paused)
             TextButton(
               key: const Key('export-resume'),
               onPressed: () => controller.resumeExportJob(job.id),
-              child: const Text('Resume export'),
+              child: Text(context.t('Resume export')),
             ),
           if (exporting || paused)
             TextButton(
               key: const Key('export-cancel'),
               onPressed: controller.cancelExport,
-              child: Text('Cancel export ${(job.progress * 100).round()}%'),
+              child: Text(
+                context.t('Cancel export {0}%', [(job.progress * 100).round()]),
+              ),
             ),
           if (controller.exportQueueActive)
             TextButton(
               key: const Key('export-queue-open'),
               onPressed: () => showExportQueuePanel(context, controller),
-              child: const Text('Queue'),
+              child: Text(context.t('Queue')),
             ),
         ],
       ),
@@ -2119,12 +2168,14 @@ class _BottomToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Large text: grow the strip instead of clipping labels.
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
     return Container(
       key: const Key('bottom-toolbar'),
       color: TcColors.carbon700,
       child: SafeArea(
         child: SizedBox(
-          height: 72,
+          height: 72 + (textScale - 1).clamp(0, 1) * 36,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: TcSpacing.sm),
@@ -2136,13 +2187,18 @@ class _BottomToolbar extends StatelessWidget {
                 borderRadius: BorderRadius.circular(TcRadius.md),
                 onTap: () => onToolTap(tool),
                 child: SizedBox(
-                  width: 64,
+                  width: 64 * textScale.clamp(1, 1.5),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(tool.icon, color: TcColors.textPrimary),
                       const SizedBox(height: TcSpacing.xs),
-                      Text(tool.localizedLabel(context), style: TcType.label),
+                      Text(
+                        tool.localizedLabel(context),
+                        style: TcType.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ],
                   ),
                 ),
@@ -2184,7 +2240,7 @@ class _ToolsList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Tools', style: TcType.headline),
+        Text(context.t('Tools'), style: TcType.headline),
         const SizedBox(height: TcSpacing.sm),
         for (final tool in _tools)
           ListTile(
@@ -2219,30 +2275,60 @@ class _InspectorProperties extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Properties', style: TcType.title),
+        Text(context.t('Properties'), style: TcType.title),
         const SizedBox(height: TcSpacing.xs),
         if (clip == null)
-          const Text(
-            'Select a clip on the timeline.',
+          Text(
+            context.t('Select a clip on the timeline.'),
             style: TcType.bodySecondary,
           )
         else ...[
-          Text(clip.label, style: TcType.bodySecondary),
+          Text(context.tKnown(clip.label), style: TcType.bodySecondary),
           Text(
-            '${formatTimelineTime(clip.start)} – '
-            '${formatTimelineTime(clip.end)} · speed ${clip.speed}x'
-            '${clip.properties['filter'] == null ? '' : ' · filter ${clip.properties['filter']}'}'
-            '${clip.properties['blurSigma'] == null ? '' : ' · blur ${clip.properties['blurSigma']}'}'
-            '${clip.properties['denoise'] == null ? '' : ' · denoise ${clip.properties['denoise']}'}'
-            '${controller.selectedBeauty.isIdentity ? '' : ' · beauty ${controller.selectedBeauty.activeParameters.length} effects (saved, not in export yet)'}'
-            '${clip.keyframeTracks.isEmpty ? '' : ' · keyframes ${clip.keyframeTracks.values.fold<int>(0, (sum, t) => sum + t.keyframes.length)}'}'
-            '${controller.selectedSpeedCurve == null ? '' : ' · speed curve'}'
-            '${controller.selectedTransition == null ? '' : ' · transition ${controller.selectedTransition!.durationSeconds}s'}',
+            context.t('{0} – {1} · speed {2}x{3}{4}{5}{6}{7}{8}{9}', [
+              formatTimelineTime(clip.start),
+              formatTimelineTime(clip.end),
+              clip.speed,
+              clip.properties['filter'] == null
+                  ? ''
+                  : context.t(' · filter {0}', [clip.properties['filter']]),
+              clip.properties['blurSigma'] == null
+                  ? ''
+                  : context.t(' · blur {0}', [clip.properties['blurSigma']]),
+              clip.properties['denoise'] == null
+                  ? ''
+                  : context.t(' · denoise {0}', [clip.properties['denoise']]),
+              controller.selectedBeauty.isIdentity
+                  ? ''
+                  : context.t(
+                      ' · beauty {0} effects (saved, not in export yet)',
+                      [controller.selectedBeauty.activeParameters.length],
+                    ),
+              clip.keyframeTracks.isEmpty
+                  ? ''
+                  : context.t(' · keyframes {0}', [
+                      clip.keyframeTracks.values.fold<int>(
+                        0,
+                        (sum, t) => sum + t.keyframes.length,
+                      ),
+                    ]),
+              controller.selectedSpeedCurve == null
+                  ? ''
+                  : context.t(' · speed curve'),
+              controller.selectedTransition == null
+                  ? ''
+                  : context.t(' · transition {0}s', [
+                      controller.selectedTransition!.durationSeconds,
+                    ]),
+            ]),
             style: TcType.caption,
           ),
           const SizedBox(height: TcSpacing.sm),
           Text(
-            'Volume ${(clip.baseValues[core.KeyframeProperty.volume] ?? 1).toStringAsFixed(2)}x',
+            context.t('Volume {0}x', [
+              (clip.baseValues[core.KeyframeProperty.volume] ?? 1)
+                  .toStringAsFixed(2),
+            ]),
             style: TcType.label,
           ),
           Slider(
@@ -2256,7 +2342,10 @@ class _InspectorProperties extends StatelessWidget {
             onChangeEnd: controller.setSelectedVolume,
           ),
           Text(
-            'Opacity ${((clip.baseValues[core.KeyframeProperty.opacity] ?? 1) * 100).round()}%',
+            context.t('Opacity {0}%', [
+              ((clip.baseValues[core.KeyframeProperty.opacity] ?? 1) * 100)
+                  .round(),
+            ]),
             style: TcType.label,
           ),
           Slider(
@@ -2280,25 +2369,25 @@ class _InspectorProperties extends StatelessWidget {
                 key: const Key('inspector-split'),
                 onPressed: () => onAction(EditorActionId.split),
                 icon: const Icon(Icons.content_cut, size: 15),
-                label: const Text('Split'),
+                label: Text(context.t('Split')),
               ),
               OutlinedButton.icon(
                 key: const Key('inspector-duplicate'),
                 onPressed: () => onAction(EditorActionId.duplicate),
                 icon: const Icon(Icons.content_copy, size: 15),
-                label: const Text('Duplicate'),
+                label: Text(context.t('Duplicate')),
               ),
               OutlinedButton.icon(
                 key: const Key('inspector-delete'),
                 onPressed: () => onAction(EditorActionId.deleteClip),
                 icon: const Icon(Icons.delete_outline, size: 15),
-                label: const Text('Delete'),
+                label: Text(context.t('Delete')),
               ),
               OutlinedButton.icon(
                 key: const Key('inspector-ripple-delete'),
                 onPressed: () => onAction(EditorActionId.rippleDelete),
                 icon: const Icon(Icons.delete_sweep_outlined, size: 15),
-                label: const Text('Ripple delete'),
+                label: Text(context.t('Ripple delete')),
               ),
             ],
           ),
@@ -2369,10 +2458,13 @@ class _SidePanel extends StatelessWidget {
             padding: const EdgeInsets.all(TcSpacing.sm),
             child: SegmentedButton<String>(
               key: const Key('side-panel-tabs'),
-              segments: const [
-                ButtonSegment(value: 'tools', label: Text('Tools')),
-                ButtonSegment(value: 'media', label: Text('Media')),
-                ButtonSegment(value: 'inspector', label: Text('Inspect')),
+              segments: [
+                ButtonSegment(value: 'tools', label: Text(context.t('Tools'))),
+                ButtonSegment(value: 'media', label: Text(context.t('Media'))),
+                ButtonSegment(
+                  value: 'inspector',
+                  label: Text(context.t('Inspect')),
+                ),
               ],
               showSelectedIcon: false,
               selected: {tab},
@@ -2776,20 +2868,22 @@ class _RelinkDialogState extends State<_RelinkDialog> {
           await showDialog<bool>(
             context: context,
             builder: (context) => AlertDialog(
-              title: const Text('Replacement differs'),
+              title: Text(context.t('Replacement differs')),
               content: Text(
-                '${verdict.summary}\n\nRelink anyway? Clips keep '
-                'their timing and effects.',
+                context.t(
+                  '{0}\n\nRelink anyway? Clips keep their timing and effects.',
+                  [verdict.summary],
+                ),
               ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(context).pop(false),
-                  child: const Text('Cancel'),
+                  child: Text(context.t('Cancel')),
                 ),
                 FilledButton(
                   key: const Key('relink-confirm-warnings'),
                   onPressed: () => Navigator.of(context).pop(true),
-                  child: const Text('Relink anyway'),
+                  child: Text(context.t('Relink anyway')),
                 ),
               ],
             ),
@@ -2815,7 +2909,7 @@ class _RelinkDialogState extends State<_RelinkDialog> {
     final missing = controller.missingMedia;
     final changed = controller.changedMedia;
     return AlertDialog(
-      title: const Text('Missing media'),
+      title: Text(context.t('Missing media')),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -2824,10 +2918,10 @@ class _RelinkDialogState extends State<_RelinkDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (missing.isEmpty && changed.isEmpty)
-                const Text('All project media is present.'),
+                Text(context.t('All project media is present.')),
               for (final health in missing) ...[
-                Text(health.label, style: TcType.label),
-                Text(health.detail, style: TcType.caption),
+                Text(context.tKnown(health.label), style: TcType.label),
+                Text(context.tStrict(health.detail), style: TcType.caption),
                 if (health.asset != null) ...[
                   TextField(
                     key: Key('relink-path-${health.mediaId}'),
@@ -2835,8 +2929,8 @@ class _RelinkDialogState extends State<_RelinkDialog> {
                       health.mediaId,
                       TextEditingController.new,
                     ),
-                    decoration: const InputDecoration(
-                      labelText: 'Replacement file path',
+                    decoration: InputDecoration(
+                      labelText: context.t('Replacement file path'),
                     ),
                   ),
                   Align(
@@ -2844,15 +2938,15 @@ class _RelinkDialogState extends State<_RelinkDialog> {
                     child: FilledButton(
                       key: Key('relink-apply-${health.mediaId}'),
                       onPressed: () => _relinkOne(health.mediaId),
-                      child: const Text('Relink'),
+                      child: Text(context.t('Relink')),
                     ),
                   ),
                 ],
                 const SizedBox(height: TcSpacing.sm),
               ],
               for (final health in changed) ...[
-                Text(health.label, style: TcType.label),
-                Text(health.detail, style: TcType.caption),
+                Text(context.tKnown(health.label), style: TcType.label),
+                Text(context.tStrict(health.detail), style: TcType.caption),
                 Align(
                   alignment: Alignment.centerRight,
                   child: OutlinedButton(
@@ -2861,23 +2955,24 @@ class _RelinkDialogState extends State<_RelinkDialog> {
                       await controller.acceptChangedMedia(health.mediaId);
                       if (mounted) setState(() => _note = controller.status);
                     },
-                    child: const Text('Accept changed file'),
+                    child: Text(context.t('Accept changed file')),
                   ),
                 ),
                 const SizedBox(height: TcSpacing.sm),
               ],
               const Divider(),
-              const Text('Relink all from a folder', style: TcType.label),
-              const Text(
-                'Matches by content hash, then name+size, then unique '
-                'name. Ambiguous files are never guessed.',
+              Text(context.t('Relink all from a folder'), style: TcType.label),
+              Text(
+                context.t(
+                  'Matches by content hash, then name+size, then unique name. Ambiguous files are never guessed.',
+                ),
                 style: TcType.caption,
               ),
               TextField(
                 key: const Key('relink-folder-field'),
                 controller: _folderController,
-                decoration: const InputDecoration(
-                  labelText: 'Folder path',
+                decoration: InputDecoration(
+                  labelText: context.t('Folder path'),
                   hintText: '/home/you/Videos',
                 ),
               ),
@@ -2891,13 +2986,13 @@ class _RelinkDialogState extends State<_RelinkDialog> {
                     );
                     if (mounted) setState(() => _note = controller.status);
                   },
-                  child: const Text('Relink all'),
+                  child: Text(context.t('Relink all')),
                 ),
               ),
               if (_note != null) ...[
                 const SizedBox(height: TcSpacing.sm),
                 Text(
-                  _note!,
+                  context.tStrict(_note!),
                   key: const Key('relink-note'),
                   style: TcType.caption,
                 ),
@@ -2909,7 +3004,7 @@ class _RelinkDialogState extends State<_RelinkDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: Text(context.t('Close')),
         ),
       ],
     );

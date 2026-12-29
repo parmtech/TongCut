@@ -341,12 +341,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Save as template'),
+        title: Text(context.t('Save as template')),
         content: TextField(
           key: const Key('draft-save-template-field'),
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Template name'),
+          decoration: InputDecoration(labelText: context.t('Template name')),
           onSubmitted: (v) => Navigator.of(context).pop(v),
         ),
         actions: [
@@ -357,7 +357,7 @@ class _HomeScreenState extends State<HomeScreen> {
           FilledButton(
             key: const Key('draft-save-template-confirm'),
             onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('Save template'),
+            child: Text(context.t('Save template')),
           ),
         ],
       ),
@@ -404,12 +404,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Rename draft'),
+        title: Text(context.t('Rename draft')),
         content: TextField(
           key: const Key('draft-rename-field'),
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Name'),
+          decoration: InputDecoration(labelText: context.t('Name')),
           onSubmitted: (v) => Navigator.of(context).pop(v),
         ),
         actions: [
@@ -449,8 +449,8 @@ class _HomeScreenState extends State<HomeScreen> {
             if (error == null) ...[
               const CircularProgressIndicator(),
               const SizedBox(height: TcSpacing.md),
-              const Text(
-                'Opening your drafts…',
+              Text(
+                context.t('Opening your drafts…'),
                 style: TcType.bodySecondary,
                 textAlign: TextAlign.center,
               ),
@@ -462,7 +462,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: TcSpacing.sm),
               Text(
-                'Drafts could not be opened. $error',
+                context.t('Drafts could not be opened. {0}', [error]),
                 style: TcType.bodySecondary,
                 textAlign: TextAlign.center,
               ),
@@ -525,12 +525,15 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       key: Key('home-${layout.name}'),
       appBar: AppBar(
-        title: const Row(
+        title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.movie_creation, color: TcColors.matteLemon),
             SizedBox(width: TcSpacing.sm),
-            Text('TongCut', style: TcType.headline),
+            Semantics(
+              header: true,
+              child: Text(context.t('TongCut'), style: TcType.headline),
+            ),
           ],
         ),
         actions: [
@@ -590,7 +593,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.photo_outlined),
-                  label: 'Photo',
+                  label: context.t('Photo'),
                 ),
               ],
             )
@@ -621,7 +624,7 @@ class _SideNav extends StatelessWidget {
           FilledButton.icon(
             onPressed: onNewProject,
             icon: const Icon(Icons.add),
-            label: const Text('New project'),
+            label: Text(context.t('New project')),
           ),
           const SizedBox(height: TcSpacing.lg),
           ListTile(
@@ -636,13 +639,13 @@ class _SideNav extends StatelessWidget {
           ),
           ListTile(
             leading: const Icon(Icons.photo_outlined),
-            title: const Text('Photo editor'),
+            title: Text(context.t('Photo editor')),
             onTap: onPhoto,
           ),
           ListTile(
             leading: const Icon(Icons.folder_outlined),
             title: Text(context.tr(L10nKey.projects)),
-            subtitle: Text('Your drafts, below'),
+            subtitle: Text(context.t('Your drafts, below')),
           ),
         ],
       ),
@@ -690,11 +693,12 @@ class _HomeContent extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.all(layout.pagePadding),
       children: [
-        const Text('Offline premium video editor', style: TcType.display),
+        Text(context.t('Offline premium video editor'), style: TcType.display),
         const SizedBox(height: TcSpacing.xs),
-        const Text(
-          'Android · iOS · Windows · macOS · Linux — no watermark, '
-          'no account needed.',
+        Text(
+          context.t(
+            'Android · iOS · Windows · macOS · Linux — no watermark, no account needed.',
+          ),
           style: TcType.bodySecondary,
         ),
         if (notice != null) ...[
@@ -714,7 +718,7 @@ class _HomeContent extends StatelessWidget {
               key: const Key('entry-new-project'),
               icon: Icons.add_circle_outline,
               title: context.tr(L10nKey.newProject),
-              subtitle: 'Creates a saved draft',
+              subtitle: context.t('Creates a saved draft'),
               accent: true,
               onTap: onNewProject,
             ),
@@ -722,14 +726,14 @@ class _HomeContent extends StatelessWidget {
               key: const Key('entry-templates'),
               icon: Icons.dashboard_customize_outlined,
               title: context.tr(L10nKey.templates),
-              subtitle: 'Own pack (20) + your templates',
+              subtitle: context.t('Own pack (20) + your templates'),
               onTap: onTemplates,
             ),
             _EntryCard(
               key: const Key('entry-photo'),
               icon: Icons.photo_outlined,
-              title: 'Photo editor',
-              subtitle: 'Crop, filters, collage',
+              title: context.t('Photo editor'),
+              subtitle: context.t('Crop, filters, collage'),
               onTap: onPhoto,
             ),
           ],
@@ -740,11 +744,16 @@ class _HomeContent extends StatelessWidget {
             key: Key('recovery-${candidate.project.id}'),
             child: ListTile(
               leading: const Icon(Icons.restore, color: TcColors.matteLemon),
-              title: Text('Recover "${candidate.project.name}"?'),
+              title: Text(
+                context.t('Recover "{0}"?', [candidate.project.name]),
+              ),
               subtitle: Text(
-                'Autosave from ${candidate.snapshot.savedAt.toLocal()} '
-                'is newer than '
-                '${candidate.hasExplicitDraft ? 'the last saved draft' : 'any saved draft (crash before first save)'}.',
+                context.t('Autosave from {0} is newer than {1}.', [
+                  candidate.snapshot.savedAt.toLocal(),
+                  candidate.hasExplicitDraft
+                      ? context.t('the last saved draft')
+                      : context.t('any saved draft (crash before first save)'),
+                ]),
               ),
               trailing: Wrap(
                 spacing: TcSpacing.xs,
@@ -757,7 +766,7 @@ class _HomeContent extends StatelessWidget {
                   FilledButton(
                     key: Key('recovery-restore-${candidate.project.id}'),
                     onPressed: () => onRestoreRecovery(candidate),
-                    child: const Text('Restore'),
+                    child: Text(context.t('Restore')),
                   ),
                 ],
               ),
@@ -767,20 +776,22 @@ class _HomeContent extends StatelessWidget {
         const SizedBox(height: TcSpacing.xl),
         Row(
           children: [
-            const Text('Drafts', style: TcType.headline),
+            Text(context.t('Drafts'), style: TcType.headline),
             const SizedBox(width: TcSpacing.sm),
-            Chip(label: Text('${listing.drafts.length} saved')),
+            Chip(label: Text(context.t('{0} saved', [listing.drafts.length]))),
           ],
         ),
         const SizedBox(height: TcSpacing.xs),
         Text(
-          'Real .tongcut projects in $draftsRoot — autosaved while '
-          'editing, saved on exit.',
+          context.t(
+            'Real .tongcut projects in {0} — autosaved while editing, saved on exit.',
+            [draftsRoot],
+          ),
           style: TcType.bodySecondary,
         ),
         const SizedBox(height: TcSpacing.md),
         if (listing.drafts.isEmpty)
-          const Card(
+          Card(
             key: Key('drafts-empty'),
             child: Padding(
               padding: EdgeInsets.all(TcSpacing.lg),
@@ -793,8 +804,9 @@ class _HomeContent extends StatelessWidget {
                   ),
                   SizedBox(height: TcSpacing.sm),
                   Text(
-                    'No drafts yet. Start a new project or use a '
-                    'template — it will be saved here.',
+                    context.t(
+                      'No drafts yet. Start a new project or use a template — it will be saved here.',
+                    ),
                     style: TcType.bodySecondary,
                     textAlign: TextAlign.center,
                   ),
@@ -835,12 +847,12 @@ class _HomeContent extends StatelessWidget {
                 Icons.broken_image_outlined,
                 color: TcColors.matteLemon,
               ),
-              title: Text('Unreadable: ${corrupt.fileName}'),
+              title: Text(context.t('Unreadable: {0}', [corrupt.fileName])),
               subtitle: Text(corrupt.error),
               trailing: IconButton(
                 key: Key('corrupt-delete-${corrupt.fileName}'),
                 icon: const Icon(Icons.delete_outline),
-                tooltip: 'Delete unreadable file',
+                tooltip: context.t('Delete unreadable file'),
                 onPressed: () => onDeleteCorrupt(corrupt),
               ),
             ),
@@ -975,37 +987,47 @@ class _DraftCard extends StatelessWidget {
                   ),
                   PopupMenuButton<String>(
                     key: Key('draft-menu-${project.id}'),
-                    tooltip: 'Draft actions',
+                    tooltip: context.t('Draft actions'),
                     onSelected: (action) {
                       if (action == 'rename') onRename();
                       if (action == 'duplicate') onDuplicate();
                       if (action == 'save-template') onSaveAsTemplate();
                       if (action == 'delete') onDelete();
                     },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'rename', child: Text('Rename')),
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: 'rename',
+                        child: Text(context.t('Rename')),
+                      ),
                       PopupMenuItem(
                         value: 'duplicate',
-                        child: Text('Duplicate'),
+                        child: Text(context.t('Duplicate')),
                       ),
                       PopupMenuItem(
                         value: 'save-template',
-                        child: Text('Save as template'),
+                        child: Text(context.t('Save as template')),
                       ),
-                      PopupMenuItem(value: 'delete', child: Text('Delete')),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text(context.t('Delete')),
+                      ),
                     ],
                   ),
                 ],
               ),
               Text(
-                '${project.canvas.width}×${project.canvas.height} · '
-                '$_durationLabel · ${draft.clipCount} clips',
+                context.t('{0}×{1} · {2} · {3} clips', [
+                  project.canvas.width,
+                  project.canvas.height,
+                  _durationLabel,
+                  draft.clipCount,
+                ]),
                 style: TcType.caption,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               Text(
-                'Edited ${project.modifiedAt.toLocal()}',
+                context.t('Edited {0}', [project.modifiedAt.toLocal()]),
                 style: TcType.caption,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

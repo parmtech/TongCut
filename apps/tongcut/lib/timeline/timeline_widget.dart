@@ -8,6 +8,7 @@ import '../editor/audio_depth2.dart' show WaveformPeaks;
 import '../editor/desktop_input.dart'
     show BinDragData, StylusPointerInfo, pointerHovers;
 import 'demo_timeline.dart';
+import '../l10n/app_locale.dart';
 
 /// Formats a timeline position as `m:ss.s` (e.g. `0:06.5`).
 String formatTimelineTime(Duration d) {
@@ -360,7 +361,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
 
   Future<void> _addMarker() async {
     final label = await _markerNameDialog(
-      title: 'Add marker at ${formatTimelineTime(_playhead)}',
+      title: context.t('Add marker at {0}', [formatTimelineTime(_playhead)]),
       initial: 'Marker ${_timeline.markers.length + 1}',
     );
     if (label == null || !mounted) return;
@@ -387,30 +388,30 @@ class _TimelineWidgetState extends State<TimelineWidget> {
         final field = TextEditingController(text: marker.label);
         return AlertDialog(
           title: Text(
-            'Marker at ${formatTimelineTime(marker.time)}',
+            context.t('Marker at {0}', [formatTimelineTime(marker.time)]),
             style: TcType.title,
           ),
           content: TextField(
             key: const Key('marker-name-field'),
             controller: field,
             autofocus: true,
-            decoration: const InputDecoration(labelText: 'Marker name'),
+            decoration: InputDecoration(labelText: context.t('Marker name')),
           ),
           actions: [
             TextButton(
               key: const Key('marker-delete'),
               onPressed: () => Navigator.of(context).pop('delete'),
-              child: const Text('Delete'),
+              child: Text(context.t('Delete')),
             ),
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
+              child: Text(context.t('Cancel')),
             ),
             FilledButton(
               key: const Key('marker-save'),
               onPressed: () =>
                   Navigator.of(context).pop('save:${field.text.trim()}'),
-              child: const Text('Save'),
+              child: Text(context.t('Save')),
             ),
           ],
         );
@@ -452,22 +453,22 @@ class _TimelineWidgetState extends State<TimelineWidget> {
       builder: (context) {
         final field = TextEditingController(text: initial);
         return AlertDialog(
-          title: Text(title, style: TcType.title),
+          title: Text(context.tKnown(title), style: TcType.title),
           content: TextField(
             key: const Key('marker-name-field'),
             controller: field,
             autofocus: true,
-            decoration: const InputDecoration(labelText: 'Marker name'),
+            decoration: InputDecoration(labelText: context.t('Marker name')),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
+              child: Text(context.t('Cancel')),
             ),
             FilledButton(
               key: const Key('marker-save'),
               onPressed: () => Navigator.of(context).pop(field.text.trim()),
-              child: const Text('Add'),
+              child: Text(context.t('Add')),
             ),
           ],
         );
@@ -723,37 +724,36 @@ class _TimelineWidgetState extends State<TimelineWidget> {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: TcSpacing.md),
-            child: Row(
-              children: [
-                const Text('Timeline', style: TcType.title),
-                const SizedBox(width: TcSpacing.sm),
-                if (widget.initialTimeline == null)
-                  const Flexible(
-                    child: Chip(
-                      label: Text('demo data', overflow: TextOverflow.ellipsis),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  Text(context.t('Timeline'), style: TcType.title),
+                  const SizedBox(width: TcSpacing.sm),
+                  if (widget.initialTimeline == null)
+                    Chip(label: Text(context.t('demo data'))),
+                  const SizedBox(width: TcSpacing.md),
+                  if (_hoverTime != null)
+                    Text(
+                      context.t('hover {0}', [formatTimelineTime(_hoverTime!)]),
+                      key: const Key('hover-time'),
+                      style: TcType.caption,
                     ),
-                  ),
-                const Spacer(),
-                if (_hoverTime != null)
+                  const SizedBox(width: TcSpacing.sm),
                   Text(
-                    'hover ${formatTimelineTime(_hoverTime!)}',
-                    key: const Key('hover-time'),
-                    style: TcType.caption,
+                    formatTimelineTime(_playhead),
+                    key: const Key('playhead-time'),
+                    style: TcType.label,
                   ),
-                const SizedBox(width: TcSpacing.sm),
-                Text(
-                  formatTimelineTime(_playhead),
-                  key: const Key('playhead-time'),
-                  style: TcType.label,
-                ),
-                const SizedBox(width: TcSpacing.sm),
-                FilledButton.tonalIcon(
-                  key: const Key('split-button'),
-                  onPressed: _splitAtPlayhead,
-                  icon: const Icon(Icons.content_cut, size: 16),
-                  label: const Text('Split'),
-                ),
-              ],
+                  const SizedBox(width: TcSpacing.sm),
+                  FilledButton.tonalIcon(
+                    key: const Key('split-button'),
+                    onPressed: _splitAtPlayhead,
+                    icon: const Icon(Icons.content_cut, size: 16),
+                    label: Text(context.t('Split')),
+                  ),
+                ],
+              ),
             ),
           ),
           Padding(
@@ -771,7 +771,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                     min: _minPxPerSecond,
                     max: _maxPxPerSecond,
                     value: _pxPerSecond,
-                    label: '${_pxPerSecond.round()} px/s',
+                    label: context.t('{0} px/s', [_pxPerSecond.round()]),
                     onChanged: (v) {
                       setState(() => _pxPerSecond = v);
                       widget.onZoomChanged?.call(v);
@@ -785,7 +785,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                 ),
                 const SizedBox(width: TcSpacing.sm),
                 Text(
-                  '${_pxPerSecond.round()} px/s',
+                  context.t('{0} px/s', [_pxPerSecond.round()]),
                   key: const Key('zoom-label'),
                   style: TcType.caption,
                 ),
@@ -910,10 +910,12 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                                         ),
                                       ),
                                       alignment: Alignment.topLeft,
-                                      child: const Padding(
+                                      child: Padding(
                                         padding: EdgeInsets.all(TcSpacing.xs),
                                         child: Text(
-                                          'Drop to place on this lane',
+                                          context.t(
+                                            'Drop to place on this lane',
+                                          ),
                                           style: TcType.label,
                                         ),
                                       ),
@@ -938,7 +940,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
               0,
             ),
             child: Text(
-              _status,
+              context.tStrict(_status),
               key: const Key('timeline-status'),
               style: TcType.caption,
               overflow: TextOverflow.ellipsis,
@@ -963,19 +965,14 @@ class _TimelineWidgetState extends State<TimelineWidget> {
               key: key,
               onPressed: onPressed,
               icon: Icon(icon, size: 15),
-              label: Text(label),
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-              ),
+              label: Text(context.tKnown(label)),
             )
           : OutlinedButton.icon(
               key: key,
               onPressed: onPressed,
               icon: Icon(icon, size: 15),
-              label: Text(label),
-              style: OutlinedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-              ),
+              label: Text(context.tKnown(label)),
+              style: OutlinedButton.styleFrom(),
             ),
     );
   }
@@ -983,7 +980,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
   Widget _actionRow() {
     final clip = _selected;
     return SizedBox(
-      height: 36,
+      height: 56,
       child: ListView(
         key: const Key('timeline-actions'),
         scrollDirection: Axis.horizontal,
@@ -1004,13 +1001,13 @@ class _TimelineWidgetState extends State<TimelineWidget> {
           _actionButton(
             key: const Key('duplicate-button'),
             icon: Icons.content_copy,
-            label: 'Duplicate',
+            label: context.t('Duplicate'),
             onPressed: _duplicate,
           ),
           _actionButton(
             key: const Key('ripple-delete-button'),
             icon: Icons.delete_sweep_outlined,
-            label: 'Ripple delete',
+            label: context.t('Ripple delete'),
             onPressed: _rippleDelete,
           ),
           _actionButton(
@@ -1030,26 +1027,26 @@ class _TimelineWidgetState extends State<TimelineWidget> {
           _actionButton(
             key: const Key('add-marker-button'),
             icon: Icons.bookmark_add_outlined,
-            label: 'Marker',
+            label: context.t('Marker'),
             onPressed: _addMarker,
           ),
           _actionButton(
             key: const Key('prev-marker-button'),
             icon: Icons.skip_previous,
-            label: 'Prev marker',
+            label: context.t('Prev marker'),
             onPressed: () => _jumpMarker(next: false),
           ),
           _actionButton(
             key: const Key('next-marker-button'),
             icon: Icons.skip_next,
-            label: 'Next marker',
+            label: context.t('Next marker'),
             onPressed: () => _jumpMarker(next: true),
           ),
           if (widget.onClipActions != null)
             _actionButton(
               key: const Key('clip-actions-button'),
               icon: Icons.tune,
-              label: 'Clip',
+              label: context.t('Clip'),
               onPressed: widget.onClipActions!,
             ),
         ],
@@ -1059,7 +1056,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
 
   Widget _markerRow() {
     return SizedBox(
-      height: 34,
+      height: 56,
       child: ListView(
         key: const Key('marker-row'),
         scrollDirection: Axis.horizontal,
@@ -1183,17 +1180,20 @@ class _TimelineWidgetState extends State<TimelineWidget> {
               Positioned(
                 left: s * _pxPerSecond,
                 top: 4,
-                child: Text('${s}s', style: TcType.caption),
+                child: Text(context.t('{0}s', [s]), style: TcType.caption),
               ),
             for (final marker in _timeline.markers)
               Positioned(
                 left: _x(marker.time),
                 top: 0,
                 child: Semantics(
-                  label:
-                      '${marker.isBeat ? 'Beat marker' : 'Marker'} '
-                      '${marker.label} at '
-                      '${formatTimelineTime(marker.time)}',
+                  label: context.t('{0} {1} at {2}', [
+                    marker.isBeat
+                        ? context.t('Beat marker')
+                        : context.t('Marker'),
+                    marker.label,
+                    formatTimelineTime(marker.time),
+                  ]),
                   child: Container(
                     key: Key('marker-tick-${marker.id}'),
                     width: 2,
@@ -1250,14 +1250,20 @@ class _TimelineWidgetState extends State<TimelineWidget> {
       child: Semantics(
         button: true,
         selected: selected,
-        label:
-            '${clip.label}, ${formatTimelineTime(clip.start)} to '
-            '${formatTimelineTime(clip.end)}'
-            '${clip.reversed ? ', reversed' : ''}'
-            '${clip.freezeFrame ? ', freeze frame' : ''}'
-            '${widget.waveformPeaksByClipId[clip.id] != null ? ', waveform shown' : ''}'
-            '${widget.waveformStatusByClipId[clip.id] != null ? ', ${widget.waveformStatusByClipId[clip.id]}' : ''}'
-            '${track.locked ? ', track locked' : ''}',
+        label: context.t('{0}, {1} to {2}{3}{4}{5}{6}{7}', [
+          clip.label,
+          formatTimelineTime(clip.start),
+          formatTimelineTime(clip.end),
+          clip.reversed ? context.t(', reversed') : '',
+          clip.freezeFrame ? context.t(', freeze frame') : '',
+          widget.waveformPeaksByClipId[clip.id] != null
+              ? context.t(', waveform shown')
+              : '',
+          widget.waveformStatusByClipId[clip.id] != null
+              ? context.t(', {0}', [widget.waveformStatusByClipId[clip.id]])
+              : '',
+          track.locked ? context.t(', track locked') : '',
+        ]),
         child: Stack(
           children: [
             Positioned.fill(

@@ -23,6 +23,7 @@ import 'editor_controller.dart';
 import 'mask_editor.dart';
 import 'motion_tracking.dart';
 import 'track_effects.dart';
+import '../l10n/app_locale.dart';
 
 class _FxNote extends StatelessWidget {
   const _FxNote(this.text);
@@ -30,7 +31,7 @@ class _FxNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: TcSpacing.sm),
-    child: Text(text, style: TcType.caption),
+    child: Text(context.tStrict(text), style: TcType.caption),
   );
 }
 
@@ -40,7 +41,7 @@ class _FxTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: TcSpacing.md, bottom: TcSpacing.xs),
-    child: Text(text, style: TcType.title),
+    child: Text(context.tStrict(text), style: TcType.title),
   );
 }
 
@@ -84,6 +85,8 @@ class _FxSliderState extends State<_FxSlider> {
         Text('${widget.label} $shown', style: TcType.label),
         Slider(
           key: widget.sliderKey,
+          semanticFormatterCallback: (v) =>
+              '${widget.label} ${widget.format?.call(v) ?? v.toStringAsFixed(2)}',
           value: value.toDouble(),
           min: widget.min,
           max: widget.max,
@@ -134,11 +137,14 @@ class PipAddSection extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              subtitle: Text(asset.kind.name, style: TcType.caption),
+              subtitle: Text(
+                context.tKnown(asset.kind.name),
+                style: TcType.caption,
+              ),
               trailing: FilledButton.tonal(
                 key: Key('pip-add-${asset.id}'),
                 onPressed: () => controller.addOverlayClipFromBin(asset.id),
-                child: const Text('Add as PiP'),
+                child: Text(context.t('Add as PiP')),
               ),
             ),
       ],
@@ -190,24 +196,24 @@ class TrackEffectsSection extends StatelessWidget {
           'overlay blend/PiP/stabilize are outlined in preview.',
         ),
         _maskControls(context, fx),
-        _chromaControls(fx),
+        _chromaControls(context, fx),
         if (isOverlay) ...[
-          _blendControls(fx),
-          _pipControls(clip, fx),
+          _blendControls(context, fx),
+          _pipControls(context, clip, fx),
         ] else
           const _FxNote(
             'Blend modes and PiP placement composite an overlay '
             'over the base — select an overlay clip for those.',
           ),
-        _stabilizeControls(fx),
-        _opticalControls(clip, fx),
+        _stabilizeControls(context, fx),
+        _opticalControls(context, clip, fx),
         MotionTrackingSection(controller: controller),
         OutlinedButton(
           key: const Key('fx-clear-all'),
           onPressed: fx.isIdentity
               ? null
               : () => _commit(const ClipTrackEffects()),
-          child: const Text('Clear mask/chroma/blend/PiP/stabilize'),
+          child: Text(context.t('Clear mask/chroma/blend/PiP/stabilize')),
         ),
       ],
     );
@@ -300,7 +306,7 @@ class TrackEffectsSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Mask', style: TcType.label),
+        Text(context.t('Mask'), style: TcType.label),
         Wrap(
           spacing: TcSpacing.xs,
           children: [
@@ -355,7 +361,7 @@ class TrackEffectsSection extends StatelessWidget {
             ),
           _FxSlider(
             sliderKey: const Key('fx-mask-feather'),
-            label: 'Feather',
+            label: context.t('Feather'),
             value: mask.feather,
             min: 0,
             max: 0.5,
@@ -366,7 +372,7 @@ class TrackEffectsSection extends StatelessWidget {
           if (mask is! colour.PolygonMask && mask is! colour.BrushMask)
             _FxSlider(
               sliderKey: const Key('fx-mask-angle'),
-              label: 'Angle',
+              label: context.t('Angle'),
               value: angleOf(mask),
               min: -90,
               max: 90,
@@ -377,7 +383,7 @@ class TrackEffectsSection extends StatelessWidget {
           SwitchListTile(
             key: const Key('fx-mask-invert'),
             dense: true,
-            title: const Text('Invert mask'),
+            title: Text(context.t('Invert mask')),
             value: mask.invert,
             onChanged: (v) =>
                 _commit(fx.copyWith(mask: withFeatherInvert(mask, invert: v))),
@@ -387,7 +393,7 @@ class TrackEffectsSection extends StatelessWidget {
     );
   }
 
-  Widget _chromaControls(ClipTrackEffects fx) {
+  Widget _chromaControls(BuildContext context, ClipTrackEffects fx) {
     final chroma = fx.chromaKey;
     const keyColours = <String, colour.RgbColor>{
       'green': colour.RgbColor(0, 255, 0),
@@ -414,10 +420,11 @@ class TrackEffectsSection extends StatelessWidget {
         SwitchListTile(
           key: const Key('fx-chroma-toggle'),
           dense: true,
-          title: const Text('Chroma key (green/blue screen)'),
-          subtitle: const Text(
-            'Keys the colour to transparency in export; despill '
-            'cleans edge spill.',
+          title: Text(context.t('Chroma key (green/blue screen)')),
+          subtitle: Text(
+            context.t(
+              'Keys the colour to transparency in export; despill cleans edge spill.',
+            ),
             style: TcType.caption,
           ),
           value: chroma != null,
@@ -443,7 +450,7 @@ class TrackEffectsSection extends StatelessWidget {
                       entry.value.b,
                     ),
                   ),
-                  label: Text(entry.key),
+                  label: Text(context.tKnown(entry.key)),
                   selected: chroma.keyColor == entry.value,
                   onSelected: (_) => _commit(
                     fx.copyWith(
@@ -461,7 +468,7 @@ class TrackEffectsSection extends StatelessWidget {
           ),
           _FxSlider(
             sliderKey: const Key('fx-chroma-similarity'),
-            label: 'Similarity',
+            label: context.t('Similarity'),
             value: chroma.similarity,
             min: 0.01,
             max: 0.6,
@@ -471,7 +478,7 @@ class TrackEffectsSection extends StatelessWidget {
           ),
           _FxSlider(
             sliderKey: const Key('fx-chroma-blend'),
-            label: 'Edge blend',
+            label: context.t('Edge blend'),
             value: chroma.blend,
             min: 0,
             max: 0.5,
@@ -481,7 +488,7 @@ class TrackEffectsSection extends StatelessWidget {
           ),
           _FxSlider(
             sliderKey: const Key('fx-chroma-spill'),
-            label: 'Despill',
+            label: context.t('Despill'),
             value: chroma.spill,
             min: 0,
             max: 1,
@@ -494,11 +501,11 @@ class TrackEffectsSection extends StatelessWidget {
     );
   }
 
-  Widget _blendControls(ClipTrackEffects fx) {
+  Widget _blendControls(BuildContext context, ClipTrackEffects fx) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Blend mode (over base)', style: TcType.label),
+        Text(context.t('Blend mode (over base)'), style: TcType.label),
         const _FxNote(
           'Needs a static, unrotated overlay box; cannot combine '
           'with chroma key (blend ignores alpha).',
@@ -510,7 +517,7 @@ class TrackEffectsSection extends StatelessWidget {
             for (final mode in uiBlendModes)
               ChoiceChip(
                 key: Key('fx-blend-${mode.name}'),
-                label: Text(mode.name),
+                label: Text(context.tKnown(mode.name)),
                 selected: fx.blendMode == mode,
                 onSelected: (_) => _commit(fx.copyWith(blendMode: mode)),
               ),
@@ -518,7 +525,7 @@ class TrackEffectsSection extends StatelessWidget {
         ),
         _FxSlider(
           sliderKey: const Key('fx-blend-opacity'),
-          label: 'Blend opacity',
+          label: context.t('Blend opacity'),
           value: fx.blendOpacity,
           min: 0,
           max: 1,
@@ -529,7 +536,11 @@ class TrackEffectsSection extends StatelessWidget {
     );
   }
 
-  Widget _pipControls(core.Clip clip, ClipTrackEffects fx) {
+  Widget _pipControls(
+    BuildContext context,
+    core.Clip clip,
+    ClipTrackEffects fx,
+  ) {
     // Exact PiP height from source aspect (inCorner defaults to
     // 16:9, which misplaces bottom corners for other aspects).
     double? heightFor(double widthFraction) {
@@ -563,20 +574,20 @@ class TrackEffectsSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('PiP placement', style: TcType.label),
+        Text(context.t('PiP placement'), style: TcType.label),
         Wrap(
           spacing: TcSpacing.xs,
           children: [
             ChoiceChip(
               key: const Key('fx-pip-none'),
-              label: const Text('fit centre'),
+              label: Text(context.t('fit centre')),
               selected: pip == null,
               onSelected: (_) => _commit(fx.copyWith(clearPip: true)),
             ),
             for (final corner in colour.PipCorner.values)
               ChoiceChip(
                 key: Key('fx-pip-${corner.name}'),
-                label: Text(corner.name),
+                label: Text(context.tKnown(corner.name)),
                 selected:
                     pip != null &&
                     pip ==
@@ -606,7 +617,7 @@ class TrackEffectsSection extends StatelessWidget {
         if (pip != null) ...[
           _FxSlider(
             sliderKey: const Key('fx-pip-width'),
-            label: 'PiP width',
+            label: context.t('PiP width'),
             value: pip.widthFraction,
             min: 0.1,
             max: 1,
@@ -617,7 +628,7 @@ class TrackEffectsSection extends StatelessWidget {
           ),
           _FxSlider(
             sliderKey: const Key('fx-pip-opacity'),
-            label: 'PiP opacity',
+            label: context.t('PiP opacity'),
             value: pip.opacity,
             min: 0,
             max: 1,
@@ -627,7 +638,7 @@ class TrackEffectsSection extends StatelessWidget {
           ),
           _FxSlider(
             sliderKey: const Key('fx-pip-corner'),
-            label: 'Corner radius',
+            label: context.t('Corner radius'),
             value: pip.cornerRadiusFraction,
             min: 0,
             max: 0.5,
@@ -641,25 +652,25 @@ class TrackEffectsSection extends StatelessWidget {
     );
   }
 
-  Widget _stabilizeControls(ClipTrackEffects fx) {
+  Widget _stabilizeControls(BuildContext context, ClipTrackEffects fx) {
     final label = stabilizePresetLabel(fx.stabilize);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Stabilization', style: TcType.label),
+        Text(context.t('Stabilization'), style: TcType.label),
         Wrap(
           spacing: TcSpacing.xs,
           children: [
             ChoiceChip(
               key: const Key('fx-stabilize-off'),
-              label: const Text('off'),
+              label: Text(context.t('off')),
               selected: fx.stabilize == null,
               onSelected: (_) => _commit(fx.copyWith(clearStabilize: true)),
             ),
             for (final entry in stabilizePresets.entries)
               ChoiceChip(
                 key: Key('fx-stabilize-${entry.key}'),
-                label: Text(entry.key),
+                label: Text(context.tKnown(entry.key)),
                 selected: label == entry.key,
                 onSelected: (_) => _commit(fx.copyWith(stabilize: entry.value)),
               ),
@@ -675,14 +686,18 @@ class TrackEffectsSection extends StatelessWidget {
     );
   }
 
-  Widget _opticalControls(core.Clip clip, ClipTrackEffects fx) {
+  Widget _opticalControls(
+    BuildContext context,
+    core.Clip clip,
+    ClipTrackEffects fx,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SwitchListTile(
           key: const Key('fx-optical-toggle'),
           dense: true,
-          title: const Text('Optical-flow slow motion'),
+          title: Text(context.t('Optical-flow slow motion')),
           subtitle: Text(
             clip.speed < 1
                 ? 'Export synthesizes in-between frames '
@@ -756,7 +771,7 @@ class _MotionTrackingSectionState extends State<MotionTrackingSection> {
               for (final mode in MotionTrackMode.values)
                 ChoiceChip(
                   key: Key('fx-track-mode-${mode.name}'),
-                  label: Text(mode.name),
+                  label: Text(context.tKnown(mode.name)),
                   selected: _mode == mode,
                   onSelected: (_) => setState(() => _mode = mode),
                 ),
@@ -764,7 +779,7 @@ class _MotionTrackingSectionState extends State<MotionTrackingSection> {
           ),
           _FxSlider(
             sliderKey: const Key('fx-track-seed-x'),
-            label: 'Seed X',
+            label: context.t('Seed X'),
             value: _seedX,
             min: 0.02,
             max: 0.98,
@@ -774,7 +789,7 @@ class _MotionTrackingSectionState extends State<MotionTrackingSection> {
           ),
           _FxSlider(
             sliderKey: const Key('fx-track-seed-y'),
-            label: 'Seed Y',
+            label: context.t('Seed Y'),
             value: _seedY,
             min: 0.02,
             max: 0.98,
@@ -785,7 +800,7 @@ class _MotionTrackingSectionState extends State<MotionTrackingSection> {
           if (_mode == MotionTrackMode.object) ...[
             _FxSlider(
               sliderKey: const Key('fx-track-object-w'),
-              label: 'Object width',
+              label: context.t('Object width'),
               value: _objectW,
               min: 0.05,
               max: 0.8,
@@ -795,7 +810,7 @@ class _MotionTrackingSectionState extends State<MotionTrackingSection> {
             ),
             _FxSlider(
               sliderKey: const Key('fx-track-object-h'),
-              label: 'Object height',
+              label: context.t('Object height'),
               value: _objectH,
               min: 0.05,
               max: 0.8,
@@ -835,7 +850,7 @@ class _MotionTrackingSectionState extends State<MotionTrackingSection> {
             SwitchListTile(
               key: const Key('fx-track-follow-scale'),
               dense: true,
-              title: const Text('Follow scale'),
+              title: Text(context.t('Follow scale')),
               value: attach.followScale,
               onChanged: (v) => controller.setSelectedMotionAttach(
                 attach.copyWith(followScale: v),
@@ -844,11 +859,11 @@ class _MotionTrackingSectionState extends State<MotionTrackingSection> {
             SwitchListTile(
               key: const Key('fx-track-follow-rotation'),
               dense: true,
-              title: const Text('Follow rotation'),
-              subtitle: const Text(
-                'Template tracking does not estimate rotation; '
-                'this applies to corrected/point-pair tracks. '
-                'Text layers cannot rotate in export.',
+              title: Text(context.t('Follow rotation')),
+              subtitle: Text(
+                context.t(
+                  'Template tracking does not estimate rotation; this applies to corrected/point-pair tracks. Text layers cannot rotate in export.',
+                ),
                 style: TcType.caption,
               ),
               value: attach.followRotation,
@@ -858,7 +873,7 @@ class _MotionTrackingSectionState extends State<MotionTrackingSection> {
             ),
             _FxSlider(
               sliderKey: const Key('fx-track-offset-x'),
-              label: 'Offset X',
+              label: context.t('Offset X'),
               value: attach.offsetX,
               min: -0.5,
               max: 0.5,
@@ -870,7 +885,7 @@ class _MotionTrackingSectionState extends State<MotionTrackingSection> {
             ),
             _FxSlider(
               sliderKey: const Key('fx-track-offset-y'),
-              label: 'Offset Y',
+              label: context.t('Offset Y'),
               value: attach.offsetY,
               min: -0.5,
               max: 0.5,
@@ -882,7 +897,7 @@ class _MotionTrackingSectionState extends State<MotionTrackingSection> {
             ),
             _FxSlider(
               sliderKey: const Key('fx-track-correct-x'),
-              label: 'Correct centre X at playhead',
+              label: context.t('Correct centre X at playhead'),
               value: attach.evaluateAt(controller.playhead).centreX,
               min: 0,
               max: 1,
@@ -895,7 +910,7 @@ class _MotionTrackingSectionState extends State<MotionTrackingSection> {
             ),
             _FxSlider(
               sliderKey: const Key('fx-track-correct-y'),
-              label: 'Correct centre Y at playhead',
+              label: context.t('Correct centre Y at playhead'),
               value: attach.evaluateAt(controller.playhead).centreY,
               min: 0,
               max: 1,
@@ -909,7 +924,7 @@ class _MotionTrackingSectionState extends State<MotionTrackingSection> {
             OutlinedButton(
               key: const Key('fx-track-detach'),
               onPressed: () => controller.setSelectedMotionAttach(null),
-              child: const Text('Detach motion track'),
+              child: Text(context.t('Detach motion track')),
             ),
           ],
         ],

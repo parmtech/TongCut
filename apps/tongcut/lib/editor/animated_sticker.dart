@@ -7,6 +7,8 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_locale.dart';
+
 /// TongCut's own animated-sticker format (blueprint 5.13, slice 12).
 ///
 /// A sticker is one declarative JSON document
@@ -910,7 +912,9 @@ class _AnimatedStickerWidgetState extends State<AnimatedStickerWidget>
         if (snapshot.hasError) {
           return Center(
             child: Text(
-              'Animated sticker "${widget.stickerId}" failed to load',
+              context.t('Animated sticker "{0}" failed to load', [
+                widget.stickerId,
+              ]),
               key: Key('anim-sticker-error-${widget.stickerId}'),
               textAlign: TextAlign.center,
             ),

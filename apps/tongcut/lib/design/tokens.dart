@@ -18,7 +18,10 @@ abstract final class TcColors {
 
   static const textPrimary = Color(0xFFF4F4F0);
   static const textSecondary = Color(0xFFB8B8C0);
-  static const textMuted = Color(0xFF7E7E8A);
+  // #9696A2: AA normal text (>=4.5:1) on every carbon surface
+  // incl. carbon500 (4.59:1); the old #7E7E8A failed on
+  // carbon700+ (4.32:1 and below) — slice-13 contrast audit.
+  static const textMuted = Color(0xFF9696A2);
 
   // Timeline track hues (own palette, colour-coded by track kind).
   static const trackVideo = Color(0xFF5B7FB8);

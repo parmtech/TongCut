@@ -4,6 +4,7 @@ import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import '../design/tokens.dart';
 import '../home/template_catalog.dart';
 import '../home/user_template.dart';
+import '../l10n/app_locale.dart';
 
 /// Templates screen (L2 + asset-pack expansion): the own pack.
 ///
@@ -66,25 +67,25 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
     final path = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Import template file'),
+        title: Text(context.t('Import template file')),
         content: TextField(
           key: const Key('user-template-import-field'),
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Path to .tongcut-template.json file',
+          decoration: InputDecoration(
+            labelText: context.t('Path to .tongcut-template.json file'),
           ),
           onSubmitted: (v) => Navigator.of(context).pop(v),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: Text(context.t('Cancel')),
           ),
           FilledButton(
             key: const Key('user-template-import-confirm'),
             onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('Import'),
+            child: Text(context.t('Import')),
           ),
         ],
       ),
@@ -107,24 +108,23 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
       children: [
         Row(
           children: [
-            const Expanded(
-              child: Text('Your templates', style: TcType.headline),
+            Expanded(
+              child: Text(context.t('Your templates'), style: TcType.headline),
             ),
             if (widget.onImportUserTemplate != null)
               FilledButton.icon(
                 key: const Key('user-template-import'),
                 onPressed: _importUserTemplate,
                 icon: const Icon(Icons.file_open_outlined, size: 18),
-                label: const Text('Import file'),
+                label: Text(context.t('Import file')),
               ),
           ],
         ),
         const SizedBox(height: TcSpacing.xs),
-        const Text(
-          'Saved from your own projects. Media becomes placeholder '
-          'slots; bundled own music keeps playing. Export writes a '
-          'shareable .tongcut-template.json file (no media, no '
-          'device paths inside).',
+        Text(
+          context.t(
+            'Saved from your own projects. Media becomes placeholder slots; bundled own music keeps playing. Export writes a shareable .tongcut-template.json file (no media, no device paths inside).',
+          ),
           style: TcType.bodySecondary,
         ),
         if (_userNotice != null) ...[
@@ -137,13 +137,14 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
         ],
         const SizedBox(height: TcSpacing.md),
         if (_userTemplates.isEmpty)
-          const Card(
+          Card(
             key: Key('user-templates-empty'),
             child: Padding(
               padding: EdgeInsets.all(TcSpacing.lg),
               child: Text(
-                'No saved templates yet — save one from a draft '
-                '(draft menu) or from inside the editor.',
+                context.t(
+                  'No saved templates yet — save one from a draft (draft menu) or from inside the editor.',
+                ),
                 style: TcType.bodySecondary,
               ),
             ),
@@ -176,11 +177,16 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                     ),
                     const SizedBox(height: TcSpacing.xs),
                     Text(
-                      '${template.snapshot.canvas.width}×'
-                      '${template.snapshot.canvas.height} · '
-                      '${template.duration.inMilliseconds / 1000}s · '
-                      '${template.clipCount} clips · '
-                      '${template.placeholderCount} media slots',
+                      context.t(
+                        '{0}×{1} · {2}s · {3} clips · {4} media slots',
+                        [
+                          template.snapshot.canvas.width,
+                          template.snapshot.canvas.height,
+                          template.duration.inMilliseconds / 1000,
+                          template.clipCount,
+                          template.placeholderCount,
+                        ],
+                      ),
                       style: TcType.caption,
                     ),
                     const SizedBox(height: TcSpacing.sm),
@@ -192,7 +198,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                           onPressed: widget.onUseUserTemplate == null
                               ? null
                               : () => widget.onUseUserTemplate!(template),
-                          child: const Text('Use'),
+                          child: Text(context.t('Use')),
                         ),
                         if (widget.onExportUserTemplate != null)
                           OutlinedButton.icon(
@@ -201,7 +207,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                               Icons.ios_share_outlined,
                               size: 18,
                             ),
-                            label: const Text('Export file'),
+                            label: Text(context.t('Export file')),
                             onPressed: () async {
                               final message =
                                   await widget.onExportUserTemplate!(template);
@@ -214,7 +220,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                           FilledButton.icon(
                             key: Key('share-user-template-${template.id}'),
                             icon: const Icon(Icons.share_outlined, size: 18),
-                            label: const Text('Share'),
+                            label: Text(context.t('Share')),
                             onPressed: () async {
                               final message = await widget.onShareUserTemplate!(
                                 template,
@@ -227,7 +233,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                         if (widget.onDeleteUserTemplate != null)
                           IconButton(
                             key: Key('delete-user-template-${template.id}'),
-                            tooltip: 'Delete template',
+                            tooltip: context.t('Delete template'),
                             icon: const Icon(Icons.delete_outline),
                             onPressed: () {
                               widget.onDeleteUserTemplate!(template);
@@ -263,7 +269,9 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
     final layout = TcBreakpoints.of(context);
     return Scaffold(
       key: const Key('templates-screen'),
-      appBar: AppBar(title: const Text('Templates')),
+      appBar: AppBar(
+        title: Semantics(header: true, child: Text(context.t('Templates'))),
+      ),
       body: FutureBuilder<List<assets.TemplateDef>>(
         future: _future,
         builder: (context, snapshot) {
@@ -278,9 +286,9 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
           }
           final templates = snapshot.data ?? const [];
           if (templates.isEmpty && _userTemplates.isEmpty) {
-            return const Center(
+            return Center(
               child: Text(
-                'No templates in the bundled starter pack.',
+                context.t('No templates in the bundled starter pack.'),
                 style: TcType.bodySecondary,
               ),
             );
@@ -300,9 +308,10 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                   widget.onImportUserTemplate != null)
                 _userTemplatesSection(),
               Text(
-                'Own asset pack — ${templates.length} templates '
-                'generated in-house, no third-party templates. '
-                'Slots are placeholders for your own media.',
+                context.t(
+                  'Own asset pack — {0} templates generated in-house, no third-party templates. Slots are placeholders for your own media.',
+                  [templates.length],
+                ),
                 key: const Key('templates-pack-note'),
                 style: TcType.bodySecondary,
               ),
@@ -314,7 +323,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                   for (final category in categories)
                     ChoiceChip(
                       key: Key('templates-category-$category'),
-                      label: Text(category),
+                      label: Text(context.tKnown(category)),
                       selected: _category == category,
                       onSelected: (_) => setState(() => _category = category),
                     ),
@@ -401,22 +410,25 @@ class _TemplateCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
             Text(
-              '${template.category} · ${template.slots.length} slots · '
-              '${template.totalDurationSeconds.toStringAsFixed(1)}s · '
-              'filter ${template.filterId}',
+              context.t('{0} · {1} slots · {2}s · filter {3}', [
+                template.category,
+                template.slots.length,
+                template.totalDurationSeconds.toStringAsFixed(1),
+                template.filterId,
+              ]),
               style: TcType.caption,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
             if (template.textSlots.isNotEmpty)
               Text(
-                'Text: ${template.textSlots.join(', ')}',
+                context.t('Text: {0}', [template.textSlots.join(', ')]),
                 style: TcType.caption,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             const SizedBox(height: TcSpacing.sm),
-            // Full card width + single-line label: 'Use template'
+            // Full card width + single-line label: context.t('Use template')
             // must never wrap to two lines in the narrow card.
             SizedBox(
               width: double.infinity,
@@ -429,10 +441,10 @@ class _TemplateCard extends StatelessWidget {
                     vertical: TcSpacing.sm,
                   ),
                 ),
-                child: const FittedBox(
+                child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    'Use template',
+                    context.t('Use template'),
                     maxLines: 1,
                     softWrap: false,
                   ),
@@ -463,12 +475,12 @@ class _TemplatesError extends StatelessWidget {
             const Icon(Icons.error_outline, color: TcColors.matteLemon),
             const SizedBox(height: TcSpacing.sm),
             Text(
-              'Starter templates failed to load: $error',
+              context.t('Starter templates failed to load: {0}', [error]),
               style: TcType.bodySecondary,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: TcSpacing.md),
-            FilledButton(onPressed: onRetry, child: const Text('Retry')),
+            FilledButton(onPressed: onRetry, child: Text(context.t('Retry'))),
           ],
         ),
       ),

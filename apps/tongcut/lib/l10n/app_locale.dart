@@ -154,6 +154,20 @@ extension TongCutStringsContext on BuildContext {
   /// Shorthand for `strings[key]`.
   String tr(L10nKey key) => strings[key];
 
+  /// Full UI catalog (slice 13): localises an English source
+  /// template with positional args. Missing entry in PA/HI mode is
+  /// an honest marker, never silent English (coverage-tested).
+  String t(String source, [List<Object?> args = const <Object?>[]]) =>
+      UiStrings(uiLocale)(source, args);
+
+  /// Localises an already-rendered controller status/warning line
+  /// by catalog template match (see [UiStrings.strict]).
+  String tStrict(String rendered) => UiStrings(uiLocale).strict(rendered);
+
+  /// Localises a built-in preset/track/asset name when known;
+  /// user-typed names pass through unchanged.
+  String tKnown(String value) => UiStrings(uiLocale).known(value);
+
   /// The active UI locale (English without a scope).
   TongLocale get uiLocale =>
       TongCutLocaleScope.maybeOf(this)?.locale ?? TongLocale.en;
@@ -247,22 +261,20 @@ class LanguageSettingsSheet extends StatelessWidget {
                       ),
                     ),
                   const SizedBox(height: TcSpacing.md),
-                  // Honest scope: catalog strings switch now, but
-                  // they have not had a native-speaker review yet,
-                  // and strings with no catalog key yet stay English.
-                  const Text(
-                    'Punjabi (Gurmukhi) and Hindi (Devanagari) strings '
-                    'come from TongCut\'s own catalog and render with '
-                    'the bundled Noto fonts. They still need a '
-                    'native-speaker review before release; labels '
-                    'without a catalog entry yet stay in English.',
+                  // Honest scope: the full UI catalog switches now
+                  // (slice 13, no English fallback), but wording
+                  // has not had a native-speaker review yet.
+                  Text(
+                    context.t(
+                      'Punjabi (Gurmukhi) and Hindi (Devanagari) strings come from TongCut\'s own catalog and render with the bundled Noto fonts. They still need a native-speaker review before release; every UI label comes from the catalog with no English fallback.',
+                    ),
                     key: Key('language-honest-note'),
                     style: TcType.caption,
                   ),
                   if (controller.persistenceError != null) ...[
                     const SizedBox(height: TcSpacing.sm),
                     Text(
-                      controller.persistenceError!,
+                      context.tStrict(controller.persistenceError!),
                       key: const Key('language-persistence-error'),
                       style: TcType.caption,
                     ),

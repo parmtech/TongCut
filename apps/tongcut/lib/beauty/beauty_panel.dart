@@ -5,6 +5,7 @@ import 'package:tongcut_beauty/tongcut_beauty.dart';
 
 import '../design/tokens.dart';
 import 'beauty_preview.dart';
+import '../l10n/app_locale.dart';
 
 /// Beauty editor panel (K3): presets, per-category strength sliders,
 /// makeup/hair colour swatches, before/after (hold + split), and a
@@ -98,20 +99,22 @@ class _BeautyPanelState extends State<BeautyPanel> {
           children: [
             Row(
               children: [
-                const Expanded(child: Text('Beauty', style: TcType.headline)),
+                Expanded(
+                  child: Text(context.t('Beauty'), style: TcType.headline),
+                ),
                 TextButton.icon(
                   key: const Key('beauty-reset'),
                   onPressed: () =>
                       _update(BeautySettings.identity, commit: true),
                   icon: const Icon(Icons.restart_alt, size: 18),
-                  label: const Text('Reset'),
+                  label: Text(context.t('Reset')),
                 ),
               ],
             ),
-            const Text(
-              'Preview: CPU reference on a synthetic face. No landmark '
-              'model is bundled yet, so beauty is not applied to your '
-              'clip or export — settings are saved on the clip.',
+            Text(
+              context.t(
+                'Preview: CPU reference on a synthetic face. No landmark model is bundled yet, so beauty is not applied to your clip or export — settings are saved on the clip.',
+              ),
               key: Key('beauty-honest-note'),
               style: TcType.caption,
             ),
@@ -134,15 +137,15 @@ class _BeautyPanelState extends State<BeautyPanel> {
                       setState(() => _beforeAfter = _beforeAfter.releaseHold()),
                   onPointerCancel: (_) =>
                       setState(() => _beforeAfter = _beforeAfter.releaseHold()),
-                  child: const Chip(
+                  child: Chip(
                     avatar: Icon(Icons.visibility_outlined, size: 16),
-                    label: Text('Hold: original'),
+                    label: Text(context.t('Hold: original')),
                   ),
                 ),
                 const SizedBox(width: TcSpacing.sm),
                 ChoiceChip(
                   key: const Key('beauty-split-toggle'),
-                  label: const Text('Split'),
+                  label: Text(context.t('Split')),
                   selected: _beforeAfter.mode == BeforeAfterMode.split,
                   onSelected: (_) =>
                       setState(() => _beforeAfter = _beforeAfter.toggleSplit()),
@@ -169,7 +172,7 @@ class _BeautyPanelState extends State<BeautyPanel> {
                   for (final preset in beautyPresets) ...[
                     ChoiceChip(
                       key: Key('beauty-preset-${preset.id}'),
-                      label: Text(preset.name),
+                      label: Text(context.tKnown(preset.name)),
                       selected: _settings == preset.settings,
                       onSelected: (_) => _update(preset.settings, commit: true),
                     ),
@@ -186,7 +189,7 @@ class _BeautyPanelState extends State<BeautyPanel> {
                   for (final category in BeautyCategory.values) ...[
                     ChoiceChip(
                       key: Key('beauty-category-${category.name}'),
-                      label: Text(_categoryLabels[category]!),
+                      label: Text(context.tKnown(_categoryLabels[category]!)),
                       selected: _category == category,
                       onSelected: (_) => setState(() => _category = category),
                     ),
@@ -207,11 +210,12 @@ class _BeautyPanelState extends State<BeautyPanel> {
                           const <BeautyColourSlot>[])
                     _swatchRow(slot),
                   if (bodyActive)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.only(top: TcSpacing.sm),
                       child: Text(
-                        'Body reshape needs a body-landmark model; the '
-                        'CPU reference does not apply it yet.',
+                        context.t(
+                          'Body reshape needs a body-landmark model; the CPU reference does not apply it yet.',
+                        ),
                         key: Key('beauty-body-note'),
                         style: TcType.caption,
                       ),
@@ -240,7 +244,10 @@ class _BeautyPanelState extends State<BeautyPanel> {
     final value = _settings.strengthOf(param);
     return Row(
       children: [
-        SizedBox(width: 110, child: Text(param.label, style: TcType.label)),
+        SizedBox(
+          width: 110,
+          child: Text(context.tKnown(param.label), style: TcType.label),
+        ),
         Expanded(
           child: Slider(
             key: Key('beauty-slider-${param.name}'),
@@ -249,7 +256,8 @@ class _BeautyPanelState extends State<BeautyPanel> {
             max: 100,
             divisions: 100,
             label: '$value',
-            semanticFormatterCallback: (v) => '${param.label} ${v.round()}',
+            semanticFormatterCallback: (v) =>
+                '${context.tKnown(param.label)} ${v.round()}',
             onChanged: (v) => _update(_settings.withStrength(param, v.round())),
             onChangeEnd: (v) =>
                 _update(_settings.withStrength(param, v.round()), commit: true),
@@ -277,33 +285,51 @@ class _BeautyPanelState extends State<BeautyPanel> {
           SizedBox(
             width: 110,
             child: Text(
-              '${slot.name[0].toUpperCase()}${slot.name.substring(1)} colour',
+              context.t('{0} colour', [
+                context.tKnown(
+                  slot.name[0].toUpperCase() + slot.name.substring(1),
+                ),
+              ]),
               style: TcType.label,
             ),
           ),
           for (final hex in _palette) ...[
-            InkWell(
-              key: Key('beauty-swatch-${slot.name}-$hex'),
-              onTap: () => _update(
-                _settings.withColour(slot, RgbaColor.fromHex(hex)),
-                commit: true,
-              ),
-              child: Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(
-                  color: Color(
-                    0xFF000000 |
-                        (RgbaColor.fromHex(hex).r << 16) |
-                        (RgbaColor.fromHex(hex).g << 8) |
-                        RgbaColor.fromHex(hex).b,
-                  ),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: selected?.hex == hex
-                        ? TcColors.matteLemon
-                        : TcColors.outline,
-                    width: selected?.hex == hex ? 2.5 : 1,
+            Semantics(
+              button: true,
+              selected: selected?.hex == hex,
+              label: context.t('{0} colour {1}', [
+                context.tKnown(slot.name),
+                hex,
+              ]),
+              child: InkWell(
+                key: Key('beauty-swatch-${slot.name}-$hex'),
+                onTap: () => _update(
+                  _settings.withColour(slot, RgbaColor.fromHex(hex)),
+                  commit: true,
+                ),
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Center(
+                    child: Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        color: Color(
+                          0xFF000000 |
+                              (RgbaColor.fromHex(hex).r << 16) |
+                              (RgbaColor.fromHex(hex).g << 8) |
+                              RgbaColor.fromHex(hex).b,
+                        ),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: selected?.hex == hex
+                              ? TcColors.matteLemon
+                              : TcColors.outline,
+                          width: selected?.hex == hex ? 2.5 : 1,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),

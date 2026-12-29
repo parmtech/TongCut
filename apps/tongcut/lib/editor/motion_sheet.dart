@@ -24,6 +24,7 @@ import '../design/tokens.dart';
 import '../home/template_catalog.dart' show loadStarterTransitions;
 import 'editor_controller.dart';
 import 'motion_edit.dart';
+import '../l10n/app_locale.dart';
 
 void showMotionSheet(BuildContext context, EditorController controller) {
   showModalBottomSheet<void>(
@@ -146,15 +147,15 @@ class _MotionSheetState extends State<MotionSheet> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.close),
-                  tooltip: 'Close',
+                  tooltip: context.t('Close'),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ],
             ),
-            const Text(
-              'Split, trim and reorder on the timeline below. '
-              'Keyframes, speed and transitions here apply in '
-              'preview and export from the same motion graph.',
+            Text(
+              context.t(
+                'Split, trim and reorder on the timeline below. Keyframes, speed and transitions here apply in preview and export from the same motion graph.',
+              ),
               key: Key('motion-note'),
               style: TcType.caption,
             ),
@@ -178,8 +179,8 @@ class _MotionSheetState extends State<MotionSheet> {
             const SizedBox(height: TcSpacing.sm),
             Expanded(
               child: clip == null
-                  ? const Text(
-                      'Select a clip on the timeline first.',
+                  ? Text(
+                      context.t('Select a clip on the timeline first.'),
                       style: TcType.bodySecondary,
                     )
                   : SingleChildScrollView(
@@ -230,7 +231,7 @@ class _MotionSheetState extends State<MotionSheet> {
             for (final spec in _specs)
               ChoiceChip(
                 key: Key('motion-property-${spec.property.name}'),
-                label: Text(spec.label),
+                label: Text(context.tKnown(spec.label)),
                 selected: _spec.property == spec.property,
                 onSelected: (_) => setState(() {
                   _spec = spec;
@@ -263,15 +264,22 @@ class _MotionSheetState extends State<MotionSheet> {
         ),
         const SizedBox(height: TcSpacing.xs),
         Text(
-          'Playhead ${localSeconds.toStringAsFixed(2)}s of '
-          '${(clip.duration.inMicroseconds / 1e6).toStringAsFixed(2)}s · '
-          '${_spec.label} ${currentValue.toStringAsFixed(2)}${_spec.unit}',
+          context.t('Playhead {0}s of {1}s · {2} {3}{4}', [
+            localSeconds.toStringAsFixed(2),
+            (clip.duration.inMicroseconds / 1e6).toStringAsFixed(2),
+            _spec.label,
+            currentValue.toStringAsFixed(2),
+            _spec.unit,
+          ]),
           key: const Key('motion-keyframe-readout'),
           style: TcType.caption,
         ),
         Row(
           children: [
-            SizedBox(width: 104, child: Text(_spec.label, style: TcType.label)),
+            SizedBox(
+              width: 104,
+              child: Text(context.tKnown(_spec.label), style: TcType.label),
+            ),
             Expanded(
               child: Slider(
                 key: const Key('motion-keyframe-value'),
@@ -297,7 +305,7 @@ class _MotionSheetState extends State<MotionSheet> {
             for (final easing in core.Easing.values)
               ChoiceChip(
                 key: Key('motion-easing-${easing.name}'),
-                label: Text(easing.name),
+                label: Text(context.tKnown(easing.name)),
                 selected: _easing == easing,
                 onSelected: (_) => setState(() => _easing = easing),
               ),
@@ -318,7 +326,7 @@ class _MotionSheetState extends State<MotionSheet> {
                 setState(() => _draftValue = null);
               },
               icon: const Icon(Icons.diamond_outlined, size: 18),
-              label: const Text('Add keyframe at playhead'),
+              label: Text(context.t('Add keyframe at playhead')),
             ),
             OutlinedButton(
               key: const Key('motion-set-base'),
@@ -329,22 +337,23 @@ class _MotionSheetState extends State<MotionSheet> {
                 );
                 setState(() => _draftValue = null);
               },
-              child: const Text('Set as base value'),
+              child: Text(context.t('Set as base value')),
             ),
             TextButton(
               key: const Key('motion-clear-keyframes'),
               onPressed: clip.keyframeTracks.isEmpty
                   ? null
                   : controller.clearSelectedKeyframes,
-              child: const Text('Clear all keyframes'),
+              child: Text(context.t('Clear all keyframes')),
             ),
           ],
         ),
         const SizedBox(height: TcSpacing.sm),
         if (track == null || track.isEmpty)
-          const Text(
-            'No keyframes on this property yet — the base value '
-            'holds for the whole clip.',
+          Text(
+            context.t(
+              'No keyframes on this property yet — the base value holds for the whole clip.',
+            ),
             style: TcType.caption,
           )
         else
@@ -357,15 +366,18 @@ class _MotionSheetState extends State<MotionSheet> {
                 color: TcColors.matteLemon,
               ),
               title: Text(
-                '${(key.time.inMicroseconds / 1e6).toStringAsFixed(2)}s · '
-                '${key.value.toStringAsFixed(2)}${_spec.unit} · '
-                '${key.easingToNext.name}',
+                context.t('{0}s · {1}{2} · {3}', [
+                  (key.time.inMicroseconds / 1e6).toStringAsFixed(2),
+                  key.value.toStringAsFixed(2),
+                  _spec.unit,
+                  key.easingToNext.name,
+                ]),
                 style: TcType.bodySecondary,
               ),
               trailing: IconButton(
                 key: Key('motion-delete-key-${key.time.inMicroseconds}'),
                 icon: const Icon(Icons.delete_outline, size: 18),
-                tooltip: 'Delete keyframe',
+                tooltip: context.t('Delete keyframe'),
                 onPressed: () =>
                     controller.removeSelectedKeyframe(_spec.property, key.time),
               ),
@@ -381,14 +393,20 @@ class _MotionSheetState extends State<MotionSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Current: ${stored == null
-              ? '${clip.speed}x constant'
-              : stored.isConstant
-              ? '${stored.constantSpeed}x constant'
-              : 'curve, average ${clip.speed.toStringAsFixed(2)}x'} '
-          '· timeline ${(clip.duration.inMicroseconds / 1e6).toStringAsFixed(2)}s '
-          'from ${(span.inMicroseconds / 1e6).toStringAsFixed(2)}s of source. '
-          'Following clips ripple to stay joined.',
+          context.t(
+            'Current: {0} · timeline {1}s from {2}s of source. Following clips ripple to stay joined.',
+            [
+              stored == null
+                  ? '${clip.speed}x constant'
+                  : stored.isConstant
+                  ? context.t('{0}x constant', [stored.constantSpeed])
+                  : context.t('curve, average {0}x', [
+                      clip.speed.toStringAsFixed(2),
+                    ]),
+              (clip.duration.inMicroseconds / 1e6).toStringAsFixed(2),
+              (span.inMicroseconds / 1e6).toStringAsFixed(2),
+            ],
+          ),
           key: const Key('motion-speed-readout'),
           style: TcType.caption,
         ),
@@ -400,7 +418,7 @@ class _MotionSheetState extends State<MotionSheet> {
             for (final preset in motion.speedCurvePresets)
               ChoiceChip(
                 key: Key('motion-speed-preset-${preset.id}'),
-                label: Text(preset.name),
+                label: Text(context.tKnown(preset.name)),
                 selected: stored?.presetId == preset.id,
                 onSelected: (_) => controller.setSelectedSpeedCurve(
                   preset.curve,
@@ -412,9 +430,9 @@ class _MotionSheetState extends State<MotionSheet> {
         const SizedBox(height: TcSpacing.md),
         Row(
           children: [
-            const SizedBox(
+            SizedBox(
               width: 104,
-              child: Text('Constant', style: TcType.label),
+              child: Text(context.t('Constant'), style: TcType.label),
             ),
             Expanded(
               child: Slider(
@@ -424,7 +442,7 @@ class _MotionSheetState extends State<MotionSheet> {
                 min: -1,
                 max: 2,
                 divisions: 120,
-                label: '${_constantSpeed.toStringAsFixed(2)}x',
+                label: context.t('{0}x', [_constantSpeed.toStringAsFixed(2)]),
                 onChanged: (v) =>
                     setState(() => _constantSpeed = speedFromLogSlider(v)),
                 onChangeEnd: (v) => controller.setSelectedSpeedCurve(
@@ -435,7 +453,7 @@ class _MotionSheetState extends State<MotionSheet> {
             SizedBox(
               width: 56,
               child: Text(
-                '${_constantSpeed.toStringAsFixed(2)}x',
+                context.t('{0}x', [_constantSpeed.toStringAsFixed(2)]),
                 style: TcType.caption,
                 textAlign: TextAlign.end,
               ),
@@ -443,7 +461,10 @@ class _MotionSheetState extends State<MotionSheet> {
           ],
         ),
         const SizedBox(height: TcSpacing.sm),
-        const Text('Custom curve (speed across the clip)', style: TcType.label),
+        Text(
+          context.t('Custom curve (speed across the clip)'),
+          style: TcType.label,
+        ),
         for (var i = 0; i < _curveSpeeds.length; i++)
           Row(
             children: [
@@ -465,7 +486,7 @@ class _MotionSheetState extends State<MotionSheet> {
               SizedBox(
                 width: 56,
                 child: Text(
-                  '${_curveSpeeds[i].toStringAsFixed(2)}x',
+                  context.t('{0}x', [_curveSpeeds[i].toStringAsFixed(2)]),
                   style: TcType.caption,
                   textAlign: TextAlign.end,
                 ),
@@ -485,15 +506,13 @@ class _MotionSheetState extends State<MotionSheet> {
             ]),
           ),
           icon: const Icon(Icons.show_chart, size: 18),
-          label: const Text('Apply custom curve'),
+          label: Text(context.t('Apply custom curve')),
         ),
         const SizedBox(height: TcSpacing.sm),
-        const Text(
-          'Speed range 0.1x-100x (log sliders). Video retimes '
-          'through the curve; audio follows in pitch-preserved '
-          'segments at each slice\'s exact average speed, so sync '
-          'is exact at slice boundaries. Reversed clips retime '
-          'in playback order after chunked reverse.',
+        Text(
+          context.t(
+            'Speed range 0.1x-100x (log sliders). Video retimes through the curve; audio follows in pitch-preserved segments at each slice\'s exact average speed, so sync is exact at slice boundaries. Reversed clips retime in playback order after chunked reverse.',
+          ),
           style: TcType.caption,
         ),
       ],
@@ -503,10 +522,10 @@ class _MotionSheetState extends State<MotionSheet> {
   Widget _transitions(core.Clip clip) {
     final next = controller.nextClipAfterSelected;
     if (next == null) {
-      return const Text(
-        'No clip directly after this one. Transitions join two '
-        'adjacent clips on the video track — select the first of '
-        'the pair.',
+      return Text(
+        context.t(
+          'No clip directly after this one. Transitions join two adjacent clips on the video track — select the first of the pair.',
+        ),
         key: Key('motion-transition-none'),
         style: TcType.bodySecondary,
       );
@@ -523,11 +542,19 @@ class _MotionSheetState extends State<MotionSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '${clip.label} to ${next.label}'
-          '${current == null ? ' · hard cut' : ' · ${current.presetId ?? current.kind.name} ${current.durationSeconds}s'}'
-          '. Export overlaps the clips (xfade), so total duration '
-          'shrinks by the transition length; preview blends the '
-          'last part of this clip the same way.',
+          context.t(
+            '{0} to {1}{2}. Export overlaps the clips (xfade), so total duration shrinks by the transition length; preview blends the last part of this clip the same way.',
+            [
+              clip.label,
+              next.label,
+              current == null
+                  ? context.t(' · hard cut')
+                  : context.t(' · {0} {1}s', [
+                      current.presetId ?? current.kind.name,
+                      current.durationSeconds,
+                    ]),
+            ],
+          ),
           key: const Key('motion-transition-readout'),
           style: TcType.caption,
         ),
@@ -538,7 +565,7 @@ class _MotionSheetState extends State<MotionSheet> {
           children: [
             ChoiceChip(
               key: const Key('motion-transition-cut'),
-              label: const Text('Cut (none)'),
+              label: Text(context.t('Cut (none)')),
               selected: current == null,
               onSelected: (_) {
                 setState(() => _transitionDuration = null);
@@ -548,7 +575,7 @@ class _MotionSheetState extends State<MotionSheet> {
             for (final preset in offeredTransitionPresets)
               ChoiceChip(
                 key: Key('motion-transition-${preset.id}'),
-                label: Text(preset.name),
+                label: Text(context.tKnown(preset.name)),
                 selected: current?.presetId == preset.id,
                 onSelected: (_) {
                   // Export-exact parameters: xfade has no softness /
@@ -570,9 +597,9 @@ class _MotionSheetState extends State<MotionSheet> {
         const SizedBox(height: TcSpacing.md),
         Row(
           children: [
-            const SizedBox(
+            SizedBox(
               width: 104,
-              child: Text('Duration', style: TcType.label),
+              child: Text(context.t('Duration'), style: TcType.label),
             ),
             Expanded(
               child: Slider(
@@ -581,7 +608,7 @@ class _MotionSheetState extends State<MotionSheet> {
                 min: 0.1,
                 max: maxDuration,
                 divisions: 38,
-                label: '${duration.toStringAsFixed(2)}s',
+                label: context.t('{0}s', [duration.toStringAsFixed(2)]),
                 onChanged: (v) => setState(() => _transitionDuration = v),
                 onChangeEnd: (v) {
                   if (current != null) {
@@ -595,7 +622,7 @@ class _MotionSheetState extends State<MotionSheet> {
             SizedBox(
               width: 56,
               child: Text(
-                '${duration.toStringAsFixed(2)}s',
+                context.t('{0}s', [duration.toStringAsFixed(2)]),
                 style: TcType.caption,
                 textAlign: TextAlign.end,
               ),
@@ -603,25 +630,25 @@ class _MotionSheetState extends State<MotionSheet> {
           ],
         ),
         const SizedBox(height: TcSpacing.md),
-        const Text('Own asset pack transitions', style: TcType.label),
-        const Text(
-          'Generated in-house; export uses the exact FFmpeg xfade '
-          'primitive named by each preset. Preview follows the '
-          'shaped geometry (circle, diagonal, radial, squeeze, '
-          'soft wipe); dissolve/pixelize preview as a blend, '
-          'not pixel-identical.',
+        Text(context.t('Own asset pack transitions'), style: TcType.label),
+        Text(
+          context.t(
+            'Generated in-house; export uses the exact FFmpeg xfade primitive named by each preset. Preview follows the shaped geometry (circle, diagonal, radial, squeeze, soft wipe); dissolve/pixelize preview as a blend, not pixel-identical.',
+          ),
           key: Key('pack-transition-note'),
           style: TcType.caption,
         ),
         const SizedBox(height: TcSpacing.sm),
         if (_packTransitionError != null)
           Text(
-            'Pack transitions failed to load: $_packTransitionError',
+            context.t('Pack transitions failed to load: {0}', [
+              _packTransitionError,
+            ]),
             key: const Key('pack-transition-error'),
             style: TcType.caption,
           )
         else if (_packTransitions.isEmpty)
-          const Text('Loading pack transitions…', style: TcType.caption)
+          Text(context.t('Loading pack transitions…'), style: TcType.caption)
         else
           Wrap(
             spacing: TcSpacing.xs,
@@ -630,7 +657,7 @@ class _MotionSheetState extends State<MotionSheet> {
               for (final preset in _packTransitions)
                 ChoiceChip(
                   key: Key('pack-transition-${preset.id}'),
-                  label: Text(preset.name),
+                  label: Text(context.tKnown(preset.name)),
                   selected: current?.presetId == 'pack-${preset.id}',
                   onSelected: (_) {
                     setState(
@@ -649,10 +676,10 @@ class _MotionSheetState extends State<MotionSheet> {
             ],
           ),
         const SizedBox(height: TcSpacing.sm),
-        const Text(
-          'Spin and zoom-out are not offered: FFmpeg xfade has no '
-          'equivalent, and TongCut does not export a substitute '
-          'the preview did not show.',
+        Text(
+          context.t(
+            'Spin and zoom-out are not offered: FFmpeg xfade has no equivalent, and TongCut does not export a substitute the preview did not show.',
+          ),
           style: TcType.caption,
         ),
       ],
