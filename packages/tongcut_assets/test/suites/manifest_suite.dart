@@ -35,12 +35,12 @@ void registerManifestSuite(Harness h) {
 
   h.test('manifest identity and exact counts', () {
     h.expectEq(manifest.packId, 'tongcut-starter');
-    h.expectEq(manifest.version, '1.2.0');
-    h.expectEq(manifest.assets.length, 172);
+    h.expectEq(manifest.version, '1.3.0');
+    h.expectEq(manifest.assets.length, 186);
     h.expectEq(manifest.ofKind(AssetKind.template).length, 20);
     h.expectEq(manifest.ofKind(AssetKind.transition).length, 24);
     h.expectEq(manifest.ofKind(AssetKind.filter).length, 24);
-    h.expectEq(manifest.ofKind(AssetKind.sticker).length, 60);
+    h.expectEq(manifest.ofKind(AssetKind.sticker).length, 74);
     h.expectEq(manifest.ofKind(AssetKind.music).length, 4);
     h.expectEq(manifest.ofKind(AssetKind.lut).length, 4);
     h.expectEq(manifest.ofKind(AssetKind.textStyle).length, 12);

@@ -1,0 +1,244 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "music-notes",
+  "name": "Music Notes",
+  "kind": "sticker",
+  "category": "celebration",
+  "durationMs": 1600,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "note-0",
+      "shape": "ellipse",
+      "cx": 74,
+      "cy": 168,
+      "rx": 26,
+      "ry": 19,
+      "fill": "#4ECDC4",
+      "pivot": [
+        74,
+        168
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dy": 26,
+          "opacity": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.3,
+          "dy": -14,
+          "opacity": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.72,
+          "dy": -44,
+          "opacity": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dy": -44,
+          "opacity": 0
+        }
+      ]
+    },
+    {
+      "id": "note-1",
+      "shape": "ellipse",
+      "cx": 142,
+      "cy": 150,
+      "rx": 26,
+      "ry": 19,
+      "fill": "#F26D9D",
+      "pivot": [
+        142,
+        150
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dy": 26,
+          "opacity": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.48,
+          "dy": -14,
+          "opacity": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.82,
+          "dy": -44,
+          "opacity": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dy": -44,
+          "opacity": 0
+        }
+      ]
+    },
+    {
+      "id": "note-2",
+      "shape": "ellipse",
+      "cx": 186,
+      "cy": 182,
+      "rx": 26,
+      "ry": 19,
+      "fill": "#E8E277",
+      "pivot": [
+        186,
+        182
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dy": 26,
+          "opacity": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.66,
+          "dy": -14,
+          "opacity": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.92,
+          "dy": -44,
+          "opacity": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dy": -44,
+          "opacity": 0
+        }
+      ]
+    },
+    {
+      "id": "stem-0",
+      "shape": "rect",
+      "x": 94,
+      "y": 84,
+      "width": 9,
+      "height": 86,
+      "cornerRadius": 4,
+      "fill": "#4ECDC4",
+      "pivot": [
+        74,
+        168
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dy": 26,
+          "opacity": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.3,
+          "dy": -14,
+          "opacity": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.72,
+          "dy": -44,
+          "opacity": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dy": -44,
+          "opacity": 0
+        }
+      ]
+    },
+    {
+      "id": "stem-1",
+      "shape": "rect",
+      "x": 162,
+      "y": 66,
+      "width": 9,
+      "height": 86,
+      "cornerRadius": 4,
+      "fill": "#F26D9D",
+      "pivot": [
+        142,
+        150
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dy": 26,
+          "opacity": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.48,
+          "dy": -14,
+          "opacity": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.82,
+          "dy": -44,
+          "opacity": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dy": -44,
+          "opacity": 0
+        }
+      ]
+    },
+    {
+      "id": "stem-2",
+      "shape": "rect",
+      "x": 206,
+      "y": 98,
+      "width": 9,
+      "height": 86,
+      "cornerRadius": 4,
+      "fill": "#E8E277",
+      "pivot": [
+        186,
+        182
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dy": 26,
+          "opacity": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.66,
+          "dy": -14,
+          "opacity": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.92,
+          "dy": -44,
+          "opacity": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dy": -44,
+          "opacity": 0
+        }
+      ]
+    }
+  ]
+}

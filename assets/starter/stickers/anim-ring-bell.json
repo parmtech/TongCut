@@ -1,0 +1,153 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "ring-bell",
+  "name": "Ring Bell",
+  "kind": "sticker",
+  "category": "reel",
+  "durationMs": 1100,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "bell",
+      "shape": "polygon",
+      "points": [
+        [
+          120,
+          40
+        ],
+        [
+          152,
+          58
+        ],
+        [
+          164,
+          96
+        ],
+        [
+          176,
+          152
+        ],
+        [
+          64,
+          152
+        ],
+        [
+          76,
+          96
+        ],
+        [
+          88,
+          58
+        ]
+      ],
+      "fill": "#FFC53D",
+      "stroke": "#3A2A00",
+      "strokeWidth": 5,
+      "pivot": [
+        120,
+        48
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "rotationDeg": 0,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.14,
+          "rotationDeg": 20,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.3,
+          "rotationDeg": -18,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.46,
+          "rotationDeg": 12,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.62,
+          "rotationDeg": -8,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.8,
+          "rotationDeg": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "rotationDeg": 0
+        }
+      ]
+    },
+    {
+      "id": "clapper",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 176,
+      "rx": 20,
+      "fill": "#FF7A59",
+      "pivot": [
+        120,
+        176
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dx": 0,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.2,
+          "dx": -22,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.38,
+          "dx": 20,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.56,
+          "dx": -12,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.8,
+          "dx": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dx": 0
+        }
+      ]
+    },
+    {
+      "id": "knob",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 36,
+      "rx": 14,
+      "fill": "#3A2A00",
+      "pivot": [
+        120,
+        36
+      ],
+      "keyframes": [
+        {
+          "t": 0
+        },
+        {
+          "t": 1
+        }
+      ]
+    }
+  ]
+}

@@ -18,7 +18,7 @@ import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 
-/// Own asset pack (pack 1.2.0, 172 assets incl. 24 own SFX): bundled copies
+/// Own asset pack (pack 1.3.0, 186 assets incl. 24 own SFX + 14 own animated stickers): bundled copies
 /// drift-checked against the canonical pack + licence manifest,
 /// every catalogue loads/parses, cross-references resolve, and the
 /// new templates/filters/transitions/word stickers/text styles are
@@ -153,8 +153,8 @@ void main() {
       final manifest = assets.AssetPackManifest.parse(
         File('../../assets/starter/manifest.json').readAsStringSync(),
       );
-      expect(manifest.version, '1.2.0');
-      expect(manifest.assets, hasLength(172));
+      expect(manifest.version, '1.3.0');
+      expect(manifest.assets, hasLength(186));
       expect(manifest.validate(), isEmpty);
       expect(
         File(starterManifestAssetPath).readAsBytesSync(),
@@ -172,10 +172,11 @@ void main() {
         );
         bundled++;
       }
-      // All 172 bundled, including the 4 own music loops and the
-      // 24 own sound effects (audio slice 3; byte-identical +
+      // All 186 bundled, including the 4 own music loops, the
+      // 24 own sound effects (audio slice 3) and the 14 own
+      // animated stickers (slice 12; byte-identical +
       // licence-checked above).
-      expect(bundled, 172);
+      expect(bundled, 186);
       expect(
         Directory('assets/starter/sfx').listSync().whereType<File>().length,
         24,
@@ -221,7 +222,7 @@ void main() {
       expect(words.map((w) => w.id), kStarterWordStickerIds);
       expect(styles.map((s) => s.id), kStarterTextStyleIds);
       expect(kStarterStickerIds, hasLength(36));
-      expect(manifest.assets, hasLength(172));
+      expect(manifest.assets, hasLength(186));
       expect(
         manifest.ofKind(assets.AssetKind.textStyle),
         hasLength(styles.length),
@@ -263,32 +264,41 @@ void main() {
       }
     });
 
-    test('wedding template instantiates with style + filter recorded', () async {
-      final templates = await loadStarterTemplates();
-      final wedding = templates.firstWhere(
-        (t) => t.id == 'punjabi-wedding-reel-9x16',
-      );
-      final project = projectFromTemplate(
-        wedding,
-        id: 'wedding-1',
-        now: DateTime.utc(2026, 12, 27),
-      );
-      expect(project.canvas.width, 1080);
-      expect(project.canvas.height, 1920);
-      expect(project.duration.inMilliseconds, 14500);
-      final video = project.timeline.tracks.first;
-      expect(video.clips, hasLength(5));
-      expect(video.clips.first.properties['filterId'], 'punjabi-wedding-glow');
-      expect(video.clips.first.properties['transitionIn'], 'dip-white');
-      final text = project.timeline.tracks[1];
-      expect(text.clips.first.properties['textStyleId'], 'wedding-names');
-    });
+    test(
+      'wedding template instantiates with style + filter recorded',
+      () async {
+        final templates = await loadStarterTemplates();
+        final wedding = templates.firstWhere(
+          (t) => t.id == 'punjabi-wedding-reel-9x16',
+        );
+        final project = projectFromTemplate(
+          wedding,
+          id: 'wedding-1',
+          now: DateTime.utc(2026, 12, 27),
+        );
+        expect(project.canvas.width, 1080);
+        expect(project.canvas.height, 1920);
+        expect(project.duration.inMilliseconds, 14500);
+        final video = project.timeline.tracks.first;
+        expect(video.clips, hasLength(5));
+        expect(
+          video.clips.first.properties['filterId'],
+          'punjabi-wedding-glow',
+        );
+        expect(video.clips.first.properties['transitionIn'], 'dip-white');
+        final text = project.timeline.tracks[1];
+        expect(text.clips.first.properties['textStyleId'], 'wedding-names');
+      },
+    );
   });
 
   group('apply paths (controller state)', () {
     late EditorController controller;
     setUp(() {
-      controller = EditorController(gateway: _FakeGateway(), project: _project());
+      controller = EditorController(
+        gateway: _FakeGateway(),
+        project: _project(),
+      );
       controller.selectClip('clip1');
     });
     tearDown(() => controller.dispose());
@@ -300,7 +310,10 @@ void main() {
       expect(grade.adjustment.saturation, closeTo(22, 0.001));
       expect(grade.adjustment.temperature, greaterThan(0));
       controller.setSelectedColourGrade(grade, packFilterId: preset.id);
-      expect(controller.selectedClip!.properties['packFilterId'], 'haldi-yellow');
+      expect(
+        controller.selectedClip!.properties['packFilterId'],
+        'haldi-yellow',
+      );
       expect(controller.selectedColourGrade.isIdentity, isFalse);
       controller.undo();
       expect(controller.selectedClip!.properties['packFilterId'], isNull);
@@ -409,17 +422,17 @@ void main() {
         tester,
         (c) => ColourSheet(controller: c),
       );
-      await waitFor(
-        tester,
-        find.byKey(const Key('pack-filter-haldi-yellow')),
-      );
+      await waitFor(tester, find.byKey(const Key('pack-filter-haldi-yellow')));
       await tester.ensureVisible(
         find.byKey(const Key('pack-filter-haldi-yellow')),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('pack-filter-haldi-yellow')));
       await tester.pump();
-      expect(controller.selectedClip!.properties['packFilterId'], 'haldi-yellow');
+      expect(
+        controller.selectedClip!.properties['packFilterId'],
+        'haldi-yellow',
+      );
       expect(controller.selectedColourGrade.isIdentity, isFalse);
     });
 
@@ -515,8 +528,14 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pump();
       await waitFor(tester, find.byKey(const Key('pack-sticker-mubarak')));
-      await tester.ensureVisible(find.byKey(const Key('pack-sticker-mubarak')));
-      await tester.pumpAndSettle();
+      // Live animated-sticker previews never settle: scroll with
+      // fixed pumps (ensureVisible would pumpAndSettle).
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('pack-sticker-mubarak')),
+        120,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const Key('pack-sticker-mubarak')));
       await tester.pumpAndSettle();
       final clips = controller.clipsOfType(core.TrackType.sticker);

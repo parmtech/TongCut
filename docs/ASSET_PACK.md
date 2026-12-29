@@ -170,3 +170,14 @@ Architecture requirements when expansion starts:
   manifest before it lands; no third-party/CapCut templates.
 - Catalogue updates must not break saved drafts/user templates
   (stable ids, versioned pack format, migrations).
+
+## Animated stickers (pack 1.3.0, slice 12)
+
++14 own animated stickers (`stickers/anim-<id>.json`,
+`tongcut-animated-sticker` v1 declarative keyframed vector
+documents generated in `generate_assets.py`, per-asset MIT licence
+records, generator `--check` PASS 186, bundled byte-identical and
+drift-tested). Live sheet previews, playhead preview and
+per-export-frame raster overlay share one frame-at-time evaluation;
+missing/corrupt assets refuse export. Detail:
+docs/ANIMATED_STICKERS.md. Real-device rendering/export NOT RUN.

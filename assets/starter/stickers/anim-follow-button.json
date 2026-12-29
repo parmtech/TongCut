@@ -1,0 +1,169 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "follow-button",
+  "name": "Follow Button",
+  "kind": "sticker",
+  "category": "reel",
+  "durationMs": 1300,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "button",
+      "shape": "rect",
+      "x": 28,
+      "y": 82,
+      "width": 184,
+      "height": 76,
+      "cornerRadius": 38,
+      "fill": "#F26D9D",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 1,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.22,
+          "scale": 1.08,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.44,
+          "scale": 1,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "id": "label",
+      "shape": "text",
+      "cx": 120,
+      "cy": 120,
+      "text": "FOLLOW",
+      "fontSize": 40,
+      "fontId": "bebas-neue",
+      "fill": "#FFFFFF",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 1,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.22,
+          "scale": 1.08,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.44,
+          "scale": 1,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "id": "cursor",
+      "shape": "polygon",
+      "points": [
+        [
+          150,
+          138
+        ],
+        [
+          150,
+          196
+        ],
+        [
+          168,
+          176
+        ],
+        [
+          182,
+          204
+        ],
+        [
+          198,
+          196
+        ],
+        [
+          184,
+          168
+        ],
+        [
+          208,
+          168
+        ]
+      ],
+      "fill": "#FFFFFF",
+      "stroke": "#1C1C1E",
+      "strokeWidth": 5,
+      "pivot": [
+        172,
+        172
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dx": 44,
+          "dy": 52,
+          "opacity": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.3,
+          "dx": 8,
+          "dy": 10,
+          "opacity": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.42,
+          "dx": 8,
+          "dy": 16,
+          "scale": 0.88,
+          "opacity": 1,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.56,
+          "dx": 8,
+          "dy": 10,
+          "scale": 1,
+          "opacity": 1,
+          "easing": "easeIn"
+        },
+        {
+          "t": 0.85,
+          "dx": 52,
+          "dy": 58,
+          "opacity": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dx": 52,
+          "dy": 58,
+          "opacity": 0
+        }
+      ]
+    }
+  ]
+}

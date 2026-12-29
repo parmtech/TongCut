@@ -1,0 +1,112 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "check-pop",
+  "name": "Check Pop",
+  "kind": "sticker",
+  "category": "general",
+  "durationMs": 1100,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "disc",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 120,
+      "rx": 86,
+      "fill": "#5FB878",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 0.3,
+          "opacity": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.3,
+          "scale": 1.14,
+          "opacity": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.45,
+          "scale": 1,
+          "opacity": 1,
+          "easing": "linear"
+        },
+        {
+          "t": 0.85,
+          "scale": 1,
+          "opacity": 1,
+          "easing": "easeIn"
+        },
+        {
+          "t": 1,
+          "scale": 0.9,
+          "opacity": 0
+        }
+      ]
+    },
+    {
+      "id": "tick",
+      "shape": "polyline",
+      "points": [
+        [
+          66,
+          124
+        ],
+        [
+          104,
+          162
+        ],
+        [
+          176,
+          76
+        ]
+      ],
+      "fill": "#5FB878",
+      "stroke": "#FFFFFF",
+      "strokeWidth": 22,
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 0.3,
+          "opacity": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.34,
+          "scale": 1.1,
+          "opacity": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.48,
+          "scale": 1,
+          "opacity": 1,
+          "easing": "linear"
+        },
+        {
+          "t": 0.85,
+          "scale": 1,
+          "opacity": 1,
+          "easing": "easeIn"
+        },
+        {
+          "t": 1,
+          "scale": 0.9,
+          "opacity": 0
+        }
+      ]
+    }
+  ]
+}

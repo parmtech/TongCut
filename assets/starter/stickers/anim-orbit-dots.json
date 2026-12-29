@@ -1,0 +1,173 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "orbit-dots",
+  "name": "Orbit Dots",
+  "kind": "sticker",
+  "category": "general",
+  "durationMs": 2000,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "core",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 120,
+      "rx": 34,
+      "fill": "#E8E277",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.5,
+          "scale": 1.16,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "id": "orb-0",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 120,
+      "rx": 17,
+      "fill": "#F26D9D",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0.0,
+          "dx": 76.0,
+          "dy": 0.0,
+          "easing": "linear"
+        },
+        {
+          "t": 0.25,
+          "dx": 0.0,
+          "dy": 76.0,
+          "easing": "linear"
+        },
+        {
+          "t": 0.5,
+          "dx": -76.0,
+          "dy": 0.0,
+          "easing": "linear"
+        },
+        {
+          "t": 0.75,
+          "dx": -0.0,
+          "dy": -76.0,
+          "easing": "linear"
+        },
+        {
+          "t": 1.0,
+          "dx": 76.0,
+          "dy": -0.0,
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "orb-1",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 120,
+      "rx": 17,
+      "fill": "#4ECDC4",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0.0,
+          "dx": -38.0,
+          "dy": 65.8,
+          "easing": "linear"
+        },
+        {
+          "t": 0.25,
+          "dx": -65.8,
+          "dy": -38.0,
+          "easing": "linear"
+        },
+        {
+          "t": 0.5,
+          "dx": 38.0,
+          "dy": -65.8,
+          "easing": "linear"
+        },
+        {
+          "t": 0.75,
+          "dx": 65.8,
+          "dy": 38.0,
+          "easing": "linear"
+        },
+        {
+          "t": 1.0,
+          "dx": -38.0,
+          "dy": 65.8,
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "orb-2",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 120,
+      "rx": 17,
+      "fill": "#FFC53D",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0.0,
+          "dx": -38.0,
+          "dy": -65.8,
+          "easing": "linear"
+        },
+        {
+          "t": 0.25,
+          "dx": 65.8,
+          "dy": -38.0,
+          "easing": "linear"
+        },
+        {
+          "t": 0.5,
+          "dx": 38.0,
+          "dy": 65.8,
+          "easing": "linear"
+        },
+        {
+          "t": 0.75,
+          "dx": -65.8,
+          "dy": 38.0,
+          "easing": "linear"
+        },
+        {
+          "t": 1.0,
+          "dx": -38.0,
+          "dy": -65.8,
+          "easing": "linear"
+        }
+      ]
+    }
+  ]
+}

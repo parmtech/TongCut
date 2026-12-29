@@ -442,7 +442,8 @@ void main() {
           120,
           scrollable: find.byType(Scrollable).last,
         );
-        await tester.pumpAndSettle();
+        // Live animated-sticker previews: fixed pump, no settle.
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.byKey(const Key('svg-sticker-heart')), findsOneWidget);
       }
       if (label == 'Filters') {

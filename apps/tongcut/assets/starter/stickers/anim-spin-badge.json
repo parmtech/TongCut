@@ -1,0 +1,128 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "spin-badge",
+  "name": "Spin Badge",
+  "kind": "sticker",
+  "category": "general",
+  "durationMs": 2400,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "disc",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 120,
+      "rx": 88,
+      "fill": "#7C6FF0",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "rotationDeg": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "rotationDeg": 360
+        }
+      ]
+    },
+    {
+      "id": "ring",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 120,
+      "rx": 66,
+      "fill": "#7C6FF0",
+      "stroke": "#FFFFFF",
+      "strokeWidth": 7,
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "rotationDeg": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "rotationDeg": -360
+        }
+      ]
+    },
+    {
+      "id": "star",
+      "shape": "polygon",
+      "points": [
+        [
+          120.0,
+          76.0
+        ],
+        [
+          131.2,
+          104.6
+        ],
+        [
+          161.8,
+          106.4
+        ],
+        [
+          138.1,
+          125.9
+        ],
+        [
+          145.9,
+          155.6
+        ],
+        [
+          120.0,
+          139.0
+        ],
+        [
+          94.1,
+          155.6
+        ],
+        [
+          101.9,
+          125.9
+        ],
+        [
+          78.2,
+          106.4
+        ],
+        [
+          108.8,
+          104.6
+        ]
+      ],
+      "fill": "#FFFFFF",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.5,
+          "scale": 1.18,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "scale": 1
+        }
+      ]
+    }
+  ]
+}

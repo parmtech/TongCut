@@ -14,6 +14,7 @@ import '../l10n/app_locale.dart';
 import '../timeline/timeline_widget.dart' show formatTimelineTime;
 import '../preview/preview_audio.dart'
     show PreviewAudioPlayer, defaultPreviewAudioPlayer;
+import 'animated_sticker.dart';
 import 'audio_depth2.dart';
 import 'audio_fx.dart';
 import 'music_library.dart';
@@ -1925,6 +1926,9 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
   int _seconds = 3;
   List<assets.WordSticker> _wordStickers = const [];
   String? _wordStickerError;
+  List<AnimatedSticker> _animStickers = const [];
+  String? _animStickerError;
+  AnimStickerLoopMode _animLoopMode = AnimStickerLoopMode.loop;
 
   @override
   void initState() {
@@ -1935,6 +1939,13 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
         })
         .catchError((Object e) {
           if (mounted) setState(() => _wordStickerError = '$e');
+        });
+    loadAnimatedStickers()
+        .then((stickers) {
+          if (mounted) setState(() => _animStickers = stickers);
+        })
+        .catchError((Object e) {
+          if (mounted) setState(() => _animStickerError = '$e');
         });
   }
 
@@ -2093,6 +2104,94 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
               ),
           ],
         ),
+        const SizedBox(height: TcSpacing.md),
+        const Text('Own animated stickers', style: TcType.label),
+        const Text(
+          'Keyframed vector stickers generated in-house; the '
+          'previews below animate live, the editor preview animates '
+          'with the playhead, and export composites the same frames '
+          '— no third-party stickers. Size is 3x the size slider; '
+          'duration and loop mode apply to the added clip.',
+          key: Key('anim-sticker-note'),
+          style: TcType.caption,
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        Wrap(
+          spacing: TcSpacing.xs,
+          children: [
+            for (final mode in AnimStickerLoopMode.values)
+              ChoiceChip(
+                key: Key('anim-sticker-loop-${mode.name}'),
+                label: Text(mode.label),
+                selected: _animLoopMode == mode,
+                onSelected: (_) => setState(() => _animLoopMode = mode),
+              ),
+          ],
+        ),
+        const SizedBox(height: TcSpacing.sm),
+        if (_animStickerError != null)
+          Text(
+            'Animated stickers failed to load: $_animStickerError',
+            key: const Key('anim-sticker-error'),
+            style: TcType.caption,
+          )
+        else if (_animStickers.isEmpty)
+          const Text('Loading animated stickers…', style: TcType.caption)
+        else
+          Wrap(
+            spacing: TcSpacing.sm,
+            runSpacing: TcSpacing.sm,
+            children: [
+              for (final sticker in _animStickers)
+                InkWell(
+                  key: Key('anim-sticker-add-${sticker.id}'),
+                  onTap: () {
+                    controller.addAnimatedStickerClip(
+                      animId: sticker.id,
+                      label: sticker.name,
+                      loopMode: _animLoopMode,
+                      sizeFraction: (_size * 3).clamp(0.12, 0.6),
+                      duration: Duration(seconds: _seconds),
+                    );
+                    Navigator.of(context).pop();
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 56,
+                        height: 56,
+                        child: AnimatedStickerWidget(stickerId: sticker.id),
+                      ),
+                      Text(sticker.name, style: TcType.caption),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        // Loop-mode controls for animated clips already on the
+        // timeline (undoable, same property preview/export read).
+        for (final clip in controller.clipsOfType(core.TrackType.sticker))
+          if (clip.properties['stickerAnimId'] is String)
+            Padding(
+              padding: const EdgeInsets.only(top: TcSpacing.sm),
+              child: Wrap(
+                spacing: TcSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('${clip.label} loop:', style: TcType.caption),
+                  for (final mode in AnimStickerLoopMode.values)
+                    ChoiceChip(
+                      key: Key('anim-clip-loop-${clip.id}-${mode.name}'),
+                      label: Text(mode.label),
+                      selected:
+                          controller.animatedStickerLoopOf(clip.id) == mode,
+                      onSelected: (_) =>
+                          controller.setAnimatedStickerLoop(clip.id, mode),
+                    ),
+                ],
+              ),
+            ),
         const Divider(),
         const Text('Sticker clips', style: TcType.title),
         _ClipList(
