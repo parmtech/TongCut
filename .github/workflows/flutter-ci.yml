@@ -54,11 +54,20 @@ jobs:
           key: linux-deps-${{ hashFiles('native/ffmpeg/DEPS_PIN.txt', 'native/ffmpeg/scripts/build-deps-linux.sh') }}
       - name: Build pinned LGPL FFmpeg for integration test
         run: |
-          native/ffmpeg/scripts/check-deps-pin.sh
+          # Every fetch/build command tees to a log and emits an
+          # ::error:: tail on failure: curl flakes (exit 28/35)
+          # in fetch-verify previously failed this step with no
+          # annotation at all, and job logs are not readable
+          # through our tooling.
+          native/ffmpeg/scripts/check-deps-pin.sh \
+            2>&1 | tee /tmp/check-deps-pin.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::check-deps-pin: $(tail -15 /tmp/check-deps-pin.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           native/ffmpeg/scripts/build-deps-linux.sh \
             2>&1 | tee /tmp/build-deps-linux.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps: $(grep -E 'FAIL|ERROR|error:' /tmp/build-deps-linux.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-deps-linux.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
-          native/ffmpeg/scripts/fetch-verify.sh
+          native/ffmpeg/scripts/fetch-verify.sh \
+            2>&1 | tee /tmp/fetch-verify.log
+          code=${PIPESTATUS[0]}; test "$code" -eq 0 || { echo "::error::fetch-verify exit $code: $(tail -15 /tmp/fetch-verify.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           TC_DEPS_PREFIX="$PWD/third_party/deps/linux" \
           TC_EXTRA_CFLAGS="-I$PWD/third_party/deps/linux/include" \
           TC_EXTRA_LDFLAGS="-L$PWD/third_party/deps/linux/lib -Wl,-rpath-link,$PWD/third_party/deps/linux/lib" \
@@ -297,18 +306,37 @@ jobs:
           TC_WIN_AMF: '1'
         run: |
           set -e
+          # Each command tees to a log; on failure emit an
+          # ::error:: tail (curl exit 28/35 flakes in
+          # fetch-verify previously failed this step with no
+          # annotation; job logs are not readable through our
+          # tooling). run_step runs in this shell, so the exports
+          # between steps still persist. msys2 bash: PIPESTATUS
+          # is available.
+          : > /tmp/win-ffmpeg.log
+          run_step() {
+            step_name="$1"; shift
+            set +e
+            "$@" 2>&1 | tee -a /tmp/win-ffmpeg.log
+            step_code=${PIPESTATUS[0]}
+            set -e
+            if [ "$step_code" -ne 0 ]; then
+              echo "::error::windows ffmpeg step $step_name exit $step_code tail: $(tail -20 /tmp/win-ffmpeg.log | sed 's/%/%25/g' | tr '\n' '|')"
+              exit "$step_code"
+            fi
+          }
           pacman -Q | grep -E 'ucrt-x86_64-(gcc|opus|lame|libvpx|openh264|svt-av1|dav1d|libass|libwebp|zlib|amf-headers|nasm)' || true
-          native/ffmpeg/scripts/check-deps-pin.sh
-          native/ffmpeg/scripts/fetch-verify.sh
-          native/ffmpeg/scripts/build-deps-pinned.sh "$PWD/third_party/deps/windows"
+          run_step check-deps-pin native/ffmpeg/scripts/check-deps-pin.sh
+          run_step fetch-verify native/ffmpeg/scripts/fetch-verify.sh
+          run_step build-deps-pinned native/ffmpeg/scripts/build-deps-pinned.sh "$PWD/third_party/deps/windows"
           export PKG_CONFIG_PATH="$PWD/third_party/deps/windows/lib/pkgconfig:/ucrt64/lib/pkgconfig"
-          native/ffmpeg/scripts/build-windows.sh --with-programs \
+          run_step build-windows native/ffmpeg/scripts/build-windows.sh --with-programs \
             --deps-prefix "$PWD/third_party/deps/windows" \
             --prefix "$PWD/third_party/prefix/windows-x64" \
             --build-dir "$PWD/third_party/build/windows-x64"
-          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/windows-x64
+          run_step check-no-gpl native/ffmpeg/scripts/check-no-gpl.sh third_party/build/windows-x64
           export TC_DEPS_PREFIX="$PWD/third_party/deps/windows"
-          native/ffmpeg/scripts/stage-desktop.sh windows
+          run_step stage-desktop native/ffmpeg/scripts/stage-desktop.sh windows
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
@@ -476,7 +504,16 @@ jobs:
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
           BIN="$(find "$APP/Contents/MacOS" -type f | head -1)"
           test -n "$BIN" && test -x "$BIN" || { echo "::error::macOS executable not found in $APP/Contents/MacOS"; ls -la "$APP/Contents/MacOS" || true; exit 1; }
-          rm -f /tmp/tongcut-smoke-marker.txt
+          # The Release build is App-Sandboxed
+          # (macos/Runner/Release.entitlements), so the app
+          # cannot write a marker under /tmp -- that path is
+          # outside its container and the write is denied. Point
+          # the marker (and the .started/.runapp/.timeout
+          # sidecars main.dart drops next to it) inside the app
+          # container, the one place the sandboxed process can
+          # always write.
+          MARKER="$HOME/Library/Containers/au.parmtech.tongcut/Data/tmp/tongcut-smoke-marker.txt"
+          mkdir -p "$(dirname "$MARKER")"
           # GNU timeout is gtimeout on macOS (coreutils, installed
           # in the deps step); never assume `timeout` exists here.
           TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || true)"
@@ -485,25 +522,53 @@ jobs:
           # can stall the first launch (PR #142: exit 124, dead
           # channel). Both attempts must meet the same bar --
           # marker file written by the app after its first frame
-          # AND exit 0; the retry cannot fake either.
+          # AND exit 0; the retry cannot fake either. A marker
+          # with a timeout kill (124) is NOT a pass: it proves
+          # the first frame drew but the process could not exit
+          # even via the watchdog's _exit, which is a real
+          # teardown hang we want red, not silently accepted.
+          # It is labelled as such in the annotation below.
           code=1
+          codes=""
           for attempt in 1 2; do
-            rm -f /tmp/tongcut-smoke-marker.txt
+            rm -f "$MARKER" "$MARKER.started" "$MARKER.runapp" \
+              "$MARKER.timeout" "$MARKER.marker-error"
             set +e
             TONGCUT_HEADLESS_SMOKE=1 \
-            TONGCUT_SMOKE_MARKER_FILE=/tmp/tongcut-smoke-marker.txt \
+            TONGCUT_SMOKE_MARKER_FILE="$MARKER" \
               "$TIMEOUT_BIN" 60 "$BIN" > /tmp/tongcut-macos-smoke.log 2>&1
             code=$?
             set -e
+            codes="$codes attempt$attempt=$code"
             echo "macOS launch smoke attempt $attempt exit $code"
-            if [ "$code" -eq 0 ] && grep -q TONGCUT_SMOKE_READY /tmp/tongcut-smoke-marker.txt 2>/dev/null; then
+            cat /tmp/tongcut-macos-smoke.log
+            if [ "$code" -eq 0 ] && grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null; then
               break
             fi
           done
-          cat /tmp/tongcut-macos-smoke.log
-          test "$code" -eq 0 || { echo "::error::macOS launch smoke exit $code: $(tail -15 /tmp/tongcut-macos-smoke.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
-          grep -q TONGCUT_SMOKE_READY /tmp/tongcut-smoke-marker.txt || {
-            echo "::error::macOS launch smoke marker missing: $(tail -15 /tmp/tongcut-macos-smoke.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          if [ "$code" -ne 0 ] || ! grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null; then
+            # One annotation with everything needed to tell the
+            # failure stages apart (job logs are not readable
+            # through our tooling): attempt codes, marker and
+            # sidecar existence/content (.started = Dart main
+            # ran, .runapp = runApp called, .timeout = watchdog
+            # fired, marker = first frame drawn), binary type,
+            # archs, signing, and the log tail.
+            diag="codes:$codes"
+            for f in "$MARKER" "$MARKER.started" "$MARKER.runapp" "$MARKER.timeout" "$MARKER.marker-error"; do
+              if [ -f "$f" ]; then
+                diag="$diag $(basename "$f")=present[$(cat "$f" | tr '\n' ';')]"
+              else
+                diag="$diag $(basename "$f")=absent"
+              fi
+            done
+            diag="$diag file=[$(file "$BIN" 2>&1)]"
+            diag="$diag archs=[$(lipo -archs "$BIN" 2>&1)]"
+            diag="$diag codesign=[$(codesign -dv "$APP" 2>&1 | tail -6 | tr '\n' ';')]"
+            diag="$diag logtail=[$(tail -15 /tmp/tongcut-macos-smoke.log | tr '\n' '|')]"
+            echo "::error::macOS launch smoke FAILED $diag" | sed 's/%/%25/g'
+            exit 1
+          fi
           echo "OK macOS app-binary launch smoke (first frame, exit 0)"
       - working-directory: apps/tongcut
         run: |

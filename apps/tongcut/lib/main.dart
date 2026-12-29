@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ffi' as ffi;
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,66 @@ import 'l10n/app_locale.dart';
 import 'settings/app_settings.dart';
 import 'settings/crash_reports.dart';
 import 'screens/home_screen.dart';
+
+/// Smoke-hook diagnostics (slice 15, PR #142 macOS exit 124).
+///
+/// The macOS runner smoke timed out (124) on both attempts with
+/// only the Impeller line + "Communicating on a dead channel" in
+/// the log: no watchdog line, no marker state. That could not
+/// distinguish Dart main never running, first frame drawn but
+/// exit() stalled in native teardown, or the marker path being
+/// unwritable -- and the last is real on macOS: the Release
+/// build is App-Sandboxed (Runner/Release.entitlements), so a
+/// marker under /tmp is outside the container and the write is
+/// denied. CI now points TONGCUT_SMOKE_MARKER_FILE inside the
+/// app container, and each startup stage drops a synchronous
+/// sidecar file next to it (<marker>.started / .runapp /
+/// .timeout) so a failure annotation shows exactly how far
+/// startup got. Sidecars are diagnostics only; the proof bar is
+/// unchanged (first-frame marker + exit 0).
+String? get _smokeMarkerPath {
+  final markerFile = Platform.environment['TONGCUT_SMOKE_MARKER_FILE'];
+  if (markerFile == null || markerFile.isEmpty) return null;
+  return markerFile;
+}
+
+void _smokeWriteDiag(String suffix, String line) {
+  stderr.writeln(line);
+  final markerPath = _smokeMarkerPath;
+  if (markerPath == null) return;
+  try {
+    File('$markerPath$suffix').writeAsStringSync('$line\n');
+  } on Object {
+    // Diagnostics must never break startup; CI reports a missing
+    // sidecar honestly in the failure annotation.
+  }
+}
+
+/// Terminate the smoke process even if Dart/native teardown
+/// stalls. dart:io exit() runs VM shutdown, which is exactly
+/// what may hang on a dead platform channel; the C _exit (POSIX)
+/// / ExitProcess (Windows) bypass teardown entirely. This is
+/// smoke-only: normal launches never call it, and it can only
+/// end a process whose proof marker is already written (exit 0)
+/// or already failed (watchdog codes 3/4). FFI lookup failure
+/// falls back to exit().
+Never _smokeForceExit(int code) {
+  try {
+    if (Platform.isWindows) {
+      final exitProcess = ffi.DynamicLibrary.open('kernel32.dll')
+          .lookupFunction<ffi.Void Function(ffi.Uint32),
+              void Function(int)>('ExitProcess');
+      exitProcess(code);
+    } else {
+      final libcExit = ffi.DynamicLibrary.process().lookupFunction<
+          ffi.Void Function(ffi.Int32), void Function(int)>('_exit');
+      libcExit(code);
+    }
+  } on Object {
+    // Fall through to dart:io exit below.
+  }
+  exit(code);
+}
 
 /// App entry: resolves the saved UI language (else the OS locale,
 /// script-aware, else English) before first frame so the shell
@@ -26,21 +87,41 @@ Future<void> main() async {
   // simulator console). Unset in every normal launch.
   //
   // The post-frame callback is registered BEFORE the settings
-  // await and runApp below, and a watchdog fails the smoke
-  // loudly (exit 3, diagnostic on stderr) if no first frame is
-  // drawn within 50s -- e.g. startup blocked on a platform
-  // channel, as seen on the macOS CI runner (exit 124 timeout,
-  // "Communicating on a dead channel", PR #142). The marker is
-  // still written only after a real first frame; the watchdog
+  // await and runApp below. A 50s watchdog force-exits with a
+  // stage-specific code (3 = no first frame, 4 = marker written
+  // but exit stalled) and each stage drops a sidecar diagnostic
+  // file -- see _smokeWriteDiag. The marker is still written
+  // only after a real first frame; diagnostics and the watchdog
   // can only fail the proof, never fake it.
-  if (Platform.environment['TONGCUT_HEADLESS_SMOKE'] == '1') {
+  final smoke = Platform.environment['TONGCUT_HEADLESS_SMOKE'] == '1';
+  if (smoke) {
+    // First diagnostic, synchronously, before anything can block:
+    // if CI sees no .started sidecar, Dart main never ran (engine
+    // / signing / sandbox stall before user code).
+    _smokeWriteDiag('.started', 'TONGCUT_SMOKE_MAIN');
     var firstFrameDrawn = false;
+    var markerWritten = false;
+    // Watchdog is NOT disarmed by the first frame: it is the
+    // backstop for every stall, and its exit code says which.
+    // 3 = no first frame in 50s; 4 = first frame + marker done
+    // but the process was still alive at 50s (exit/teardown
+    // stall). Force-exit bypasses the stalled teardown, so a
+    // 124 from CI afterwards means even _exit never ran.
     Timer(const Duration(seconds: 50), () {
       if (!firstFrameDrawn) {
-        stderr.writeln(
+        _smokeWriteDiag(
+          '.timeout',
           'TONGCUT_SMOKE_TIMEOUT: no first frame within 50s',
         );
-        exit(3);
+        _smokeForceExit(3);
+      } else {
+        _smokeWriteDiag(
+          '.timeout',
+          'TONGCUT_SMOKE_EXIT_STALLED: first frame drawn '
+              '(markerWritten=$markerWritten) but process '
+              'still alive at 50s',
+        );
+        _smokeForceExit(4);
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -49,21 +130,35 @@ Future<void> main() async {
       // Marker file first, synchronously: a stalled stdout
       // flush (GUI subsystem / dead channel) must not lose the
       // launch proof or block the exit.
-      final markerFile = Platform.environment['TONGCUT_SMOKE_MARKER_FILE'];
-      if (markerFile != null && markerFile.isNotEmpty) {
+      final markerPath = _smokeMarkerPath;
+      if (markerPath != null) {
         try {
-          File(markerFile).writeAsStringSync('TONGCUT_SMOKE_READY\n');
+          File(markerPath).writeAsStringSync('TONGCUT_SMOKE_READY\n');
+          markerWritten = true;
         } on Object {
           // Marker write failure must not mask the launch proof:
           // CI also checks the exit code / stdout where available,
           // and a missing marker file fails the CI step honestly.
+          // (On macOS this fires if the marker path is outside
+          // the sandbox container -- CI must point it inside.)
+          _smokeWriteDiag(
+            '.marker-error',
+            'TONGCUT_SMOKE_MARKER_WRITE_FAILED: $markerPath',
+          );
         }
+      } else {
+        markerWritten = true;
       }
-      // Backstop: exit even if stdout.flush() stalls.
-      Timer(const Duration(seconds: 5), () => exit(0));
+      // Backstop: force-exit even if stdout.flush() stalls.
+      Timer(const Duration(seconds: 5), () => _smokeForceExit(0));
       stdout.writeln('TONGCUT_SMOKE_READY');
-      await stdout.flush();
-      exit(0);
+      try {
+        await stdout.flush().timeout(const Duration(seconds: 2));
+      } on Object {
+        // Marker is already on disk; a dead stdout channel must
+        // not block or fail the exit.
+      }
+      _smokeForceExit(0);
     });
   }
   AppLocaleController controller;
@@ -117,7 +212,13 @@ Future<void> main() async {
       ),
     );
   });
-
+  if (smoke) {
+    // Settings resolved (or fell back) and runApp was called:
+    // if CI sees .started + .runapp but no marker, the stall is
+    // between runApp and the first frame (engine/render), not
+    // in Dart startup.
+    _smokeWriteDiag('.runapp', 'TONGCUT_SMOKE_RUNAPP');
+  }
 }
 
 /// TongCut app shell (S4 design system + home/editor shell).
