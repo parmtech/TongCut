@@ -70,7 +70,13 @@ import 'track_effects.dart';
 /// drawn with drawtext like text clips), `stickerShapeId` (own SVG
 /// shape id; the caller rasterises the bundled artwork in-app to a
 /// transparent PNG passed via `stickerPngPaths`, composited here
-/// with `overlay` at `textX`/`textY`/`stickerSizeFraction`), `effect`/`effectStrength`
+/// with `overlay` at `textX`/`textY`/`stickerSizeFraction`),
+/// `stickerAnimId` (own animated sticker; caller rasterises one
+/// transparent PNG per export frame from the same frame-at-time
+/// math the preview paints, passed via `animatedStickerSequences`
+/// as an image2 pattern and composited with `overlay` — a missing
+/// sequence refuses the export, never a silent static fallback),
+/// `stickerAnimLoop` (`loop`/`pingPong`/`once`), `effect`/`effectStrength`
 /// (timed effect-range clips: blur/denoise/filter-preset name,
 /// applied with timeline-enabled LGPL filters), `colourGrade`
 /// (N4a tongcut_colour grade JSON: adjustment/HSL/curves/wheels/
@@ -126,6 +132,22 @@ import 'track_effects.dart';
 /// All emitted filters are LGPL-clean (J1): colour compiles to
 /// colorbalance/curves/hue, blur to gblur, denoise to nlmeans —
 /// never the GPL eq/boxblur/hqdn3d absent from the pinned build.
+/// Caller-rasterised transparent PNG frame sequence for one
+/// animated-sticker clip (see animated_sticker.dart): [patternPath]
+/// is an FFmpeg image2 pattern (`.../frame-%04d.png`), frame i
+/// sampled at i/[fps] clip-local seconds, [frameCount] frames.
+class AnimatedStickerSequenceInput {
+  const AnimatedStickerSequenceInput({
+    required this.patternPath,
+    required this.fps,
+    required this.frameCount,
+  });
+
+  final String patternPath;
+  final int fps;
+  final int frameCount;
+}
+
 class ExportPlan {
   const ExportPlan({
     required this.args,
@@ -409,6 +431,19 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
               label: clip.label,
               kind: 'overlay',
               detail: _effectDetail(clip),
+            ),
+          );
+        } else if (clip.properties['stickerAnimId'] is String) {
+          layers.add(
+            CompositeLayer(
+              trackType: track.type,
+              clipId: clip.id,
+              label: clip.label,
+              kind: 'sticker',
+              detail: [
+                'animated:${clip.properties['stickerAnimId']}',
+                if (_effectDetail(clip).isNotEmpty) _effectDetail(clip),
+              ].join('+'),
             ),
           );
         } else if (clip.properties['stickerShapeId'] is String) {
@@ -1016,6 +1051,12 @@ ExportPlan planExport({
   /// without its PNG warns and is not composited — never a silent
   /// drop, and never a fake placeholder burned into the export.
   Map<String, String> stickerPngPaths = const {},
+
+  /// In-app rasterised transparent PNG frame sequences for
+  /// animated-sticker clips, keyed by clip id (see
+  /// animated_sticker.dart). An animated clip without its sequence
+  /// refuses the export — never a silent static/drop fallback.
+  Map<String, AnimatedStickerSequenceInput> animatedStickerSequences = const {},
 }) {
   // N5a: every preset container is planned, not just MP4/MOV.
   // Audio-only presets have no output frame; the graph still
@@ -1232,6 +1273,7 @@ ExportPlan planExport({
         case core.TrackType.sticker:
           if (clip.mediaId != null ||
               clip.properties['stickerShapeId'] is String ||
+              clip.properties['stickerAnimId'] is String ||
               (clip.text ?? '').trim().isNotEmpty) {
             extendTotal(clip.end);
           }
@@ -2873,28 +2915,16 @@ ExportPlan planExport({
     compositedClipIds.add(clip.id);
   }
 
-  /// Own SVG shape sticker: the caller-rasterised transparent PNG
-  /// as a looped still input, scaled to `stickerSizeFraction` of
-  /// canvas height and overlaid at `textX`/`textY` for the clip's
-  /// range — the same geometry the preview paints.
-  void compositeShapeSticker(core.Track track, core.Clip clip) {
-    final shapeId = clip.properties['stickerShapeId'];
-    final pngPath = stickerPngPaths[clip.id];
-    if (pngPath == null || !File(pngPath).existsSync()) {
-      warnings.add(
-        'Shape sticker "${clip.label}" ($shapeId) has no rasterised '
-        'PNG; not composited into export.',
-      );
-      return;
-    }
-    inputArgs.addAll([
-      '-loop',
-      '1',
-      '-t',
-      _seconds(clip.duration),
-      '-i',
-      pngPath,
-    ]);
+  /// Shared raster-sticker compositing (SVG shape still / animated
+  /// frame sequence): [stickerInputArgs] is the FFmpeg input for
+  /// the transparent artwork; geometry, layer animation and motion
+  /// attach are identical for both, matching the preview overlay.
+  void compositeRasterSticker(
+    core.Track track,
+    core.Clip clip,
+    List<String> stickerInputArgs,
+  ) {
+    inputArgs.addAll(stickerInputArgs);
     final inputIndex = inputCount++;
     var size = (_propNum(clip, 'stickerSizeFraction', 0.27) * height).round();
     if (size.isOdd) size += 1;
@@ -2907,7 +2937,7 @@ ExportPlan planExport({
     if (_libraryFor(clip).isNotEmpty) {
       throw StateError(
         'Effect-library effects on sticker "${clip.label}" '
-        'cannot apply to a shape sticker. Remove them in '
+        'cannot apply to a raster sticker. Remove them in '
         'Effects before exporting.',
       );
     }
@@ -2980,6 +3010,61 @@ ExportPlan planExport({
     }
     videoLabel = outLabel;
     compositedClipIds.add(clip.id);
+  }
+
+  /// Own SVG shape sticker: the caller-rasterised transparent PNG
+  /// as a looped still input, scaled to `stickerSizeFraction` of
+  /// canvas height and overlaid at `textX`/`textY` for the clip's
+  /// range — the same geometry the preview paints.
+  void compositeShapeSticker(core.Track track, core.Clip clip) {
+    final shapeId = clip.properties['stickerShapeId'];
+    final pngPath = stickerPngPaths[clip.id];
+    if (pngPath == null || !File(pngPath).existsSync()) {
+      warnings.add(
+        'Shape sticker "${clip.label}" ($shapeId) has no rasterised '
+        'PNG; not composited into export.',
+      );
+      return;
+    }
+    compositeRasterSticker(track, clip, [
+      '-loop',
+      '1',
+      '-t',
+      _seconds(clip.duration),
+      '-i',
+      pngPath,
+    ]);
+  }
+
+  /// Own animated sticker: the caller-rasterised transparent PNG
+  /// frame sequence (one frame per export frame, sampled with the
+  /// same frame-at-time math the preview paints) as an image2
+  /// input, composited exactly like a shape sticker. A missing
+  /// sequence refuses the export instead of silently dropping the
+  /// sticker or burning a static frame.
+  void compositeAnimatedSticker(core.Track track, core.Clip clip) {
+    final animId = clip.properties['stickerAnimId'];
+    final sequence = animatedStickerSequences[clip.id];
+    if (sequence == null) {
+      throw StateError(
+        'Animated sticker "${clip.label}" ($animId) has no '
+        'rasterised frame sequence; export refused rather than '
+        'dropping it or burning a static frame.',
+      );
+    }
+    if (sequence.fps < 1 || sequence.frameCount < 1) {
+      throw StateError(
+        'Animated sticker "${clip.label}" ($animId) frame sequence '
+        'is empty (${sequence.frameCount} frames at '
+        '${sequence.fps}fps); export refused.',
+      );
+    }
+    compositeRasterSticker(track, clip, [
+      '-framerate',
+      '${sequence.fps}',
+      '-i',
+      sequence.patternPath,
+    ]);
   }
 
   /// Runs [body] (which composites [clip] onto [videoLabel])
@@ -3170,6 +3255,8 @@ ExportPlan planExport({
         for (final clip in track.clips) {
           if (clip.mediaId != null) {
             compositeOverlay(track, clip);
+          } else if (clip.properties['stickerAnimId'] is String) {
+            compositeAnimatedSticker(track, clip);
           } else if (clip.properties['stickerShapeId'] is String) {
             compositeShapeSticker(track, clip);
           } else if ((clip.text ?? '').trim().isNotEmpty) {
@@ -3417,6 +3504,7 @@ ExportPlan planCoverExport({
   required Duration at,
   Map<String, String> bundledFontPaths = const {},
   Map<String, String> stickerPngPaths = const {},
+  Map<String, AnimatedStickerSequenceInput> animatedStickerSequences = const {},
 }) {
   if (!preset.isImage) {
     throw ArgumentError.value(
@@ -3444,6 +3532,7 @@ ExportPlan planCoverExport({
     tempOutputPath: tempOutputPath,
     bundledFontPaths: bundledFontPaths,
     stickerPngPaths: stickerPngPaths,
+    animatedStickerSequences: animatedStickerSequences,
   );
   if (at.isNegative || at >= plan.duration) {
     throw StateError(

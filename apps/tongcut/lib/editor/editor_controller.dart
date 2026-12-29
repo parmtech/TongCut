@@ -14,6 +14,7 @@ import 'package:tongcut_text/tongcut_text.dart' as text;
 import 'package:tongcut_track/tongcut_track.dart' as track;
 
 import 'adjustment_layer.dart';
+import 'animated_sticker.dart';
 import 'android_media.dart';
 import 'audio_depth2.dart';
 import 'audio_fx.dart';
@@ -3185,6 +3186,81 @@ class EditorController extends ChangeNotifier {
       status:
           'Shape sticker "$shapeId" added at the playhead '
           '(own SVG artwork; shown in preview, composited into export).',
+    );
+  }
+
+  /// Adds an own animated sticker (declarative keyframed vector
+  /// document, `assets/starter/stickers/anim-<animId>.json`) at the
+  /// playhead. The preview paints the shared frame-at-time
+  /// evaluation at the playhead; export rasterises one transparent
+  /// PNG per export frame from the same math and composites it
+  /// with FFmpeg `overlay` (see animated_sticker.dart,
+  /// export_planner). [loopMode] overrides the sticker's default
+  /// loop behaviour for this clip.
+  core.Clip addAnimatedStickerClip({
+    required String animId,
+    required String label,
+    AnimStickerLoopMode? loopMode,
+    double sizeFraction = 0.27,
+    double x = 0.35,
+    double y = 0.3,
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    if (!kAnimatedStickerIds.contains(animId)) {
+      throw ArgumentError.value(
+        animId,
+        'animId',
+        'not an own animated sticker',
+      );
+    }
+    return _addGeneratedClip(
+      type: core.TrackType.sticker,
+      trackName: 'Stickers',
+      idPrefix: 'sticker',
+      label: label,
+      duration: duration,
+      properties: {
+        'stickerId': 'anim-$animId',
+        'stickerAnimId': animId,
+        if (loopMode != null) 'stickerAnimLoop': loopMode.name,
+        'stickerSizeFraction': sizeFraction,
+        'textX': x,
+        'textY': y,
+      },
+      status:
+          'Animated sticker "$label" added at the playhead '
+          '(own animated artwork; animates in preview, '
+          'composited frame-by-frame into export).',
+    );
+  }
+
+  /// Loop mode recorded on animated-sticker clip [clipId], or null
+  /// when the clip uses the sticker document's default (or is not
+  /// an animated sticker).
+  AnimStickerLoopMode? animatedStickerLoopOf(String clipId) {
+    final located = project.timeline.locateClip(clipId);
+    if (located == null) return null;
+    return AnimStickerLoopMode.tryParse(
+      located.$2.properties['stickerAnimLoop'],
+    );
+  }
+
+  /// Sets the loop mode of animated-sticker clip [clipId] (one
+  /// undoable command). Preview and export read the same property.
+  void setAnimatedStickerLoop(String clipId, AnimStickerLoopMode mode) {
+    final located = project.timeline.locateClip(clipId);
+    if (located == null || located.$2.properties['stickerAnimId'] is! String) {
+      _setStatus('Select an animated sticker clip to change its loop mode.');
+      notifyListeners();
+      return;
+    }
+    updateClip(
+      clipId,
+      properties: {'stickerAnimLoop': mode.name},
+      commandLabel: 'Animated sticker loop',
+      status:
+          'Animated sticker "${located.$2.label}" loop: '
+          '${mode.label} (undoable; preview and export share it).',
     );
   }
 
@@ -7244,6 +7320,46 @@ class EditorController extends ChangeNotifier {
           stickerPngPaths[clip.id] = path;
         }
       }
+      // Animated stickers: rasterise one transparent PNG per
+      // export frame from the same frame-at-time math the preview
+      // paints, for the planner's image2 `overlay` input. Fail
+      // closed: a sticker that cannot load/parse, or a clip too
+      // long to rasterise, refuses the export instead of silently
+      // dropping the layer or burning a static frame.
+      final animatedStickerSequences = <String, AnimatedStickerSequenceInput>{};
+      for (final track in entry.project.timeline.tracks) {
+        if (track.type != core.TrackType.sticker || track.hidden) continue;
+        for (final clip in track.clips) {
+          final animId = clip.properties['stickerAnimId'];
+          if (animId is! String || animId.isEmpty) continue;
+          final sticker = await loadAnimatedSticker(animId);
+          final loopMode = AnimStickerLoopMode.tryParse(
+            clip.properties['stickerAnimLoop'],
+          );
+          final frames = await rasterizeAnimatedStickerSequence(
+            sticker,
+            clipDuration: clip.duration,
+            fps: preset.fps,
+            loopMode: loopMode,
+          );
+          final bridge = nativeBridge;
+          final baseDir = bridge != null
+              ? '${await bridge.appFilesDir()}/stickers'
+              : '${Directory.systemTemp.path}/tongcut-stickers';
+          final dir = Directory('$baseDir/${clip.id}-$animId');
+          if (dir.existsSync()) dir.deleteSync(recursive: true);
+          dir.createSync(recursive: true);
+          for (var i = 0; i < frames.length; i++) {
+            await File('${dir.path}/frame-${i.toString().padLeft(4, '0')}.png')
+                .writeAsBytes(frames[i], flush: true);
+          }
+          animatedStickerSequences[clip.id] = AnimatedStickerSequenceInput(
+            patternPath: '${dir.path}/frame-%04d.png',
+            fps: preset.fps,
+            frameCount: frames.length,
+          );
+        }
+      }
       plan = entry.coverAt != null
           ? planCoverExport(
               project: entry.project,
@@ -7253,6 +7369,7 @@ class EditorController extends ChangeNotifier {
               at: entry.coverAt!,
               bundledFontPaths: bundledFontPaths,
               stickerPngPaths: stickerPngPaths,
+              animatedStickerSequences: animatedStickerSequences,
             )
           : planExport(
               project: entry.project,
@@ -7265,6 +7382,7 @@ class EditorController extends ChangeNotifier {
                   : await gateway.pickVideoEncoder(preset.videoCodec),
               bundledFontPaths: bundledFontPaths,
               stickerPngPaths: stickerPngPaths,
+              animatedStickerSequences: animatedStickerSequences,
             );
     } on StateError catch (e) {
       _failQueuedExport(entry, e.message);

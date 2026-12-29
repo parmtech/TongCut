@@ -23,6 +23,7 @@ import '../editor/layer_animation.dart';
 import '../editor/clip_sheet.dart';
 import '../editor/desktop_input.dart';
 import '../editor/motion_sheet.dart';
+import '../editor/animated_sticker.dart';
 import '../editor/svg_sticker.dart';
 import '../editor/track_effects.dart';
 import '../editor/motion_tracking.dart';
@@ -1472,7 +1473,8 @@ List<core.Clip> _overlayClipsAt(EditorController controller) => [
             track.type == core.TrackType.sticker))
       if (track.clipAt(controller.playhead) case final clip?)
         if ((clip.text ?? '').trim().isNotEmpty ||
-            clip.properties['stickerShapeId'] is String)
+            clip.properties['stickerShapeId'] is String ||
+            clip.properties['stickerAnimId'] is String)
           clip,
 ];
 
@@ -1491,10 +1493,14 @@ Widget _overlayPositioned(
   core.Clip overlay,
   BoxConstraints constraints,
 ) {
-  // Own SVG shape sticker: paint the bundled artwork at the same
-  // anchor/size export overlays its rasterised PNG.
+  // Own SVG shape / animated sticker: paint the bundled artwork
+  // at the same anchor/size export overlays its rasterised PNG /
+  // frame sequence. Animated stickers paint the shared
+  // frame-at-time evaluation at the playhead instant, so scrubbing
+  // and playing show exactly the frame export encodes there.
   final shapeId = overlay.properties['stickerShapeId'];
-  if (shapeId is String) {
+  final animId = overlay.properties['stickerAnimId'];
+  if (shapeId is String || animId is String) {
     final attach = motionAttachForClipOrNull(overlay);
     final attachPose = attach?.evaluateAt(controller.playhead);
     final side =
@@ -1531,10 +1537,19 @@ Widget _overlayPositioned(
                     : 0),
             child: Transform.scale(
               scale: layerAnim.scale,
-              child: SvgStickerWidget(
-                key: Key('preview-shape-sticker-${overlay.id}'),
-                stickerId: shapeId,
-              ),
+              child: animId is String
+                  ? AnimatedStickerWidget(
+                      key: Key('preview-anim-sticker-${overlay.id}'),
+                      stickerId: animId,
+                      localTime: controller.playhead - overlay.start,
+                      loopMode: AnimStickerLoopMode.tryParse(
+                        overlay.properties['stickerAnimLoop'],
+                      ),
+                    )
+                  : SvgStickerWidget(
+                      key: Key('preview-shape-sticker-${overlay.id}'),
+                      stickerId: shapeId as String,
+                    ),
             ),
           ),
         ),

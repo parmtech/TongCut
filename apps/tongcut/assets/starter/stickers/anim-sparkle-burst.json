@@ -1,0 +1,301 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "sparkle-burst",
+  "name": "Sparkle Burst",
+  "kind": "sticker",
+  "category": "celebration",
+  "durationMs": 1400,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "spark-0",
+      "shape": "polygon",
+      "points": [
+        [
+          120,
+          38
+        ],
+        [
+          140.72,
+          91.28
+        ],
+        [
+          194,
+          112
+        ],
+        [
+          140.72,
+          132.72
+        ],
+        [
+          120,
+          186
+        ],
+        [
+          99.28,
+          132.72
+        ],
+        [
+          46,
+          112
+        ],
+        [
+          99.28,
+          91.28
+        ]
+      ],
+      "fill": "#FFC53D",
+      "pivot": [
+        120,
+        112
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 0.25,
+          "opacity": 0,
+          "rotationDeg": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.28,
+          "scale": 1.1,
+          "opacity": 1,
+          "rotationDeg": 24,
+          "easing": "easeIn"
+        },
+        {
+          "t": 0.56,
+          "scale": 0.3,
+          "opacity": 0,
+          "rotationDeg": 48,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "scale": 0.25,
+          "opacity": 0,
+          "rotationDeg": 48
+        }
+      ]
+    },
+    {
+      "id": "spark-1",
+      "shape": "polygon",
+      "points": [
+        [
+          58,
+          28
+        ],
+        [
+          68.64,
+          55.36
+        ],
+        [
+          96,
+          66
+        ],
+        [
+          68.64,
+          76.64
+        ],
+        [
+          58,
+          104
+        ],
+        [
+          47.36,
+          76.64
+        ],
+        [
+          20,
+          66
+        ],
+        [
+          47.36,
+          55.36
+        ]
+      ],
+      "fill": "#4ECDC4",
+      "pivot": [
+        58,
+        66
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 0.25,
+          "opacity": 0,
+          "rotationDeg": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.38,
+          "scale": 1.1,
+          "opacity": 1,
+          "rotationDeg": 24,
+          "easing": "easeIn"
+        },
+        {
+          "t": 0.66,
+          "scale": 0.3,
+          "opacity": 0,
+          "rotationDeg": 48,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "scale": 0.25,
+          "opacity": 0,
+          "rotationDeg": 48
+        }
+      ]
+    },
+    {
+      "id": "spark-2",
+      "shape": "polygon",
+      "points": [
+        [
+          184,
+          30
+        ],
+        [
+          193.52,
+          54.48
+        ],
+        [
+          218,
+          64
+        ],
+        [
+          193.52,
+          73.52
+        ],
+        [
+          184,
+          98
+        ],
+        [
+          174.48,
+          73.52
+        ],
+        [
+          150,
+          64
+        ],
+        [
+          174.48,
+          54.48
+        ]
+      ],
+      "fill": "#F26D9D",
+      "pivot": [
+        184,
+        64
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 0.25,
+          "opacity": 0,
+          "rotationDeg": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.48,
+          "scale": 1.1,
+          "opacity": 1,
+          "rotationDeg": 24,
+          "easing": "easeIn"
+        },
+        {
+          "t": 0.76,
+          "scale": 0.3,
+          "opacity": 0,
+          "rotationDeg": 48,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "scale": 0.25,
+          "opacity": 0,
+          "rotationDeg": 48
+        }
+      ]
+    },
+    {
+      "id": "spark-3",
+      "shape": "polygon",
+      "points": [
+        [
+          182,
+          132
+        ],
+        [
+          193.2,
+          160.8
+        ],
+        [
+          222,
+          172
+        ],
+        [
+          193.2,
+          183.2
+        ],
+        [
+          182,
+          212
+        ],
+        [
+          170.8,
+          183.2
+        ],
+        [
+          142,
+          172
+        ],
+        [
+          170.8,
+          160.8
+        ]
+      ],
+      "fill": "#E8E277",
+      "pivot": [
+        182,
+        172
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 0.25,
+          "opacity": 0,
+          "rotationDeg": 0,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.58,
+          "scale": 1.1,
+          "opacity": 1,
+          "rotationDeg": 24,
+          "easing": "easeIn"
+        },
+        {
+          "t": 0.86,
+          "scale": 0.3,
+          "opacity": 0,
+          "rotationDeg": 48,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "scale": 0.25,
+          "opacity": 0,
+          "rotationDeg": 48
+        }
+      ]
+    }
+  ]
+}

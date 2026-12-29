@@ -1,0 +1,109 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "wave-hand",
+  "name": "Wave Hand",
+  "kind": "sticker",
+  "category": "general",
+  "durationMs": 1300,
+  "loopMode": "pingPong",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "palm",
+      "shape": "polygon",
+      "points": [
+        [
+          84,
+          214
+        ],
+        [
+          78,
+          128
+        ],
+        [
+          72,
+          76
+        ],
+        [
+          88,
+          70
+        ],
+        [
+          96,
+          118
+        ],
+        [
+          100,
+          56
+        ],
+        [
+          116,
+          54
+        ],
+        [
+          122,
+          112
+        ],
+        [
+          128,
+          50
+        ],
+        [
+          144,
+          52
+        ],
+        [
+          148,
+          112
+        ],
+        [
+          156,
+          66
+        ],
+        [
+          172,
+          72
+        ],
+        [
+          168,
+          132
+        ],
+        [
+          186,
+          104
+        ],
+        [
+          202,
+          116
+        ],
+        [
+          172,
+          178
+        ],
+        [
+          164,
+          214
+        ]
+      ],
+      "fill": "#FFC53D",
+      "stroke": "#3A2A00",
+      "strokeWidth": 5,
+      "pivot": [
+        124,
+        208
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "rotationDeg": -14,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "rotationDeg": 16
+        }
+      ]
+    }
+  ]
+}

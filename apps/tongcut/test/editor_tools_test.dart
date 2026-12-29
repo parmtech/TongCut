@@ -585,9 +585,28 @@ void main() {
 
     testWidgets('Stickers sheet adds own sticker clip', (tester) async {
       await pumpEditor(tester);
-      await openTool(tester, 'Stickers');
+      // Animated-sticker previews in the sheet animate live, so the
+      // sheet never settles: open it with fixed pumps instead of
+      // openTool's pumpAndSettle.
+      final tile = find.descendant(
+        of: find.byKey(const Key('side-inspector')),
+        matching: find.text('Stickers'),
+      );
+      await tester.ensureVisible(tile);
+      await tester.tap(tile);
+      await tester.pump(const Duration(milliseconds: 600));
       expect(find.byKey(const Key('stickers-sheet')), findsOneWidget);
       await waitForKey(tester, 'pack-sticker-mubarak');
+      // ensureVisible would pumpAndSettle (never settles with live
+      // previews); jump the sheet scroll position instead.
+      final sheetScrollable = tester.state<ScrollableState>(
+        find.descendant(
+          of: find.byKey(const Key('stickers-sheet')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      sheetScrollable.position.jumpTo(0);
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const Key('sticker-wow')));
       await tester.pumpAndSettle();
       final clips = controller.clipsOfType(core.TrackType.sticker);

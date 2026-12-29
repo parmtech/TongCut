@@ -110,7 +110,7 @@ jobs:
             # and the loop retries in a fresh process. A real
             # test failure (any other code) still fails at once.
             trap '' TERM
-            while { [ "$code" -eq 143 ] || [ "$code" -eq 137 ] || [ "$code" -eq 124 ]; } && [ "$attempt" -lt 6 ]; do
+            while { [ "$code" -eq 143 ] || [ "$code" -eq 137 ] || [ "$code" -eq 124 ]; } && [ "$attempt" -lt 3 ]; do
               # Exit 143 = runner OOM/SIGTERM kill (documented
               # above; e2e_proof on main fbc16d49, repeatedly on
               # the export-queue head, and on every attempt on
@@ -122,7 +122,9 @@ jobs:
               # 9/9 in-step attempts across 3 job runs with
               # ~14.5 GiB available before the file, while the
               # same file passes locally 2/2 in 11 s — so retry
-              # up to 6 attempts, drop page cache and report
+              # up to 3 attempts (180 s timeout each; e2e normally
+              # ~1 min, 6x420 s hung shards for ~45 min on slices
+              # 10-11), drop page cache and report
               # memory before each retry, and skip the redundant
               # pub get (--no-pub; pub get already ran above).
               attempt=$((attempt + 1))
@@ -139,7 +141,7 @@ jobs:
               # in_progress ~40 min until force-cancelled; e2e
               # normally finishes in ~1 min): 124 is retryable
               # like 143/137, any other code still fails at once.
-              ( trap - TERM; exec timeout -k 10 420 env DART_VM_OPTIONS=--old_gen_heap_size=2048 MALLOC_ARENA_MAX=2 flutter test --no-pub --no-track-widget-creation --concurrency=1 "$file" ) 2>&1 | tee "/tmp/flutter-test.log"
+              ( trap - TERM; exec timeout -k 10 180 env DART_VM_OPTIONS=--old_gen_heap_size=1024 MALLOC_ARENA_MAX=2 flutter test --no-pub --no-track-widget-creation --concurrency=1 "$file" ) 2>&1 | tee "/tmp/flutter-test.log"
               code=${PIPESTATUS[0]}
               echo "::notice::ATTEMPT $file attempt $attempt code $code MEM $(free -m | awk 'NR==2{print $2,$3,$7}')"
             done

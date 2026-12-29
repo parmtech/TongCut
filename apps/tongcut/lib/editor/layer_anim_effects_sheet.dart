@@ -167,7 +167,8 @@ class LayerAnimationSection extends StatelessWidget {
         track?.type == core.TrackType.caption ||
         (track?.type == core.TrackType.sticker &&
             clip.mediaId == null &&
-            clip.properties['stickerShapeId'] == null);
+            clip.properties['stickerShapeId'] == null &&
+            clip.properties['stickerAnimId'] == null);
     final isAudio = track?.type == core.TrackType.audio;
     final set = layerAnimationForClipOrNone(clip);
     void commit(LayerAnimationSet next) =>

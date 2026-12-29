@@ -1,0 +1,254 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "countdown-ring",
+  "name": "Countdown Ring",
+  "kind": "sticker",
+  "category": "general",
+  "durationMs": 3000,
+  "loopMode": "once",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "track",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 120,
+      "rx": 86,
+      "fill": "#1C1C1E",
+      "stroke": "#3A3A3C",
+      "strokeWidth": 16,
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0
+        },
+        {
+          "t": 1
+        }
+      ]
+    },
+    {
+      "id": "sweep",
+      "shape": "polyline",
+      "points": [
+        [
+          120.0,
+          34.0
+        ],
+        [
+          129.4,
+          34.5
+        ],
+        [
+          138.6,
+          36.0
+        ],
+        [
+          147.6,
+          38.6
+        ],
+        [
+          156.3,
+          42.1
+        ],
+        [
+          164.6,
+          46.5
+        ],
+        [
+          172.4,
+          51.8
+        ],
+        [
+          179.5,
+          57.9
+        ],
+        [
+          185.9,
+          64.7
+        ],
+        [
+          191.5,
+          72.2
+        ],
+        [
+          196.3,
+          80.3
+        ],
+        [
+          200.2,
+          88.8
+        ],
+        [
+          203.1,
+          97.7
+        ],
+        [
+          205.0,
+          106.9
+        ],
+        [
+          205.9,
+          116.2
+        ],
+        [
+          205.8,
+          125.6
+        ],
+        [
+          204.7,
+          134.9
+        ],
+        [
+          202.6,
+          144.1
+        ],
+        [
+          199.5,
+          152.9
+        ],
+        [
+          195.4,
+          161.4
+        ],
+        [
+          190.4,
+          169.3
+        ],
+        [
+          184.7,
+          176.7
+        ],
+        [
+          178.1,
+          183.4
+        ],
+        [
+          170.9,
+          189.4
+        ],
+        [
+          163.0,
+          194.5
+        ]
+      ],
+      "fill": "#1C1C1E",
+      "stroke": "#E8E277",
+      "strokeWidth": 16,
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "rotationDeg": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "rotationDeg": 360
+        }
+      ]
+    },
+    {
+      "id": "num-3",
+      "shape": "text",
+      "cx": 120,
+      "cy": 122,
+      "text": "3",
+      "fontSize": 96,
+      "fontId": "bebas-neue",
+      "fill": "#FFFFFF",
+      "pivot": [
+        120,
+        122
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "opacity": 1,
+          "easing": "step"
+        },
+        {
+          "t": 0.333,
+          "opacity": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "opacity": 0
+        }
+      ]
+    },
+    {
+      "id": "num-2",
+      "shape": "text",
+      "cx": 120,
+      "cy": 122,
+      "text": "2",
+      "fontSize": 96,
+      "fontId": "bebas-neue",
+      "fill": "#FFFFFF",
+      "pivot": [
+        120,
+        122
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "opacity": 0,
+          "easing": "step"
+        },
+        {
+          "t": 0.333,
+          "opacity": 1,
+          "easing": "step"
+        },
+        {
+          "t": 0.666,
+          "opacity": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "opacity": 0
+        }
+      ]
+    },
+    {
+      "id": "num-1",
+      "shape": "text",
+      "cx": 120,
+      "cy": 122,
+      "text": "1",
+      "fontSize": 96,
+      "fontId": "bebas-neue",
+      "fill": "#FFFFFF",
+      "pivot": [
+        120,
+        122
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "opacity": 0,
+          "easing": "step"
+        },
+        {
+          "t": 0.666,
+          "opacity": 1,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "opacity": 1
+        }
+      ]
+    }
+  ]
+}

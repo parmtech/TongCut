@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PACK_ID = "tongcut-starter"
-PACK_VERSION = "1.2.0"
+PACK_VERSION = "1.3.0"
 CREATED = "2026-12-26"
 LICENCE = {
     "creator": "TongCut (Parmtech)",
@@ -49,6 +49,13 @@ LICENCE_EXPANSION = dict(
 LICENCE_SFX = dict(
     LICENCE, addedBy="TongCut audio slice 3 (own SFX library)",
     date="2026-12-28")
+
+# Animated stickers (pack 1.3.0, slice 12): own declarative
+# keyframed vector documents (tongcut-animated-sticker v1), same
+# MIT terms, own addedBy/date licence record per sticker.
+LICENCE_ANIM = dict(
+    LICENCE, addedBy="TongCut slice 12 (own animated stickers)",
+    date="2026-12-29")
 
 # Matte Lemon brand palette + own supporting colours (hex, no artwork).
 PALETTES = [
@@ -604,6 +611,265 @@ LUTS = [
      lambda r, g, b: (0.08+0.84*r, 0.08+0.84*g, 0.10+0.80*b)),
 ]
 
+# --- Animated stickers (pack 1.3.0, slice 12) ---------------------------
+# Own declarative format "tongcut-animated-sticker" v1: 240x240
+# viewBox, vector shapes/text glyphs, keyframed transform+opacity,
+# easing + loop/pingPong/once. No code/script/external refs; the app
+# parser fails closed on anything outside the allowlist
+# (apps/tongcut/lib/editor/animated_sticker.dart). All geometry is
+# primitive math below; wording is TongCut's own.
+
+def _kf(t, **kw):
+    doc = {"t": t}
+    doc.update(kw)
+    return doc
+
+def _el(eid, shape, keyframes, **kw):
+    doc = {"id": eid, "shape": shape}
+    doc.update(kw)
+    doc["keyframes"] = keyframes
+    return doc
+
+def _heart_points(cx=120, cy=112, scale=4.6):
+    pts = []
+    for i in range(36):
+        a = 2 * math.pi * i / 36
+        x = 16 * math.sin(a) ** 3
+        y = (13 * math.cos(a) - 5 * math.cos(2 * a)
+             - 2 * math.cos(3 * a) - math.cos(4 * a))
+        pts.append([round(cx + x * scale, 1), round(cy - y * scale, 1)])
+    return pts
+
+def _star_pts(cx, cy, r_out, r_in, n=5):
+    return [[round(cx + (r_out if i % 2 == 0 else r_in)
+                    * math.cos(math.radians(-90 + i * 180 / n)), 1),
+             round(cy + (r_out if i % 2 == 0 else r_in)
+                   * math.sin(math.radians(-90 + i * 180 / n)), 1)]
+            for i in range(2 * n)]
+
+def _sparkle_pts(cx, cy, r):
+    return [[cx, cy - r], [cx + r * 0.28, cy - r * 0.28], [cx + r, cy],
+            [cx + r * 0.28, cy + r * 0.28], [cx, cy + r],
+            [cx - r * 0.28, cy + r * 0.28], [cx - r, cy],
+            [cx - r * 0.28, cy - r * 0.28]]
+
+def _arc_pts(cx, cy, r, start_deg, end_deg, steps=24):
+    return [[round(cx + r * math.cos(math.radians(
+                start_deg + (end_deg - start_deg) * i / steps)), 1),
+             round(cy + r * math.sin(math.radians(
+                start_deg + (end_deg - start_deg) * i / steps)), 1)]
+            for i in range(steps + 1)]
+
+def _anim_doc(aid, name, category, duration_ms, loop_mode, elements):
+    return {"format": "tongcut-animated-sticker", "version": 1,
+            "id": aid, "name": name, "kind": "sticker",
+            "category": category, "durationMs": duration_ms,
+            "loopMode": loop_mode, "viewBox": 240,
+            "elements": elements}
+
+ANIMATED_STICKERS = [
+    _anim_doc("bounce-arrow", "Bounce Arrow", "reel", 900, "loop", [
+        _el("arrow", "polygon",
+            [_kf(0, dy=-26, easing="easeIn"), _kf(0.45, dy=18, easing="easeOut"),
+             _kf(0.62, dy=6, easing="easeInOut"), _kf(1, dy=-26)],
+            points=[[88, 36], [152, 36], [152, 118], [196, 118],
+                    [120, 204], [44, 118], [88, 118]],
+            fill="#E8E277", stroke="#1C1C1E", strokeWidth=6, pivot=[120, 120]),
+    ]),
+    _anim_doc("pulse-heart", "Pulse Heart", "celebration", 1000, "loop", [
+        _el("heart", "polygon",
+            [_kf(0, scale=1, easing="easeOut"), _kf(0.18, scale=1.22, easing="easeInOut"),
+             _kf(0.36, scale=1.02, easing="easeOut"), _kf(0.52, scale=1.16, easing="easeInOut"),
+             _kf(1, scale=1)],
+            points=_heart_points(), fill="#F26D9D", pivot=[120, 118]),
+    ]),
+    _anim_doc("pulse-star", "Pulse Star", "celebration", 1200, "loop", [
+        _el("star", "polygon",
+            [_kf(0, scale=0.9, rotationDeg=-8, easing="easeInOut"),
+             _kf(0.5, scale=1.12, rotationDeg=8, easing="easeInOut"),
+             _kf(1, scale=0.9, rotationDeg=-8)],
+            points=_star_pts(120, 118, 92, 40), fill="#FFC53D",
+            stroke="#3A2A00", strokeWidth=5, pivot=[120, 118]),
+    ]),
+    _anim_doc("spin-badge", "Spin Badge", "general", 2400, "loop", [
+        _el("disc", "circle",
+            [_kf(0, rotationDeg=0, easing="linear"), _kf(1, rotationDeg=360)],
+            cx=120, cy=120, rx=88, fill="#7C6FF0", pivot=[120, 120]),
+        _el("ring", "circle",
+            [_kf(0, rotationDeg=0, easing="linear"), _kf(1, rotationDeg=-360)],
+            cx=120, cy=120, rx=66, fill="#7C6FF0", stroke="#FFFFFF",
+            strokeWidth=7, pivot=[120, 120]),
+        _el("star", "polygon",
+            [_kf(0, scale=1, easing="easeInOut"), _kf(0.5, scale=1.18, easing="easeInOut"),
+             _kf(1, scale=1)],
+            points=_star_pts(120, 120, 44, 19), fill="#FFFFFF", pivot=[120, 120]),
+    ]),
+    _anim_doc("typing-dots", "Typing Dots", "general", 1200, "loop", [
+        _el("bubble", "rect", [_kf(0), _kf(1)],
+            x=34, y=66, width=172, height=96, cornerRadius=44,
+            fill="#1C1C1E", pivot=[120, 120]),
+        *[_el(f"dot-{i}", "circle",
+              [_kf(0, dy=0, opacity=0.45, easing="easeOut"),
+               _kf(round(0.16 + 0.16 * i, 2), dy=-16, opacity=1, easing="easeIn"),
+               _kf(round(0.34 + 0.16 * i, 2), dy=0, opacity=0.45, easing="linear"),
+               _kf(1, dy=0, opacity=0.45)],
+              cx=76 + 44 * i, cy=114, rx=15, fill="#E8E277",
+              pivot=[76 + 44 * i, 114]) for i in range(3)],
+    ]),
+    _anim_doc("sparkle-burst", "Sparkle Burst", "celebration", 1400, "loop", [
+        *[_el(f"spark-{i}", "polygon",
+              [_kf(0, scale=0.25, opacity=0, rotationDeg=0, easing="easeOut"),
+               _kf(round(0.28 + 0.1 * i, 2), scale=1.1, opacity=1,
+                   rotationDeg=24, easing="easeIn"),
+               _kf(round(0.56 + 0.1 * i, 2), scale=0.3, opacity=0,
+                   rotationDeg=48, easing="linear"),
+               _kf(1, scale=0.25, opacity=0, rotationDeg=48)],
+              points=_sparkle_pts(cx, cy, r), fill=colour, pivot=[cx, cy])
+          for i, (cx, cy, r, colour) in enumerate(
+              [(120, 112, 74, "#FFC53D"), (58, 66, 38, "#4ECDC4"),
+               (184, 64, 34, "#F26D9D"), (182, 172, 40, "#E8E277")])],
+    ]),
+    _anim_doc("ring-bell", "Ring Bell", "reel", 1100, "loop", [
+        _el("bell", "polygon",
+            [_kf(0, rotationDeg=0, easing="easeInOut"),
+             _kf(0.14, rotationDeg=20, easing="easeInOut"),
+             _kf(0.3, rotationDeg=-18, easing="easeInOut"),
+             _kf(0.46, rotationDeg=12, easing="easeInOut"),
+             _kf(0.62, rotationDeg=-8, easing="easeInOut"),
+             _kf(0.8, rotationDeg=0, easing="linear"), _kf(1, rotationDeg=0)],
+            points=[[120, 40], [152, 58], [164, 96], [176, 152],
+                    [64, 152], [76, 96], [88, 58]],
+            fill="#FFC53D", stroke="#3A2A00", strokeWidth=5, pivot=[120, 48]),
+        _el("clapper", "circle",
+            [_kf(0, dx=0, easing="easeInOut"), _kf(0.2, dx=-22, easing="easeInOut"),
+             _kf(0.38, dx=20, easing="easeInOut"), _kf(0.56, dx=-12, easing="easeInOut"),
+             _kf(0.8, dx=0, easing="linear"), _kf(1, dx=0)],
+            cx=120, cy=176, rx=20, fill="#FF7A59", pivot=[120, 176]),
+        _el("knob", "circle", [_kf(0), _kf(1)],
+            cx=120, cy=36, rx=14, fill="#3A2A00", pivot=[120, 36]),
+    ]),
+    _anim_doc("follow-button", "Follow Button", "reel", 1300, "loop", [
+        _el("button", "rect",
+            [_kf(0, scale=1, easing="easeOut"), _kf(0.22, scale=1.08, easing="easeInOut"),
+             _kf(0.44, scale=1, easing="linear"), _kf(1, scale=1)],
+            x=28, y=82, width=184, height=76, cornerRadius=38,
+            fill="#F26D9D", pivot=[120, 120]),
+        _el("label", "text",
+            [_kf(0, scale=1, easing="easeOut"), _kf(0.22, scale=1.08, easing="easeInOut"),
+             _kf(0.44, scale=1, easing="linear"), _kf(1, scale=1)],
+            cx=120, cy=120, text="FOLLOW", fontSize=40, fontId="bebas-neue",
+            fill="#FFFFFF", pivot=[120, 120]),
+        _el("cursor", "polygon",
+            [_kf(0, dx=44, dy=52, opacity=0, easing="easeOut"),
+             _kf(0.3, dx=8, dy=10, opacity=1, easing="easeInOut"),
+             _kf(0.42, dx=8, dy=16, scale=0.88, opacity=1, easing="easeOut"),
+             _kf(0.56, dx=8, dy=10, scale=1, opacity=1, easing="easeIn"),
+             _kf(0.85, dx=52, dy=58, opacity=0, easing="linear"),
+             _kf(1, dx=52, dy=58, opacity=0)],
+            points=[[150, 138], [150, 196], [168, 176], [182, 204],
+                    [198, 196], [184, 168], [208, 168]],
+            fill="#FFFFFF", stroke="#1C1C1E", strokeWidth=5, pivot=[172, 172]),
+    ]),
+    _anim_doc("countdown-ring", "Countdown Ring", "general", 3000, "once", [
+        _el("track", "circle", [_kf(0), _kf(1)],
+            cx=120, cy=120, rx=86, fill="#1C1C1E", stroke="#3A3A3C",
+            strokeWidth=16, pivot=[120, 120]),
+        _el("sweep", "polyline",
+            [_kf(0, rotationDeg=0, easing="linear"),
+             _kf(1, rotationDeg=360)],
+            points=_arc_pts(120, 120, 86, -90, 60), fill="#1C1C1E",
+            stroke="#E8E277", strokeWidth=16, pivot=[120, 120]),
+        *[_el(f"num-{n}", "text",
+              ([_kf(0, opacity=0, easing="step"),
+                _kf(0.666, opacity=1, easing="linear"), _kf(1, opacity=1)]
+               if n == 1 else
+               [_kf(0, opacity=0, easing="step"),
+                _kf(0.333, opacity=1, easing="step"),
+                _kf(0.666, opacity=0, easing="linear"), _kf(1, opacity=0)])
+              if n < 3 else
+              [_kf(0, opacity=1, easing="step"),
+               _kf(0.333, opacity=0, easing="linear"), _kf(1, opacity=0)],
+              cx=120, cy=122, text=str(n), fontSize=96, fontId="bebas-neue",
+              fill="#FFFFFF", pivot=[120, 122]) for n in (3, 2, 1)],
+    ]),
+    _anim_doc("wave-hand", "Wave Hand", "general", 1300, "pingPong", [
+        _el("palm", "polygon",
+            [_kf(0, rotationDeg=-14, easing="easeInOut"),
+             _kf(1, rotationDeg=16)],
+            points=[[84, 214], [78, 128], [72, 76], [88, 70], [96, 118],
+                    [100, 56], [116, 54], [122, 112], [128, 50], [144, 52],
+                    [148, 112], [156, 66], [172, 72], [168, 132],
+                    [186, 104], [202, 116], [172, 178], [164, 214]],
+            fill="#FFC53D", stroke="#3A2A00", strokeWidth=5, pivot=[124, 208]),
+    ]),
+    _anim_doc("check-pop", "Check Pop", "general", 1100, "loop", [
+        _el("disc", "circle",
+            [_kf(0, scale=0.3, opacity=0, easing="easeOut"),
+             _kf(0.3, scale=1.14, opacity=1, easing="easeInOut"),
+             _kf(0.45, scale=1, opacity=1, easing="linear"),
+             _kf(0.85, scale=1, opacity=1, easing="easeIn"),
+             _kf(1, scale=0.9, opacity=0)],
+            cx=120, cy=120, rx=86, fill="#5FB878", pivot=[120, 120]),
+        _el("tick", "polyline",
+            [_kf(0, scale=0.3, opacity=0, easing="easeOut"),
+             _kf(0.34, scale=1.1, opacity=1, easing="easeInOut"),
+             _kf(0.48, scale=1, opacity=1, easing="linear"),
+             _kf(0.85, scale=1, opacity=1, easing="easeIn"),
+             _kf(1, scale=0.9, opacity=0)],
+            points=[[66, 124], [104, 162], [176, 76]],
+            fill="#5FB878", stroke="#FFFFFF", strokeWidth=22,
+            pivot=[120, 120]),
+    ]),
+    _anim_doc("music-notes", "Music Notes", "celebration", 1600, "loop", [
+        *[_el(f"note-{i}", "ellipse",
+              [_kf(0, dy=26, opacity=0, easing="easeOut"),
+               _kf(round(0.3 + 0.18 * i, 2), dy=-14, opacity=1, easing="easeInOut"),
+               _kf(round(0.72 + 0.1 * i, 2), dy=-44, opacity=0, easing="linear"),
+               _kf(1, dy=-44, opacity=0)],
+              cx=cx, cy=cy, rx=26, ry=19, fill=colour, pivot=[cx, cy])
+          for i, (cx, cy, colour) in enumerate(
+              [(74, 168, "#4ECDC4"), (142, 150, "#F26D9D"),
+               (186, 182, "#E8E277")])],
+        *[_el(f"stem-{i}", "rect",
+              [_kf(0, dy=26, opacity=0, easing="easeOut"),
+               _kf(round(0.3 + 0.18 * i, 2), dy=-14, opacity=1, easing="easeInOut"),
+               _kf(round(0.72 + 0.1 * i, 2), dy=-44, opacity=0, easing="linear"),
+               _kf(1, dy=-44, opacity=0)],
+              x=cx + 20, y=cy - 84, width=9, height=86, cornerRadius=4,
+              fill=colour, pivot=[cx, cy])
+          for i, (cx, cy, colour) in enumerate(
+              [(74, 168, "#4ECDC4"), (142, 150, "#F26D9D"),
+               (186, 182, "#E8E277")])],
+    ]),
+    _anim_doc("confetti-fall", "Confetti Fall", "celebration", 1800, "loop", [
+        *[_el(f"piece-{i}", "rect",
+              [_kf(0, dy=-70, rotationDeg=0, opacity=0, easing="easeOut"),
+               _kf(0.16, dy=-34, rotationDeg=70, opacity=1, easing="linear"),
+               _kf(0.82, dy=118, rotationDeg=330, opacity=1, easing="easeIn"),
+               _kf(1, dy=150, rotationDeg=400, opacity=0)],
+              x=x, y=y, width=20, height=12, cornerRadius=3, fill=colour,
+              pivot=[x + 10, y + 6])
+          for i, (x, y, colour) in enumerate(
+              [(36, 30, "#F26D9D"), (78, 14, "#4ECDC4"), (118, 38, "#FFC53D"),
+               (158, 18, "#7C6FF0"), (196, 44, "#E8E277"), (56, 66, "#FF7A59"),
+               (140, 72, "#5FB878"), (188, 88, "#3D8BFF")])],
+    ]),
+    _anim_doc("orbit-dots", "Orbit Dots", "general", 2000, "loop", [
+        _el("core", "circle",
+            [_kf(0, scale=1, easing="easeInOut"), _kf(0.5, scale=1.16, easing="easeInOut"),
+             _kf(1, scale=1)],
+            cx=120, cy=120, rx=34, fill="#E8E277", pivot=[120, 120]),
+        *[_el(f"orb-{i}", "circle",
+              [_kf(round(k / 4, 2),
+                   dx=round(76 * math.cos(math.radians(120 * i + 90 * k)), 1),
+                   dy=round(76 * math.sin(math.radians(120 * i + 90 * k)), 1),
+                   easing="linear") for k in range(5)],
+              cx=120, cy=120, rx=17, fill=colour, pivot=[120, 120])
+          for i, colour in enumerate(["#F26D9D", "#4ECDC4", "#FFC53D"])],
+    ]),
+]
+
+
 def build_files():
     """Return {relative_path: bytes} for every asset file (no manifest)."""
     files, assets = {}, []
@@ -711,6 +977,14 @@ def build_files():
              "origin": "own synthesised DSP (seeded noise + sine "
                        "glides + one-pole filters); no samples"},
             licence=LICENCE_SFX)
+    for doc in ANIMATED_STICKERS:
+        add("sticker", f"sticker-anim-{doc['id']}", doc["name"],
+            f"stickers/anim-{doc['id']}.json",
+            (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode(),
+            {"format": "animated", "category": doc["category"],
+             "durationMs": doc["durationMs"], "loopMode": doc["loopMode"],
+             "elementCount": len(doc["elements"])},
+            licence=LICENCE_ANIM)
     for lid, name, fn in LUTS:
         add("lut", lid, name, f"luts/{lid}.cube", lut_cube(name, fn),
             {"size": 9, "format": "cube"})

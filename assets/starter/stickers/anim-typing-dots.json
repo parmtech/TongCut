@@ -1,0 +1,146 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "typing-dots",
+  "name": "Typing Dots",
+  "kind": "sticker",
+  "category": "general",
+  "durationMs": 1200,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "bubble",
+      "shape": "rect",
+      "x": 34,
+      "y": 66,
+      "width": 172,
+      "height": 96,
+      "cornerRadius": 44,
+      "fill": "#1C1C1E",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0
+        },
+        {
+          "t": 1
+        }
+      ]
+    },
+    {
+      "id": "dot-0",
+      "shape": "circle",
+      "cx": 76,
+      "cy": 114,
+      "rx": 15,
+      "fill": "#E8E277",
+      "pivot": [
+        76,
+        114
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dy": 0,
+          "opacity": 0.45,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.16,
+          "dy": -16,
+          "opacity": 1,
+          "easing": "easeIn"
+        },
+        {
+          "t": 0.34,
+          "dy": 0,
+          "opacity": 0.45,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dy": 0,
+          "opacity": 0.45
+        }
+      ]
+    },
+    {
+      "id": "dot-1",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 114,
+      "rx": 15,
+      "fill": "#E8E277",
+      "pivot": [
+        120,
+        114
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dy": 0,
+          "opacity": 0.45,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.32,
+          "dy": -16,
+          "opacity": 1,
+          "easing": "easeIn"
+        },
+        {
+          "t": 0.5,
+          "dy": 0,
+          "opacity": 0.45,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dy": 0,
+          "opacity": 0.45
+        }
+      ]
+    },
+    {
+      "id": "dot-2",
+      "shape": "circle",
+      "cx": 164,
+      "cy": 114,
+      "rx": 15,
+      "fill": "#E8E277",
+      "pivot": [
+        164,
+        114
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dy": 0,
+          "opacity": 0.45,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.48,
+          "dy": -16,
+          "opacity": 1,
+          "easing": "easeIn"
+        },
+        {
+          "t": 0.66,
+          "dy": 0,
+          "opacity": 0.45,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dy": 0,
+          "opacity": 0.45
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "bounce-arrow",
+  "name": "Bounce Arrow",
+  "kind": "sticker",
+  "category": "reel",
+  "durationMs": 900,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "arrow",
+      "shape": "polygon",
+      "points": [
+        [
+          88,
+          36
+        ],
+        [
+          152,
+          36
+        ],
+        [
+          152,
+          118
+        ],
+        [
+          196,
+          118
+        ],
+        [
+          120,
+          204
+        ],
+        [
+          44,
+          118
+        ],
+        [
+          88,
+          118
+        ]
+      ],
+      "fill": "#E8E277",
+      "stroke": "#1C1C1E",
+      "strokeWidth": 6,
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dy": -26,
+          "easing": "easeIn"
+        },
+        {
+          "t": 0.45,
+          "dy": 18,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.62,
+          "dy": 6,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "dy": -26
+        }
+      ]
+    }
+  ]
+}
