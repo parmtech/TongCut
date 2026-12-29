@@ -342,7 +342,7 @@ jobs:
           if ($code -ne 0) {
             $tail = (Get-Content $log -Tail 40 -ErrorAction SilentlyContinue) -join '|'
             $tail = $tail -replace '%', '%25'
-            Write-Host "::error::flutter build windows exit $code tail=$tail"
+            Write-Output "::error::flutter build windows exit $code tail=$tail"
             exit $code
           }
       - name: Prove bundled FFmpeg inside the Windows build

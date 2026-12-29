@@ -382,43 +382,122 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: |
-          $bundle = "apps\tongcut\build\windows\x64\runner\Release"
-          $exe = Join-Path $bundle "tongcut.exe"
-          if (-not (Test-Path $exe)) {
-            Write-Host "::error::tongcut.exe missing at $exe"
+          # Diagnostics go through Write-Output, not Write-Host:
+          # GitHub workflow commands (::error::) are parsed from
+          # the step's stdout, and Write-Host writes to the host /
+          # information stream, which is not reliably that stdout
+          # under pwsh. (PR #142: this step failed exit 1 with no
+          # annotation at all.) Nothing here may throw before the
+          # ::error:: line is emitted: ErrorActionPreference is
+          # Continue (the runner prepends 'stop' for pwsh) and the
+          # whole step is wrapped in try/catch.
+          # NOTE: PowerShell line continuation is a backtick, NOT
+          # a backslash -- the previous version of this step used
+          # bash-style "\" continuations in Start-Process, which
+          # PowerShell parses as a stray argument followed by a
+          # new command starting "-WorkingDirectory", throwing
+          # before any diagnostic. Splatting avoids continuations.
+          $ErrorActionPreference = 'Continue'
+          function Get-TailText($path) {
+            try {
+              $lines = Get-Content $path -Tail 15 -ErrorAction SilentlyContinue
+              if ($null -eq $lines) { return '<missing>' }
+              return (($lines -join '|') -replace '%', '%25')
+            } catch { return '<unreadable>' }
+          }
+          function Get-SidecarText($path) {
+            if (Test-Path $path -ErrorAction SilentlyContinue) {
+              $c = Get-Content $path -Raw -ErrorAction SilentlyContinue
+              if ($null -eq $c) { $c = '' }
+              return ('present:' + (($c.Trim()) -replace '%', '%25'))
+            }
+            return 'absent'
+          }
+          try {
+            $bundle = "apps\tongcut\build\windows\x64\runner\Release"
+            $exe = Join-Path $bundle "tongcut.exe"
+            if (-not (Test-Path $exe -ErrorAction SilentlyContinue)) {
+              Write-Output "::error::tongcut.exe missing at $exe"
+              exit 1
+            }
+            $exeFull = (Resolve-Path $exe -ErrorAction SilentlyContinue).Path
+            $bundleFull = (Resolve-Path $bundle -ErrorAction SilentlyContinue).Path
+            $marker = Join-Path $env:RUNNER_TEMP "tongcut-smoke-marker.txt"
+            # Env is set in this process; Start-Process children
+            # inherit it. Printed so the log proves what was set.
+            $env:TONGCUT_HEADLESS_SMOKE = "1"
+            $env:TONGCUT_SMOKE_MARKER_FILE = $marker
+            Write-Output "smoke env: TONGCUT_HEADLESS_SMOKE=$env:TONGCUT_HEADLESS_SMOKE TONGCUT_SMOKE_MARKER_FILE=$env:TONGCUT_SMOKE_MARKER_FILE exe=$exeFull"
+            $sidecars = @('.started', '.runapp', '.timeout', '.marker-error')
+            $passed = $false
+            $diag = ''
+            # One retry, same bar as macOS: first-frame marker
+            # AND exit 0 on the same attempt. Window is NOT
+            # hidden: the proof is a drawn first frame, and a
+            # hidden window may never draw one.
+            foreach ($attempt in 1..2) {
+              foreach ($suffix in @('') + $sidecars) {
+                Remove-Item "$marker$suffix" -Force -ErrorAction SilentlyContinue
+              }
+              $outLog = Join-Path $env:RUNNER_TEMP "tongcut-smoke-out-$attempt.log"
+              $errLog = Join-Path $env:RUNNER_TEMP "tongcut-smoke-err-$attempt.log"
+              Remove-Item $outLog, $errLog -Force -ErrorAction SilentlyContinue
+              $code = $null
+              $timedOut = $false
+              try {
+                $startParams = @{
+                  FilePath = $exeFull
+                  WorkingDirectory = $bundleFull
+                  PassThru = $true
+                  RedirectStandardOutput = $outLog
+                  RedirectStandardError = $errLog
+                }
+                $proc = Start-Process @startParams -ErrorAction Stop
+                # Touching Handle before exit keeps ExitCode
+                # readable afterwards (.NET Process quirk).
+                $null = $proc.Handle
+                if (-not $proc.WaitForExit(60000)) {
+                  $timedOut = $true
+                  try { $proc.Kill() } catch { }
+                  try { $proc.WaitForExit(10000) | Out-Null } catch { }
+                } else {
+                  # No-arg WaitForExit flushes async redirect
+                  # handlers so the logs are complete.
+                  try { $proc.WaitForExit() } catch { }
+                }
+                try { $proc.Refresh() } catch { }
+                try { $code = $proc.ExitCode } catch { $code = $null }
+              } catch {
+                $diag = "attempt=$attempt start-failed: $($_.Exception.Message -replace '%', '%25')"
+                Write-Output "windows smoke $diag"
+                continue
+              }
+              $markerText = Get-SidecarText $marker
+              $sideText = ($sidecars | ForEach-Object {
+                "$_=$(Get-SidecarText "$marker$_")"
+              }) -join ' '
+              $diag = "attempt=$attempt exit=$code timedOut=$timedOut marker=$markerText $sideText stdout=$(Get-TailText $outLog) stderr=$(Get-TailText $errLog)"
+              Write-Output "windows smoke $diag"
+              if (-not $timedOut -and $code -eq 0 -and
+                  $markerText -match 'TONGCUT_SMOKE_READY') {
+                $passed = $true
+                break
+              }
+            }
+            if (-not $passed) {
+              # Exit-code legend from main.dart watchdog:
+              # 3 = no first frame in 50s, 4 = frame drawn but
+              # exit stalled, 124-equivalent = timedOut above.
+              # No .started sidecar = Dart main never ran.
+              Write-Output "::error::windows launch smoke failed (bar: first-frame marker + exit 0; 3=no-first-frame 4=exit-stalled) $diag"
+              exit 1
+            }
+            Write-Output "OK windows app-binary launch smoke (first frame, exit 0)"
+          } catch {
+            $msg = $_.Exception.Message -replace '%', '%25'
+            Write-Output "::error::windows launch smoke step threw: $msg"
             exit 1
           }
-          $marker = Join-Path $env:RUNNER_TEMP "tongcut-smoke-marker.txt"
-          $outLog = Join-Path $env:RUNNER_TEMP "tongcut-smoke-out.log"
-          $errLog = Join-Path $env:RUNNER_TEMP "tongcut-smoke-err.log"
-          Remove-Item $marker -ErrorAction SilentlyContinue
-          $env:TONGCUT_HEADLESS_SMOKE = "1"
-          $env:TONGCUT_SMOKE_MARKER_FILE = $marker
-          $proc = Start-Process -FilePath (Resolve-Path $exe) \
-            -WorkingDirectory (Resolve-Path $bundle) -PassThru \
-            -RedirectStandardOutput $outLog \
-            -RedirectStandardError $errLog
-          if (-not $proc.WaitForExit(60000)) {
-            $proc.Kill()
-            $tail = (Get-Content $errLog -Tail 15 -ErrorAction SilentlyContinue) -join "|"
-            Write-Host "::error::windows launch smoke timed out after 60s errtail=$tail"
-            exit 1
-          }
-          $proc.Refresh()
-          $code = $proc.ExitCode
-          $outTail = (Get-Content $outLog -Tail 15 -ErrorAction SilentlyContinue) -join "|"
-          $errTail = (Get-Content $errLog -Tail 15 -ErrorAction SilentlyContinue) -join "|"
-          Write-Host "windows smoke exit=$code stdout=$outTail stderr=$errTail"
-          if ($code -ne 0) {
-            Write-Host "::error::windows launch smoke exit $code stderr=$errTail"
-            exit 1
-          }
-          if (-not (Test-Path $marker) -or
-              -not ((Get-Content $marker -Raw) -match "TONGCUT_SMOKE_READY")) {
-            Write-Host "::error::windows launch smoke marker missing stdout=$outTail stderr=$errTail"
-            exit 1
-          }
-          Write-Host "OK windows app-binary launch smoke (first frame, exit 0)"
   build-macos-ios:
     runs-on: macos-latest
     timeout-minutes: 90
