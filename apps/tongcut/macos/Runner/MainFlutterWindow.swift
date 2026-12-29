@@ -2,6 +2,58 @@ import AVFoundation
 import Cocoa
 import FlutterMacOS
 
+
+// Slice 15 round 5: shared smoke-stage writer (file scope so the
+// FlutterViewController subclass below can report appearance
+// callbacks). Smoke env only; normal launches write nothing.
+func tongCutSmokeStage(_ stage: String) {
+  let env = ProcessInfo.processInfo.environment
+  guard env["TONGCUT_HEADLESS_SMOKE"] != nil
+    || env["TONGCUT_SMOKE_MARKER_FILE"] != nil
+  else { return }
+  NSLog("TONGCUT_SMOKE_NATIVE stage=%@", stage)
+  let line = "TONGCUT_SMOKE_NATIVE stage=\(stage)\n"
+  guard let support = FileManager.default.urls(
+    for: .applicationSupportDirectory, in: .userDomainMask
+  ).first else { return }
+  try? FileManager.default.createDirectory(
+    at: support, withIntermediateDirectories: true
+  )
+  let file = support.appendingPathComponent("tongcut-smoke-native.txt")
+  if let handle = try? FileHandle(forWritingTo: file) {
+    handle.seekToEndOfFile()
+    handle.write(Data(line.utf8))
+    try? handle.close()
+  } else {
+    try? line.write(to: file, atomically: true, encoding: .utf8)
+  }
+}
+
+/// Round 5 diagnostic: FlutterMacOS starts the engine / Dart
+/// isolate from the view controller's appearance lifecycle.
+/// Native stages all fired but Dart main never ran, so record
+/// whether loadView/viewWillAppear/viewDidAppear ever fire.
+/// Diagnostic only; behaviour is super's, unchanged.
+class TongCutFlutterViewController: FlutterViewController {
+  override func loadView() {
+    tongCutSmokeStage("flutterVC-loadView-enter")
+    super.loadView()
+    tongCutSmokeStage("flutterVC-loadView-exit")
+  }
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    tongCutSmokeStage("flutterVC-viewDidLoad")
+  }
+  override func viewWillAppear() {
+    tongCutSmokeStage("flutterVC-viewWillAppear")
+    super.viewWillAppear()
+  }
+  override func viewDidAppear() {
+    super.viewDidAppear()
+    tongCutSmokeStage("flutterVC-viewDidAppear")
+  }
+}
+
 class MainFlutterWindow: NSWindow {
   // M1 preview audio: plays the rendered preview mix WAV
   // (au.parmtech.tongcut/preview_audio, same contract as iOS).
@@ -30,34 +82,21 @@ class MainFlutterWindow: NSWindow {
   // engine startup / isolate spawn. Append a stage line to the
   // same native diag file AppDelegate writes, smoke env only.
   private func smokeStage(_ stage: String) {
-    let env = ProcessInfo.processInfo.environment
-    guard env["TONGCUT_HEADLESS_SMOKE"] != nil
-      || env["TONGCUT_SMOKE_MARKER_FILE"] != nil
-    else { return }
-    NSLog("TONGCUT_SMOKE_NATIVE stage=%@", stage)
-    let line = "TONGCUT_SMOKE_NATIVE stage=\(stage)\n"
-    guard let support = FileManager.default.urls(
-      for: .applicationSupportDirectory, in: .userDomainMask
-    ).first else { return }
-    try? FileManager.default.createDirectory(
-      at: support, withIntermediateDirectories: true
-    )
-    let file = support.appendingPathComponent("tongcut-smoke-native.txt")
-    if let handle = try? FileHandle(forWritingTo: file) {
-      handle.seekToEndOfFile()
-      handle.write(Data(line.utf8))
-      try? handle.close()
-    } else {
-      try? line.write(to: file, atomically: true, encoding: .utf8)
-    }
+    tongCutSmokeStage(stage)
   }
 
   override func awakeFromNib() {
     smokeStage("awakeFromNib-enter")
-    let flutterViewController = FlutterViewController()
+    let flutterViewController = TongCutFlutterViewController()
     smokeStage("flutterViewController-created")
     let windowFrame = self.frame
-    self.contentViewController = flutterViewController
+    // contentViewController is set ONCE below, to the drag-drop
+    // container controller that properly contains this VC
+    // (round 5: setting it here and later replacing contentView
+    // with the container can suppress the Flutter VC's
+    // appearance callbacks, and FlutterMacOS starts the engine /
+    // Dart isolate from that lifecycle -- native launch
+    // completed, app became active, Dart main never ran).
     self.setFrame(windowFrame, display: true)
 
     smokeStage("before-registerPlugins")
@@ -65,10 +104,8 @@ class MainFlutterWindow: NSWindow {
     smokeStage("after-registerPlugins")
 
     smokeStage("before-decoderBridge")
-    // FlutterMacOS registrar: non-optional, messenger/textures
-    // are properties (unlike iOS methods) -- slice 10 fix; the
-    // round-4 stage file was based on a stale tree that
-    // regressed this and broke the macOS compile.
+    // FlutterMacOS: registrar is non-optional, messenger/textures
+    // are properties (unlike iOS). Slice 10 API; do not regress.
     let registrar = flutterViewController.registrar(
       forPlugin: "DecoderTextureBridge"
     )
@@ -336,10 +373,46 @@ class MainFlutterWindow: NSWindow {
     container.autoresizingMask = [.width, .height]
     flutterView.autoresizingMask = [.width, .height]
     flutterView.frame = container.bounds
-    container.addSubview(flutterView)
-    self.contentView = container
     container.registerForDraggedTypes([.fileURL])
+    // Proper view-controller containment (round 5 fix): the
+    // container gets its own controller, the Flutter VC is its
+    // child, and the window's contentViewController is set once
+    // to the container controller. The previous shape set
+    // contentViewController = flutterViewController, then
+    // replaced self.contentView with the container and manually
+    // reparented the Flutter view -- AppKit appearance callbacks
+    // (viewWillAppear/viewDidAppear) for the Flutter VC can be
+    // suppressed by that, and FlutterMacOS starts the engine /
+    // Dart isolate from that lifecycle. That fits every round
+    // 1-4 observation: awakeFromNib/willFinish/didFinish/
+    // didBecomeActive all fired, Dart main never ran, and
+    // iOS/Windows/Linux (no such wrapping) pass. Drag-drop is
+    // unchanged: AppKit still walks ancestors of the hit view
+    // and finds the container's dragging destination.
+    let containerController = NSViewController()
+    containerController.view = container
+    containerController.addChild(flutterViewController)
+    container.addSubview(flutterView)
+    self.contentViewController = containerController
+    smokeStage("after-containment")
 
+    // Round 5: is the Dart snapshot/framework actually in the
+    // bundle the engine must load? (Universal merge only lipo'd
+    // FFmpeg/deps -- make-universal-macos.sh never touches
+    // App.framework; flutter build macos --release produces the
+    // universal app itself. This records presence either way.)
+    let frameworksDir = Bundle.main.bundleURL
+      .appendingPathComponent("Contents/Frameworks")
+    for rel in [
+      "App.framework/App",
+      "App.framework/Resources/flutter_assets",
+      "FlutterMacOS.framework/FlutterMacOS",
+    ] {
+      let present = FileManager.default.fileExists(
+        atPath: frameworksDir.appendingPathComponent(rel).path
+      )
+      smokeStage("bundle-\(rel)-\(present ? "present" : "MISSING")")
+    }
     smokeStage("before-superAwakeFromNib")
     super.awakeFromNib()
     smokeStage("after-superAwakeFromNib")

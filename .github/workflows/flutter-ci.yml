@@ -635,6 +635,14 @@ jobs:
           # attempt 2 passes only on marker + open returning
           # before timeout (app self-exited) + no app process
           # left running.
+          # Round 5: framework inventory BEFORE launching, so the
+          # log shows exactly what the engine must load (the
+          # universal merge lipo'd FFmpeg/deps only; App.framework
+          # comes from flutter build macos --release itself).
+          echo "macOS Frameworks: $(ls "$APP/Contents/Frameworks" 2>&1 | tr '\n' ';')"
+          echo "App.framework archs: $(lipo -archs "$APP/Contents/Frameworks/App.framework/App" 2>&1)"
+          echo "FlutterMacOS.framework archs: $(lipo -archs "$APP/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS" 2>&1)"
+          echo "flutter_assets: $(ls "$APP/Contents/Frameworks/App.framework/Resources/flutter_assets" 2>&1 | head -5 | tr '\n' ';')"
           passed=""
           codes=""
           for method in direct launchservices; do
@@ -680,6 +688,18 @@ jobs:
             fi
           done
           if [ -z "$passed" ]; then
+            # Round 5: sample FIRST, separate annotation per
+            # method. Round 4 appended samples at the end of one
+            # huge diag string and GitHub truncated them away --
+            # the one diagnostic that shows WHERE it hangs.
+            for m in direct launchservices; do
+              if [ -f "/tmp/tongcut-sample-$m.txt" ]; then
+                echo "::error::macOS smoke sample-$m: $(head -60 "/tmp/tongcut-sample-$m.txt" 2>/dev/null | sed 's/^[[:space:]]*//' | tr '\n' ';' | cut -c1-3500)" | sed 's/%/%25/g'
+              else
+                echo "::error::macOS smoke sample-$m absent (no sample captured)"
+              fi
+            done
+            echo "::error::macOS smoke frameworks: ls=[$(ls "$APP/Contents/Frameworks" 2>&1 | tr '\n' ';')] App=[$(lipo -archs "$APP/Contents/Frameworks/App.framework/App" 2>&1)] FlutterMacOS=[$(lipo -archs "$APP/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS" 2>&1)] fileApp=[$(file "$APP/Contents/Frameworks/App.framework/App" 2>&1)] entitlements=[$(codesign -d --entitlements - "$APP" 2>&1 | tr '\n' ';' | cut -c1-600)] otoolBin=[$(otool -L "$BIN" 2>&1 | head -20 | tr '\n' ';')]" | sed 's/%/%25/g'
             diag="codes:$codes"
             for f in "$MARKER" "$MARKER.started" "$MARKER.runapp" "$MARKER.timeout" "$MARKER.marker-error"; do
               if [ -f "$f" ]; then
@@ -702,11 +722,6 @@ jobs:
             diag="$diag spctl=[$(spctl -a -vv "$APP" 2>&1 | tail -3 | tr '\n' ';')]"
             diag="$diag directlog=[$(tail -10 /tmp/tongcut-macos-smoke-direct.log 2>/dev/null | tr '\n' '|')]"
             diag="$diag lslog=[$(tail -10 /tmp/tongcut-macos-smoke-launchservices.log 2>/dev/null | tr '\n' '|')]"
-            for m in direct launchservices; do
-              if [ -f "/tmp/tongcut-sample-$m.txt" ]; then
-                diag="$diag sample-$m=[$(grep -E '^[[:space:]]*[0-9]+ ' "/tmp/tongcut-sample-$m.txt" 2>/dev/null | head -25 | sed 's/^[[:space:]]*//' | tr '\n' ';' | cut -c1-1500)]"
-              fi
-            done
             diag="$diag ulog=[$(log show --last 3m --predicate 'process == "tongcut"' --style compact 2>/dev/null | tail -8 | tr '\n' '|' | cut -c1-800)]"
             echo "::error::macOS launch smoke FAILED $diag" | sed 's/%/%25/g'
             exit 1

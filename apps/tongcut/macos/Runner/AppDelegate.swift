@@ -74,6 +74,23 @@ class AppDelegate: FlutterAppDelegate {
   // TCC / session stall) and the engine may be waiting on that.
   override func applicationDidBecomeActive(_ notification: Notification) {
     smokeDiagnostic(stage: "didBecomeActive")
+    // Round 5: record the window/VC shape at activation. If the
+    // Flutter VC is not in the containment tree or its view is
+    // not in a window, appearance callbacks (engine start) can
+    // be suppressed even though the app is active.
+    let windows = NSApplication.shared.windows
+    let first = windows.first
+    let vc = first?.contentViewController
+    let childClasses = (vc?.children ?? [])
+      .map { String(describing: type(of: $0)) }
+      .joined(separator: ",")
+    smokeDiagnostic(
+      stage: "windowShape windows=\(windows.count)"
+        + " visible=\(first?.isVisible ?? false)"
+        + " contentVC=\(vc.map { String(describing: type(of: $0)) } ?? "none")"
+        + " children=[\(childClasses)]"
+        + " contentViewInWindow=\(first?.contentView?.window != nil)"
+    )
     super.applicationDidBecomeActive(notification)
   }
 }
