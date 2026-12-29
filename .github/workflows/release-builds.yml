@@ -325,12 +325,26 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
+        shell: pwsh
         env:
           TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
-        run: >-
-          flutter build windows --release
-          --build-name=${{ inputs.build_name }}
-          --build-number=${{ inputs.build_number }}
+        run: |
+          # Same ::error:: tail capture as flutter-ci (job logs
+          # are not readable through our tooling).
+          $ErrorActionPreference = 'Continue'
+          if (Get-Variable PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+            $PSNativeCommandUseErrorActionPreference = $false
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'flutter-windows.log'
+          flutter build windows --release --build-name=${{ inputs.build_name }} --build-number=${{ inputs.build_number }} *> $log
+          $code = $LASTEXITCODE
+          Get-Content $log -ErrorAction SilentlyContinue
+          if ($code -ne 0) {
+            $tail = (Get-Content $log -Tail 40 -ErrorAction SilentlyContinue) -join '|'
+            $tail = $tail -replace '%', '%25'
+            Write-Host "::error::flutter build windows exit $code tail=$tail"
+            exit $code
+          }
       - name: Prove bundled FFmpeg inside the Windows build
         shell: msys2 {0}
         run: |

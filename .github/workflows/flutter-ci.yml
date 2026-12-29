@@ -312,9 +312,27 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
+        shell: pwsh
         env:
           TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
-        run: flutter build windows --release
+        run: |
+          # Capture output so a compile failure is diagnosable
+          # from check-run annotations (job logs are not readable
+          # through our tooling): emit the tail as ::error::.
+          $ErrorActionPreference = 'Continue'
+          if (Get-Variable PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+            $PSNativeCommandUseErrorActionPreference = $false
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'flutter-windows.log'
+          flutter build windows --release *> $log
+          $code = $LASTEXITCODE
+          Get-Content $log -ErrorAction SilentlyContinue
+          if ($code -ne 0) {
+            $tail = (Get-Content $log -Tail 40 -ErrorAction SilentlyContinue) -join '|'
+            $tail = $tail -replace '%', '%25'
+            Write-Host "::error::flutter build windows exit $code tail=$tail"
+            exit $code
+          }
       - name: Prove bundled FFmpeg inside the Windows build
         shell: msys2 {0}
         run: |
@@ -463,12 +481,25 @@ jobs:
           # in the deps step); never assume `timeout` exists here.
           TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || true)"
           test -n "$TIMEOUT_BIN" || { echo "::error::no timeout/gtimeout on runner"; exit 1; }
-          set +e
-          TONGCUT_HEADLESS_SMOKE=1 \
-          TONGCUT_SMOKE_MARKER_FILE=/tmp/tongcut-smoke-marker.txt \
-            "$TIMEOUT_BIN" 60 "$BIN" > /tmp/tongcut-macos-smoke.log 2>&1
-          code=$?
-          set -e
+          # One retry: a cold GUI session on a shared macOS runner
+          # can stall the first launch (PR #142: exit 124, dead
+          # channel). Both attempts must meet the same bar --
+          # marker file written by the app after its first frame
+          # AND exit 0; the retry cannot fake either.
+          code=1
+          for attempt in 1 2; do
+            rm -f /tmp/tongcut-smoke-marker.txt
+            set +e
+            TONGCUT_HEADLESS_SMOKE=1 \
+            TONGCUT_SMOKE_MARKER_FILE=/tmp/tongcut-smoke-marker.txt \
+              "$TIMEOUT_BIN" 60 "$BIN" > /tmp/tongcut-macos-smoke.log 2>&1
+            code=$?
+            set -e
+            echo "macOS launch smoke attempt $attempt exit $code"
+            if [ "$code" -eq 0 ] && grep -q TONGCUT_SMOKE_READY /tmp/tongcut-smoke-marker.txt 2>/dev/null; then
+              break
+            fi
+          done
           cat /tmp/tongcut-macos-smoke.log
           test "$code" -eq 0 || { echo "::error::macOS launch smoke exit $code: $(tail -15 /tmp/tongcut-macos-smoke.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           grep -q TONGCUT_SMOKE_READY /tmp/tongcut-smoke-marker.txt || {

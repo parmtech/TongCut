@@ -23,9 +23,18 @@
 
 #include <memory>
 #include <string>
+#include <variant>
 #include <vector>
 
+// MethodChannel/EncodableMap/StandardMethodCodec are NOT pulled
+// in by binary_messenger.h (share_windows.h) -- include them
+// explicitly, same as voice_recorder_windows.cpp.
+#include <flutter/encodable_value.h>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Storage.h>
 
@@ -71,7 +80,8 @@ void FillShareData(
     winrt::Windows::ApplicationModel::DataTransfer::DataRequest request,
     std::wstring path) {
   auto deferral = request.GetDeferral();
-  auto operation = StorageFile::GetFileFromPathAsync(path);
+  auto operation =
+      StorageFile::GetFileFromPathAsync(winrt::hstring{path});
   operation.Completed(
       [request, deferral](
           winrt::Windows::Foundation::IAsyncOperation<StorageFile> const& op,
@@ -138,9 +148,9 @@ std::string ShowShareUi(HWND window, const std::string& path,
         [wide_path, title, body](DataTransferManager const&,
                                  DataRequestedEventArgs const& args) {
           auto request = args.Request();
-          request.Data().Properties().Title(title);
+          request.Data().Properties().Title(winrt::hstring{title});
           if (!body.empty()) {
-            request.Data().SetText(body);
+            request.Data().SetText(winrt::hstring{body});
           }
           FillShareData(request, wide_path);
         });

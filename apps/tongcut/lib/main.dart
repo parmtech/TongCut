@@ -17,11 +17,65 @@ import 'screens/home_screen.dart';
 /// session-only and says so when a save fails.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // N6 headless launch smoke (CI app-binary proof,
+  // docs/E2E_PROOF.md): with TONGCUT_HEADLESS_SMOKE=1 the app
+  // writes a marker once the first frame has drawn, then exits
+  // 0. Slice 15: TONGCUT_SMOKE_MARKER_FILE=<path> also writes
+  // the marker to that file, for platforms where a GUI binary's
+  // stdout is not capturable by CI (Windows GUI subsystem, iOS
+  // simulator console). Unset in every normal launch.
+  //
+  // The post-frame callback is registered BEFORE the settings
+  // await and runApp below, and a watchdog fails the smoke
+  // loudly (exit 3, diagnostic on stderr) if no first frame is
+  // drawn within 50s -- e.g. startup blocked on a platform
+  // channel, as seen on the macOS CI runner (exit 124 timeout,
+  // "Communicating on a dead channel", PR #142). The marker is
+  // still written only after a real first frame; the watchdog
+  // can only fail the proof, never fake it.
+  if (Platform.environment['TONGCUT_HEADLESS_SMOKE'] == '1') {
+    var firstFrameDrawn = false;
+    Timer(const Duration(seconds: 50), () {
+      if (!firstFrameDrawn) {
+        stderr.writeln(
+          'TONGCUT_SMOKE_TIMEOUT: no first frame within 50s',
+        );
+        exit(3);
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      firstFrameDrawn = true;
+      await Future<void>.delayed(const Duration(milliseconds: 750));
+      // Marker file first, synchronously: a stalled stdout
+      // flush (GUI subsystem / dead channel) must not lose the
+      // launch proof or block the exit.
+      final markerFile = Platform.environment['TONGCUT_SMOKE_MARKER_FILE'];
+      if (markerFile != null && markerFile.isNotEmpty) {
+        try {
+          File(markerFile).writeAsStringSync('TONGCUT_SMOKE_READY\n');
+        } on Object {
+          // Marker write failure must not mask the launch proof:
+          // CI also checks the exit code / stdout where available,
+          // and a missing marker file fails the CI step honestly.
+        }
+      }
+      // Backstop: exit even if stdout.flush() stalls.
+      Timer(const Duration(seconds: 5), () => exit(0));
+      stdout.writeln('TONGCUT_SMOKE_READY');
+      await stdout.flush();
+      exit(0);
+    });
+  }
   AppLocaleController controller;
   AppSettingsController? settingsController;
   CrashReportStore? crashStore;
   try {
-    final settingsFile = await resolveLocaleSettingsFile();
+    // A settings root that cannot be located must not block
+    // startup (see above) -- including one that never answers:
+    // bound the wait, then fall back to session-only settings.
+    final settingsFile = await resolveLocaleSettingsFile().timeout(
+      const Duration(seconds: 10),
+    );
     settingsController = AppSettingsController(
       initial: AppSettingsController.readSaved(settingsFile),
       settingsFile: settingsFile,
@@ -63,33 +117,7 @@ Future<void> main() async {
       ),
     );
   });
-  // N6 headless launch smoke (CI app-binary proof,
-  // docs/E2E_PROOF.md): with TONGCUT_HEADLESS_SMOKE=1 the app
-  // prints a marker once the first frame has drawn, then exits 0.
-  // Slice 15: TONGCUT_SMOKE_MARKER_FILE=<path> also writes the
-  // marker to that file, for platforms where a GUI binary's
-  // stdout is not capturable by CI (Windows GUI subsystem, iOS
-  // simulator console). Unset in every normal launch; no
-  // behaviour change otherwise. This proves the built binary
-  // starts and renders its first frame — not device behaviour.
-  if (Platform.environment['TONGCUT_HEADLESS_SMOKE'] == '1') {
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await Future<void>.delayed(const Duration(milliseconds: 750));
-      stdout.writeln('TONGCUT_SMOKE_READY');
-      await stdout.flush();
-      final markerFile = Platform.environment['TONGCUT_SMOKE_MARKER_FILE'];
-      if (markerFile != null && markerFile.isNotEmpty) {
-        try {
-          await File(markerFile).writeAsString('TONGCUT_SMOKE_READY\n');
-        } on Object {
-          // Marker write failure must not mask the launch proof:
-          // CI also checks the exit code / stdout where available,
-          // and a missing marker file fails the CI step honestly.
-        }
-      }
-      exit(0);
-    });
-  }
+
 }
 
 /// TongCut app shell (S4 design system + home/editor shell).
