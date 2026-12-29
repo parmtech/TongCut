@@ -31,14 +31,15 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
-    if let registrar = flutterViewController.registrar(
+    // FlutterMacOS registrar: non-optional, messenger/textures
+    // are properties (unlike iOS methods).
+    let registrar = flutterViewController.registrar(
       forPlugin: "DecoderTextureBridge"
-    ) {
-      decoderTextureBridge = DecoderTextureBridge(
-        messenger: registrar.messenger(),
-        textureRegistry: registrar.textures()
-      )
-    }
+    )
+    decoderTextureBridge = DecoderTextureBridge(
+      messenger: registrar.messenger,
+      textureRegistry: registrar.textures
+    )
 
     let channel = FlutterMethodChannel(
       name: "au.parmtech.tongcut/preview_audio",
