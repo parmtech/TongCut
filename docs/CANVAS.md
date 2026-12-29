@@ -48,12 +48,14 @@ overlay/text compositing).
   are shader uniforms; fine-rotation fit is folded into scale).
   Colour stages after the canvas stage grade the composited
   frame, background included — in export and preview alike.
-- Blur/image backgrounds, and canvas transform combined with a
-  motion/transform node: the shader cannot draw these, so the
-  preview stage shows an FFmpeg still rendered from the identical
-  export graph, labelled as such. The untransformed clip is never
-  shown as the result; decoder-texture preview is likewise
-  disabled for any non-plain canvas.
+- Blur/image backgrounds preview live in the shader (cover
+  fill + Gaussian / cover image, dimmed; measured canvas-blur
+  mean 1.867/255 vs export, docs/PREVIEW_PARITY.md). A missing
+  background image, and canvas transform combined with a
+  motion/transform node, show an FFmpeg still rendered from the
+  identical export graph, labelled as such. The untransformed
+  clip is never shown as the result; decoder-texture preview
+  is likewise disabled for any non-plain canvas.
 - Overlay/text/sticker layers keep canvas coordinates (the canvas
   transform applies to base clips); mask/chroma reveal uses the
   background colour, warned when the background is blur/image.

@@ -1,8 +1,9 @@
 /// Shader-preview parity slice (app side): preview effects are
 /// resolved from the identical stored state export compiles
-/// (base mask/chroma + active range effect), despill/denoise/
-/// grain route to the labelled FFmpeg graph still with the exact
-/// post filters, and shader-carried mask/chroma stay on the
+/// (base mask/chroma + active range effect), blue despill
+/// routes to the labelled FFmpeg graph still with the exact
+/// post filters, and shader-carried mask/chroma/green-despill
+/// stay on the
 /// shader still path. Pixel parity numbers: docs/PREVIEW_PARITY.md
 /// (render package tool). Device GPU execution NOT RUN.
 library;
@@ -213,15 +214,33 @@ void main() {
     expect(joined.indexOf('geq'), lessThan(joined.indexOf('nlmeans')));
   });
 
-  test('despill clip previews via labelled FFmpeg graph still', () async {
+  test('green despill shader path; blue despill graph still', () async {
     final gateway = _FakeGateway();
     final controller = EditorController(gateway: gateway);
     addTearDown(controller.dispose);
     await controller.importFile('/media/a.mp4');
     await Future<void>.delayed(const Duration(milliseconds: 50));
     controller.selectClip(controller.videoTrack!.clips.first.id);
+    // Green despill (expand 0) is shader-carried now.
     controller.setSelectedTrackEffects(
       ClipTrackEffects(chromaKey: defaultChromaKey()),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(controller.previewGraph, isNotNull);
+    expect(
+      controller.previewFrameSource?.reason,
+      isNot(contains('graph still')),
+    );
+    // Blue despill does not fit the shader model: graph still.
+    controller.setSelectedTrackEffects(
+      ClipTrackEffects(
+        chromaKey: colour.ChromaKey(
+          keyColor: const colour.RgbColor(0, 0, 255),
+          similarity: 0.15,
+          blend: 0.1,
+          spill: 0.5,
+        ),
+      ),
     );
     await Future<void>.delayed(const Duration(milliseconds: 80));
     expect(gateway.graphFrameArgs, isNotEmpty);

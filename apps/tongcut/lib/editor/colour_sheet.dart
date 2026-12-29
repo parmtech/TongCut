@@ -10,12 +10,12 @@
 /// [EditorController.setSelectedColourGrade] (sliders/curve drags
 /// commit on release, like the other tool sheets), stored in clip
 /// properties and compiled into the shared preview/export render
-/// graph. Honest preview scope is labelled in the sheet: basic
-/// brightness/contrast/saturation plus vignette/sharpen preview
-/// in the GPU shader; other advanced parts preview on the CPU
-/// still frame and grain as a labelled FFmpeg graph still;
-/// export applies
-/// the same grade via FFmpeg filters (close, not pixel-identical;
+/// graph. Honest preview scope is labelled in the sheet: the
+/// whole grade previews live in the GPU shader (advanced point
+/// parts baked into a lattice texture, vignette/sharpen/grain
+/// as shader uniforms; grain pattern is a different sample of
+/// the same temporal noise distribution); export applies the
+/// same grade via FFmpeg filters (close, not pixel-identical;
 /// device GPU parity NOT RUN).
 library;
 
@@ -142,12 +142,11 @@ class _ColourSheetState extends State<ColourSheet> {
             ),
             const Text(
               'Grade applies in preview and export from the same '
-              'render graph: shader for basic/vignette/sharpen, '
-              'CPU still for advanced grade (HSL, curves, '
-              'wheels, LUT, layers), FFmpeg graph still for '
-              'grain; export uses FFmpeg filters — close, not '
-              'pixel-identical. Layers grade every track below '
-              'them in export; preview grades the base composite.',
+              'render graph, live in the shader (HSL, curves, '
+              'wheels, LUT, layers); export uses FFmpeg filters '
+              '— close, not pixel-identical. Layers grade every '
+              'track below them (whole stage incl. overlay/text '
+              'where the whole-frame pass runs).',
               key: Key('colour-preview-note'),
               style: TcType.caption,
             ),
@@ -541,8 +540,8 @@ class _ColourSheetState extends State<ColourSheet> {
         const Text(
           'Drag inside a wheel to push that band toward a '
           'colour; the slider lifts/drops the band. Export: '
-          'one FFmpeg colorbalance; preview: same wheels on '
-          'the CPU still — close, not pixel-identical.',
+          'one FFmpeg colorbalance; preview: same wheels live '
+          'in the shader grade — close, not pixel-identical.',
           key: Key('wheels-note'),
           style: TcType.caption,
         ),

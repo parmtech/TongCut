@@ -319,6 +319,11 @@ class EditorController extends ChangeNotifier {
   // N4a: CPU still-frame preview inputs for advanced colour grades.
   RgbaImage? _previewCpuFrame;
   colour.CubeLut? _previewLut;
+  // Slice 9: parsed LUTs by path (clip + adjustment grades)
+  // for the baked shader grade, and the decoded canvas
+  // background image for the shader background sampler.
+  Map<String, colour.CubeLut> _previewLuts = const {};
+  ui.Image? _previewBackgroundImage;
   RenderGraph? _previewGraph;
   PreviewDescriptor? _previewDescriptor;
   String? _previewClipId;
@@ -406,6 +411,48 @@ class EditorController extends ChangeNotifier {
   /// Parsed LUT for the preview clip's grade, when it has one and
   /// the installed file could be read.
   colour.CubeLut? get previewLut => _previewLut;
+
+  /// Parsed LUTs by path for the baked shader grade.
+  Map<String, colour.CubeLut> get previewLuts => _previewLuts;
+
+  /// Decoded canvas background image, when the canvas
+  /// background is an image and the file could be read.
+  ui.Image? get previewBackgroundImage => _previewBackgroundImage;
+
+  /// Whole-frame post pass (range/adjustment over the
+  /// composited stage incl. overlay/text, as export) runs when
+  /// the backend supports shader image filters (Impeller) and
+  /// a post effect is active. Otherwise the post group applies
+  /// over the base frame only, labelled in the stage.
+  bool get previewWholeFramePost {
+    if (!ui.ImageFilter.isShaderFilterSupported) return false;
+    final effects = previewShaderEffects;
+    return effects.rangeBlurSigma > 0 ||
+        effects.rangePreset != null ||
+        effects.rangeDenoise ||
+        effects.adjustmentLayers.isNotEmpty;
+  }
+
+  /// Whole-frame post program for the stage, when
+  /// [previewWholeFramePost] and the graph resolves.
+  WholeFramePreviewProgram? get previewWholeFrameProgram {
+    final graph = _previewGraph;
+    if (graph == null || !previewWholeFramePost) return null;
+    try {
+      return buildGpuPreviewProgram(
+        graph,
+        timeSeconds: previewLocalSeconds,
+        effects: previewShaderEffects,
+        lutsByPath: _previewLuts,
+        backgroundImageWidth: _previewBackgroundImage?.width ?? 0,
+        backgroundImageHeight: _previewBackgroundImage?.height ?? 0,
+        wholeFramePost: true,
+      ).wholeFrame;
+    } on Object {
+      return null;
+    }
+  }
+
   PreviewDescriptor? get previewDescriptor => _previewDescriptor;
 
   bool _proxyEditingEnabled = true;
@@ -2575,8 +2622,9 @@ class EditorController extends ChangeNotifier {
       status:
           'Effect "$effect" added at the playhead for '
           '${duration.inSeconds}s (applied in export and in the '
-          'shader preview; range denoise previews as a labelled '
-          'FFmpeg graph still).',
+          'shader preview over the whole frame where the '
+          'whole-frame pass runs; denoise is a labelled '
+          'bilateral approximation of export nlmeans).',
     );
   }
 
@@ -5794,6 +5842,8 @@ class EditorController extends ChangeNotifier {
       _previewImage = null;
       _previewCpuFrame = null;
       _previewLut = null;
+      _previewLuts = const {};
+      _previewBackgroundImage = null;
       _previewGraph = null;
       _previewClipId = null;
       _previewTransitionFrame = null;
@@ -5886,6 +5936,8 @@ class EditorController extends ChangeNotifier {
         _previewImage = null;
         _previewCpuFrame = null;
         _previewLut = null;
+        _previewLuts = const {};
+        _previewBackgroundImage = null;
         _previewTransitionFrame = null;
         if (!_disposed) notifyListeners();
         return;
@@ -5905,12 +5957,13 @@ class EditorController extends ChangeNotifier {
       unawaited(decoderTextureSession.dispose());
     }
     // Graphs the GPU shader cannot honour within tolerance
-    // (canvas blur/image background, canvas+motion, denoise,
-    // chroma despill, grade grain, text, ...) render the still
-    // through the identical export graph with FFmpeg instead,
-    // labelled — never a faked shader approximation. Advanced
-    // colour grades the CPU reference honours stay on the CPU
-    // still path.
+    // (canvas+motion, blue despill / despill expand, missing
+    // LUT/background data, text, library effects, ...) render
+    // the still through the identical export graph with FFmpeg
+    // instead, labelled — never a faked shader approximation.
+    // Advanced grades, grain, denoise (bilateral model), green
+    // despill and canvas blur/image backgrounds are live in
+    // the shader (slice 9).
     var rangeNeedsGraphStill = false;
     for (final track in project.timeline.tracks) {
       if (track.type != core.TrackType.effect || track.hidden) continue;
@@ -5922,11 +5975,47 @@ class EditorController extends ChangeNotifier {
       }
     }
     final canvasNeedsGraphStill =
-        project.canvas.backgroundKind != core.CanvasBackgroundKind.colour ||
         (!project.canvas.transformIsIdentity &&
             motionNodeForClip(clip) != null) ||
         libraryEffectsForClipOrEmpty(clip).isNotEmpty ||
         rangeNeedsGraphStill;
+    // Load every grade LUT (clip + adjustment layers) and the
+    // canvas background image before the routing decision: the
+    // baked shader grade is built from them, and a missing LUT
+    // must route to the graph still, never show ungraded.
+    final gradeForLut = colourGradeFor(clip);
+    final activeLayersForLut = previewShaderEffects.adjustmentLayers;
+    final luts = <String, colour.CubeLut>{};
+    for (final grade in [
+      gradeForLut,
+      for (final layer in activeLayersForLut) layer.grade,
+    ]) {
+      if (!grade.hasLut || luts.containsKey(grade.lutPath)) continue;
+      final parsed = await loadGradeLut(grade);
+      if (generation != _previewGeneration || _disposed) return;
+      if (parsed != null) luts[grade.lutPath!] = parsed;
+    }
+    ui.Image? backgroundImage;
+    final bgImagePath = project.canvas.backgroundImagePath;
+    if (project.canvas.backgroundKind == core.CanvasBackgroundKind.image &&
+        bgImagePath != null) {
+      try {
+        final bytes = await File(bgImagePath).readAsBytes();
+        final codec = await ui.instantiateImageCodec(bytes);
+        final info = await codec.getNextFrame();
+        backgroundImage = info.image;
+      } on Object {
+        backgroundImage = null;
+      }
+      if (generation != _previewGeneration || _disposed) return;
+    }
+    _previewLuts = luts;
+    _previewBackgroundImage = backgroundImage;
+    _previewLut =
+        (gradeForLut.hasLut ? luts[gradeForLut.lutPath] : null) ??
+        (activeLayersForLut.isEmpty
+            ? null
+            : luts[activeLayersForLut.first.grade.lutPath]);
     GpuPreviewProgram? previewProgram;
     if (_previewGraph != null) {
       try {
@@ -5934,6 +6023,10 @@ class EditorController extends ChangeNotifier {
           _previewGraph!,
           timeSeconds: previewLocalSeconds,
           effects: previewShaderEffects,
+          lutsByPath: luts,
+          backgroundImageWidth: backgroundImage?.width ?? 0,
+          backgroundImageHeight: backgroundImage?.height ?? 0,
+          wholeFramePost: previewWholeFramePost,
         );
       } on Object {
         previewProgram = null;
@@ -6084,6 +6177,8 @@ class EditorController extends ChangeNotifier {
         _previewImage = null;
         _previewCpuFrame = null;
         _previewLut = null;
+        _previewLuts = const {};
+        _previewBackgroundImage = null;
         _previewTransitionFrame = null;
         // Stage shows the graph still (Image.memory), not the
         // shader over a raw frame.
@@ -6137,20 +6232,19 @@ class EditorController extends ChangeNotifier {
     _previewImage = null;
     _previewCpuFrame = null;
     _previewLut = null;
+    _previewLuts = const {};
+    _previewBackgroundImage = null;
     if (frame != null) {
       try {
         final codec = await ui.instantiateImageCodec(frame);
         final info = await codec.getNextFrame();
         if (generation != _previewGeneration || _disposed) return;
         _previewImage = info.image;
-        // N4a: pixels + parsed LUT for the CPU full-grade still
-        // preview when the grade is advanced.
+        // CPU pixels for the honest fallback when the shader
+        // cannot load: advanced grade / adjustment layers /
+        // motion graphs (the shader is the primary path now).
         final grade = colourGradeFor(clip);
         final activeLayers = previewShaderEffects.adjustmentLayers;
-        // N4b: motion graphs also get CPU pixels so the fallback
-        // preview resolves keyframes instead of going unsupported.
-        // Adjustment layers likewise: the CPU reference applies
-        // the layer grade over the still (preview = export).
         if (grade.hasAdvanced ||
             activeLayers.isNotEmpty ||
             motionNodeForClip(clip) != null) {
@@ -6165,21 +6259,14 @@ class EditorController extends ChangeNotifier {
               data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
             );
           }
-          // One parsed LUT for the CPU still: the clip grade's,
-          // else the first active adjustment layer's (a second,
-          // different LUT routes to the graph still instead —
-          // tongcut_render decides, this only supplies pixels).
-          _previewLut =
-              await loadGradeLut(grade) ??
-              (activeLayers.isEmpty
-                  ? null
-                  : await loadGradeLut(activeLayers.first.grade));
           if (generation != _previewGeneration || _disposed) return;
         }
       } catch (_) {
         _previewImage = null; // stage falls back to the raw frame
         _previewCpuFrame = null;
         _previewLut = null;
+        _previewLuts = const {};
+        _previewBackgroundImage = null;
       }
     }
     if (!_disposed) notifyListeners();

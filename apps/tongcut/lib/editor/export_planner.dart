@@ -446,6 +446,7 @@ ShaderPreviewEffects previewShaderEffectsAt(
   var rangeBlurSigma = 0.0;
   FilterPreset? rangePreset;
   var rangeDenoise = false;
+  var rangeDenoiseStrength = 6.0;
   final adjustmentLayers = <AdjustmentLayerPreview>[];
   var adjustmentUnreadable = false;
   for (final track in project.timeline.tracks) {
@@ -496,6 +497,7 @@ ShaderPreviewEffects previewShaderEffectsAt(
       if (rangeBlurSigma == 0) rangeBlurSigma = 0.0001;
     } else if (effect == 'denoise') {
       rangeDenoise = true;
+      rangeDenoiseStrength = strength.clamp(1, 30).toDouble();
     } else if (effect is String &&
         FilterPreset.values.any((preset) => preset.name == effect)) {
       rangePreset = FilterPreset.byName(effect);
@@ -507,6 +509,7 @@ ShaderPreviewEffects previewShaderEffectsAt(
     rangeBlurSigma: rangeBlurSigma,
     rangePreset: rangePreset,
     rangeDenoise: rangeDenoise,
+    rangeDenoiseStrength: rangeDenoiseStrength,
     adjustmentLayers: adjustmentLayers,
     adjustmentUnreadable: adjustmentUnreadable,
   );

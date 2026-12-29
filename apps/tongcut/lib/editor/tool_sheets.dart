@@ -2142,10 +2142,11 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
       children: [
         const _Note(
           'Per-clip blur previews in the shader (measured parity '
-          'vs export gblur); denoise previews as a labelled FFmpeg '
-          'graph still. Range blur/preset effects apply in the '
-          'shader preview and to the whole frame in export; range '
-          'denoise previews as a graph still.',
+          'vs export gblur); denoise previews as a labelled '
+          'bilateral approximation of export nlmeans. Range '
+          'effects apply over the whole frame in export and in '
+          'preview where the whole-frame pass runs (otherwise '
+          'base frame, labelled in the stage).',
         ),
         const Text('Selected clip', style: TcType.title),
         if (!clipCanTakeEffect)

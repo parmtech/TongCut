@@ -170,7 +170,7 @@ void registerCanvasSuite(Harness h) {
     h.expectTrue(old.isPlain);
   });
 
-  h.test('shader program maps canvas geometry; blur unsupported', () {
+  h.test('shader program maps canvas geometry; blur bg carried', () {
     final program = buildGpuPreviewProgram(
       _graph(
         const RenderCanvas(
@@ -202,10 +202,34 @@ void registerCanvasSuite(Harness h) {
         ),
       ),
     );
-    h.expectFalse(blur.supported);
-    h.expectTrue(
-      blur.unsupportedReasons.any((r) => r.contains('blur background')),
+    h.expectTrue(blur.supported, '${blur.unsupportedReasons}');
+    h.expectEq(blur.canvasBackgroundKind, CanvasBackgroundKind.blur);
+    // Image background without the supplied image refuses.
+    final image = buildGpuPreviewProgram(
+      _graph(
+        const RenderCanvas(
+          width: 320,
+          height: 320,
+          backgroundKind: CanvasBackgroundKind.image,
+          backgroundImagePath: '/bg.jpg',
+        ),
+      ),
     );
+    h.expectFalse(image.supported);
+    final imageSupplied = buildGpuPreviewProgram(
+      _graph(
+        const RenderCanvas(
+          width: 320,
+          height: 320,
+          backgroundKind: CanvasBackgroundKind.image,
+          backgroundImagePath: '/bg.jpg',
+        ),
+      ),
+      backgroundImageWidth: 100,
+      backgroundImageHeight: 50,
+    );
+    h.expectTrue(
+        imageSupplied.supported, '${imageSupplied.unsupportedReasons}');
   });
 
   h.test('CPU reference honours flip + frame pixels', () {

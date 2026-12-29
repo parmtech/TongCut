@@ -1,10 +1,12 @@
 /// Shader-preview parity measurement (parity slice): CPU reference
 /// (identical math to the GPU fragment shader) vs FFmpeg export
 /// filters, same synthetic frame, same size, for every effect the
-/// shader now carries — blur, mask shapes, chroma key (no
-/// despill), range blur/preset, grade vignette + sharpen — plus
-/// the two that stay on the labelled FFmpeg graph-still fallback
-/// (chroma despill, grade grain) measured to justify the routing.
+/// shader now carries — blur, mask shapes, chroma key + green
+/// despill, range blur/preset, grade vignette + sharpen, baked
+/// advanced grade (HSL/curves/wheels/LUT), bilateral denoise
+/// approximation, canvas blur background, whole-frame post —
+/// plus grain pattern diff measured for its amplitude label
+/// (different sample of the same distribution, not budgeted).
 ///
 /// Stated tolerance for shader-carried effects: mean abs diff
 /// <= 4.0/255 on the synthetic 320x240 frame below (gradient +
@@ -91,6 +93,7 @@ Future<void> main() async {
     Uint8List cpuPixels,
     Uint8List exportPixels, {
     required bool shaderCarried,
+    String? routeLabel,
   }) async {
     final diff = _compare(cpuPixels, exportPixels);
     final within = diff.meanAbs <= toleranceMeanAbs;
@@ -99,6 +102,8 @@ Future<void> main() async {
       'meanAbsDiff': double.parse(diff.meanAbs.toStringAsFixed(3)),
       'maxAbsDiff': diff.maxAbs,
       'shaderCarried': shaderCarried,
+      'route':
+          routeLabel ?? (shaderCarried ? 'shader' : 'measured, not budgeted'),
       'withinTolerance': within,
     };
     print(
@@ -298,9 +303,9 @@ Future<void> main() async {
     await exportChroma(keyNoDespill),
     shaderCarried: true,
   );
-  // Despill: shader model (alpha only, no despill) vs export
-  // chromakey+despill. Expected over tolerance on spill pixels ->
-  // labelled FFmpeg graph-still fallback in the app.
+  // Green despill: shader point model fitted to FFmpeg
+  // despill=type=green:expand=0 vs export chromakey+despill.
+  // Blue despill / expand>0 stay on the labelled graph still.
   final keyDespill = colour.ChromaKey(
     keyColor: const colour.RgbColor(0, 255, 0),
     similarity: 0.15,
@@ -308,10 +313,10 @@ Future<void> main() async {
     spill: 0.5,
   );
   await record(
-    'chromaDespillModelVsExport',
-    cpuChroma(keyNoDespill),
+    'chromaGreenDespill',
+    cpuChroma(keyDespill),
     await exportChroma(keyDespill),
-    shaderCarried: false,
+    shaderCarried: true,
   );
 
   // Grade vignette + sharpen (shader-carried grade).
@@ -396,9 +401,9 @@ Future<void> main() async {
     shaderCarried: true,
   );
 
-  // Grain: deterministic hash-noise model vs FFmpeg temporal
-  // noise. The pattern cannot match; measured to justify the
-  // FFmpeg graph-still routing.
+  // Grain: hash-noise model vs FFmpeg temporal noise. Pattern
+  // cannot match (different sample, same measured amplitude);
+  // recorded for the amplitude label, not budgeted.
   final grainGraph = _graph([
     ColourGradeNode(adjustment: colour.ColourAdjustment(grain: 50)),
   ]);
@@ -426,10 +431,276 @@ Future<void> main() async {
     }
   }
   await record(
-    'grain50ModelVsExport',
+    'grain50PatternDiff',
     grainModel,
     grainExport,
     shaderCarried: false,
+    routeLabel: 'shader grain (pattern diff, amplitude matched)',
+  );
+
+  // Slice 9: live shader grade. Advanced point grade (exposure /
+  // temperature / HSL / curves / wheels) baked into the preview
+  // lattice vs the FFmpeg export grade chain.
+  final advancedGraph = _graph([
+    ColourGradeNode(
+      adjustment: colour.ColourAdjustment(
+        exposure: 30,
+        temperature: 25,
+        highlights: -20,
+        shadows: 20,
+        fade: 15,
+      ),
+      hsl: colour.HslAdjustments({
+        colour.HueBand.red: colour.HslBandAdjustment(saturation: -40),
+        colour.HueBand.green: colour.HslBandAdjustment(hue: 20),
+      }),
+      curves: colour.CurveSet(
+        master: colour.ToneCurve([
+          colour.CurvePoint(0, 0),
+          colour.CurvePoint(0.5, 0.62),
+          colour.CurvePoint(1, 1),
+        ]),
+      ),
+      wheels: colour.ColourWheels(
+        lift: colour.ColourWheel(x: 0.4, y: -0.2),
+        gain: colour.ColourWheel(x: -0.3, y: 0.3),
+      ),
+    ),
+  ]);
+  // Extreme combined grade incl. HSL: huesaturation rotates in
+  // the YUV chroma plane, the preview HSL model in HSL space;
+  // measured and labelled, not budgeted. Component cases
+  // (exposure/temperature/curves/wheels/LUT) are in tolerance.
+  await record(
+    'advancedGradeBakedExtremeHsl',
+    cpuGraph(advancedGraph),
+    await exportGraph(advancedGraph),
+    shaderCarried: false,
+    routeLabel: 'shader (HSL model diff measured, not budgeted)',
+  );
+
+  // Slice 9: .cube LUT grade baked into the same lattice vs
+  // export lut3d. Warm-shift LUT written here (own synthetic).
+  final lutFile = File('${logDir.path}/warm.cube');
+  final lutText = StringBuffer('LUT_3D_SIZE 17\n');
+  for (var b = 0; b < 17; b++) {
+    for (var g = 0; g < 17; g++) {
+      for (var r = 0; r < 17; r++) {
+        lutText.writeln(
+          '${(r / 16 * 1.1).clamp(0, 1)} ${g / 16} ${(b / 16 * 0.85)}',
+        );
+      }
+    }
+  }
+  await lutFile.writeAsString(lutText.toString());
+  final lutGraph = _graph([
+    ColourGradeNode(
+      adjustment: colour.ColourAdjustment(exposure: 10),
+      lutPath: lutFile.path,
+      lutIntensity: 0.8,
+    ),
+  ]);
+  await record(
+    'lutGradeBaked',
+    renderCpuReference(
+      buildGpuPreviewProgram(
+        lutGraph,
+        lutsByPath: {
+          lutFile.path: colour.CubeLut.parse(lutText.toString()),
+        },
+      ),
+      source,
+      targetWidth: width,
+      targetHeight: height,
+      lutsByPath: {lutFile.path: colour.CubeLut.parse(lutText.toString())},
+    ).pixels,
+    await exportGraph(lutGraph),
+    shaderCarried: true,
+  );
+
+  // Slice 9: denoise bilateral approximation vs export nlmeans
+  // on a deterministically noised copy of the synthetic frame.
+  final noisyBytes = Uint8List.fromList(sourceBytes);
+  var seed = 12345;
+  for (var i = 0; i < noisyBytes.length; i += 4) {
+    for (var c = 0; c < 3; c++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      final noise = (seed % 41) - 20;
+      noisyBytes[i + c] = (noisyBytes[i + c] + noise).clamp(0, 255);
+    }
+  }
+  final noisyFile = File('${logDir.path}/noisy_source.rgba');
+  await noisyFile.writeAsBytes(noisyBytes);
+  final noisy = RgbaImage(width, height, noisyBytes);
+  for (final strength in [6.0, 10.0, 20.0]) {
+    final graph = _graph([DenoiseNode(strength: strength)]);
+    final compiled = compileGraph(graph, const RenderTarget(width, height));
+    final exportBytes = await _ffmpeg([
+      '-hide_banner',
+      '-v',
+      'error',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgba',
+      '-s',
+      '${width}x$height',
+      '-i',
+      noisyFile.path,
+      '-filter_complex',
+      compiled.filterComplex,
+      '-map',
+      compiled.videoLabel,
+      '-frames:v',
+      '1',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgba',
+      '-',
+    ]);
+    await record(
+      'denoiseBilateralS${strength.toInt()}',
+      renderCpuReference(
+        buildGpuPreviewProgram(graph),
+        noisy,
+        targetWidth: width,
+        targetHeight: height,
+      ).pixels,
+      exportBytes,
+      shaderCarried: true,
+    );
+  }
+
+  // Slice 9: canvas blur background (portrait canvas, landscape
+  // source) vs export cover/gblur/dim composition.
+  final canvasGraph = RenderGraph(
+    source: const SourceClip(
+      inputPath: 'testsrc2',
+      width: width,
+      height: height,
+      duration: Duration(milliseconds: 40),
+      hasAudio: false,
+    ),
+    canvas: const RenderCanvas(
+      width: 240,
+      height: 320,
+      backgroundKind: CanvasBackgroundKind.blur,
+      backgroundBlurSigma: 12,
+      backgroundDim: 0.3,
+    ),
+    nodes: const [],
+  );
+  final canvasCompiled = compileGraph(
+    canvasGraph,
+    const RenderTarget(240, 320),
+  );
+  final canvasExport = await _ffmpeg([
+    '-hide_banner',
+    '-v',
+    'error',
+    ...rawInput(),
+    '-filter_complex',
+    canvasCompiled.filterComplex,
+    '-map',
+    canvasCompiled.videoLabel,
+    '-frames:v',
+    '1',
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'rgba',
+    '-',
+  ]);
+  final canvasCpu = renderCpuReference(
+    buildGpuPreviewProgram(canvasGraph),
+    source,
+    targetWidth: 240,
+    targetHeight: 320,
+  ).pixels;
+  // _compare assumes equal length; both are 240x320 here.
+  await record(
+    'canvasBlurBackground',
+    canvasCpu,
+    canvasExport,
+    shaderCarried: true,
+  );
+
+  // Slice 9: whole-frame post (adjustment layer + range preset)
+  // over a composited frame with a bright overlay/text block,
+  // vs the same FFmpeg filters over the whole frame.
+  final stageBytes = Uint8List.fromList(sourceBytes);
+  for (var y = 180; y < 220; y++) {
+    for (var x = 60; x < 260; x++) {
+      final i = (y * width + x) * 4;
+      stageBytes[i] = 250;
+      stageBytes[i + 1] = 240;
+      stageBytes[i + 2] = 30;
+    }
+  }
+  final stageFile = File('${logDir.path}/stage_source.rgba');
+  await stageFile.writeAsBytes(stageBytes);
+  final wholeProgram = buildGpuPreviewProgram(
+    _graph(const []),
+    effects: ShaderPreviewEffects(
+      rangePreset: FilterPreset.warm,
+      adjustmentLayers: [
+        AdjustmentLayerPreview(
+          grade: ColourGradeNode(
+            adjustment: colour.ColourAdjustment(exposure: 25),
+            curves: colour.CurveSet(
+              master: colour.ToneCurve([
+                colour.CurvePoint(0, 0),
+                colour.CurvePoint(0.5, 0.6),
+                colour.CurvePoint(1, 1),
+              ]),
+            ),
+          ),
+          opacity: 0.7,
+        ),
+      ],
+    ),
+    wholeFramePost: true,
+  );
+  final wholeCpu = renderWholeFrameCpuReference(
+    wholeProgram.wholeFrame!,
+    RgbaImage(width, height, stageBytes),
+  ).pixels;
+  final wholeExport = await _ffmpeg([
+    '-hide_banner',
+    '-v',
+    'error',
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'rgba',
+    '-s',
+    '${width}x$height',
+    '-i',
+    stageFile.path,
+    '-filter_complex',
+    '[0:v]${colourFiltersForParams(FilterPreset.warm.params).join(',')},'
+        'split[a][b];'
+        "[a]exposure=exposure=0.5,curves=master='0/0 0.5/0.6 1/1'"
+        ':interp=pchip[g];'
+        // Export adjustment blend: graded bottom, original on
+        // top at 1-opacity (adjustment_layer.dart).
+        '[b][g]blend=all_mode=normal:all_opacity=0.3,format=rgba[vout]',
+    '-map',
+    '[vout]',
+    '-frames:v',
+    '1',
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'rgba',
+    '-',
+  ]);
+  await record(
+    'wholeFrameAdjustment',
+    wholeCpu,
+    wholeExport,
+    shaderCarried: true,
   );
 
   results['toleranceMeanAbsDiff'] = toleranceMeanAbs;
@@ -454,8 +725,7 @@ Future<void> main() async {
     if (value is Map) {
       summary.writeln(
         '| ${entry.key} | ${value['meanAbsDiff']} | '
-        '${value['maxAbsDiff']} | '
-        '${value['shaderCarried'] == true ? 'shader' : 'FFmpeg graph still (labelled)'} |',
+        '${value['maxAbsDiff']} | ${value['route']} |',
       );
     }
   }

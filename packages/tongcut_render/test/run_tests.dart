@@ -12,6 +12,7 @@ import 'suites/colour_grade_suite.dart';
 import 'suites/compiler_suite.dart';
 import 'suites/ir_suite.dart';
 import 'suites/motion_suite.dart';
+import 'suites/preview_parity2_suite.dart';
 import 'suites/preview_parity_suite.dart';
 import 'suites/preview_suite.dart';
 import 'suites/shader_suite.dart';
@@ -26,6 +27,7 @@ void main() {
   registerColourGradeSuite(harness);
   registerPreviewSuite(harness);
   registerPreviewParitySuite(harness);
+  registerPreviewParity2Suite(harness);
   registerShaderSuite(harness);
   registerMotionSuite(harness);
   exit(harness.report());

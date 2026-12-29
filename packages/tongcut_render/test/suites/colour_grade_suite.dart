@@ -156,24 +156,32 @@ void registerColourGradeSuite(Harness h) {
     h.expectClose(program.stages.single.params.saturation, 0.8);
   });
 
-  h.test('advanced grade routes preview to CPU reference', () {
-    final program = buildGpuPreviewProgram(graphWith([fullGrade()]));
-    h.expectFalse(program.supported);
-    h.expectTrue(program.cpuCanHonour);
+  h.test('advanced grade bakes into live shader LUT; missing LUT refuses', () {
+    // No parsed .cube supplied: refuse, never ungraded.
+    final missing = buildGpuPreviewProgram(graphWith([fullGrade()]));
+    h.expectFalse(missing.supported);
+    h.expectFalse(missing.cpuCanHonour);
+    h.expectTrue(
+      missing.unsupportedReasons.join(' ').contains('LUT'),
+      '${missing.unsupportedReasons}',
+    );
+    final lut = colour.CubeLut.parse(
+      'TITLE "swap"\nLUT_3D_SIZE 2\n'
+      '0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n',
+    );
+    final program = buildGpuPreviewProgram(
+      graphWith([fullGrade()]),
+      lutsByPath: {'/luts/own.cube': lut},
+    );
+    h.expectTrue(program.supported, '${program.unsupportedReasons}');
+    h.expectTrue(program.preLut != null);
     final decision = decideGpuFallback(
       program: program,
       shaderLoaded: true,
       hasSourceFrame: true,
       cpuFallbackAvailable: true,
     );
-    h.expectEq(decision.path, GpuPreviewPath.cpuReference);
-    final noCpu = decideGpuFallback(
-      program: program,
-      shaderLoaded: true,
-      hasSourceFrame: true,
-      cpuFallbackAvailable: false,
-    );
-    h.expectEq(noCpu.path, GpuPreviewPath.unsupported);
+    h.expectEq(decision.path, GpuPreviewPath.gpuShader);
   });
 
   h.test('CPU grade applies HSL/curves and needs LUT data', () {
@@ -297,7 +305,7 @@ void registerColourGradeSuite(Harness h) {
     );
   });
 
-  h.test('wheels-only grade routes preview to CPU reference', () {
+  h.test('wheels-only grade bakes into live shader LUT', () {
     final program = buildGpuPreviewProgram(
       graphWith([
         ColourGradeNode(
@@ -305,12 +313,8 @@ void registerColourGradeSuite(Harness h) {
         ),
       ]),
     );
-    h.expectFalse(program.supported);
-    h.expectTrue(program.cpuCanHonour, '${program.unsupportedReasons}');
-    h.expectTrue(
-      program.unsupportedReasons.join(' ').contains('wheels'),
-      '${program.unsupportedReasons}',
-    );
+    h.expectTrue(program.supported, '${program.unsupportedReasons}');
+    h.expectTrue(program.preLut != null);
   });
 
   h.test('adjustment layer preview stage mixes by opacity', () {
@@ -325,8 +329,9 @@ void registerColourGradeSuite(Harness h) {
         ],
       ),
     );
-    h.expectFalse(program.supported);
-    h.expectTrue(program.cpuCanHonour, '${program.unsupportedReasons}');
+    h.expectTrue(program.supported, '${program.unsupportedReasons}');
+    h.expectTrue(program.postLut != null);
+    h.expectTrue(program.wholeFrame != null && program.wholeFrame!.isActive);
     final stage = program.stages.single;
     h.expectEq(stage.nodeType, 'adjustmentLayer');
     h.expectFalse(stage.beforeTransform);
@@ -358,7 +363,7 @@ void registerColourGradeSuite(Harness h) {
         fullFrame.pixelAt(4, 4)[0] > 116, '${fullFrame.pixelAt(4, 4)}');
   });
 
-  h.test('adjustment grain / unreadable / LUT conflict route to still', () {
+  h.test('adjustment grain carried; unreadable / missing LUT refuse', () {
     final grain = buildGpuPreviewProgram(
       graphWith([]),
       effects: ShaderPreviewEffects(
@@ -371,8 +376,9 @@ void registerColourGradeSuite(Harness h) {
         ],
       ),
     );
-    h.expectFalse(grain.cpuCanHonour);
-    h.expectTrue(grain.unsupportedReasons.join(' ').contains('grain'));
+    h.expectTrue(grain.supported, '${grain.unsupportedReasons}');
+    h.expectTrue(grain.postGrainAmplitude > 0);
+    h.expectTrue(grain.warnings.join(' ').contains('grain'));
     final unreadable = buildGpuPreviewProgram(
       graphWith([]),
       effects: const ShaderPreviewEffects(adjustmentUnreadable: true),
@@ -391,8 +397,33 @@ void registerColourGradeSuite(Harness h) {
         ],
       ),
     );
-    h.expectFalse(conflict.cpuCanHonour, '${conflict.unsupportedReasons}');
-    // Same LUT on clip and layer: CPU can honour with one parse.
+    h.expectFalse(conflict.supported, '${conflict.unsupportedReasons}');
+    // Different LUTs supplied for clip and layer: both bake.
+    final bothSupplied = buildGpuPreviewProgram(
+      graphWith([
+        ColourGradeNode(lutPath: '/luts/a.cube', lutName: 'A'),
+      ]),
+      effects: ShaderPreviewEffects(
+        adjustmentLayers: [
+          AdjustmentLayerPreview(
+            grade: ColourGradeNode(lutPath: '/luts/b.cube', lutName: 'B'),
+          ),
+        ],
+      ),
+      lutsByPath: {
+        '/luts/a.cube': colour.CubeLut.parse(
+          'LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n'
+          '0 0 1\n1 0 1\n0 1 1\n1 1 1\n',
+        ),
+        '/luts/b.cube': colour.CubeLut.parse(
+          'LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n'
+          '0 0 1\n1 0 1\n0 1 1\n1 1 1\n',
+        ),
+      },
+    );
+    h.expectTrue(bothSupplied.supported, '${bothSupplied.unsupportedReasons}');
+    h.expectTrue(bothSupplied.preLut != null && bothSupplied.postLut != null);
+    // Same LUT on clip and layer, not supplied: refuses.
     final sameLut = buildGpuPreviewProgram(
       graphWith([
         ColourGradeNode(lutPath: '/luts/a.cube', lutName: 'A'),
@@ -405,6 +436,6 @@ void registerColourGradeSuite(Harness h) {
         ],
       ),
     );
-    h.expectTrue(sameLut.cpuCanHonour, '${sameLut.unsupportedReasons}');
+    h.expectFalse(sameLut.supported, '${sameLut.unsupportedReasons}');
   });
 }

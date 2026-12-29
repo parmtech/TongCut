@@ -22,14 +22,14 @@
 /// range the frame is exactly the ungraded composite (measured
 /// against real FFmpeg in tests).
 ///
-/// Preview: the CPU still reference applies the same grade as a
-/// post-transform stage mixed by opacity (tongcut_render
-/// AdjustmentLayerPreview); grain / a second different LUT route
-/// to the labelled FFmpeg graph still, which compiles this same
-/// fragment. Overlay/text layers above the base are not
-/// adjustment-graded in the still preview (export grades every
-/// track below the layer) — labelled in the sheet and docs, the
-/// same limit range effects carry.
+/// Preview: the grade bakes into the post grade LUT (opacity
+/// mix included) and applies live in the shader; with the
+/// whole-frame pass (Impeller) it grades the composited stage
+/// including overlay/text layers, as export grades every track
+/// below the layer. Without it, preview grades the base frame
+/// only — labelled in the stage. Grain previews as hash noise
+/// at the measured amplitude; a missing LUT file routes to
+/// the labelled FFmpeg graph still.
 library;
 
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;

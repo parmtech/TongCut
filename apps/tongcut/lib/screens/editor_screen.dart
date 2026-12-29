@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +33,7 @@ import '../editor/tool_sheets.dart';
 import '../l10n/app_locale.dart';
 import '../settings/app_settings.dart';
 import '../preview/gpu_preview.dart';
+import '../preview/whole_frame_preview.dart';
 import '../share/share_sheet.dart';
 import '../timeline/timeline_widget.dart';
 
@@ -1016,6 +1019,15 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 }
 
+/// Wraps the composited stage in the whole-frame post pass
+/// when the controller enabled it; otherwise the stage renders
+/// unchanged (post group in the base shader, labelled).
+Widget _wholeFrameWrap(EditorController controller, Widget stage) {
+  final program = controller.previewWholeFrameProgram;
+  if (program == null || !program.isActive) return stage;
+  return TongCutWholeFramePreview(program: program, child: stage);
+}
+
 class _PreviewStage extends StatelessWidget {
   const _PreviewStage({required this.controller});
   final EditorController controller;
@@ -1044,79 +1056,102 @@ class _PreviewStage extends StatelessWidget {
             builder: (context, constraints) => Stack(
               fit: StackFit.expand,
               children: [
-                if (controller.previewTextureId != null)
-                  Semantics(
-                    label:
-                        'Decoder texture preview (identity graph; '
-                        'hardware-decoded frame)',
-                    child: Texture(
-                      key: const Key('preview-decoder-texture'),
-                      textureId: controller.previewTextureId!,
+                // Whole-frame post pass (slice 9): range/
+                // adjustment effects over base + transition +
+                // overlay/text, as export. Labels/outlines/
+                // controls stay outside the pass (not graded).
+                Positioned.fill(
+                  child: _wholeFrameWrap(
+                    controller,
+                    Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (controller.previewTextureId != null)
+                          Semantics(
+                            label:
+                                'Decoder texture preview (identity graph; '
+                                'hardware-decoded frame)',
+                            child: Texture(
+                              key: const Key('preview-decoder-texture'),
+                              textureId: controller.previewTextureId!,
+                            ),
+                          )
+                        else if (controller.previewGraph != null &&
+                            controller.previewImage != null)
+                          TongCutGpuPreview(
+                            key: const Key('preview-frame'),
+                            graph: controller.previewGraph!,
+                            sourceImage: controller.previewImage,
+                            cpuFrame: controller.previewCpuFrame,
+                            lut: controller.previewLut,
+                            lutsByPath: controller.previewLuts,
+                            backgroundImage: controller.previewBackgroundImage,
+                            wholeFramePost: controller.previewWholeFramePost,
+                            timeSeconds: controller.previewLocalSeconds,
+                            effects: controller.previewShaderEffects,
+                          )
+                        else if (frame != null)
+                          Image.memory(
+                            frame,
+                            key: const Key('preview-frame'),
+                            fit: BoxFit.contain,
+                            gaplessPlayback: true,
+                          )
+                        else
+                          const Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.movie_creation_outlined,
+                                size: 32,
+                                color: TcColors.textMuted,
+                              ),
+                              SizedBox(height: TcSpacing.sm),
+                              Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: TcSpacing.md,
+                                ),
+                                child: Text(
+                                  'Import media or add a sample clip — preview '
+                                  'frames come from the same render graph as export',
+                                  textAlign: TextAlign.center,
+                                  maxLines: 6,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TcType.bodySecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        // Transition blend: incoming frame over the
+                        // outgoing one at the xfade progress export
+                        // encodes, with the shaped xfade geometry
+                        // (circle/diagonal/radial/squeeze/soft wipe)
+                        // previewed by clip geometry; dissolve/pixelize
+                        // remain opacity approximations, labelled in
+                        // the Edit sheet.
+                        if (controller.transitionAtPlayhead case final active?)
+                          if (controller.previewTransitionFrame != null)
+                            Positioned.fill(
+                              child: TransitionBlendPreview(
+                                key: const Key('preview-transition'),
+                                frame: controller.previewTransitionFrame!,
+                                kind: active.instance.kind.name,
+                                direction: active.instance.direction.name,
+                                progress: active.progress,
+                                xfadeOverride: active.instance.xfadeOverride,
+                                fadeThrough: active.instance.fadeThrough.name,
+                              ),
+                            ),
+                        // L1: text/caption/sticker clips at the playhead drawn
+                        // over the frame at their export position/size/font,
+                        // so the preview shows the same layers export burns in.
+                        for (final overlay in _overlayClipsAt(controller))
+                          _overlayPositioned(controller, overlay, constraints),
+                      ],
                     ),
-                  )
-                else if (controller.previewGraph != null &&
-                    controller.previewImage != null)
-                  TongCutGpuPreview(
-                    key: const Key('preview-frame'),
-                    graph: controller.previewGraph!,
-                    sourceImage: controller.previewImage,
-                    cpuFrame: controller.previewCpuFrame,
-                    lut: controller.previewLut,
-                    timeSeconds: controller.previewLocalSeconds,
-                    effects: controller.previewShaderEffects,
-                  )
-                else if (frame != null)
-                  Image.memory(
-                    frame,
-                    key: const Key('preview-frame'),
-                    fit: BoxFit.contain,
-                    gaplessPlayback: true,
-                  )
-                else
-                  const Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.movie_creation_outlined,
-                        size: 32,
-                        color: TcColors.textMuted,
-                      ),
-                      SizedBox(height: TcSpacing.sm),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: TcSpacing.md),
-                        child: Text(
-                          'Import media or add a sample clip — preview '
-                          'frames come from the same render graph as export',
-                          textAlign: TextAlign.center,
-                          maxLines: 6,
-                          overflow: TextOverflow.ellipsis,
-                          style: TcType.bodySecondary,
-                        ),
-                      ),
-                    ],
                   ),
-                // N4b transition blend: incoming frame over the
-                // outgoing one with the xfade progress the export
-                // will encode (fade/dissolve/blur by opacity,
-                // slide/wipe/zoom by transform approximation
-                // labelled in the Edit sheet).
-                if (controller.transitionAtPlayhead case final active?)
-                  if (controller.previewTransitionFrame != null)
-                    Positioned.fill(
-                      child: _TransitionBlend(
-                        key: const Key('preview-transition'),
-                        frame: controller.previewTransitionFrame!,
-                        kind: active.instance.kind.name,
-                        direction: active.instance.direction.name,
-                        progress: active.progress,
-                      ),
-                    ),
-                // L1: text/caption/sticker clips at the playhead drawn
-                // over the frame at their export position/size/font,
-                // so the preview shows the same layers export burns in.
-                for (final overlay in _overlayClipsAt(controller))
-                  _overlayPositioned(controller, overlay, constraints),
+                ),
                 // Blend/PiP/stabilize outline for active layers at
                 // export geometry. Base-clip mask/chroma apply in
                 // the shader frame itself (despill: labelled
@@ -1125,6 +1160,31 @@ class _PreviewStage extends StatelessWidget {
                 // beyond the shader frame.
                 for (final fxClip in _trackEffectClipsAt(controller))
                   _trackEffectsOutline(controller, fxClip, constraints),
+                if (!controller.previewWholeFramePost &&
+                    (controller.previewShaderEffects.rangeBlurSigma > 0 ||
+                        controller.previewShaderEffects.rangePreset != null ||
+                        controller.previewShaderEffects.rangeDenoise ||
+                        controller
+                            .previewShaderEffects
+                            .adjustmentLayers
+                            .isNotEmpty))
+                  const Positioned(
+                    left: TcSpacing.sm,
+                    bottom: 72,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(color: Color(0xD9000000)),
+                      child: Padding(
+                        padding: EdgeInsets.all(TcSpacing.xs),
+                        child: Text(
+                          'Range/adjustment preview over base frame '
+                          'only on this backend; export applies over '
+                          'whole frame incl. overlay/text',
+                          key: Key('preview-post-base-only'),
+                          style: TcType.caption,
+                        ),
+                      ),
+                    ),
+                  ),
                 if (controller.previewFrameSource != null)
                   Positioned(
                     left: TcSpacing.sm,
@@ -2247,24 +2307,36 @@ class _SidePanel extends StatelessWidget {
   }
 }
 
-/// Preview-stage transition blend (N4b): the incoming clip frame
-/// composited over the outgoing frame at the eased xfade progress.
-/// Fade/dissolve/blur blend by opacity; slide translates, wipe
-/// clips, zoom scales — close to the xfade look, not pixel-equal
-/// (the Edit sheet labels the export as the xfade encode).
-class _TransitionBlend extends StatelessWidget {
-  const _TransitionBlend({
+/// Transition preview blend: incoming frame over the outgoing
+/// stage at the eased xfade progress export encodes.
+///
+/// Shaped xfade primitives (pack transitions) preview with
+/// their measured geometry: circleopen/close radius =
+/// progress * diagonal/2 with a soft edge, diagtl/diagtr
+/// diagonal sweep, smoothleft/right soft wipe, squeezeh side
+/// bands, radial angular sweep from the top, fadeblack/
+/// fadewhite through the colour, hblur blur+fade, zoomin
+/// scale+fade. Dissolve and pixelize have no clip-geometry
+/// equivalent (per-pixel threshold / block size) and preview
+/// as opacity, labelled in the Edit sheet. Softness/intensity/
+/// easing knobs are preview-only in export too (xfade warnings).
+class TransitionBlendPreview extends StatelessWidget {
+  const TransitionBlendPreview({
     super.key,
     required this.frame,
     required this.kind,
     required this.direction,
     required this.progress,
+    this.xfadeOverride,
+    this.fadeThrough = 'none',
   });
 
   final List<int> frame;
   final String kind;
   final String direction;
   final double progress;
+  final String? xfadeOverride;
+  final String fadeThrough;
 
   @override
   Widget build(BuildContext context) {
@@ -2273,44 +2345,288 @@ class _TransitionBlend extends StatelessWidget {
       fit: BoxFit.contain,
       gaplessPlayback: true,
     );
+    final p = progress.clamp(0.0, 1.0);
     return LayoutBuilder(
       builder: (context, constraints) {
         final w = constraints.maxWidth;
         final h = constraints.maxHeight;
-        return switch (kind) {
-          'slide' => Transform.translate(
-            offset: switch (direction) {
-              'left' => Offset(w * (1 - progress), 0),
-              'right' => Offset(-w * (1 - progress), 0),
-              'up' => Offset(0, h * (1 - progress)),
-              _ => Offset(0, -h * (1 - progress)),
-            },
-            child: image,
-          ),
-          'wipe' => ClipRect(
-            child: Align(
-              alignment: switch (direction) {
-                'left' => Alignment.centerRight,
-                'right' => Alignment.centerLeft,
-                'up' => Alignment.bottomCenter,
-                _ => Alignment.topCenter,
-              },
-              widthFactor: (direction == 'left' || direction == 'right')
-                  ? progress
-                  : 1,
-              heightFactor: (direction == 'up' || direction == 'down')
-                  ? progress
-                  : 1,
+        final diag = math.sqrt(w * w + h * h);
+        // Shaped xfade primitive geometry first.
+        switch (xfadeOverride) {
+          case 'circleopen':
+            return _softCircle(image, w, h, p * diag / 2, invert: false);
+          case 'circleclose':
+            return _softCircle(image, w, h, (1 - p) * diag / 2, invert: true);
+          case 'circlecrop':
+            // Export crops to a growing circle over black.
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                const ColoredBox(color: Color(0xFF000000)),
+                ClipPath(
+                  clipper: TransitionCircleClipper(p * math.min(w, h) / 2),
+                  child: image,
+                ),
+              ],
+            );
+          case 'diagtl':
+            return ClipPath(
+              clipper: TransitionDiagonalClipper(p, fromBottomRight: true),
               child: image,
-            ),
-          ),
+            );
+          case 'diagtr':
+            return ClipPath(
+              clipper: TransitionDiagonalClipper(p, fromBottomRight: false),
+              child: image,
+            );
+          case 'smoothleft':
+            return _softWipe(image, w, p, fromRight: true);
+          case 'smoothright':
+            return _softWipe(image, w, p, fromRight: false);
+          case 'squeezeh':
+            // Incoming fills side bands; outgoing squeezes centre.
+            return ClipPath(
+              clipper: TransitionSideBandsClipper(p / 2),
+              child: image,
+            );
+          case 'radial':
+            return ClipPath(clipper: TransitionRadialClipper(p), child: image);
+          case 'zoomin':
+            return Transform.scale(
+              scale: 1 + (1 - p) * 0.5,
+              child: Opacity(opacity: p, child: image),
+            );
+          case 'hblur':
+            return _blurFade(image, p);
+          case 'fadeblack':
+            return _fadeThrough(image, p, const Color(0xFF000000));
+          case 'fadewhite':
+            return _fadeThrough(image, p, const Color(0xFFFFFFFF));
+          case 'dissolve' || 'pixelize' || 'fade':
+            return Opacity(opacity: p, child: image);
+          case 'wipeleft' || 'wiperight' || 'wipeup' || 'wipedown':
+            return _wipe(image, xfadeOverride!.substring(4), p);
+          case 'slideleft' || 'slideright' || 'slideup' || 'slidedown':
+            return _slide(image, w, h, xfadeOverride!.substring(5), p);
+        }
+        return switch (kind) {
+          'slide' => _slide(image, w, h, direction, p),
+          'wipe' => _wipe(image, direction, p),
           'zoom' => Transform.scale(
-            scale: 0.5 + 0.5 * progress,
-            child: Opacity(opacity: progress, child: image),
+            scale: direction == 'outward' ? 1.5 - 0.5 * p : 0.5 + 0.5 * p,
+            child: Opacity(opacity: p, child: image),
           ),
-          _ => Opacity(opacity: progress, child: image),
+          'spin' => Transform.rotate(
+            angle:
+                (direction == 'counterClockwise' ? -1 : 1) *
+                (1 - p) *
+                math.pi /
+                2,
+            child: Opacity(opacity: p, child: image),
+          ),
+          'blur' => _blurFade(image, p),
+          'fade' when fadeThrough != 'none' => _fadeThrough(
+            image,
+            p,
+            fadeThrough == 'white'
+                ? const Color(0xFFFFFFFF)
+                : const Color(0xFF000000),
+          ),
+          _ => Opacity(opacity: p, child: image),
         };
       },
     );
   }
+
+  Widget _slide(Widget image, double w, double h, String dir, double p) =>
+      Transform.translate(
+        offset: switch (dir) {
+          'left' => Offset(w * (1 - p), 0),
+          'right' => Offset(-w * (1 - p), 0),
+          'up' => Offset(0, h * (1 - p)),
+          _ => Offset(0, -h * (1 - p)),
+        },
+        child: image,
+      );
+
+  Widget _wipe(Widget image, String dir, double p) => ClipRect(
+    child: Align(
+      alignment: switch (dir) {
+        'left' => Alignment.centerRight,
+        'right' => Alignment.centerLeft,
+        'up' => Alignment.bottomCenter,
+        _ => Alignment.topCenter,
+      },
+      widthFactor: (dir == 'left' || dir == 'right') ? p : 1,
+      heightFactor: (dir == 'up' || dir == 'down') ? p : 1,
+      child: image,
+    ),
+  );
+
+  Widget _fadeThrough(Widget image, double p, Color colour) {
+    // First half: outgoing -> colour; second: colour -> incoming.
+    final colourOpacity = p < 0.5 ? p * 2 : (1 - p) * 2;
+    final imageOpacity = p < 0.5 ? 0.0 : (p - 0.5) * 2;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: colour.withValues(alpha: colourOpacity)),
+        Opacity(opacity: imageOpacity, child: image),
+      ],
+    );
+  }
+
+  Widget _blurFade(Widget image, double p) {
+    // hblur: blur peaks mid-transition, crossfade throughout.
+    final sigma = math.sin(p * math.pi) * 12;
+    return Opacity(
+      opacity: p,
+      child: ImageFiltered(
+        imageFilter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        child: image,
+      ),
+    );
+  }
+
+  Widget _softCircle(
+    Widget image,
+    double w,
+    double h,
+    double radius, {
+    required bool invert,
+  }) {
+    if (radius <= 0) return invert ? image : const SizedBox.expand();
+    final diag = math.sqrt(w * w + h * h);
+    final soft = diag * 0.12;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) => RadialGradient(
+        radius: (radius + soft) / math.min(w, h),
+        colors: invert
+            ? const [Color(0x00000000), Color(0xFF000000)]
+            : const [Color(0xFF000000), Color(0x00000000)],
+        stops: [(radius / (radius + soft)).clamp(0.0, 1.0), 1.0],
+      ).createShader(rect),
+      child: image,
+    );
+  }
+
+  Widget _softWipe(
+    Widget image,
+    double w,
+    double p, {
+    required bool fromRight,
+  }) {
+    // smoothleft/right: soft-edged wipe, centre alpha = p.
+    final edge = fromRight ? 1 - p : p;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) => LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: fromRight
+            ? const [Color(0x00000000), Color(0xFF000000)]
+            : const [Color(0xFF000000), Color(0x00000000)],
+        stops: [(edge - 0.15).clamp(0.0, 1.0), (edge + 0.15).clamp(0.0, 1.0)],
+      ).createShader(rect),
+      child: image,
+    );
+  }
+}
+
+class TransitionCircleClipper extends CustomClipper<Path> {
+  const TransitionCircleClipper(this.radius);
+  final double radius;
+  @override
+  Path getClip(Size size) => Path()
+    ..addOval(
+      Rect.fromCircle(
+        center: Offset(size.width / 2, size.height / 2),
+        radius: radius,
+      ),
+    );
+  @override
+  bool shouldReclip(TransitionCircleClipper old) => old.radius != radius;
+}
+
+class TransitionDiagonalClipper extends CustomClipper<Path> {
+  const TransitionDiagonalClipper(
+    this.progress, {
+    required this.fromBottomRight,
+  });
+  final double progress;
+  final bool fromBottomRight;
+  @override
+  Path getClip(Size size) {
+    // Diagonal sweep: the revealed region is where
+    // (x/w + y/h) passes the sweep line (diagtl reveals from
+    // bottom-right, diagtr from bottom-left; measured).
+    final t = progress * 2;
+    final w = size.width;
+    final h = size.height;
+    final points = <Offset>[];
+    // Polygon of {(x,y): x/w + y/h >= 2 - t} clipped to rect,
+    // mirrored for diagtr.
+    Offset map(double x, double y) =>
+        fromBottomRight ? Offset(x, y) : Offset(w - x, y);
+    final corners = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)];
+    for (var i = 0; i < 4; i++) {
+      final (x1, y1) = corners[i];
+      final (x2, y2) = corners[(i + 1) % 4];
+      final v1 = x1 / w + y1 / h;
+      final v2 = x2 / w + y2 / h;
+      if (v1 >= 2 - t) points.add(map(x1, y1));
+      if ((v1 - (2 - t)) * (v2 - (2 - t)) < 0) {
+        final f = ((2 - t) - v1) / (v2 - v1);
+        points.add(map(x1 + (x2 - x1) * f, y1 + (y2 - y1) * f));
+      }
+    }
+    if (points.isEmpty) return Path();
+    return Path()..addPolygon(points, true);
+  }
+
+  @override
+  bool shouldReclip(TransitionDiagonalClipper old) =>
+      old.progress != progress || old.fromBottomRight != fromBottomRight;
+}
+
+class TransitionSideBandsClipper extends CustomClipper<Path> {
+  const TransitionSideBandsClipper(this.fraction);
+  final double fraction;
+  @override
+  Path getClip(Size size) {
+    final band = size.width * fraction.clamp(0.0, 0.5);
+    return Path()
+      ..addRect(Rect.fromLTWH(0, 0, band, size.height))
+      ..addRect(Rect.fromLTWH(size.width - band, 0, band, size.height));
+  }
+
+  @override
+  bool shouldReclip(TransitionSideBandsClipper old) => old.fraction != fraction;
+}
+
+class TransitionRadialClipper extends CustomClipper<Path> {
+  const TransitionRadialClipper(this.progress);
+  final double progress;
+  @override
+  Path getClip(Size size) {
+    // Angular sweep clockwise from the top (measured radial).
+    final centre = Offset(size.width / 2, size.height / 2);
+    final radius = math.sqrt(
+      size.width * size.width + size.height * size.height,
+    );
+    final sweep = progress.clamp(0.0, 1.0) * math.pi * 2;
+    return Path()
+      ..moveTo(centre.dx, centre.dy)
+      ..arcTo(
+        Rect.fromCircle(center: centre, radius: radius),
+        -math.pi / 2,
+        sweep,
+        false,
+      )
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(TransitionRadialClipper old) => old.progress != progress;
 }

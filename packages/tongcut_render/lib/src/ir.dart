@@ -690,6 +690,21 @@ class ColourGradeNode extends EffectNode {
   /// True when anything beyond brightness/contrast/saturation is
   /// active — the part the fixed GPU shader cannot carry and the
   /// CPU preview reference applies instead.
+  /// Advanced point-operation parts (everything except the
+  /// spatial vignette/sharpness/grain): these bake into the
+  /// preview grade LUT (see shader_preview.dart).
+  bool get hasAdvancedPointParts =>
+      adjustment.exposure != 0 ||
+      adjustment.highlights != 0 ||
+      adjustment.shadows != 0 ||
+      adjustment.temperature != 0 ||
+      adjustment.tint != 0 ||
+      adjustment.fade != 0 ||
+      !hsl.isIdentity ||
+      !curves.isIdentity ||
+      !wheels.isIdentity ||
+      hasLut;
+
   bool get hasAdvanced =>
       adjustment.exposure != 0 ||
       adjustment.highlights != 0 ||

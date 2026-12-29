@@ -45,7 +45,7 @@ void registerShaderSuite(Harness h) {
   h.test('shader source validation catches drift', () {
     final broken = gpuShaderSource.replaceAll(
       'uniform vec4 uStage3A;',
-      'uniform vec4 uStageThreeA;',
+      'uniform vec4 uTex0StageThreeA;',
     );
     h.expectTrue(
       validateShaderSource(broken).any((p) => p.contains('uStage3A')),
@@ -108,7 +108,7 @@ void registerShaderSuite(Harness h) {
       textureHeight: 64,
     );
     h.expectEq(floats.length, gpuUniformFloatCount);
-    h.expectEq(gpuUniformFloatCount, 114);
+    h.expectEq(gpuUniformFloatCount, 134);
     // uSize, uTextureSize
     h.expectListEq(floats.sublist(0, 4), [100.0, 100.0, 64.0, 64.0]);
     // uBackground rgb from 0x102030
@@ -169,17 +169,15 @@ void registerShaderSuite(Harness h) {
     );
   });
 
-  h.test('more than 8 colour stages is unsupported', () {
+  h.test('more than 8 colour stages bake into the group LUT', () {
     final program = buildGpuPreviewProgram(
       _graph([
         for (var i = 0; i < maxGpuColourStages + 1; i++)
           const ColourEqNode(brightness: 0.01),
       ]),
     );
-    h.expectFalse(program.supported);
-    h.expectTrue(
-      program.unsupportedReasons.any((r) => r.contains('stages exceed')),
-    );
+    h.expectTrue(program.supported, '${program.unsupportedReasons}');
+    h.expectTrue(program.preLut != null);
     final atCapacity = buildGpuPreviewProgram(
       _graph([
         for (var i = 0; i < maxGpuColourStages; i++)
@@ -468,17 +466,18 @@ void registerShaderSuite(Harness h) {
     h.expectThrows<ArgumentError>(() => RgbaImage.solid(0, 4, 0, 0, 0));
   });
 
-  h.test('blur is shader-carried; denoise stays unsupported', () {
+  h.test('blur and denoise (bilateral model) are shader-carried', () {
     final blur = buildGpuPreviewProgram(_graph(const [BlurNode(sigma: 2)]));
     h.expectTrue(blur.supported, '${blur.unsupportedReasons}');
     h.expectClose(blur.blurSigma, 2);
     final denoise = buildGpuPreviewProgram(
       _graph(const [DenoiseNode(strength: 2)]),
     );
-    h.expectFalse(denoise.supported);
+    h.expectTrue(denoise.supported, '${denoise.unsupportedReasons}');
+    h.expectClose(denoise.denoiseStrength, 2);
     h.expectTrue(
-      denoise.unsupportedReasons.any((r) => r.contains('graph still')),
-      denoise.unsupportedReasons.join(';'),
+      denoise.warnings.any((r) => r.contains('bilateral')),
+      denoise.warnings.join(';'),
     );
     // Identity blur/denoise stays supported (compiler emits nothing).
     final identity = buildGpuPreviewProgram(

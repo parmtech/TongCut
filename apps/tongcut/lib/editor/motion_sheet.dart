@@ -606,9 +606,10 @@ class _MotionSheetState extends State<MotionSheet> {
         const Text('Own asset pack transitions', style: TcType.label),
         const Text(
           'Generated in-house; export uses the exact FFmpeg xfade '
-          'primitive named by each preset. Preview blends the same '
-          'window generically, so shaped transitions (circle, '
-          'squeeze) preview as a blend, not pixel-identical.',
+          'primitive named by each preset. Preview follows the '
+          'shaped geometry (circle, diagonal, radial, squeeze, '
+          'soft wipe); dissolve/pixelize preview as a blend, '
+          'not pixel-identical.',
           key: Key('pack-transition-note'),
           style: TcType.caption,
         ),

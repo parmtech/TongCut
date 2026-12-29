@@ -11,8 +11,10 @@ import 'editor_controller.dart';
 /// Every control commits one undoable command through
 /// [EditorController.updateCanvas]; the state rides the shared
 /// render graph, so preview and export compile the identical
-/// canvas stage. Blur/image backgrounds preview as a labelled
-/// FFmpeg graph still (the GPU shader cannot draw them).
+/// canvas stage. Blur/image backgrounds preview live in the
+/// GPU shader (cover fill + Gaussian / cover image, dimmed);
+/// a missing background image routes to the labelled graph
+/// still instead of showing a wrong background.
 void showCanvasSheet(BuildContext context, EditorController controller) {
   showModalBottomSheet<void>(
     context: context,
@@ -118,8 +120,9 @@ class _CanvasSheetState extends State<CanvasSheet> {
               const Text(
                 'Crop, rotate, flip, background and frame apply to '
                 'the base clip in preview and export (same render '
-                'graph). Blur/image backgrounds preview as an '
-                'FFmpeg graph still, labelled in the stage.',
+                'graph). Blur/image backgrounds preview live in '
+                'the shader; a missing background image shows '
+                'the labelled FFmpeg graph still instead.',
                 style: TcType.caption,
               ),
               _section('Ratio'),

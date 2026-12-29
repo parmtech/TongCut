@@ -22,14 +22,12 @@ real-device runs NOT RUN — evidence below is local/CI only.
   `pl` = preserve lightness), compiled after curves and before
   the LUT, in the same graph preview uses. Overlay clips carry
   wheels too (same grade chain).
-- Preview: wheels are an advanced grade part — the fixed GPU
-  shader cannot carry them, so the CPU still reference applies
-  them (`applyColourWheelsRgb`). Band weights were measured
-  against real FFmpeg `colorbalance` on a grey ramp (shadows
-  act below lightness ≈0.25, midtones peak ≈0.25 and fade by
-  ≈0.44, highlights rise to a plateau by ≈0.44; throw ≈0.7×
-  the offset). Documented approximation, close not
-  pixel-identical; device parity NOT RUN.
+- Preview: wheels bake into the live shader grade LUT
+  (`applyColourWheelsRgb`, fitted `colorbalance` model: band
+  weights by lightness measured on a grey ramp, 0.698× throw,
+  preserve-lightness restore; wheels case mean 1.26/255 vs
+  export). Close not pixel-identical; device parity NOT RUN.
+  Detail: docs/PREVIEW_PARITY.md.
 
 ## Adjustment layers
 
@@ -66,18 +64,16 @@ real-device runs NOT RUN — evidence below is local/CI only.
   warns; unreadable layer data or a missing LUT file refuses
   the export (fail closed, same rule as clip grades).
 - Preview: `previewLayersAt` lists the layer in paint order;
-  the CPU still reference applies the layer grade as a
-  post-transform stage mixed by opacity (same grade, same
-  opacity maths as the blend). Grain in a layer, an unreadable
-  layer, or a layer LUT different from the clip grade's LUT
-  route to the labelled FFmpeg graph still, which compiles
-  the identical split/blend fragment. Honest limit, labelled
-  in the sheet: the still preview grades the base composite —
-  overlay/text layers above the base are not layer-graded in
-  preview (export grades every track below the layer), the
-  same limit range effects carry. Adjustment stages apply
-  after a range preset in preview; export applies strict
-  track order.
+  the layer grade (opacity mix included) bakes into the post
+  grade LUT and applies live in the shader. With the
+  whole-frame pass (Impeller) it grades the composited stage
+  including overlay/text, as export grades every track below
+  the layer; without it, preview grades the base frame only,
+  labelled in the stage. Grain previews as hash noise at the
+  measured amplitude; a missing layer LUT or unreadable layer
+  routes to the labelled FFmpeg graph still. Adjustment stages
+  apply after a range preset in preview; export applies
+  strict track order.
 
 ## Evidence (this slice, local)
 

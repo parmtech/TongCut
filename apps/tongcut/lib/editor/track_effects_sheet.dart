@@ -8,7 +8,7 @@
 /// command per commit) using the clip properties in
 /// track_effects.dart, so the preview layer list/outline and the
 /// export filtergraph read the same stored state. Base-clip
-/// mask/chroma preview in the shader (chroma despill previews as
+/// mask/chroma preview in the shader (green despill live; blue/expand as
 /// a labelled FFmpeg graph still); overlay blend/PiP/stabilize
 /// are outlined in preview and applied in export.
 library;
@@ -185,7 +185,8 @@ class TrackEffectsSection extends StatelessWidget {
         const _FxNote(
           'Applied in export (geq mask, chromakey+despill, blend, '
           'deshake, minterpolate). Base-clip mask/chroma preview '
-          'in the shader (despill: labelled FFmpeg graph still); '
+          'in the shader (green despill live; blue despill / '
+          'expand: labelled FFmpeg graph still); '
           'overlay blend/PiP/stabilize are outlined in preview.',
         ),
         _maskControls(context, fx),
