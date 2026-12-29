@@ -325,7 +325,9 @@ jobs:
       - working-directory: apps/tongcut
         env:
           TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
-        run: flutter build macos --release
+        run: |
+          flutter build macos --release 2>&1 | tee /tmp/build-macos-app.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAIL' /tmp/build-macos-app.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-macos-app.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - name: Prove bundled FFmpeg inside the macOS app
         run: |
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
@@ -337,4 +339,6 @@ jobs:
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
             "$APP/Contents/Resources/ffmpeg" h264_videotoolbox h264
       - working-directory: apps/tongcut
-        run: flutter build ios --release --no-codesign
+        run: |
+          flutter build ios --release --no-codesign 2>&1 | tee /tmp/build-ios-app.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAIL' /tmp/build-ios-app.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-ios-app.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }

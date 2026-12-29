@@ -18,7 +18,7 @@
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		AA1100012C00000000000001 /* IosMediaBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100022C00000000000002 /* IosMediaBridge.swift */; };
 		AA1100032C00000000000003 /* TongCutFFmpegRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100042C00000000000004 /* TongCutFFmpegRunner.swift */; };
-		AA1100052C00000000000005 /* DecoderTextureBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100062C00000000000006 /* DecoderTextureBridge.swift */; };
+		AA1100112C00000000000011 /* DecoderTextureBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100122C00000000000012 /* DecoderTextureBridge.swift */; };
 		AA1100052C00000000000005 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AA1100062C00000000000006 /* PrivacyInfo.xcprivacy */; };
 		AA1100072C00000000000007 /* IosFFmpegTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100082C00000000000008 /* IosFFmpegTests.swift */; };
 /* End PBXBuildFile section */
@@ -66,7 +66,7 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA1100022C00000000000002 /* IosMediaBridge.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = IosMediaBridge.swift; sourceTree = "<group>"; };
 		AA1100042C00000000000004 /* TongCutFFmpegRunner.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TongCutFFmpegRunner.swift; sourceTree = "<group>"; };
-		AA1100062C00000000000006 /* DecoderTextureBridge.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DecoderTextureBridge.swift; sourceTree = "<group>"; };
+		AA1100122C00000000000012 /* DecoderTextureBridge.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DecoderTextureBridge.swift; sourceTree = "<group>"; };
 		AA1100062C00000000000006 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AA1100082C00000000000008 /* IosFFmpegTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = IosFFmpegTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -137,7 +137,7 @@
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				AA1100022C00000000000002 /* IosMediaBridge.swift */,
 				AA1100042C00000000000004 /* TongCutFFmpegRunner.swift */,
-				AA1100062C00000000000006 /* DecoderTextureBridge.swift */,
+				AA1100122C00000000000012 /* DecoderTextureBridge.swift */,
 				AA1100062C00000000000006 /* PrivacyInfo.xcprivacy */,
 			);
 			path = Runner;
@@ -319,7 +319,7 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				AA1100012C00000000000001 /* IosMediaBridge.swift in Sources */,
 				AA1100032C00000000000003 /* TongCutFFmpegRunner.swift in Sources */,
-				AA1100052C00000000000005 /* DecoderTextureBridge.swift in Sources */,
+				AA1100112C00000000000011 /* DecoderTextureBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
