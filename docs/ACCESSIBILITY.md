@@ -1,17 +1,26 @@
 # TongCut Accessibility Checklist (S17)
 
-Status: **checklist and design rules only — no device verification has been
-run.** Screen-reader traversal, large-text rendering and touch-target
-behaviour below are the plan and acceptance criteria for the UI layer; they
-are **NOT RUN** until tested on real Android / iPhone / Windows / Mac /
-Linux builds with TalkBack, VoiceOver and desktop screen readers. Do not
+Status: **code-complete in slice 13; device verification NOT RUN.**
+Semantics labels, 48dp touch targets, large-text (2x) widget tests,
+contrast fixes and keyboard focus traversal are implemented and
+host-tested (`apps/tongcut/test/l10n_a11y_test.dart`). Screen-reader
+traversal on real Android / iPhone / Windows / Mac / Linux builds with
+TalkBack, VoiceOver and desktop screen readers is **NOT RUN**; do not
 claim accessibility conformance from this document alone.
 
-Companion code: `packages/tongcut_l10n` — English / Punjabi (Gurmukhi) /
-Hindi (Devanagari) UI strings (82 keys × 3 locales), locale fallback, and
-the labels referenced below. Every visible label and every screen-reader
-label must come from that catalog (or a key added to it in all three
-locales); no hard-coded UI strings.
+Companion code: `packages/tongcut_l10n` — the original 82-key catalog
+plus the full UI catalog (1,529 English source templates, each with
+Punjabi (Gurmukhi) and Hindi (Devanagari) translations, slice 13).
+Every visible label, tooltip, semantics label, controller status line
+and built-in preset/track/asset name resolves through it; a missing
+entry renders an honest `⟦?⟧` marker in PA/HI mode, never silent
+English, and the coverage scan test fails. Remaining English by
+design: user-typed names/content, licence notices (legal text),
+example file paths and sample caption content in hints, format/
+technical tokens (MP4, LUFS, BPM, LUT), and technical argument text
+inside translated status frames (file names, FFmpeg reasons).
+Native-speaker review of the translations is **NOT RUN** (external
+gate).
 
 ## 1. Colour and contrast (computed)
 
@@ -137,7 +146,7 @@ control ("tap Export") works in English, Punjabi and Hindi.
 
 ## 3. Large text and text scaling
 
-- [ ] UI honours OS text scaling (Android font scale, iOS Dynamic Type,
+- [x] (code, widget-tested at 200% on home/editor/settings) UI honours OS text scaling (Android font scale, iOS Dynamic Type,
       desktop scaling) up to at least 200% without loss of content or
       function; no fixed-height text containers that clip.
 - [ ] Layouts reflow at large sizes: tool rails scroll or wrap, dialogs
@@ -156,7 +165,7 @@ control ("tap Export") works in English, Punjabi and Hindi.
 
 ## 4. Touch targets and input
 
-- [ ] Minimum target **48 × 48 dp** (Android) / **44 × 44 pt** (iOS) for
+- [x] (code) Minimum target **48 × 48 dp** (Android) / **44 × 44 pt** (iOS) for
       every tappable control, even when the visible icon is smaller;
       adjacent targets separated so expanded hit areas do not overlap
       ambiguously. (WCAG 2.2 AA floor is 24 × 24 CSS px; TongCut adopts
@@ -178,9 +187,10 @@ control ("tap Export") works in English, Punjabi and Hindi.
       (`TongLocale.nativeName`); switching language re-renders all
       labels, including screen-reader labels, without restart where the
       platform allows.
-- [ ] Fallback is English only when a string is genuinely missing; the
-      shipped catalog is completeness-tested (82/82 in each locale), so
-      a mixed-language screen is a bug, not expected behaviour.
+- [x] No English fallback: the shipped catalog is completeness- and
+      coverage-tested (82/82 keyed + 1,529/1,529 UI templates in each
+      locale; source scan for hard-coded literals), a missing entry
+      shows an honest marker, so a mixed-language screen is a bug.
 - [ ] `pa-Arab` (Shahmukhi) and `hi-Latn` requests do not silently
       receive Gurmukhi/Devanagari; they fall back per
       `TongLocale.tryParse` until those scripts are actually supported.
@@ -188,9 +198,10 @@ control ("tap Export") works in English, Punjabi and Hindi.
       conventions in the UI layer (not yet implemented in the catalog
       package); placeholder values (`{count}`, `{percent}`) must be
       formatted before substitution.
-- [ ] Translations receive a native-speaker review before release;
-      current wording is a first pass, with standard editor loanwords
-      (ਟਾਈਮਲਾਈਨ, ਐਕਸਪੋਰਟ, टाइमलाइन, एक्सपोर्ट) kept in local script.
+- [ ] Translations receive a native-speaker review before release
+      (**NOT RUN**); current wording is a competent first pass, with
+      standard editor loanwords (ਟਾਈਮਲਾਈਨ, ਐਕਸਪੋਰਟ, टाइमलाइन,
+      एक्सपोर्ट) kept in local script.
 
 ## 6. Acceptance gate for S17 UI work
 

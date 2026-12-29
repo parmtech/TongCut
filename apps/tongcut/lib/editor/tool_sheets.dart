@@ -169,10 +169,12 @@ class _SheetScaffold extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Expanded(child: Text(title, style: TcType.headline)),
+                  Expanded(
+                    child: Text(context.tKnown(title), style: TcType.headline),
+                  ),
                   IconButton(
                     icon: const Icon(Icons.close),
-                    tooltip: 'Close',
+                    tooltip: context.t('Close'),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -194,7 +196,7 @@ class _Note extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: TcSpacing.sm),
-    child: Text(text, style: TcType.caption),
+    child: Text(context.tStrict(text), style: TcType.caption),
   );
 }
 
@@ -221,7 +223,7 @@ class _ColorRow extends StatelessWidget {
               radius: 8,
               backgroundColor: Color(entry.value),
             ),
-            label: Text(entry.key),
+            label: Text(context.tKnown(entry.key)),
             selected: selectedArgb == entry.value,
             onSelected: (_) => onSelected(entry.value),
           ),
@@ -255,11 +257,19 @@ class _DecorationControls extends StatelessWidget {
     onSelected: (rgb) => onArgb((argb & 0xFF000000) | (rgb & 0xFFFFFF)),
   );
 
-  Widget _opacity(String name, int argb, ValueChanged<int> onArgb) {
+  Widget _opacity(
+    BuildContext context,
+    String name,
+    int argb,
+    ValueChanged<int> onArgb,
+  ) {
     final opacity = ((argb >> 24) & 0xFF) / 255;
     return Row(
       children: [
-        Text('$name opacity ${(opacity * 100).round()}%', style: TcType.label),
+        Text(
+          context.t('{0} opacity {1}%', [name, (opacity * 100).round()]),
+          style: TcType.label,
+        ),
         Expanded(
           child: Slider(
             key: Key('$keyPrefix-$name-opacity'),
@@ -302,6 +312,7 @@ class _DecorationControls extends StatelessWidget {
   );
 
   Widget _section(
+    BuildContext context,
     String name,
     String title,
     bool enabled,
@@ -314,7 +325,7 @@ class _DecorationControls extends StatelessWidget {
         key: Key('$keyPrefix-$name-enabled'),
         dense: true,
         contentPadding: EdgeInsets.zero,
-        title: Text(title),
+        title: Text(context.tKnown(title)),
         value: enabled,
         onChanged: onEnabled,
       ),
@@ -330,6 +341,7 @@ class _DecorationControls extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _section(
+          context,
           'stroke',
           'Stroke (outline)',
           v.strokeEnabled,
@@ -349,6 +361,7 @@ class _DecorationControls extends StatelessWidget {
               (w) => onChanged(v.copyWith(strokeWidthFraction: w)),
             ),
             _opacity(
+              context,
               'stroke',
               v.strokeColorArgb,
               (c) => onChanged(v.copyWith(strokeColorArgb: c)),
@@ -356,6 +369,7 @@ class _DecorationControls extends StatelessWidget {
           ],
         ),
         _section(
+          context,
           'shadow',
           'Shadow',
           v.shadowEnabled,
@@ -383,6 +397,7 @@ class _DecorationControls extends StatelessWidget {
               (y) => onChanged(v.copyWith(shadowYFraction: y)),
             ),
             _opacity(
+              context,
               'shadow',
               v.shadowColorArgb,
               (c) => onChanged(v.copyWith(shadowColorArgb: c)),
@@ -390,6 +405,7 @@ class _DecorationControls extends StatelessWidget {
           ],
         ),
         _section(
+          context,
           'glow',
           'Glow',
           v.glowEnabled,
@@ -409,6 +425,7 @@ class _DecorationControls extends StatelessWidget {
               (r) => onChanged(v.copyWith(glowRadiusFraction: r)),
             ),
             _opacity(
+              context,
               'glow',
               v.glowColorArgb,
               (c) => onChanged(v.copyWith(glowColorArgb: c)),
@@ -416,6 +433,7 @@ class _DecorationControls extends StatelessWidget {
           ],
         ),
         _section(
+          context,
           'background',
           'Background box',
           v.backgroundEnabled,
@@ -435,6 +453,7 @@ class _DecorationControls extends StatelessWidget {
               (pad) => onChanged(v.copyWith(backgroundPaddingFraction: pad)),
             ),
             _opacity(
+              context,
               'background',
               v.backgroundColorArgb,
               (c) => onChanged(v.copyWith(backgroundColorArgb: c)),
@@ -465,7 +484,7 @@ class _DurationRow extends StatelessWidget {
         for (final s in const [2, 3, 5])
           ChoiceChip(
             key: Key('$keyPrefix-duration-$s'),
-            label: Text('${s}s'),
+            label: Text(context.t('{0}s', [s])),
             selected: seconds == s,
             onSelected: (_) => onSelected(s),
           ),
@@ -510,7 +529,7 @@ class _ClipList extends StatelessWidget {
             trailing: IconButton(
               key: Key('$keyPrefix-delete-${clip.id}'),
               icon: const Icon(Icons.delete_outline),
-              tooltip: 'Delete clip',
+              tooltip: context.t('Delete clip'),
               onPressed: () => controller.deleteClip(clip.id),
             ),
           ),
@@ -723,9 +742,11 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(label, style: TcType.label),
+        Text(context.tKnown(label), style: TcType.label),
         Slider(
           key: Key(keyName),
+          semanticFormatterCallback: (v) =>
+              '${context.tKnown(label)} ${v.toStringAsFixed(2)}',
           value: value.clamp(min, max).toDouble(),
           min: min,
           max: max,
@@ -762,7 +783,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
     final recording = controller.recordingVoiceover;
     return _SheetScaffold(
       sheetKey: const Key('audio-sheet'),
-      title: 'Audio',
+      title: context.t('Audio'),
       children: [
         const _Note(
           'Volume, fades, EQ, noise reduction, voice effects and '
@@ -770,7 +791,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
           'playback (rendered mix synced to the playhead) — same '
           'filters both ways.',
         ),
-        const Text('Own music library', style: TcType.title),
+        Text(context.t('Own music library'), style: TcType.title),
         const _Note(
           'TongCut\'s own generated loops (MIT, licence record in '
           'the asset pack) — no third-party music. Preview a loop, '
@@ -779,10 +800,11 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
         SwitchListTile(
           key: const Key('music-loop-toggle'),
           dense: true,
-          title: const Text('Loop to end of timeline'),
-          subtitle: const Text(
-            'Repeat the loop back to back until the timeline '
-            'ends (last repeat trimmed to fit).',
+          title: Text(context.t('Loop to end of timeline')),
+          subtitle: Text(
+            context.t(
+              'Repeat the loop back to back until the timeline ends (last repeat trimmed to fit).',
+            ),
           ),
           value: _loopMusicToEnd,
           onChanged: (v) => setState(() => _loopMusicToEnd = v),
@@ -790,10 +812,11 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
         SwitchListTile(
           key: const Key('music-beat-trim-toggle'),
           dense: true,
-          title: const Text('Trim to beat grid'),
-          subtitle: const Text(
-            'Snap the music end to whole beats at the track BPM '
-            '(grid from the clip start; or detect beats below).',
+          title: Text(context.t('Trim to beat grid')),
+          subtitle: Text(
+            context.t(
+              'Snap the music end to whole beats at the track BPM (grid from the clip start; or detect beats below).',
+            ),
           ),
           value: _beatTrimMusic,
           onChanged: (v) => setState(() => _beatTrimMusic = v),
@@ -816,10 +839,14 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                     key: Key('music-track-${track.id}'),
                     dense: true,
                     leading: const Icon(Icons.library_music_outlined),
-                    title: Text(track.name),
+                    title: Text(context.tKnown(track.name)),
                     subtitle: Text(
-                      '${track.bpm} BPM · ${track.seconds.toStringAsFixed(0)}s loop · '
-                      '${track.licence} · ${track.creator}',
+                      context.t('{0} BPM · {1}s loop · {2} · {3}', [
+                        track.bpm,
+                        track.seconds.toStringAsFixed(0),
+                        track.licence,
+                        track.creator,
+                      ]),
                     ),
                     trailing: Wrap(
                       spacing: TcSpacing.xs,
@@ -841,7 +868,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                         FilledButton(
                           key: Key('music-add-${track.id}'),
                           onPressed: _musicBusy ? null : () => _addMusic(track),
-                          child: const Text('Add'),
+                          child: Text(context.t('Add')),
                         ),
                       ],
                     ),
@@ -852,7 +879,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
         ),
         if (_musicError != null) _Note(_musicError!),
         const Divider(),
-        const Text('Own sound effects', style: TcType.title),
+        Text(context.t('Own sound effects'), style: TcType.title),
         const _Note(
           'TongCut\'s own synthesised effects (MIT, licence record '
           'per effect in the asset pack) — no third-party samples. '
@@ -864,7 +891,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
             for (final category in ['all', ...sfxCategories])
               ChoiceChip(
                 key: Key('sfx-category-$category'),
-                label: Text(category),
+                label: Text(context.tKnown(category)),
                 selected: _sfxCategory == category,
                 onSelected: (_) => setState(() => _sfxCategory = category),
               ),
@@ -893,10 +920,14 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                     key: Key('sfx-effect-${sfx.id}'),
                     dense: true,
                     leading: const Icon(Icons.graphic_eq_outlined),
-                    title: Text(sfx.name),
+                    title: Text(context.tKnown(sfx.name)),
                     subtitle: Text(
-                      '${sfx.category} · ${sfx.seconds.toStringAsFixed(2)}s · '
-                      '${sfx.licence} · ${sfx.creator}',
+                      context.t('{0} · {1}s · {2} · {3}', [
+                        sfx.category,
+                        sfx.seconds.toStringAsFixed(2),
+                        sfx.licence,
+                        sfx.creator,
+                      ]),
                     ),
                     trailing: Wrap(
                       spacing: TcSpacing.xs,
@@ -918,7 +949,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                         FilledButton(
                           key: Key('sfx-add-${sfx.id}'),
                           onPressed: _sfxBusy ? null : () => _addSfx(sfx),
-                          child: const Text('Add'),
+                          child: Text(context.t('Add')),
                         ),
                       ],
                     ),
@@ -929,7 +960,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
         ),
         if (_sfxError != null) _Note(_sfxError!),
         const Divider(),
-        const Text('Beat markers', style: TcType.title),
+        Text(context.t('Beat markers'), style: TcType.title),
         _Note(
           controller.beatMarkers.isEmpty
               ? 'No beat markers yet. Tap Add beat at the playhead '
@@ -949,7 +980,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
               key: const Key('audio-beat-add'),
               onPressed: controller.addBeatMarkerAtPlayhead,
               icon: const Icon(Icons.music_note_outlined, size: 18),
-              label: const Text('Add beat at playhead'),
+              label: Text(context.t('Add beat at playhead')),
             ),
             FilledButton.icon(
               key: const Key('audio-beat-detect'),
@@ -967,18 +998,18 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
               key: const Key('audio-beat-snap'),
               onPressed: controller.snapPlayheadToBeat,
               icon: const Icon(Icons.my_location_outlined, size: 18),
-              label: const Text('Snap to nearest beat'),
+              label: Text(context.t('Snap to nearest beat')),
             ),
             OutlinedButton.icon(
               key: const Key('audio-beat-clear'),
               onPressed: controller.clearBeatMarkers,
               icon: const Icon(Icons.clear_all_outlined, size: 18),
-              label: const Text('Clear beat markers'),
+              label: Text(context.t('Clear beat markers')),
             ),
           ],
         ),
         const Divider(),
-        const Text('Voiceover', style: TcType.title),
+        Text(context.t('Voiceover'), style: TcType.title),
         _Note(
           controller.voiceRecorder.isSupported
               ? 'Record with the ${controller.voiceRecorder.label}; '
@@ -997,19 +1028,19 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                 key: const Key('audio-voiceover-record'),
                 onPressed: () => controller.startVoiceover(),
                 icon: const Icon(Icons.mic_outlined),
-                label: const Text('Record voiceover'),
+                label: Text(context.t('Record voiceover')),
               )
             else ...[
               FilledButton.icon(
                 key: const Key('audio-voiceover-stop'),
                 onPressed: () => controller.stopVoiceover(),
                 icon: const Icon(Icons.stop_circle_outlined),
-                label: const Text('Stop & place at playhead'),
+                label: Text(context.t('Stop & place at playhead')),
               ),
               TextButton(
                 key: const Key('audio-voiceover-cancel'),
                 onPressed: () => controller.cancelVoiceover(),
-                child: const Text('Discard'),
+                child: Text(context.t('Discard')),
               ),
             ],
           ],
@@ -1017,9 +1048,9 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
         if (recording)
           const _Note('Recording… speak now, then Stop to place the take.'),
         const Divider(),
-        const Text('Add audio from media bin', style: TcType.title),
+        Text(context.t('Add audio from media bin'), style: TcType.title),
         if (audioAssets.isEmpty)
-          const _Note(
+          _Note(
             'No audio files in the media bin yet. Import an audio '
             'file with the Import button, then add it here. A video '
             "clip's own audio is adjusted below when it is selected.",
@@ -1029,11 +1060,11 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
             ListTile(
               dense: true,
               leading: const Icon(Icons.audiotrack_outlined),
-              title: Text(asset.displayName),
+              title: Text(context.tKnown(asset.displayName)),
               trailing: FilledButton(
                 key: Key('audio-add-${asset.id}'),
                 onPressed: () => controller.addBinAssetToTimeline(asset.id),
-                child: const Text('Add'),
+                child: Text(context.t('Add')),
               ),
             ),
         const Divider(),
@@ -1043,10 +1074,10 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
             'fades, EQ, noise reduction, voice effect and ducking.',
           )
         else ...[
-          Text('Selected: ${clip.label}', style: TcType.title),
+          Text(context.t('Selected: {0}', [clip.label]), style: TcType.title),
           _slider(
             keyName: 'audio-volume',
-            label: 'Volume ${volume.toStringAsFixed(2)}x',
+            label: context.t('Volume {0}x', [volume.toStringAsFixed(2)]),
             value: volume,
             min: 0,
             max: 2,
@@ -1059,7 +1090,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
           ),
           _slider(
             keyName: 'audio-fade-in',
-            label: 'Fade in ${fadeIn.round()} ms',
+            label: context.t('Fade in {0} ms', [fadeIn.round()]),
             value: fadeIn,
             min: 0,
             max: fadeMax,
@@ -1072,7 +1103,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
           ),
           _slider(
             keyName: 'audio-fade-out',
-            label: 'Fade out ${fadeOut.round()} ms',
+            label: context.t('Fade out {0} ms', [fadeOut.round()]),
             value: fadeOut,
             min: 0,
             max: fadeMax,
@@ -1088,30 +1119,31 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
             children: [
               ChoiceChip(
                 key: const Key('audio-fade-curve-tri'),
-                label: const Text('Linear fades'),
+                label: Text(context.t('Linear fades')),
                 selected: fadeCurveOf(clip) == 'tri',
                 onSelected: (_) => controller.setSelectedFadeCurve('tri'),
               ),
               ChoiceChip(
                 key: const Key('audio-fade-curve-qsin'),
-                label: const Text('Smooth fades'),
+                label: Text(context.t('Smooth fades')),
                 selected: fadeCurveOf(clip) == 'qsin',
                 onSelected: (_) => controller.setSelectedFadeCurve('qsin'),
               ),
               ActionChip(
                 key: const Key('audio-crossfade-next'),
                 avatar: const Icon(Icons.swap_horiz, size: 18),
-                label: const Text('Crossfade into next clip (1s)'),
+                label: Text(context.t('Crossfade into next clip (1s)')),
                 onPressed: () => controller.crossfadeSelectedWithNext(),
               ),
             ],
           ),
           const SizedBox(height: TcSpacing.sm),
-          const Text('Equalizer', style: TcType.title),
+          Text(context.t('Equalizer'), style: TcType.title),
           _slider(
             keyName: 'audio-eq-low',
-            label:
-                'Bass 100Hz ${(_eqLowDraft ?? eq.low).toStringAsFixed(0)} dB',
+            label: context.t('Bass 100Hz {0} dB', [
+              (_eqLowDraft ?? eq.low).toStringAsFixed(0),
+            ]),
             value: _eqLowDraft ?? eq.low,
             min: -12,
             max: 12,
@@ -1124,7 +1156,9 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
           ),
           _slider(
             keyName: 'audio-eq-mid',
-            label: 'Mid 1kHz ${(_eqMidDraft ?? eq.mid).toStringAsFixed(0)} dB',
+            label: context.t('Mid 1kHz {0} dB', [
+              (_eqMidDraft ?? eq.mid).toStringAsFixed(0),
+            ]),
             value: _eqMidDraft ?? eq.mid,
             min: -12,
             max: 12,
@@ -1137,8 +1171,9 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
           ),
           _slider(
             keyName: 'audio-eq-high',
-            label:
-                'Treble 8kHz ${(_eqHighDraft ?? eq.high).toStringAsFixed(0)} dB',
+            label: context.t('Treble 8kHz {0} dB', [
+              (_eqHighDraft ?? eq.high).toStringAsFixed(0),
+            ]),
             value: _eqHighDraft ?? eq.high,
             min: -12,
             max: 12,
@@ -1151,7 +1186,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
           ),
           _slider(
             keyName: 'audio-noise-reduction',
-            label: 'Noise reduction ${(noise * 100).round()}%',
+            label: context.t('Noise reduction {0}%', [(noise * 100).round()]),
             value: noise,
             min: 0,
             max: 1,
@@ -1162,27 +1197,27 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
               controller.setSelectedNoiseReduction(v);
             },
           ),
-          const Text('Voice effect', style: TcType.title),
+          Text(context.t('Voice effect'), style: TcType.title),
           Wrap(
             spacing: TcSpacing.xs,
             children: [
               ChoiceChip(
                 key: const Key('audio-voice-fx-none'),
-                label: const Text('None'),
+                label: Text(context.t('None')),
                 selected: voiceFx == null,
                 onSelected: (_) => controller.setSelectedVoiceFx(null),
               ),
               for (final preset in voiceFxPresets)
                 ChoiceChip(
                   key: Key('audio-voice-fx-${preset.id}'),
-                  label: Text(preset.label),
+                  label: Text(context.tKnown(preset.label)),
                   selected: voiceFx == preset.id,
                   onSelected: (_) => controller.setSelectedVoiceFx(preset.id),
                 ),
             ],
           ),
           const SizedBox(height: TcSpacing.sm),
-          const Text('Ducking', style: TcType.title),
+          Text(context.t('Ducking'), style: TcType.title),
           const _Note(
             'Mark the talking clip as Voice, then set ducking on '
             'the music: it dips automatically while voice/other '
@@ -1193,19 +1228,19 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
             children: [
               ChoiceChip(
                 key: const Key('audio-role-none'),
-                label: const Text('No role'),
+                label: Text(context.t('No role')),
                 selected: role == null,
                 onSelected: (_) => controller.setSelectedAudioRole(null),
               ),
               ChoiceChip(
                 key: const Key('audio-role-voice'),
-                label: const Text('Voice'),
+                label: Text(context.t('Voice')),
                 selected: role == 'voice',
                 onSelected: (_) => controller.setSelectedAudioRole('voice'),
               ),
               ChoiceChip(
                 key: const Key('audio-role-music'),
-                label: const Text('Music'),
+                label: Text(context.t('Music')),
                 selected: role == 'music',
                 onSelected: (_) => controller.setSelectedAudioRole('music'),
               ),
@@ -1232,11 +1267,11 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
               key: const Key('audio-fx-reset'),
               onPressed: () => controller.resetSelectedAudioFx(),
               icon: const Icon(Icons.restart_alt),
-              label: const Text('Reset EQ / noise / voice / ducking'),
+              label: Text(context.t('Reset EQ / noise / voice / ducking')),
             ),
           ),
           const SizedBox(height: TcSpacing.sm),
-          const Text('Loudness normalisation', style: TcType.title),
+          Text(context.t('Loudness normalisation'), style: TcType.title),
           const _Note(
             'Pick a target, then Measure: a loudnorm analysis pass '
             'measures this clip and the exact gain (true-peak '
@@ -1249,14 +1284,14 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
             children: [
               ChoiceChip(
                 key: const Key('audio-loudness-off'),
-                label: const Text('Off'),
+                label: Text(context.t('Off')),
                 selected: clipLoudnessTargetLufs(clip) == null,
                 onSelected: (_) => controller.setSelectedLoudnessTarget(null),
               ),
               for (final target in loudnessTargets)
                 ChoiceChip(
                   key: Key('audio-loudness-${target.lufs.toStringAsFixed(0)}'),
-                  label: Text(target.label),
+                  label: Text(context.tKnown(target.label)),
                   selected: clipLoudnessTargetLufs(clip) == target.lufs,
                   onSelected: (_) =>
                       controller.setSelectedLoudnessTarget(target.lufs),
@@ -1288,14 +1323,14 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                       'generated (cached by content hash).',
             key: const Key('audio-loudness-status'),
           ),
-          const Text('Project loudness (final mix)', style: TcType.title),
+          Text(context.t('Project loudness (final mix)'), style: TcType.title),
           Wrap(
             spacing: TcSpacing.xs,
             runSpacing: TcSpacing.xs,
             children: [
               ChoiceChip(
                 key: const Key('audio-project-loudness-off'),
-                label: const Text('Off'),
+                label: Text(context.t('Off')),
                 selected: projectLoudnessTargetLufs(controller.project) == null,
                 onSelected: (_) => controller.setProjectLoudnessTarget(null),
               ),
@@ -1304,7 +1339,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                   key: Key(
                     'audio-project-loudness-${target.lufs.toStringAsFixed(0)}',
                   ),
-                  label: Text(target.label),
+                  label: Text(context.tKnown(target.label)),
                   selected:
                       projectLoudnessTargetLufs(controller.project) ==
                       target.lufs,
@@ -1319,7 +1354,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                     ? null
                     : () => controller.measureProjectLoudness(),
                 icon: const Icon(Icons.equalizer, size: 18),
-                label: const Text('Measure project mix'),
+                label: Text(context.t('Measure project mix')),
               ),
             ],
           ),
@@ -1332,7 +1367,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
             key: const Key('audio-project-loudness-status'),
           ),
           const SizedBox(height: TcSpacing.sm),
-          const Text('Extract audio', style: TcType.title),
+          Text(context.t('Extract audio'), style: TcType.title),
           const _Note(
             'Render this clip\'s played audio window to WAV and '
             'place it on the audio track (original muted so audio '
@@ -1349,15 +1384,15 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                     ? null
                     : () => controller.extractSelectedAudioToTrack(),
                 icon: const Icon(Icons.call_split, size: 18),
-                label: const Text('Extract to audio track'),
+                label: Text(context.t('Extract to audio track')),
               ),
             ],
           ),
           TextField(
             key: const Key('audio-extract-path'),
             controller: _extractPath,
-            decoration: const InputDecoration(
-              labelText: 'Extract WAV to (.wav)',
+            decoration: InputDecoration(
+              labelText: context.t('Extract WAV to (.wav)'),
             ),
           ),
           const SizedBox(height: TcSpacing.xs),
@@ -1371,12 +1406,12 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                       _extractPath.text,
                     ),
               icon: const Icon(Icons.audio_file_outlined, size: 18),
-              label: const Text('Extract to WAV file'),
+              label: Text(context.t('Extract to WAV file')),
             ),
           ),
           if (track?.type == core.TrackType.audio) ...[
             const SizedBox(height: TcSpacing.sm),
-            const Text('Music loop & beat trim', style: TcType.title),
+            Text(context.t('Music loop & beat trim'), style: TcType.title),
             _Note(
               controller.musicBpmOf(clip) == null
                   ? 'No BPM recorded on this clip. Set one to '
@@ -1388,8 +1423,9 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
             ),
             _slider(
               keyName: 'audio-music-bpm',
-              label:
-                  'BPM ${(_bpmDraft ?? controller.musicBpmOf(clip) ?? 120).round()}',
+              label: context.t('BPM {0}', [
+                (_bpmDraft ?? controller.musicBpmOf(clip) ?? 120).round(),
+              ]),
               value: _bpmDraft ?? controller.musicBpmOf(clip) ?? 120,
               min: 30,
               max: 300,
@@ -1410,7 +1446,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                     beatTrim: _beatTrimMusic,
                   ),
                   icon: const Icon(Icons.repeat, size: 18),
-                  label: const Text('Loop to end of timeline'),
+                  label: Text(context.t('Loop to end of timeline')),
                 ),
                 OutlinedButton.icon(
                   key: const Key('audio-beat-trim'),
@@ -1418,7 +1454,7 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                       ? null
                       : controller.beatTrimSelectedMusic,
                   icon: const Icon(Icons.music_note_outlined, size: 18),
-                  label: const Text('Trim to beat grid'),
+                  label: Text(context.t('Trim to beat grid')),
                 ),
               ],
             ),
@@ -1429,7 +1465,9 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
               key: const Key('audio-track-mute'),
               dense: true,
               title: Text(
-                'Mute ${track.name.isEmpty ? track.type.name : track.name} track',
+                context.t('Mute {0} track', [
+                  track.name.isEmpty ? track.type.name : track.name,
+                ]),
               ),
               value: track.muted,
               onChanged: (v) => controller.setTrackFlags(track.id, muted: v),
@@ -1438,7 +1476,9 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
               key: const Key('audio-track-solo'),
               dense: true,
               title: Text(
-                'Solo ${track.name.isEmpty ? track.type.name : track.name} track',
+                context.t('Solo {0} track', [
+                  track.name.isEmpty ? track.type.name : track.name,
+                ]),
               ),
               value: track.solo,
               onChanged: (v) => controller.setTrackFlags(track.id, solo: v),
@@ -1446,12 +1486,12 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
           ],
         ],
         const Divider(),
-        const Text('Audio clips', style: TcType.title),
+        Text(context.t('Audio clips'), style: TcType.title),
         _ClipList(
           keyPrefix: 'audio',
           clips: controller.clipsOfType(core.TrackType.audio),
           controller: controller,
-          emptyText: 'No audio clips on the timeline yet.',
+          emptyText: context.t('No audio clips on the timeline yet.'),
         ),
       ],
     );
@@ -1608,7 +1648,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
     final editing = _editing;
     return _SheetScaffold(
       sheetKey: const Key('text-sheet'),
-      title: 'Text',
+      title: context.t('Text'),
       children: [
         const _Note(
           'Text is drawn over the preview and burned into export '
@@ -1620,18 +1660,18 @@ class _TextSheetState extends _SheetState<_TextSheet> {
           key: const Key('text-field'),
           controller: _field,
           maxLines: 2,
-          decoration: const InputDecoration(labelText: 'Text'),
+          decoration: InputDecoration(labelText: context.t('Text')),
         ),
         const SizedBox(height: TcSpacing.sm),
-        const Text('Own pack text styles', style: TcType.label),
+        Text(context.t('Own pack text styles'), style: TcType.label),
         if (_textStyleError != null)
           Text(
-            'Text styles failed to load: $_textStyleError',
+            context.t('Text styles failed to load: {0}', [_textStyleError]),
             key: const Key('text-style-error'),
             style: TcType.caption,
           )
         else if (_textStyles.isEmpty)
-          const Text('Loading text styles…', style: TcType.caption)
+          Text(context.t('Loading text styles…'), style: TcType.caption)
         else
           Wrap(
             spacing: TcSpacing.xs,
@@ -1657,7 +1697,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
             ],
           ),
         const SizedBox(height: TcSpacing.sm),
-        const Text('Font', style: TcType.label),
+        Text(context.t('Font'), style: TcType.label),
         Wrap(
           spacing: TcSpacing.xs,
           children: [
@@ -1670,7 +1710,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
             ])
               ChoiceChip(
                 key: Key('text-font-${id ?? 'auto'}'),
-                label: Text(label),
+                label: Text(context.tKnown(label)),
                 selected: _fontId == id,
                 onSelected: (_) => setState(() {
                   _fontId = id;
@@ -1682,11 +1722,14 @@ class _TextSheetState extends _SheetState<_TextSheet> {
         SwitchListTile(
           key: const Key('text-bold'),
           dense: true,
-          title: const Text('Bold'),
+          title: Text(context.t('Bold')),
           value: _bold,
           onChanged: (v) => setState(() => _bold = v),
         ),
-        const Text('Stroke, shadow, glow, background', style: TcType.label),
+        Text(
+          context.t('Stroke, shadow, glow, background'),
+          style: TcType.label,
+        ),
         const _Note(
           'Each property is controlled on its own and renders the '
           'same in preview and export.',
@@ -1699,7 +1742,10 @@ class _TextSheetState extends _SheetState<_TextSheet> {
             _textStyleId = null;
           }),
         ),
-        Text('Size ${(_size * 100).round()}% of height', style: TcType.label),
+        Text(
+          context.t('Size {0}% of height', [(_size * 100).round()]),
+          style: TcType.label,
+        ),
         Slider(
           key: const Key('text-size'),
           value: _size,
@@ -1708,7 +1754,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
           divisions: 18,
           onChanged: (v) => setState(() => _size = v),
         ),
-        const Text('Position', style: TcType.label),
+        Text(context.t('Position'), style: TcType.label),
         Wrap(
           spacing: TcSpacing.xs,
           children: [
@@ -1719,7 +1765,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
             ])
               ChoiceChip(
                 key: Key('text-pos-${label.toLowerCase()}'),
-                label: Text(label),
+                label: Text(context.tKnown(label)),
                 selected: _textY == y,
                 onSelected: (_) => setState(() => _textY = y),
               ),
@@ -1732,7 +1778,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
           onSelected: (v) => setState(() => _colorArgb = v),
         ),
         const SizedBox(height: TcSpacing.sm),
-        const Text('Animation (own presets)', style: TcType.title),
+        Text(context.t('Animation (own presets)'), style: TcType.title),
         const _Note(
           'In/out/loop animation plays in the preview at the '
           'playhead and is burned into export with the same '
@@ -1745,14 +1791,14 @@ class _TextSheetState extends _SheetState<_TextSheet> {
             for (final preset in text.textAnimationPresets)
               ChoiceChip(
                 key: Key('text-anim-preset-${preset.id}'),
-                label: Text(preset.name),
+                label: Text(context.tKnown(preset.name)),
                 selected: _animPresetId == preset.id,
                 onSelected: (_) => _applyAnimPreset(preset),
               ),
           ],
         ),
         const SizedBox(height: TcSpacing.sm),
-        const Text('In animation', style: TcType.label),
+        Text(context.t('In animation'), style: TcType.label),
         Wrap(
           spacing: TcSpacing.xs,
           runSpacing: TcSpacing.xs,
@@ -1769,7 +1815,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
                 ])
               ChoiceChip(
                 key: Key('text-anim-in-${type.name}'),
-                label: Text(label),
+                label: Text(context.tKnown(label)),
                 selected: _animIn == type,
                 onSelected: (_) => setState(() {
                   _animIn = type;
@@ -1778,7 +1824,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
               ),
           ],
         ),
-        const Text('Out animation', style: TcType.label),
+        Text(context.t('Out animation'), style: TcType.label),
         Wrap(
           spacing: TcSpacing.xs,
           runSpacing: TcSpacing.xs,
@@ -1795,7 +1841,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
                 ])
               ChoiceChip(
                 key: Key('text-anim-out-${type.name}'),
-                label: Text(label),
+                label: Text(context.tKnown(label)),
                 selected: _animOut == type,
                 onSelected: (_) => setState(() {
                   _animOut = type;
@@ -1804,7 +1850,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
               ),
           ],
         ),
-        const Text('Loop animation', style: TcType.label),
+        Text(context.t('Loop animation'), style: TcType.label),
         Wrap(
           spacing: TcSpacing.xs,
           runSpacing: TcSpacing.xs,
@@ -1819,7 +1865,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
                 ])
               ChoiceChip(
                 key: Key('text-anim-loop-${loop.name}'),
-                label: Text(label),
+                label: Text(context.tKnown(label)),
                 selected: _animLoop == loop,
                 onSelected: (_) => setState(() {
                   _animLoop = loop;
@@ -1829,7 +1875,9 @@ class _TextSheetState extends _SheetState<_TextSheet> {
           ],
         ),
         Text(
-          'Animation duration ${(_animMs / 1000).toStringAsFixed(1)}s',
+          context.t('Animation duration {0}s', [
+            (_animMs / 1000).toStringAsFixed(1),
+          ]),
           style: TcType.label,
         ),
         Slider(
@@ -1841,12 +1889,12 @@ class _TextSheetState extends _SheetState<_TextSheet> {
           onChanged: (v) => setState(() => _animMs = v),
         ),
         Text(
-          'Selected: ${describeTextAnimation(_animationSet)}',
+          context.t('Selected: {0}', [describeTextAnimation(_animationSet)]),
           key: const Key('text-anim-summary'),
           style: TcType.caption,
         ),
         const SizedBox(height: TcSpacing.sm),
-        const Text('Duration', style: TcType.label),
+        Text(context.t('Duration'), style: TcType.label),
         _DurationRow(
           keyPrefix: 'text',
           seconds: _seconds,
@@ -1869,7 +1917,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
               );
               Navigator.of(context).pop();
             },
-            child: const Text('Save selected text clip'),
+            child: Text(context.t('Save selected text clip')),
           ),
           const SizedBox(height: TcSpacing.sm),
         ],
@@ -1892,15 +1940,15 @@ class _TextSheetState extends _SheetState<_TextSheet> {
             );
             if (added != null) Navigator.of(context).pop();
           },
-          child: const Text('Add text at playhead'),
+          child: Text(context.t('Add text at playhead')),
         ),
         const Divider(),
-        const Text('Text clips', style: TcType.title),
+        Text(context.t('Text clips'), style: TcType.title),
         _ClipList(
           keyPrefix: 'text',
           clips: controller.clipsOfType(core.TrackType.text),
           controller: controller,
-          emptyText: 'No text clips yet.',
+          emptyText: context.t('No text clips yet.'),
         ),
       ],
     );
@@ -1953,9 +2001,9 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
   Widget build(BuildContext context) {
     return _SheetScaffold(
       sheetKey: const Key('stickers-sheet'),
-      title: 'Stickers',
+      title: context.t('Stickers'),
       children: [
-        const _Note(
+        _Note(
           "TongCut's own word/symbol stickers, drawn with the "
           'bundled OFL fonts — no external sticker assets. Tap one '
           'to add it at the playhead; it shows in the preview and '
@@ -1966,7 +2014,10 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
           selectedArgb: _colorArgb,
           onSelected: (v) => setState(() => _colorArgb = v),
         ),
-        Text('Size ${(_size * 100).round()}% of height', style: TcType.label),
+        Text(
+          context.t('Size {0}% of height', [(_size * 100).round()]),
+          style: TcType.label,
+        ),
         Slider(
           key: const Key('sticker-size'),
           value: _size,
@@ -1975,7 +2026,7 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
           divisions: 16,
           onChanged: (v) => setState(() => _size = v),
         ),
-        const Text('Duration', style: TcType.label),
+        Text(context.t('Duration'), style: TcType.label),
         _DurationRow(
           keyPrefix: 'sticker',
           seconds: _seconds,
@@ -2015,24 +2066,23 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
           ],
         ),
         const SizedBox(height: TcSpacing.md),
-        const Text('Own pack word stickers', style: TcType.label),
-        const Text(
-          'Punjabi/Hindi/English words generated in-house; glyphs '
-          'verified in the bundled OFL fonts, so preview and '
-          'export drawtext show the same text — no emoji, no '
-          'third-party stickers.',
+        Text(context.t('Own pack word stickers'), style: TcType.label),
+        Text(
+          context.t(
+            'Punjabi/Hindi/English words generated in-house; glyphs verified in the bundled OFL fonts, so preview and export drawtext show the same text — no emoji, no third-party stickers.',
+          ),
           key: Key('pack-sticker-note'),
           style: TcType.caption,
         ),
         const SizedBox(height: TcSpacing.sm),
         if (_wordStickerError != null)
           Text(
-            'Word stickers failed to load: $_wordStickerError',
+            context.t('Word stickers failed to load: {0}', [_wordStickerError]),
             key: const Key('pack-sticker-error'),
             style: TcType.caption,
           )
         else if (_wordStickers.isEmpty)
-          const Text('Loading word stickers…', style: TcType.caption)
+          Text(context.t('Loading word stickers…'), style: TcType.caption)
         else
           Wrap(
             spacing: TcSpacing.sm,
@@ -2065,12 +2115,11 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
             ],
           ),
         const SizedBox(height: TcSpacing.md),
-        const Text('Own SVG shape stickers', style: TcType.label),
-        const Text(
-          'Geometric shapes generated in-house and bundled as SVG; '
-          'the preview paints the artwork and export composites it '
-          'as an in-app rasterised PNG overlay — no third-party '
-          'stickers. Shape height is 3x the size slider.',
+        Text(context.t('Own SVG shape stickers'), style: TcType.label),
+        Text(
+          context.t(
+            'Geometric shapes generated in-house and bundled as SVG; the preview paints the artwork and export composites it as an in-app rasterised PNG overlay — no third-party stickers. Shape height is 3x the size slider.',
+          ),
           key: Key('shape-sticker-note'),
           style: TcType.caption,
         ),
@@ -2105,13 +2154,11 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
           ],
         ),
         const SizedBox(height: TcSpacing.md),
-        const Text('Own animated stickers', style: TcType.label),
-        const Text(
-          'Keyframed vector stickers generated in-house; the '
-          'previews below animate live, the editor preview animates '
-          'with the playhead, and export composites the same frames '
-          '— no third-party stickers. Size is 3x the size slider; '
-          'duration and loop mode apply to the added clip.',
+        Text(context.t('Own animated stickers'), style: TcType.label),
+        Text(
+          context.t(
+            'Keyframed vector stickers generated in-house; the previews below animate live, the editor preview animates with the playhead, and export composites the same frames — no third-party stickers. Size is 3x the size slider; duration and loop mode apply to the added clip.',
+          ),
           key: Key('anim-sticker-note'),
           style: TcType.caption,
         ),
@@ -2122,7 +2169,7 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
             for (final mode in AnimStickerLoopMode.values)
               ChoiceChip(
                 key: Key('anim-sticker-loop-${mode.name}'),
-                label: Text(mode.label),
+                label: Text(context.tKnown(mode.label)),
                 selected: _animLoopMode == mode,
                 onSelected: (_) => setState(() => _animLoopMode = mode),
               ),
@@ -2131,12 +2178,14 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
         const SizedBox(height: TcSpacing.sm),
         if (_animStickerError != null)
           Text(
-            'Animated stickers failed to load: $_animStickerError',
+            context.t('Animated stickers failed to load: {0}', [
+              _animStickerError,
+            ]),
             key: const Key('anim-sticker-error'),
             style: TcType.caption,
           )
         else if (_animStickers.isEmpty)
-          const Text('Loading animated stickers…', style: TcType.caption)
+          Text(context.t('Loading animated stickers…'), style: TcType.caption)
         else
           Wrap(
             spacing: TcSpacing.sm,
@@ -2163,7 +2212,7 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
                         height: 56,
                         child: AnimatedStickerWidget(stickerId: sticker.id),
                       ),
-                      Text(sticker.name, style: TcType.caption),
+                      Text(context.tKnown(sticker.name), style: TcType.caption),
                     ],
                   ),
                 ),
@@ -2179,11 +2228,14 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
                 spacing: TcSpacing.xs,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text('${clip.label} loop:', style: TcType.caption),
+                  Text(
+                    context.t('{0} loop:', [clip.label]),
+                    style: TcType.caption,
+                  ),
                   for (final mode in AnimStickerLoopMode.values)
                     ChoiceChip(
                       key: Key('anim-clip-loop-${clip.id}-${mode.name}'),
-                      label: Text(mode.label),
+                      label: Text(context.tKnown(mode.label)),
                       selected:
                           controller.animatedStickerLoopOf(clip.id) == mode,
                       onSelected: (_) =>
@@ -2193,12 +2245,12 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
               ),
             ),
         const Divider(),
-        const Text('Sticker clips', style: TcType.title),
+        Text(context.t('Sticker clips'), style: TcType.title),
         _ClipList(
           keyPrefix: 'sticker',
           clips: controller.clipsOfType(core.TrackType.sticker),
           controller: controller,
-          emptyText: 'No sticker clips yet.',
+          emptyText: context.t('No sticker clips yet.'),
         ),
       ],
     );
@@ -2237,7 +2289,7 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
     final denoise = _denoiseDraft ?? _propNum(clip, 'denoise', 0);
     return _SheetScaffold(
       sheetKey: const Key('effects-sheet'),
-      title: 'Effects',
+      title: context.t('Effects'),
       children: [
         const _Note(
           'Per-clip blur previews in the shader (measured parity '
@@ -2247,15 +2299,18 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
           'preview where the whole-frame pass runs (otherwise '
           'base frame, labelled in the stage).',
         ),
-        const Text('Selected clip', style: TcType.title),
+        Text(context.t('Selected clip'), style: TcType.title),
         if (!clipCanTakeEffect)
           const _Note(
             'Select a video or overlay clip to set its blur and '
             'denoise.',
           )
         else ...[
-          Text(clip.label, style: TcType.bodySecondary),
-          Text('Blur ${blur.toStringAsFixed(1)}', style: TcType.label),
+          Text(context.tKnown(clip.label), style: TcType.bodySecondary),
+          Text(
+            context.t('Blur {0}', [blur.toStringAsFixed(1)]),
+            style: TcType.label,
+          ),
           Slider(
             key: const Key('effects-blur'),
             value: blur.clamp(0.0, 20.0).toDouble(),
@@ -2268,7 +2323,10 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
               controller.setSelectedEffectParams(blurSigma: v);
             },
           ),
-          Text('Denoise ${denoise.toStringAsFixed(1)}', style: TcType.label),
+          Text(
+            context.t('Denoise {0}', [denoise.toStringAsFixed(1)]),
+            style: TcType.label,
+          ),
           Slider(
             key: const Key('effects-denoise'),
             value: denoise.clamp(0.0, 10.0).toDouble(),
@@ -2285,7 +2343,7 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
             key: const Key('effects-clear-clip'),
             onPressed: () =>
                 controller.setSelectedEffectParams(blurSigma: 0, denoise: 0),
-            child: const Text('Clear clip effects'),
+            child: Text(context.t('Clear clip effects')),
           ),
         ],
         // Layer animation in/out/combo (every layer type) +
@@ -2298,7 +2356,7 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
         PipAddSection(controller: controller),
         TrackEffectsSection(controller: controller),
         const Divider(),
-        const Text('Effect range at playhead', style: TcType.title),
+        Text(context.t('Effect range at playhead'), style: TcType.title),
         Wrap(
           spacing: TcSpacing.xs,
           children: [
@@ -2314,7 +2372,7 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
             ])
               ChoiceChip(
                 key: Key('effect-range-$effect'),
-                label: Text(effect),
+                label: Text(context.tKnown(effect)),
                 selected: _rangeEffect == effect,
                 onSelected: (_) => setState(() => _rangeEffect = effect),
               ),
@@ -2322,7 +2380,7 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
         ),
         if (_rangeEffect == 'blur' || _rangeEffect == 'denoise') ...[
           Text(
-            'Strength ${_rangeStrength.toStringAsFixed(1)}',
+            context.t('Strength {0}', [_rangeStrength.toStringAsFixed(1)]),
             style: TcType.label,
           ),
           Slider(
@@ -2334,7 +2392,7 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
             onChanged: (v) => setState(() => _rangeStrength = v),
           ),
         ],
-        const Text('Duration', style: TcType.label),
+        Text(context.t('Duration'), style: TcType.label),
         _DurationRow(
           keyPrefix: 'effect',
           seconds: _seconds,
@@ -2351,15 +2409,15 @@ class _EffectsSheetState extends _SheetState<_EffectsSheet> {
             );
             Navigator.of(context).pop();
           },
-          child: const Text('Add effect range at playhead'),
+          child: Text(context.t('Add effect range at playhead')),
         ),
         const Divider(),
-        const Text('Effect clips', style: TcType.title),
+        Text(context.t('Effect clips'), style: TcType.title),
         _ClipList(
           keyPrefix: 'effect',
           clips: controller.clipsOfType(core.TrackType.effect),
           controller: controller,
-          emptyText: 'No effect-range clips yet.',
+          emptyText: context.t('No effect-range clips yet.'),
         ),
       ],
     );
@@ -2442,7 +2500,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
               id: 'cue-style-base',
               start: Duration.zero,
               duration: const Duration(seconds: 1),
-              label: 'cue style base',
+              label: context.t('cue style base'),
               properties: props,
             ),
           );
@@ -2518,10 +2576,10 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
           key: const Key('caption-field'),
           controller: _field,
           maxLines: 2,
-          decoration: const InputDecoration(labelText: 'Caption text'),
+          decoration: InputDecoration(labelText: context.t('Caption text')),
         ),
         const SizedBox(height: TcSpacing.sm),
-        const Text('Duration', style: TcType.label),
+        Text(context.t('Duration'), style: TcType.label),
         _DurationRow(
           keyPrefix: 'caption',
           seconds: _seconds,
@@ -2551,7 +2609,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
               }
               Navigator.of(context).pop();
             },
-            child: const Text('Save selected caption'),
+            child: Text(context.t('Save selected caption')),
           ),
           const SizedBox(height: TcSpacing.sm),
         ],
@@ -2586,7 +2644,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
                   radius: 8,
                   backgroundColor: Color(candidate.style.color.argb),
                 ),
-                label: Text(candidate.name),
+                label: Text(context.tKnown(candidate.name)),
                 selected: candidate.id == preset.id,
                 onSelected: (_) =>
                     controller.applyCaptionStylePreset(candidate),
@@ -2609,7 +2667,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
               ? TcColors.carbon900
               : Color(preset.style.backgroundColor!.argb),
           child: Text(
-            'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ · Caption sample',
+            context.t('ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ · Caption sample'),
             textAlign: switch (preset.style.alignment) {
               text.TextAlignment.center ||
               text.TextAlignment.justify => TextAlign.center,
@@ -2677,7 +2735,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
         ),
         const SizedBox(height: TcSpacing.sm),
         Text(
-          'Cue size ${(_cueSize * 100).round()}% of height',
+          context.t('Cue size {0}% of height', [(_cueSize * 100).round()]),
           style: TcType.label,
         ),
         Slider(
@@ -2688,7 +2746,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
           divisions: 18,
           onChanged: (v) => _cueChanged(() => _cueSize = v),
         ),
-        const Text('Cue colour', style: TcType.label),
+        Text(context.t('Cue colour'), style: TcType.label),
         _ColorRow(
           keyPrefix: 'caption-cue',
           selectedArgb: _cueColorArgb,
@@ -2698,11 +2756,11 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
           key: const Key('caption-cue-bold'),
           dense: true,
           contentPadding: EdgeInsets.zero,
-          title: const Text('Cue bold'),
+          title: Text(context.t('Cue bold')),
           value: _cueBold,
           onChanged: (v) => _cueChanged(() => _cueBold = v),
         ),
-        const Text('Cue font', style: TcType.label),
+        Text(context.t('Cue font'), style: TcType.label),
         Wrap(
           spacing: TcSpacing.xs,
           children: [
@@ -2715,41 +2773,44 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
             ])
               ChoiceChip(
                 key: Key('caption-cue-font-${id ?? 'auto'}'),
-                label: Text(label),
+                label: Text(context.tKnown(label)),
                 selected: _cueFontId == id,
                 onSelected: (_) => _cueChanged(() => _cueFontId = id),
               ),
           ],
         ),
         const SizedBox(height: TcSpacing.sm),
-        const Text('Cue alignment', style: TcType.label),
+        Text(context.t('Cue alignment'), style: TcType.label),
         Wrap(
           spacing: TcSpacing.xs,
           children: [
             for (final align in const ['left', 'center', 'right'])
               ChoiceChip(
                 key: Key('caption-cue-align-$align'),
-                label: Text(align),
+                label: Text(context.tKnown(align)),
                 selected: _cueAlign == align,
                 onSelected: (_) => _cueChanged(() => _cueAlign = align),
               ),
           ],
         ),
-        const Text('Cue position', style: TcType.label),
+        Text(context.t('Cue position'), style: TcType.label),
         Wrap(
           spacing: TcSpacing.xs,
           children: [
             for (final position in const ['top', 'center', 'bottom'])
               ChoiceChip(
                 key: Key('caption-cue-pos-$position'),
-                label: Text(position),
+                label: Text(context.tKnown(position)),
                 selected: _cuePosition == position,
                 onSelected: (_) => _cueChanged(() => _cuePosition = position),
               ),
           ],
         ),
         const SizedBox(height: TcSpacing.sm),
-        const Text('Cue stroke, shadow, glow, background', style: TcType.label),
+        Text(
+          context.t('Cue stroke, shadow, glow, background'),
+          style: TcType.label,
+        ),
         _DecorationControls(
           keyPrefix: 'caption-cue',
           value: _cueDecoration,
@@ -2765,7 +2826,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
                 _cueDirty = false;
               });
             },
-            child: const Text('Apply style to this cue only'),
+            child: Text(context.t('Apply style to this cue only')),
           ),
           if (_cueCustomized) ...[
             const SizedBox(height: TcSpacing.sm),
@@ -2775,12 +2836,12 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
                 controller.resetCaptionCueStyle(editing.id);
                 setState(_initCueStyle);
               },
-              child: const Text('Reset cue to track style'),
+              child: Text(context.t('Reset cue to track style')),
             ),
           ],
         ],
         const Divider(),
-        const Text('Lyrics highlight', style: TcType.title),
+        Text(context.t('Lyrics highlight'), style: TcType.title),
         const _Note(
           'Lyrics-style line-by-line highlight from your manual '
           'captions: the current line is highlighted, previous and '
@@ -2791,18 +2852,18 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
         SwitchListTile(
           key: const Key('lyrics-enabled'),
           dense: true,
-          title: const Text('Lyrics mode'),
+          title: Text(context.t('Lyrics mode')),
           value: _lyricsEnabled,
           onChanged: (v) => setState(() => _lyricsEnabled = v),
         ),
-        const Text('Highlight colour', style: TcType.label),
+        Text(context.t('Highlight colour'), style: TcType.label),
         _ColorRow(
           keyPrefix: 'lyrics',
           selectedArgb: _lyricsHighlightArgb,
           onSelected: (v) => setState(() => _lyricsHighlightArgb = v),
         ),
         Text(
-          'Neighbour dim ${(100 - _lyricsDim * 100).round()}%',
+          context.t('Neighbour dim {0}%', [(100 - _lyricsDim * 100).round()]),
           style: TcType.label,
         ),
         Slider(
@@ -2816,7 +2877,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
         SwitchListTile(
           key: const Key('lyrics-neighbours'),
           dense: true,
-          title: const Text('Show previous / next lines'),
+          title: Text(context.t('Show previous / next lines')),
           value: _lyricsNeighbours,
           onChanged: (v) => setState(() => _lyricsNeighbours = v),
         ),
@@ -2832,10 +2893,10 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
               ),
             );
           },
-          child: const Text('Apply lyrics highlight to captions'),
+          child: Text(context.t('Apply lyrics highlight to captions')),
         ),
         const Divider(),
-        const Text('SRT import', style: TcType.title),
+        Text(context.t('SRT import'), style: TcType.title),
         const _Note(
           'Import an .srt file as caption clips at their authored '
           'times. Malformed or overlapping cues are rejected with '
@@ -2844,8 +2905,8 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
         TextField(
           key: const Key('srt-import-path'),
           controller: _srtPath,
-          decoration: const InputDecoration(
-            labelText: 'SRT file path (.srt)',
+          decoration: InputDecoration(
+            labelText: context.t('SRT file path (.srt)'),
             hintText: '/home/you/captions.srt',
           ),
         ),
@@ -2860,7 +2921,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
                 final imported = await controller.importSrtFile(_srtPath.text);
                 if (imported > 0 && mounted) navigator.pop();
               },
-              child: const Text('Import SRT file'),
+              child: Text(context.t('Import SRT file')),
             ),
             OutlinedButton(
               key: const Key('srt-import-pick'),
@@ -2871,7 +2932,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
                       if (imported > 0 && mounted) navigator.pop();
                     }
                   : null,
-              child: const Text('Pick .srt file'),
+              child: Text(context.t('Pick .srt file')),
             ),
           ],
         ),
@@ -2884,8 +2945,8 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
           key: const Key('srt-paste-field'),
           controller: _srtPaste,
           maxLines: 5,
-          decoration: const InputDecoration(
-            labelText: 'Paste SRT text',
+          decoration: InputDecoration(
+            labelText: context.t('Paste SRT text'),
             hintText: '1\n00:00:00,000 --> 00:00:02,000\nHello',
           ),
         ),
@@ -2896,10 +2957,10 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
             final imported = controller.importSrt(_srtPaste.text);
             if (imported > 0) Navigator.of(context).pop();
           },
-          child: const Text('Import pasted SRT'),
+          child: Text(context.t('Import pasted SRT')),
         ),
         const Divider(),
-        const Text('SRT export', style: TcType.title),
+        Text(context.t('SRT export'), style: TcType.title),
         _Note(
           captionCount == 0
               ? 'No caption clips yet — add or import captions first.'
@@ -2910,7 +2971,9 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
         TextField(
           key: const Key('srt-export-path'),
           controller: _srtExportPath,
-          decoration: const InputDecoration(labelText: 'Export SRT to (.srt)'),
+          decoration: InputDecoration(
+            labelText: context.t('Export SRT to (.srt)'),
+          ),
         ),
         const SizedBox(height: TcSpacing.sm),
         Wrap(
@@ -2927,14 +2990,14 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
                       );
                       if (ok && mounted) navigator.pop();
                     },
-              child: const Text('Export SRT file'),
+              child: Text(context.t('Export SRT file')),
             ),
             OutlinedButton(
               key: const Key('srt-export-preview'),
               onPressed: captionCount == 0
                   ? null
                   : () => setState(() => _srtPreview = controller.exportSrt()),
-              child: const Text('Preview SRT'),
+              child: Text(context.t('Preview SRT')),
             ),
           ],
         ),
@@ -2947,7 +3010,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
           ),
         ],
         const Divider(),
-        const Text('WebVTT import', style: TcType.title),
+        Text(context.t('WebVTT import'), style: TcType.title),
         const _Note(
           'Import a .vtt file as caption clips at their authored '
           'times (cue ids and speakers kept). Malformed or '
@@ -2957,8 +3020,8 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
         TextField(
           key: const Key('vtt-import-path'),
           controller: _vttPath,
-          decoration: const InputDecoration(
-            labelText: 'WebVTT file path (.vtt)',
+          decoration: InputDecoration(
+            labelText: context.t('WebVTT file path (.vtt)'),
             hintText: '/home/you/captions.vtt',
           ),
         ),
@@ -2975,7 +3038,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
                 );
                 if (imported > 0 && mounted) navigator.pop();
               },
-              child: const Text('Import WebVTT file'),
+              child: Text(context.t('Import WebVTT file')),
             ),
             OutlinedButton(
               key: const Key('vtt-import-pick'),
@@ -2987,7 +3050,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
                       if (imported > 0 && mounted) navigator.pop();
                     }
                   : null,
-              child: const Text('Pick .vtt file'),
+              child: Text(context.t('Pick .vtt file')),
             ),
           ],
         ),
@@ -2995,8 +3058,8 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
           key: const Key('vtt-paste-field'),
           controller: _vttPaste,
           maxLines: 5,
-          decoration: const InputDecoration(
-            labelText: 'Paste WebVTT text',
+          decoration: InputDecoration(
+            labelText: context.t('Paste WebVTT text'),
             hintText: 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello',
           ),
         ),
@@ -3007,10 +3070,10 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
             final imported = controller.importWebVtt(_vttPaste.text);
             if (imported > 0) Navigator.of(context).pop();
           },
-          child: const Text('Import pasted WebVTT'),
+          child: Text(context.t('Import pasted WebVTT')),
         ),
         const Divider(),
-        const Text('WebVTT export', style: TcType.title),
+        Text(context.t('WebVTT export'), style: TcType.title),
         _Note(
           captionCount == 0
               ? 'No caption clips yet — add or import captions first.'
@@ -3021,8 +3084,8 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
         TextField(
           key: const Key('vtt-export-path'),
           controller: _vttExportPath,
-          decoration: const InputDecoration(
-            labelText: 'Export WebVTT to (.vtt)',
+          decoration: InputDecoration(
+            labelText: context.t('Export WebVTT to (.vtt)'),
           ),
         ),
         const SizedBox(height: TcSpacing.sm),
@@ -3040,7 +3103,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
                       );
                       if (ok && mounted) navigator.pop();
                     },
-              child: const Text('Export WebVTT file'),
+              child: Text(context.t('Export WebVTT file')),
             ),
             OutlinedButton(
               key: const Key('vtt-export-preview'),
@@ -3048,7 +3111,7 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
                   ? null
                   : () =>
                         setState(() => _vttPreview = controller.exportWebVtt()),
-              child: const Text('Preview WebVTT'),
+              child: Text(context.t('Preview WebVTT')),
             ),
           ],
         ),
@@ -3061,12 +3124,12 @@ class _CaptionsSheetState extends _SheetState<_CaptionsSheet> {
           ),
         ],
         const Divider(),
-        const Text('Caption clips', style: TcType.title),
+        Text(context.t('Caption clips'), style: TcType.title),
         _ClipList(
           keyPrefix: 'caption',
           clips: controller.clipsOfType(core.TrackType.caption),
           controller: controller,
-          emptyText: 'No caption clips yet.',
+          emptyText: context.t('No caption clips yet.'),
         ),
       ],
     );

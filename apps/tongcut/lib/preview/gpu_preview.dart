@@ -46,6 +46,7 @@ import 'package:tongcut_render/tongcut_render.dart';
 
 import '../design/tokens.dart';
 import 'grade_lut_image.dart';
+import '../l10n/app_locale.dart';
 
 class TongCutGpuPreview extends StatefulWidget {
   const TongCutGpuPreview({
@@ -170,9 +171,12 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
 
     final hasFrame = widget.sourceImage != null || widget.cpuFrame != null;
     if (!_shaderSettled && hasFrame && program.supported) {
-      return const Center(
+      return Center(
         key: Key('gpu-preview-loading'),
-        child: Text('Loading preview shader…', style: TcType.bodySecondary),
+        child: Text(
+          context.t('Loading preview shader…'),
+          style: TcType.bodySecondary,
+        ),
       );
     }
 
@@ -206,13 +210,16 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
             (!widget.wholeFramePost &&
                 program.postLut != null &&
                 postLutImage == null)) {
-          return const Center(
+          return Center(
             key: Key('gpu-preview-loading'),
-            child: Text('Loading preview grade…', style: TcType.bodySecondary),
+            child: Text(
+              context.t('Loading preview grade…'),
+              style: TcType.bodySecondary,
+            ),
           );
         }
         return Semantics(
-          label: 'GPU shader preview of the export graph',
+          label: context.t('GPU shader preview of the export graph'),
           child: CustomPaint(
             key: const Key('gpu-preview-shader'),
             painter: _ShaderPainter(

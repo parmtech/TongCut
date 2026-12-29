@@ -16,3 +16,5 @@ library;
 export 'src/catalog.dart';
 export 'src/locale.dart';
 export 'src/strings.dart';
+export 'src/ui_catalog_data.dart';
+export 'src/ui_strings.dart';

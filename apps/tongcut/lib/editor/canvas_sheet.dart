@@ -3,6 +3,7 @@ import 'package:tongcut_core/tongcut_core.dart' as core;
 
 import '../design/tokens.dart';
 import 'editor_controller.dart';
+import '../l10n/app_locale.dart';
 
 /// Canvas depth sheet (burn-down slice 1): ratio incl. original /
 /// custom, crop, rotate (quarter + fine), flip, zoom/pan,
@@ -77,7 +78,7 @@ class _CanvasSheetState extends State<CanvasSheet> {
       controller.updateCanvas(label, fn);
     } on ArgumentError catch (e) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('${e.message}')));
+          .showSnackBar(SnackBar(content: Text(context.tStrict(e.message))));
     }
     setState(() {});
   }
@@ -96,14 +97,16 @@ class _CanvasSheetState extends State<CanvasSheet> {
             children: [
               Row(
                 children: [
-                  const Expanded(child: Text('Canvas', style: TcType.headline)),
+                  Expanded(
+                    child: Text(context.t('Canvas'), style: TcType.headline),
+                  ),
                   Text(
-                    '${canvas.width}x${canvas.height}',
+                    context.t('{0}x{1}', [canvas.width, canvas.height]),
                     style: TcType.bodySecondary,
                   ),
                   IconButton(
                     key: const Key('canvas-reset'),
-                    tooltip: 'Reset crop/rotate/background/frame',
+                    tooltip: context.t('Reset crop/rotate/background/frame'),
                     icon: const Icon(Icons.restart_alt),
                     onPressed: () {
                       controller.resetCanvasDepth();
@@ -111,18 +114,16 @@ class _CanvasSheetState extends State<CanvasSheet> {
                     },
                   ),
                   IconButton(
-                    tooltip: 'Close',
+                    tooltip: context.t('Close'),
                     icon: const Icon(Icons.close),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
-              const Text(
-                'Crop, rotate, flip, background and frame apply to '
-                'the base clip in preview and export (same render '
-                'graph). Blur/image backgrounds preview live in '
-                'the shader; a missing background image shows '
-                'the labelled FFmpeg graph still instead.',
+              Text(
+                context.t(
+                  'Crop, rotate, flip, background and frame apply to the base clip in preview and export (same render graph). Blur/image backgrounds preview live in the shader; a missing background image shows the labelled FFmpeg graph still instead.',
+                ),
                 style: TcType.caption,
               ),
               _section('Ratio'),
@@ -137,7 +138,7 @@ class _CanvasSheetState extends State<CanvasSheet> {
                   }.entries)
                     ChoiceChip(
                       key: Key('canvas-ratio-${entry.key}'),
-                      label: Text(entry.key),
+                      label: Text(context.tKnown(entry.key)),
                       selected: canvas.ratio == entry.value.ratio,
                       onSelected: (_) {
                         controller.setCanvasRatio(entry.value);
@@ -146,7 +147,7 @@ class _CanvasSheetState extends State<CanvasSheet> {
                     ),
                   ChoiceChip(
                     key: const Key('canvas-ratio-original'),
-                    label: const Text('Original'),
+                    label: Text(context.t('Original')),
                     selected: canvas.ratio == core.CanvasRatio.original,
                     onSelected: (_) {
                       controller.setCanvasOriginal();
@@ -155,7 +156,7 @@ class _CanvasSheetState extends State<CanvasSheet> {
                   ),
                   ChoiceChip(
                     key: const Key('canvas-ratio-custom'),
-                    label: const Text('Custom'),
+                    label: Text(context.t('Custom')),
                     selected: canvas.ratio == core.CanvasRatio.custom,
                     onSelected: (_) => _applyCustom(),
                   ),
@@ -169,8 +170,8 @@ class _CanvasSheetState extends State<CanvasSheet> {
                       key: const Key('canvas-custom-width'),
                       controller: _widthField,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Custom width',
+                      decoration: InputDecoration(
+                        labelText: context.t('Custom width'),
                       ),
                     ),
                   ),
@@ -180,8 +181,8 @@ class _CanvasSheetState extends State<CanvasSheet> {
                       key: const Key('canvas-custom-height'),
                       controller: _heightField,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Custom height',
+                      decoration: InputDecoration(
+                        labelText: context.t('Custom height'),
                       ),
                     ),
                   ),
@@ -189,7 +190,7 @@ class _CanvasSheetState extends State<CanvasSheet> {
                   FilledButton(
                     key: const Key('canvas-custom-apply'),
                     onPressed: _applyCustom,
-                    child: const Text('Apply'),
+                    child: Text(context.t('Apply')),
                   ),
                 ],
               ),
@@ -237,7 +238,7 @@ class _CanvasSheetState extends State<CanvasSheet> {
                   ActionChip(
                     key: const Key('canvas-rotate-left'),
                     avatar: const Icon(Icons.rotate_left, size: 18),
-                    label: const Text('90° left'),
+                    label: Text(context.t('90° left')),
                     onPressed: () => _update(
                       'Canvas rotate',
                       (c) => c.copyWith(
@@ -248,7 +249,7 @@ class _CanvasSheetState extends State<CanvasSheet> {
                   ActionChip(
                     key: const Key('canvas-rotate-right'),
                     avatar: const Icon(Icons.rotate_right, size: 18),
-                    label: const Text('90° right'),
+                    label: Text(context.t('90° right')),
                     onPressed: () => _update(
                       'Canvas rotate',
                       (c) => c.copyWith(
@@ -258,7 +259,7 @@ class _CanvasSheetState extends State<CanvasSheet> {
                   ),
                   FilterChip(
                     key: const Key('canvas-flip-h'),
-                    label: const Text('Flip horizontal'),
+                    label: Text(context.t('Flip horizontal')),
                     labelStyle: TextStyle(
                       color: canvas.flipHorizontal
                           ? TcColors.onMatteLemon
@@ -272,7 +273,7 @@ class _CanvasSheetState extends State<CanvasSheet> {
                   ),
                   FilterChip(
                     key: const Key('canvas-flip-v'),
-                    label: const Text('Flip vertical'),
+                    label: Text(context.t('Flip vertical')),
                     labelStyle: TextStyle(
                       color: canvas.flipVertical
                           ? TcColors.onMatteLemon
@@ -343,9 +344,11 @@ class _CanvasSheetState extends State<CanvasSheet> {
                         if (kind == core.CanvasBackgroundKind.image &&
                             canvas.backgroundImagePath == null) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
+                            SnackBar(
                               content: Text(
-                                'Enter or pick a background image first',
+                                context.t(
+                                  'Enter or pick a background image first',
+                                ),
                               ),
                             ),
                           );
@@ -399,8 +402,8 @@ class _CanvasSheetState extends State<CanvasSheet> {
                     child: TextField(
                       key: const Key('canvas-bg-image-path'),
                       controller: _imageField,
-                      decoration: const InputDecoration(
-                        labelText: 'Background image path',
+                      decoration: InputDecoration(
+                        labelText: context.t('Background image path'),
                       ),
                     ),
                   ),
@@ -411,11 +414,11 @@ class _CanvasSheetState extends State<CanvasSheet> {
                       controller.setCanvasBackgroundImage(_imageField.text);
                       setState(() {});
                     },
-                    child: const Text('Use image'),
+                    child: Text(context.t('Use image')),
                   ),
                   IconButton(
                     key: const Key('canvas-bg-image-pick'),
-                    tooltip: 'Pick background image',
+                    tooltip: context.t('Pick background image'),
                     icon: const Icon(Icons.photo_library_outlined),
                     onPressed: () async {
                       await controller.pickCanvasBackgroundImage();
@@ -485,8 +488,8 @@ class _CanvasSheetState extends State<CanvasSheet> {
     final h = int.tryParse(_heightField.text.trim());
     if (w == null || h == null || w < 16 || h < 16 || w > 7680 || h > 7680) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Custom size must be 16..7680 px per side'),
+        SnackBar(
+          content: Text(context.t('Custom size must be 16..7680 px per side')),
         ),
       );
       return;
@@ -499,7 +502,7 @@ class _CanvasSheetState extends State<CanvasSheet> {
 
   Widget _section(String title) => Padding(
     padding: const EdgeInsets.only(top: TcSpacing.lg, bottom: TcSpacing.sm),
-    child: Text(title, style: TcType.title),
+    child: Text(context.tKnown(title), style: TcType.title),
   );
 
   Widget _slider(
@@ -531,28 +534,42 @@ class _CanvasSheetState extends State<CanvasSheet> {
   ) {
     return Row(
       children: [
-        SizedBox(width: 128, child: Text(label, style: TcType.body)),
+        SizedBox(
+          width: 128,
+          child: Text(context.tKnown(label), style: TcType.body),
+        ),
         Expanded(
           child: Wrap(
             spacing: TcSpacing.xs,
             children: [
               for (final entry in _swatches.entries)
                 Tooltip(
-                  message: entry.key,
-                  child: InkWell(
-                    key: Key('$keyPrefix-${entry.key}'),
-                    onTap: () => onPick(entry.value),
-                    child: Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: Color(entry.value),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: selectedArgb == entry.value
-                              ? TcColors.matteLemon
-                              : TcColors.outline,
-                          width: selectedArgb == entry.value ? 3 : 1,
+                  message: context.tKnown(entry.key),
+                  child: Semantics(
+                    button: true,
+                    selected: selectedArgb == entry.value,
+                    label: context.tKnown(entry.key),
+                    child: InkWell(
+                      key: Key('$keyPrefix-${entry.key}'),
+                      onTap: () => onPick(entry.value),
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Center(
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: Color(entry.value),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: selectedArgb == entry.value
+                                    ? TcColors.matteLemon
+                                    : TcColors.outline,
+                                width: selectedArgb == entry.value ? 3 : 1,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -599,10 +616,15 @@ class _CanvasSliderState extends State<_CanvasSlider> {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        SizedBox(width: 104, child: Text(widget.label, style: TcType.body)),
+        SizedBox(
+          width: 104,
+          child: Text(context.tKnown(widget.label), style: TcType.body),
+        ),
         Expanded(
           child: Slider(
             key: widget.sliderKey,
+            semanticFormatterCallback: (v) =>
+                '${context.tKnown(widget.label)} ${widget.format(v)}',
             value: _draft.clamp(widget.min, widget.max).toDouble(),
             min: widget.min,
             max: widget.max,

@@ -368,7 +368,7 @@ class _ExportDialogState extends State<ExportDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: TcType.label),
+        Text(context.tKnown(label), style: TcType.label),
         const SizedBox(height: TcSpacing.xs),
         Wrap(
           spacing: TcSpacing.xs,
@@ -415,18 +415,21 @@ class _ExportDialogState extends State<ExportDialog> {
                 TextField(
                   key: const Key('export-path-field'),
                   controller: _pathController,
-                  decoration: const InputDecoration(labelText: 'Output file'),
+                  decoration: InputDecoration(
+                    labelText: context.t('Output file'),
+                  ),
                 )
               else
-                const Text(
-                  'Saved to your gallery/Photos when the '
-                  'export completes.',
+                Text(
+                  context.t(
+                    'Saved to your gallery/Photos when the export completes.',
+                  ),
                   key: Key('export-gallery-note'),
                   style: TcType.body,
                 ),
               const SizedBox(height: TcSpacing.md),
               _chips<ExportFormatOption>(
-                label: 'Format',
+                label: context.t('Format'),
                 values: exportFormatOptions,
                 selected: _format,
                 text: (f) => f.label,
@@ -459,7 +462,7 @@ class _ExportDialogState extends State<ExportDialog> {
               ),
               if (_format.container == ExportContainer.mp3)
                 _chips<int>(
-                  label: 'Audio bitrate',
+                  label: context.t('Audio bitrate'),
                   values: const [128, 192, 320],
                   selected: _audioBitrateKbps,
                   text: (b) => '$b kbps',
@@ -467,19 +470,23 @@ class _ExportDialogState extends State<ExportDialog> {
                   onPick: (b) => _changed(() => _audioBitrateKbps = b),
                 ),
               Text(
-                '${preset.label} · about '
-                '${estimateMb.toStringAsFixed(1)} MB for '
-                '${widget.duration.inSeconds}s. The file appears '
-                'only when export completes.',
+                context.t(
+                  '{0} · about {1} MB for {2}s. The file appears only when export completes.',
+                  [
+                    preset.label,
+                    estimateMb.toStringAsFixed(1),
+                    widget.duration.inSeconds,
+                  ],
+                ),
                 key: const Key('export-summary'),
                 style: TcType.caption,
               ),
               const Divider(),
-              Text('Batch export', style: TcType.label),
-              const Text(
-                'Tick every size/format you want; they queue in '
-                'order and encode one at a time in the background '
-                'while you keep editing.',
+              Text(context.t('Batch export'), style: TcType.label),
+              Text(
+                context.t(
+                  'Tick every size/format you want; they queue in order and encode one at a time in the background while you keep editing.',
+                ),
                 style: TcType.caption,
               ),
               for (final option in batchExportOptions)
@@ -488,7 +495,7 @@ class _ExportDialogState extends State<ExportDialog> {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(option.label, style: TcType.body),
+                  title: Text(context.tKnown(option.label), style: TcType.body),
                   subtitle: Text(
                     '…${option.suffix}.${option.format.container.extension}',
                     style: TcType.caption,
@@ -508,15 +515,18 @@ class _ExportDialogState extends State<ExportDialog> {
                     ? null
                     : () => Navigator.of(context).pop(_batchSelection),
                 child: Text(
-                  'Queue batch (${_batchTicked.length}) in background',
+                  context.t('Queue batch ({0}) in background', [
+                    _batchTicked.length,
+                  ]),
                 ),
               ),
               const SizedBox(height: TcSpacing.md),
               const Divider(),
-              Text('Cover / thumbnail', style: TcType.label),
-              const Text(
-                'One frame from the finished video (same effects '
-                'and text as the export), saved as PNG or JPEG.',
+              Text(context.t('Cover / thumbnail'), style: TcType.label),
+              Text(
+                context.t(
+                  'One frame from the finished video (same effects and text as the export), saved as PNG or JPEG.',
+                ),
                 style: TcType.caption,
               ),
               Row(
@@ -535,15 +545,19 @@ class _ExportDialogState extends State<ExportDialog> {
                     ),
                   ),
                   Text(
-                    '${_coverSeconds.toStringAsFixed(1)}s / '
-                    '${(widget.duration.inMilliseconds / 1000).toStringAsFixed(1)}s',
+                    context.t('{0}s / {1}s', [
+                      _coverSeconds.toStringAsFixed(1),
+                      (widget.duration.inMilliseconds / 1000).toStringAsFixed(
+                        1,
+                      ),
+                    ]),
                     key: const Key('export-cover-time-label'),
                     style: TcType.caption,
                   ),
                 ],
               ),
               _chips<ExportContainer>(
-                label: 'Cover format',
+                label: context.t('Cover format'),
                 values: const [ExportContainer.png, ExportContainer.jpg],
                 selected: _coverContainer,
                 text: (c) => c.extension.toUpperCase(),
@@ -551,7 +565,7 @@ class _ExportDialogState extends State<ExportDialog> {
                 onPick: (c) => setState(() => _coverContainer = c),
               ),
               _chips<ResolutionTier>(
-                label: 'Cover size',
+                label: context.t('Cover size'),
                 values: ResolutionTier.values,
                 selected: _coverTier,
                 text: (t) => t.label,
@@ -563,18 +577,18 @@ class _ExportDialogState extends State<ExportDialog> {
                 onPressed: widget.duration <= Duration.zero
                     ? null
                     : () => Navigator.of(context).pop(_coverSelection),
-                child: const Text('Queue cover export'),
+                child: Text(context.t('Queue cover export')),
               ),
               const SizedBox(height: TcSpacing.sm),
               if (capability == null)
-                const Text(
-                  'Checking encoders on this device…',
+                Text(
+                  context.t('Checking encoders on this device…'),
                   key: Key('export-capability'),
                   style: TcType.caption,
                 )
               else if (capability.issues.isEmpty)
-                const Text(
-                  'Encoder available on this device.',
+                Text(
+                  context.t('Encoder available on this device.'),
                   key: Key('export-capability'),
                   style: TcType.caption,
                 )
@@ -605,7 +619,7 @@ class _ExportDialogState extends State<ExportDialog> {
           onPressed: capability == null || refused
               ? null
               : () => Navigator.of(context).pop(_selection),
-          child: const Text('Queue export'),
+          child: Text(context.t('Queue export')),
         ),
       ],
     );

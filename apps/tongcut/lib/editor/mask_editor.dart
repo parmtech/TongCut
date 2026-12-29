@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 
 import '../design/tokens.dart';
+import '../l10n/app_locale.dart';
 
 /// Opens the mask editor dialog. Returns the edited mask, or null
 /// when cancelled / not enough points to form a mask.
@@ -107,7 +108,9 @@ class _MaskEditorDialogState extends State<_MaskEditorDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(_isBrush ? 'Brush cutout' : 'Custom-shape mask'),
+      title: Text(
+        _isBrush ? context.t('Brush cutout') : context.t('Custom-shape mask'),
+      ),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -182,14 +185,14 @@ class _MaskEditorDialogState extends State<_MaskEditorDialog> {
                   children: [
                     ChoiceChip(
                       key: const Key('mask-brush-keep'),
-                      label: const Text('Keep'),
+                      label: Text(context.t('Keep')),
                       selected: !_erase,
                       onSelected: (_) => setState(() => _erase = false),
                     ),
                     const SizedBox(width: TcSpacing.xs),
                     ChoiceChip(
                       key: const Key('mask-brush-erase'),
-                      label: const Text('Erase'),
+                      label: Text(context.t('Erase')),
                       selected: _erase,
                       onSelected: (_) => setState(() => _erase = true),
                     ),
@@ -197,7 +200,7 @@ class _MaskEditorDialogState extends State<_MaskEditorDialog> {
                 ),
                 Row(
                   children: [
-                    const Text('Brush size', style: TcType.label),
+                    Text(context.t('Brush size'), style: TcType.label),
                     Expanded(
                       child: Slider(
                         key: const Key('mask-brush-size'),
@@ -230,7 +233,7 @@ class _MaskEditorDialogState extends State<_MaskEditorDialog> {
             _strokes = [];
             _currentStroke = [];
           }),
-          child: const Text('Clear'),
+          child: Text(context.t('Clear')),
         ),
         TextButton(
           key: const Key('mask-editor-undo'),
@@ -246,18 +249,18 @@ class _MaskEditorDialogState extends State<_MaskEditorDialog> {
               );
             }
           }),
-          child: const Text('Undo point/stroke'),
+          child: Text(context.t('Undo point/stroke')),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.t('Cancel')),
         ),
         FilledButton(
           key: const Key('mask-editor-apply'),
           onPressed: _canApply
               ? () => Navigator.of(context).pop(_result())
               : null,
-          child: const Text('Apply mask'),
+          child: Text(context.t('Apply mask')),
         ),
       ],
     );

@@ -331,6 +331,39 @@ void main() {
   }
   check('Strings [] throws StateError when absent everywhere', threw);
 
+  // --- Full UI catalog (slice 13) -----------------------------------
+  check('ui catalog >1400 entries', uiStringCatalogCount > 1400);
+  var uiParity = true;
+  for (final entry in uiStringCatalog.entries) {
+    final placeholders =
+        RegExp(r'\{\d+\}').allMatches(entry.key).map((m) => m.group(0)).toSet();
+    for (final value in [entry.value.pa, entry.value.hi]) {
+      final got =
+          RegExp(r'\{\d+\}').allMatches(value).map((m) => m.group(0)).toSet();
+      if (value.trim().isEmpty ||
+          got.length != placeholders.length ||
+          !got.containsAll(placeholders)) {
+        uiParity = false;
+        stdout.writeln('  ui parity: ${entry.key} -> $value');
+      }
+    }
+  }
+  check('ui catalog PA/HI parity + placeholders', uiParity);
+  const uiPa = UiStrings(TongLocale.pa);
+  check('ui pa Cancel is Gurmukhi', hasGurmukhi(uiPa('Cancel')));
+  check('ui missing key is honest marker',
+      uiPa('No such string xyz').startsWith('⟦?⟧'));
+  check(
+      'ui strict status localises',
+      hasGurmukhi(uiPa.strict('Import media or add a sample clip to '
+          'start editing.')));
+  check('ui strict unmatched technical is marker',
+      uiPa.strict('ffmpeg: Invalid data found').startsWith('⟦?⟧'));
+  checkEq('ui known user content passes through', uiPa.known('My Wedding Film'),
+      'My Wedding Film');
+  check('ui known built-in translates',
+      hasGurmukhi(uiPa.known('Untitled project')));
+
   stdout.writeln('passed: $_passed, failed: $_failed, '
       'total: ${_passed + _failed}');
   if (_failed > 0) exitCode = 1;

@@ -13,6 +13,7 @@ import '../home/draft_store.dart';
 import '../home/drafts_directory.dart';
 import '../home/template_catalog.dart';
 import '../photo/photo_exporter.dart';
+import '../l10n/app_locale.dart';
 
 /// Photo editor entry (L2), wired to the real photo-mode model
 /// ([beauty.PhotoEditSession] in tongcut_beauty).
@@ -320,23 +321,23 @@ class _PhotoScreenState extends State<PhotoScreen> {
     final text = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Add text'),
+        title: Text(context.t('Add text')),
         content: TextField(
           key: const Key('photo-text-field'),
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Text'),
+          decoration: InputDecoration(labelText: context.t('Text')),
           onSubmitted: (v) => Navigator.of(context).pop(v),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: Text(context.t('Cancel')),
           ),
           FilledButton(
             key: const Key('photo-text-confirm'),
             onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('Add'),
+            child: Text(context.t('Add')),
           ),
         ],
       ),
@@ -438,7 +439,9 @@ class _PhotoScreenState extends State<PhotoScreen> {
     final session = _session;
     return Scaffold(
       key: const Key('photo-screen'),
-      appBar: AppBar(title: const Text('Photo editor')),
+      appBar: AppBar(
+        title: Semantics(header: true, child: Text(context.t('Photo editor'))),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(TcSpacing.md),
         children: [
@@ -448,8 +451,8 @@ class _PhotoScreenState extends State<PhotoScreen> {
                 child: TextField(
                   key: const Key('photo-path-field'),
                   controller: _pathController,
-                  decoration: const InputDecoration(
-                    labelText: 'Image file path',
+                  decoration: InputDecoration(
+                    labelText: context.t('Image file path'),
                     hintText: '/home/you/Pictures/photo.jpg',
                   ),
                   onSubmitted: (_) => _loadImage(),
@@ -459,15 +462,19 @@ class _PhotoScreenState extends State<PhotoScreen> {
               FilledButton(
                 key: const Key('photo-load-button'),
                 onPressed: _loadImage,
-                child: const Text('Load'),
+                child: Text(context.t('Load')),
               ),
             ],
           ),
           const SizedBox(height: TcSpacing.xs),
-          Text(_status, key: const Key('photo-status'), style: TcType.caption),
+          Text(
+            context.tStrict(_status),
+            key: const Key('photo-status'),
+            style: TcType.caption,
+          ),
           if (_storeError != null)
             Text(
-              'Drafts unavailable: $_storeError',
+              context.t('Drafts unavailable: {0}', [_storeError]),
               key: const Key('photo-store-error'),
               style: TcType.caption,
             ),
@@ -478,11 +485,13 @@ class _PhotoScreenState extends State<PhotoScreen> {
             _preview(session),
             const SizedBox(height: TcSpacing.sm),
             Text(
-              'Output ${session.outputPixelSize.width}×'
-              '${session.outputPixelSize.height}px · aspect '
-              '${session.aspect.name} · crop '
-              '${(session.crop.width * 100).round()}%×'
-              '${(session.crop.height * 100).round()}%',
+              context.t('Output {0}×{1}px · aspect {2} · crop {3}%×{4}%', [
+                session.outputPixelSize.width,
+                session.outputPixelSize.height,
+                session.aspect.name,
+                (session.crop.width * 100).round(),
+                (session.crop.height * 100).round(),
+              ]),
               key: const Key('photo-output-size'),
               style: TcType.caption,
             ),
@@ -494,7 +503,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
                 for (final aspect in beauty.PhotoAspect.values)
                   ChoiceChip(
                     key: Key('photo-aspect-${aspect.name}'),
-                    label: Text(_aspectLabel(aspect)),
+                    label: Text(context.tKnown(_aspectLabel(aspect))),
                     selected: session.aspect == aspect,
                     onSelected: (_) => _update(session.withAspect(aspect)),
                   ),
@@ -513,7 +522,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
                     ),
                   ),
                   icon: const Icon(Icons.rotate_right),
-                  label: const Text('Rotate'),
+                  label: Text(context.t('Rotate')),
                 ),
                 OutlinedButton.icon(
                   key: const Key('photo-flip'),
@@ -521,7 +530,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
                     _copy(session, flipHorizontal: !session.flipHorizontal),
                   ),
                   icon: const Icon(Icons.flip),
-                  label: const Text('Flip'),
+                  label: Text(context.t('Flip')),
                 ),
               ],
             ),
@@ -533,14 +542,14 @@ class _PhotoScreenState extends State<PhotoScreen> {
               children: [
                 ChoiceChip(
                   key: const Key('photo-filter-none'),
-                  label: const Text('None'),
+                  label: Text(context.t('None')),
                   selected: session.filter == null,
                   onSelected: (_) => _update(_copy(session, filter: null)),
                 ),
                 for (final preset in _filters)
                   ChoiceChip(
                     key: Key('photo-filter-${preset.id}'),
-                    label: Text(preset.name),
+                    label: Text(context.tKnown(preset.name)),
                     selected: session.filter?.filterId == preset.id,
                     onSelected: (_) => _update(
                       _copy(
@@ -557,7 +566,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
             if (session.filter != null) ...[
               Row(
                 children: [
-                  const Text('Strength', style: TcType.caption),
+                  Text(context.t('Strength'), style: TcType.caption),
                   Expanded(
                     child: Slider(
                       key: const Key('photo-filter-strength'),
@@ -580,9 +589,10 @@ class _PhotoScreenState extends State<PhotoScreen> {
                   Text('${session.filter!.strength}', style: TcType.caption),
                 ],
               ),
-              const Text(
-                'Preview and photo export use the same colour '
-                'matrix; filter gamma/hue are not modelled yet.',
+              Text(
+                context.t(
+                  'Preview and photo export use the same colour matrix; filter gamma/hue are not modelled yet.',
+                ),
                 style: TcType.caption,
               ),
             ],
@@ -596,7 +606,10 @@ class _PhotoScreenState extends State<PhotoScreen> {
                 children: [
                   SizedBox(
                     width: 130,
-                    child: Text(param.label, style: TcType.caption),
+                    child: Text(
+                      context.tKnown(param.label),
+                      style: TcType.caption,
+                    ),
                   ),
                   Expanded(
                     child: Slider(
@@ -632,7 +645,9 @@ class _PhotoScreenState extends State<PhotoScreen> {
                   key: const Key('photo-add-text'),
                   onPressed: _addText,
                   icon: const Icon(Icons.text_fields),
-                  label: Text('Add text (${session.texts.length})'),
+                  label: Text(
+                    context.t('Add text ({0})', [session.texts.length]),
+                  ),
                 ),
                 for (final id in kStarterStickerIds)
                   ActionChip(
@@ -678,8 +693,8 @@ class _PhotoScreenState extends State<PhotoScreen> {
                   child: TextField(
                     key: const Key('photo-collage-path-field'),
                     controller: _collagePathController,
-                    decoration: const InputDecoration(
-                      labelText: 'Collage photo file path',
+                    decoration: InputDecoration(
+                      labelText: context.t('Collage photo file path'),
                     ),
                     onSubmitted: (_) => _addCollagePhoto(),
                   ),
@@ -690,7 +705,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
                   onPressed: session.collageCount >= 9
                       ? null
                       : _addCollagePhoto,
-                  child: const Text('Add photo'),
+                  child: Text(context.t('Add photo')),
                 ),
               ],
             ),
@@ -729,9 +744,12 @@ class _PhotoScreenState extends State<PhotoScreen> {
             _sectionTitle('Background blur'),
             Row(
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 110,
-                  child: Text('Blur strength', style: TcType.caption),
+                  child: Text(
+                    context.t('Blur strength'),
+                    style: TcType.caption,
+                  ),
                 ),
                 Expanded(
                   child: Slider(
@@ -795,7 +813,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
               key: const Key('photo-save-session'),
               onPressed: _saveSession,
               icon: const Icon(Icons.save_outlined),
-              label: const Text('Save photo session'),
+              label: Text(context.t('Save photo session')),
             ),
           ],
           if (_savedSessions.isNotEmpty) ...[
@@ -817,7 +835,10 @@ class _PhotoScreenState extends State<PhotoScreen> {
 
   Widget _sectionTitle(String text) => Padding(
     padding: const EdgeInsets.only(bottom: TcSpacing.sm),
-    child: Text(text, style: TcType.title),
+    child: Semantics(
+      header: true,
+      child: Text(context.tStrict(text), style: TcType.title),
+    ),
   );
 
   String _aspectLabel(beauty.PhotoAspect aspect) => switch (aspect) {
@@ -836,9 +857,9 @@ class _PhotoScreenState extends State<PhotoScreen> {
     Widget image = Image.file(
       File(session.imageRef),
       fit: BoxFit.cover,
-      errorBuilder: (context, error, stack) => const Center(
+      errorBuilder: (context, error, stack) => Center(
         child: Text(
-          'Image file no longer readable at its saved path.',
+          context.t('Image file no longer readable at its saved path.'),
           style: TcType.caption,
         ),
       ),
@@ -923,7 +944,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
                             color: TcColors.carbon600,
                             alignment: Alignment.center,
                             child: Text(
-                              'Photo ${i + 1} unreadable',
+                              context.t('Photo {0} unreadable', [i + 1]),
                               style: TcType.caption,
                             ),
                           ),
@@ -1026,7 +1047,7 @@ class _PhotoEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Card(
+    return Card(
       child: Padding(
         padding: EdgeInsets.all(TcSpacing.lg),
         child: Column(
@@ -1034,9 +1055,9 @@ class _PhotoEmptyState extends StatelessWidget {
             Icon(Icons.photo_outlined, size: 40, color: TcColors.textMuted),
             SizedBox(height: TcSpacing.sm),
             Text(
-              'No photo loaded yet. Load an image to edit crop, '
-              'filters, beauty strengths, text, stickers and collage '
-              'layout — all recorded in a saveable photo session.',
+              context.t(
+                'No photo loaded yet. Load an image to edit crop, filters, beauty strengths, text, stickers and collage layout — all recorded in a saveable photo session.',
+              ),
               style: TcType.bodySecondary,
               textAlign: TextAlign.center,
             ),

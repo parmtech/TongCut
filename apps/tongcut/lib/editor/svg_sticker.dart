@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_locale.dart';
+
 /// Rendering for TongCut's own SVG shape stickers
 /// (`assets/starter/stickers/<id>.svg`, 36 geometric shapes generated
 /// in-house — see docs/ASSET_PACK.md).
@@ -508,7 +510,7 @@ class SvgStickerWidget extends StatelessWidget {
         if (snapshot.hasError) {
           return Center(
             child: Text(
-              'Sticker "$stickerId" failed to load',
+              context.t('Sticker "{0}" failed to load', [stickerId]),
               key: Key('svg-sticker-error-$stickerId'),
               textAlign: TextAlign.center,
             ),
@@ -522,7 +524,10 @@ class SvgStickerWidget extends StatelessWidget {
         } on FormatException catch (e) {
           return Center(
             child: Text(
-              'Sticker "$stickerId" unreadable: ${e.message}',
+              context.t('Sticker "{0}" unreadable: {1}', [
+                stickerId,
+                e.message,
+              ]),
               key: Key('svg-sticker-error-$stickerId'),
               textAlign: TextAlign.center,
             ),

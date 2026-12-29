@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
+import '../l10n/app_locale.dart';
 
 /// TongCut dark-carbon theme built from [TcColors] tokens.
 ///
@@ -33,6 +34,28 @@ ThemeData tongCutTheme({String? fontFamily, List<String>? fontFamilyFallback}) {
     brightness: Brightness.dark,
     colorScheme: scheme,
     scaffoldBackgroundColor: TcColors.carbon800,
+    // Slice 13 touch targets: padded tap targets everywhere, and
+    // icon/text buttons never below the 48dp platform minimum
+    // even when a sheet asks for compact density.
+    materialTapTargetSize: MaterialTapTargetSize.padded,
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        tapTargetSize: MaterialTapTargetSize.padded,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        tapTargetSize: MaterialTapTargetSize.padded,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        tapTargetSize: MaterialTapTargetSize.padded,
+      ),
+    ),
     appBarTheme: const AppBarTheme(
       backgroundColor: TcColors.carbon800,
       foregroundColor: TcColors.textPrimary,
@@ -54,6 +77,8 @@ ThemeData tongCutTheme({String? fontFamily, List<String>? fontFamilyFallback}) {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(TcRadius.pill),
         ),
+        minimumSize: const Size(48, 48),
+        tapTargetSize: MaterialTapTargetSize.padded,
         textStyle: const TextStyle(fontWeight: FontWeight.w700),
       ),
     ),
@@ -101,5 +126,9 @@ ThemeData tongCutTheme({String? fontFamily, List<String>? fontFamilyFallback}) {
 void showComingIn(BuildContext context, String feature, String slice) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text('$feature — coming in $slice')));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(context.t('{0} — coming in {1}', [feature, slice])),
+      ),
+    );
 }

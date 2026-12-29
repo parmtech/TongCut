@@ -30,6 +30,7 @@ import '../home/template_catalog.dart' show loadStarterFilters;
 import 'adjustment_layer.dart';
 import 'colour_grade.dart';
 import 'editor_controller.dart';
+import '../l10n/app_locale.dart';
 
 void showColourSheet(BuildContext context, EditorController controller) {
   showModalBottomSheet<void>(
@@ -135,18 +136,15 @@ class _ColourSheetState extends State<ColourSheet> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.close),
-                  tooltip: 'Close',
+                  tooltip: context.t('Close'),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ],
             ),
-            const Text(
-              'Grade applies in preview and export from the same '
-              'render graph, live in the shader (HSL, curves, '
-              'wheels, LUT, layers); export uses FFmpeg filters '
-              '— close, not pixel-identical. Layers grade every '
-              'track below them (whole stage incl. overlay/text '
-              'where the whole-frame pass runs).',
+            Text(
+              context.t(
+                'Grade applies in preview and export from the same render graph, live in the shader (HSL, curves, wheels, LUT, layers); export uses FFmpeg filters — close, not pixel-identical. Layers grade every track below them (whole stage incl. overlay/text where the whole-frame pass runs).',
+              ),
               key: Key('colour-preview-note'),
               style: TcType.caption,
             ),
@@ -205,10 +203,10 @@ class _ColourSheetState extends State<ColourSheet> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (isLayer)
-          const Text(
-            'Adjustment layer selected: render presets apply to '
-            'video clips; the own pack filters below set this '
-            'layer\'s grade instead.',
+          Text(
+            context.t(
+              'Adjustment layer selected: render presets apply to video clips; the own pack filters below set this layer\'s grade instead.',
+            ),
             key: Key('presets-layer-note'),
             style: TcType.caption,
           ),
@@ -219,7 +217,7 @@ class _ColourSheetState extends State<ColourSheet> {
             children: [
               ChoiceChip(
                 key: const Key('filter-none'),
-                label: const Text('None'),
+                label: Text(context.t('None')),
                 selected: current == null && packId == null,
                 onSelected: (_) {
                   controller.setSelectedFilter(null);
@@ -229,31 +227,30 @@ class _ColourSheetState extends State<ColourSheet> {
               for (final preset in FilterPreset.values)
                 ChoiceChip(
                   key: Key('filter-${preset.name}'),
-                  label: Text(preset.name),
+                  label: Text(context.tKnown(preset.name)),
                   selected: current == preset.name,
                   onSelected: (_) => controller.setSelectedFilter(preset.name),
                 ),
             ],
           ),
         const SizedBox(height: TcSpacing.md),
-        const Text('Own asset pack filters', style: TcType.label),
-        const Text(
-          'Wedding/Punjabi/business/reel grades generated in-house. '
-          'Applied through the shared colour grade (saturation, '
-          'gamma and RGB shifts mapped to grade sliders; hue is '
-          'approximated by temperature/tint) in preview and export.',
+        Text(context.t('Own asset pack filters'), style: TcType.label),
+        Text(
+          context.t(
+            'Wedding/Punjabi/business/reel grades generated in-house. Applied through the shared colour grade (saturation, gamma and RGB shifts mapped to grade sliders; hue is approximated by temperature/tint) in preview and export.',
+          ),
           key: Key('pack-filter-note'),
           style: TcType.caption,
         ),
         const SizedBox(height: TcSpacing.sm),
         if (_packFilterError != null)
           Text(
-            'Pack filters failed to load: $_packFilterError',
+            context.t('Pack filters failed to load: {0}', [_packFilterError]),
             key: const Key('pack-filter-error'),
             style: TcType.caption,
           )
         else if (_packFilters.isEmpty)
-          const Text('Loading pack filters…', style: TcType.caption)
+          Text(context.t('Loading pack filters…'), style: TcType.caption)
         else
           Wrap(
             spacing: TcSpacing.sm,
@@ -262,7 +259,7 @@ class _ColourSheetState extends State<ColourSheet> {
               for (final preset in _packFilters)
                 ChoiceChip(
                   key: Key('pack-filter-${preset.id}'),
-                  label: Text(preset.name),
+                  label: Text(context.tKnown(preset.name)),
                   selected: packId == preset.id,
                   onSelected: (_) {
                     final grade = gradeForPackFilter(preset);
@@ -289,10 +286,15 @@ class _ColourSheetState extends State<ColourSheet> {
     required ValueChanged<double> onCommit,
   }) => Row(
     children: [
-      SizedBox(width: 104, child: Text(label, style: TcType.label)),
+      SizedBox(
+        width: 104,
+        child: Text(context.tKnown(label), style: TcType.label),
+      ),
       Expanded(
         child: Slider(
           key: Key(keyName),
+          semanticFormatterCallback: (v) =>
+              '${context.tKnown(label)} ${v.round()}',
           value: value.clamp(min, max),
           min: min,
           max: max,
@@ -366,7 +368,7 @@ class _ColourSheetState extends State<ColourSheet> {
               ? null
               : () => _commit(ColourGradeNode()),
           icon: const Icon(Icons.restart_alt),
-          label: const Text('Reset whole grade'),
+          label: Text(context.t('Reset whole grade')),
         ),
       ],
     );
@@ -402,7 +404,7 @@ class _ColourSheetState extends State<ColourSheet> {
                   radius: 8,
                   backgroundColor: _bandColours[b],
                 ),
-                label: Text(b.name),
+                label: Text(context.tKnown(b.name)),
                 selected: _band == b,
                 onSelected: (_) => setState(() => _band = b),
               ),
@@ -435,7 +437,7 @@ class _ColourSheetState extends State<ColourSheet> {
               ? null
               : () => _commit(_grade.copyWith(hsl: colour.HslAdjustments())),
           icon: const Icon(Icons.restart_alt),
-          label: const Text('Reset HSL'),
+          label: Text(context.t('Reset HSL')),
         ),
       ],
     );
@@ -481,16 +483,17 @@ class _ColourSheetState extends State<ColourSheet> {
             for (final c in colour.CurveChannel.values)
               ChoiceChip(
                 key: Key('curve-channel-${c.name}'),
-                label: Text(c.name),
+                label: Text(context.tKnown(c.name)),
                 selected: _channel == c,
                 onSelected: (_) => setState(() => _channel = c),
               ),
           ],
         ),
         const SizedBox(height: TcSpacing.sm),
-        const Text(
-          'Drag points to shape the curve. Endpoints move '
-          'vertically only.',
+        Text(
+          context.t(
+            'Drag points to shape the curve. Endpoints move vertically only.',
+          ),
           style: TcType.caption,
         ),
         const SizedBox(height: TcSpacing.sm),
@@ -511,7 +514,7 @@ class _ColourSheetState extends State<ColourSheet> {
               ? null
               : () => _commit(_grade.copyWith(curves: const colour.CurveSet())),
           icon: const Icon(Icons.restart_alt),
-          label: const Text('Reset curves'),
+          label: Text(context.t('Reset curves')),
         ),
       ],
     );
@@ -537,11 +540,10 @@ class _ColourSheetState extends State<ColourSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'Drag inside a wheel to push that band toward a '
-          'colour; the slider lifts/drops the band. Export: '
-          'one FFmpeg colorbalance; preview: same wheels live '
-          'in the shader grade — close, not pixel-identical.',
+        Text(
+          context.t(
+            'Drag inside a wheel to push that band toward a colour; the slider lifts/drops the band. Export: one FFmpeg colorbalance; preview: same wheels live in the shader grade — close, not pixel-identical.',
+          ),
           key: Key('wheels-note'),
           style: TcType.caption,
         ),
@@ -573,11 +575,13 @@ class _ColourSheetState extends State<ColourSheet> {
                           ),
                         ),
                         const SizedBox(height: TcSpacing.xs),
-                        Text(label, style: TcType.label),
-                        Text(subLabel, style: TcType.caption),
+                        Text(context.tKnown(label), style: TcType.label),
+                        Text(context.tKnown(subLabel), style: TcType.caption),
                         Text(
-                          'x ${wheel.x.toStringAsFixed(2)} · '
-                          'y ${wheel.y.toStringAsFixed(2)}',
+                          context.t('x {0} · y {1}', [
+                            wheel.x.toStringAsFixed(2),
+                            wheel.y.toStringAsFixed(2),
+                          ]),
                           key: Key('wheel-$band-readout'),
                           style: TcType.caption,
                         ),
@@ -613,7 +617,7 @@ class _ColourSheetState extends State<ColourSheet> {
                             ),
                           ),
                         ),
-                        const Text('Luminance', style: TcType.caption),
+                        Text(context.t('Luminance'), style: TcType.caption),
                       ],
                     ),
                   ),
@@ -624,10 +628,11 @@ class _ColourSheetState extends State<ColourSheet> {
         SwitchListTile(
           key: const Key('wheels-preserve-lightness'),
           contentPadding: EdgeInsets.zero,
-          title: const Text('Preserve lightness', style: TcType.label),
-          subtitle: const Text(
-            'FFmpeg colorbalance pl flag: recolour without '
-            'shifting the band lightness as much.',
+          title: Text(context.t('Preserve lightness'), style: TcType.label),
+          subtitle: Text(
+            context.t(
+              'FFmpeg colorbalance pl flag: recolour without shifting the band lightness as much.',
+            ),
             style: TcType.caption,
           ),
           value: wheels.preserveLightness,
@@ -648,7 +653,7 @@ class _ColourSheetState extends State<ColourSheet> {
               ? null
               : () => _commit(_grade.copyWith(wheels: colour.ColourWheels())),
           icon: const Icon(Icons.restart_alt),
-          label: const Text('Reset wheels'),
+          label: Text(context.t('Reset wheels')),
         ),
       ],
     );
@@ -668,13 +673,10 @@ class _ColourSheetState extends State<ColourSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'An adjustment layer grades every track below it for '
-          'its range — one grade over many clips. Shape the '
-          'selected layer with Adjust / HSL / Curves / Wheels / '
-          'LUT; trim or move its timeline clip to retime it. '
-          'Export blends at the layer opacity, gated to its '
-          'range; preview grades the base composite.',
+        Text(
+          context.t(
+            'An adjustment layer grades every track below it for its range — one grade over many clips. Shape the selected layer with Adjust / HSL / Curves / Wheels / LUT; trim or move its timeline clip to retime it. Export blends at the layer opacity, gated to its range; preview grades the base composite.',
+          ),
           key: Key('layers-note'),
           style: TcType.caption,
         ),
@@ -686,12 +688,12 @@ class _ColourSheetState extends State<ColourSheet> {
             setState(() => _layerOpacityDraft = null);
           },
           icon: const Icon(Icons.layers_outlined),
-          label: const Text('Add adjustment layer at playhead'),
+          label: Text(context.t('Add adjustment layer at playhead')),
         ),
         const SizedBox(height: TcSpacing.md),
         if (layers.isEmpty)
-          const Text(
-            'No adjustment layers yet.',
+          Text(
+            context.t('No adjustment layers yet.'),
             key: Key('layers-empty'),
             style: TcType.body,
           )
@@ -701,11 +703,16 @@ class _ColourSheetState extends State<ColourSheet> {
               key: Key('layer-${clip.id}'),
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.layers_outlined),
-              title: Text(clip.label, style: TcType.label),
+              title: Text(context.tKnown(clip.label), style: TcType.label),
               subtitle: Text(
-                '${rangeLabel(clip)} · '
-                '${adjustmentLayerForClipOrNull(clip)?.enabled == false ? 'disabled · ' : ''}'
-                'opacity ${((adjustmentLayerForClipOrNull(clip)?.opacity ?? 1) * 100).round()}%',
+                context.t('{0} · {1}opacity {2}%', [
+                  rangeLabel(clip),
+                  adjustmentLayerForClipOrNull(clip)?.enabled == false
+                      ? context.t('disabled · ')
+                      : '',
+                  ((adjustmentLayerForClipOrNull(clip)?.opacity ?? 1) * 100)
+                      .round(),
+                ]),
                 style: TcType.caption,
               ),
               selected: selected?.id == clip.id,
@@ -718,7 +725,7 @@ class _ColourSheetState extends State<ColourSheet> {
           const SizedBox(height: TcSpacing.sm),
           _sliderRow(
             keyName: 'layer-opacity',
-            label: 'Opacity',
+            label: context.t('Opacity'),
             value: opacity * 100,
             min: 0,
             onDraft: (v) => setState(() => _layerOpacityDraft = v / 100),
@@ -730,7 +737,7 @@ class _ColourSheetState extends State<ColourSheet> {
           SwitchListTile(
             key: const Key('layer-enabled'),
             contentPadding: EdgeInsets.zero,
-            title: const Text('Layer enabled', style: TcType.label),
+            title: Text(context.t('Layer enabled'), style: TcType.label),
             value: settings.enabled,
             onChanged: (v) => controller.setSelectedAdjustmentLayer(enabled: v),
           ),
@@ -743,7 +750,7 @@ class _ColourSheetState extends State<ColourSheet> {
                     ? null
                     : () => _commit(ColourGradeNode()),
                 icon: const Icon(Icons.restart_alt),
-                label: const Text('Reset layer grade'),
+                label: Text(context.t('Reset layer grade')),
               ),
               OutlinedButton.icon(
                 key: const Key('layer-delete'),
@@ -752,13 +759,13 @@ class _ColourSheetState extends State<ColourSheet> {
                   setState(() => _layerOpacityDraft = null);
                 },
                 icon: const Icon(Icons.delete_outline),
-                label: const Text('Delete layer'),
+                label: Text(context.t('Delete layer')),
               ),
             ],
           ),
         ] else if (layers.isNotEmpty)
-          const Text(
-            'Select a layer above to edit its opacity and grade.',
+          Text(
+            context.t('Select a layer above to edit its opacity and grade.'),
             style: TcType.caption,
           ),
       ],
@@ -770,7 +777,7 @@ class _ColourSheetState extends State<ColourSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Bundled LUTs (own starter pack)', style: TcType.label),
+        Text(context.t('Bundled LUTs (own starter pack)'), style: TcType.label),
         const SizedBox(height: TcSpacing.xs),
         Wrap(
           spacing: TcSpacing.xs,
@@ -778,7 +785,7 @@ class _ColourSheetState extends State<ColourSheet> {
             for (final bundled in bundledLuts)
               ChoiceChip(
                 key: Key('lut-bundled-${bundled.id}'),
-                label: Text(bundled.name),
+                label: Text(context.tKnown(bundled.name)),
                 selected: hasLut && _grade.lutName == bundled.name,
                 onSelected: _lutBusy
                     ? null
@@ -814,7 +821,7 @@ class _ColourSheetState extends State<ColourSheet> {
         if (hasLut) ...[
           _sliderRow(
             keyName: 'lut-intensity',
-            label: 'Intensity',
+            label: context.t('Intensity'),
             value: _grade.lutIntensity * 100,
             min: 0,
             onDraft: (v) =>
@@ -825,17 +832,17 @@ class _ColourSheetState extends State<ColourSheet> {
             key: const Key('lut-remove'),
             onPressed: () => _commit(_grade.copyWith(clearLut: true)),
             icon: const Icon(Icons.delete_outline),
-            label: const Text('Remove LUT'),
+            label: Text(context.t('Remove LUT')),
           ),
         ],
         const SizedBox(height: TcSpacing.md),
-        const Text('Import .cube LUT', style: TcType.label),
+        Text(context.t('Import .cube LUT'), style: TcType.label),
         const SizedBox(height: TcSpacing.xs),
         TextField(
           key: const Key('lut-import-path'),
           controller: _lutPathController,
-          decoration: const InputDecoration(
-            labelText: '.cube file path',
+          decoration: InputDecoration(
+            labelText: context.t('.cube file path'),
             hintText: '/home/you/luts/my-look.cube',
           ),
         ),
@@ -867,7 +874,7 @@ class _ColourSheetState extends State<ColourSheet> {
                       });
                     },
               icon: const Icon(Icons.file_open_outlined),
-              label: const Text('Import LUT'),
+              label: Text(context.t('Import LUT')),
             ),
             if (controller.canPickMedia)
               OutlinedButton.icon(
@@ -885,23 +892,23 @@ class _ColourSheetState extends State<ColourSheet> {
                         });
                       },
                 icon: const Icon(Icons.folder_open_outlined),
-                label: const Text('Files'),
+                label: Text(context.t('Files')),
               ),
           ],
         ),
         if (_lutMessage != null) ...[
           const SizedBox(height: TcSpacing.sm),
           Text(
-            _lutMessage!,
+            context.tStrict(_lutMessage!),
             key: const Key('lut-message'),
             style: TcType.caption,
           ),
         ],
         const SizedBox(height: TcSpacing.sm),
-        const Text(
-          'Imported LUTs are validated and copied into app '
-          'storage; malformed files are rejected with the parser '
-          'error and nothing is applied.',
+        Text(
+          context.t(
+            'Imported LUTs are validated and copied into app storage; malformed files are rejected with the parser error and nothing is applied.',
+          ),
           style: TcType.caption,
         ),
       ],
@@ -1114,10 +1121,10 @@ class _ColourWheelPad extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label:
-          'Colour wheel, x ${wheel.x.toStringAsFixed(2)}, '
-          'y ${wheel.y.toStringAsFixed(2)}. Drag to push the '
-          'band toward a colour; double-tap to recentre.',
+      label: context.t(
+        'Colour wheel, x {0}, y {1}. Drag to push the band toward a colour; double-tap to recentre.',
+        [wheel.x.toStringAsFixed(2), wheel.y.toStringAsFixed(2)],
+      ),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onPanStart: (d) => onDraft(_at(d.localPosition)),

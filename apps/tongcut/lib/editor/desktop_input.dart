@@ -2,11 +2,11 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/gestures.dart'
     show PointerEvent, PointerHoverEvent, kSecondaryButton;
-import 'package:flutter/services.dart'
-    show LogicalKeyboardKey, MethodChannel;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:material_ui/material_ui.dart';
 
 import '../design/tokens.dart';
+import '../l10n/app_locale.dart';
 
 /// Desktop / tablet input (slice 8, blueprint §6, tally 1.14/1.15):
 /// keyboard shortcuts, drag-drop import/timeline, native + in-app
@@ -254,7 +254,7 @@ Future<void> showShortcutsHelp(BuildContext context) {
     context: context,
     builder: (context) => AlertDialog(
       key: const Key('shortcuts-help-dialog'),
-      title: const Text('Keyboard shortcuts'),
+      title: Text(context.t('Keyboard shortcuts')),
       content: SizedBox(
         width: 420,
         child: ListView(
@@ -265,7 +265,12 @@ Future<void> showShortcutsHelp(BuildContext context) {
                 padding: const EdgeInsets.symmetric(vertical: 3),
                 child: Row(
                   children: [
-                    Expanded(child: Text(shortcut.label, style: TcType.body)),
+                    Expanded(
+                      child: Text(
+                        context.tKnown(shortcut.label),
+                        style: TcType.body,
+                      ),
+                    ),
                     Text(
                       shortcut.display,
                       key: Key('shortcut-${shortcut.id.name}'),
@@ -275,12 +280,10 @@ Future<void> showShortcutsHelp(BuildContext context) {
                 ),
               ),
             const SizedBox(height: TcSpacing.sm),
-            const Text(
-              'Drag media files from your file manager onto the '
-              'editor to import them, or drag a media-bin item '
-              'onto the timeline to place it. With a stylus or '
-              'Pencil, hover shows the playhead position and a '
-              'light-pressure drag trims finely.',
+            Text(
+              context.t(
+                'Drag media files from your file manager onto the editor to import them, or drag a media-bin item onto the timeline to place it. With a stylus or Pencil, hover shows the playhead position and a light-pressure drag trims finely.',
+              ),
               style: TcType.caption,
             ),
           ],
@@ -290,7 +293,7 @@ Future<void> showShortcutsHelp(BuildContext context) {
         FilledButton(
           key: const Key('shortcuts-help-close'),
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Done'),
+          child: Text(context.t('Done')),
         ),
       ],
     ),
@@ -474,5 +477,4 @@ class FileDropBridge {
     }
     return paths;
   }
-
 }

@@ -1,6 +1,10 @@
 # TongCut — screen-reader traversal checklist
 
-Status: **NOT RUN on every platform.** This is the executable
+Status: **NOT RUN on every platform (device traversal).** Slice 13
+landed the code side: localised semantics/tooltip labels on icon-only
+controls, heading semantics on screen/section titles, slider
+semantic formatters, timeline clip/marker semantics, 48dp targets
+and keyboard focus traversal (host widget tests). This is the executable
 checklist for the `screen_reader` line of docs/DEVICE_SMOKE.md;
 design rules and contrast math live in docs/ACCESSIBILITY.md.
 A traversal is proven only by a recorded run (reader + version,

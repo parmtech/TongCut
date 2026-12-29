@@ -10,6 +10,7 @@ import 'colour_grade.dart' show gradeForPackFilter;
 import 'editor_controller.dart';
 import 'motion_edit.dart' show packTransitionInstance;
 import 'template_slots.dart';
+import '../l10n/app_locale.dart';
 
 /// Template media-slot sheet (slice 7): fill each slot with the
 /// user's own media (bin, file path, or system picker), replace
@@ -114,25 +115,25 @@ class _TemplateSlotSheetState extends State<_TemplateSlotSheet> {
     final path = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Fill ${templateSlotName(clip)}'),
+        title: Text(context.t('Fill {0}', [templateSlotName(clip)])),
         content: TextField(
           key: const Key('template-slot-path-field'),
           controller: field,
           autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Video or image file path',
+          decoration: InputDecoration(
+            labelText: context.t('Video or image file path'),
           ),
           onSubmitted: (v) => Navigator.of(context).pop(v),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: Text(context.t('Cancel')),
           ),
           FilledButton(
             key: const Key('template-slot-path-confirm'),
             onPressed: () => Navigator.of(context).pop(field.text),
-            child: const Text('Fill slot'),
+            child: Text(context.t('Fill slot')),
           ),
         ],
       ),
@@ -165,7 +166,7 @@ class _TemplateSlotSheetState extends State<_TemplateSlotSheet> {
         key: const Key('template-slot-sheet'),
         padding: const EdgeInsets.all(TcSpacing.md),
         children: [
-          const Text('Template media slots', style: TcType.title),
+          Text(context.t('Template media slots'), style: TcType.title),
           const SizedBox(height: TcSpacing.xs),
           Text(
             slots.isEmpty
@@ -182,15 +183,16 @@ class _TemplateSlotSheetState extends State<_TemplateSlotSheet> {
           ),
           if (_packError != null)
             Text(
-              'Own pack presets failed to load: $_packError '
-              '(slots still fill; template filter/transition '
-              'will not auto-apply).',
+              context.t(
+                'Own pack presets failed to load: {0} (slots still fill; template filter/transition will not auto-apply).',
+                [_packError],
+              ),
               style: TcType.caption,
             ),
           const SizedBox(height: TcSpacing.md),
           for (final clip in slots) _slotCard(clip),
           const SizedBox(height: TcSpacing.sm),
-          Text(controller.status, style: TcType.caption),
+          Text(context.tStrict(controller.status), style: TcType.caption),
         ],
       ),
     );
@@ -234,8 +236,10 @@ class _TemplateSlotSheetState extends State<_TemplateSlotSheet> {
                 ),
                 if (filled)
                   Text(
-                    'source ${_secs(clip.sourceIn)}–'
-                    '${_secs(clip.sourceOut)}',
+                    context.t('source {0}–{1}', [
+                      _secs(clip.sourceIn),
+                      _secs(clip.sourceOut),
+                    ]),
                     style: TcType.caption,
                   ),
               ],
@@ -249,7 +253,11 @@ class _TemplateSlotSheetState extends State<_TemplateSlotSheet> {
                   key: Key('template-slot-path-${clip.id}'),
                   onPressed: controller.busy ? null : () => _fillFromPath(clip),
                   icon: const Icon(Icons.file_open_outlined, size: 16),
-                  label: Text(filled ? 'Replace from file' : 'Fill from file'),
+                  label: Text(
+                    filled
+                        ? context.t('Replace from file')
+                        : context.t('Fill from file'),
+                  ),
                 ),
                 if (controller.canPickMedia)
                   OutlinedButton.icon(
@@ -282,7 +290,7 @@ class _TemplateSlotSheetState extends State<_TemplateSlotSheet> {
                             );
                           },
                     icon: const Icon(Icons.photo_library_outlined, size: 16),
-                    label: const Text('Pick media'),
+                    label: Text(context.t('Pick media')),
                   ),
                 OutlinedButton.icon(
                   key: Key('template-slot-preview-${clip.id}'),
@@ -291,20 +299,20 @@ class _TemplateSlotSheetState extends State<_TemplateSlotSheet> {
                     controller.setPlayhead(clip.start);
                   },
                   icon: const Icon(Icons.play_arrow_outlined, size: 16),
-                  label: const Text('Preview slot'),
+                  label: Text(context.t('Preview slot')),
                 ),
                 if (filled)
                   OutlinedButton.icon(
                     key: Key('template-slot-clear-${clip.id}'),
                     onPressed: () => controller.clearTemplateSlot(clip.id),
                     icon: const Icon(Icons.clear, size: 16),
-                    label: const Text('Clear'),
+                    label: Text(context.t('Clear')),
                   ),
               ],
             ),
             if (controller.mediaBin.isNotEmpty) ...[
               const SizedBox(height: TcSpacing.sm),
-              const Text('From media bin', style: TcType.caption),
+              Text(context.t('From media bin'), style: TcType.caption),
               Wrap(
                 spacing: TcSpacing.xs,
                 runSpacing: TcSpacing.xs,
@@ -336,9 +344,12 @@ class _TemplateSlotSheetState extends State<_TemplateSlotSheet> {
               const SizedBox(height: TcSpacing.sm),
               Row(
                 children: [
-                  const SizedBox(
+                  SizedBox(
                     width: 110,
-                    child: Text('Source start', style: TcType.caption),
+                    child: Text(
+                      context.t('Source start'),
+                      style: TcType.caption,
+                    ),
                   ),
                   Expanded(
                     child: Slider(
@@ -363,9 +374,9 @@ class _TemplateSlotSheetState extends State<_TemplateSlotSheet> {
             ],
             Row(
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 110,
-                  child: Text('Slot length', style: TcType.caption),
+                  child: Text(context.t('Slot length'), style: TcType.caption),
                 ),
                 Expanded(
                   child: Slider(
