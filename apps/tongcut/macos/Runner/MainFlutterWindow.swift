@@ -65,14 +65,17 @@ class MainFlutterWindow: NSWindow {
     smokeStage("after-registerPlugins")
 
     smokeStage("before-decoderBridge")
-    if let registrar = flutterViewController.registrar(
+    // FlutterMacOS registrar: non-optional, messenger/textures
+    // are properties (unlike iOS methods) -- slice 10 fix; the
+    // round-4 stage file was based on a stale tree that
+    // regressed this and broke the macOS compile.
+    let registrar = flutterViewController.registrar(
       forPlugin: "DecoderTextureBridge"
-    ) {
-      decoderTextureBridge = DecoderTextureBridge(
-        messenger: registrar.messenger(),
-        textureRegistry: registrar.textures()
-      )
-    }
+    )
+    decoderTextureBridge = DecoderTextureBridge(
+      messenger: registrar.messenger,
+      textureRegistry: registrar.textures
+    )
 
     smokeStage("after-decoderBridge")
     let channel = FlutterMethodChannel(
