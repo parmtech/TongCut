@@ -296,11 +296,13 @@ device behaviour stays NOT RUN until recorded.
    real iPhone/iPad NOT RUN, picker UI not automated.
 3. Real GPU/device preview frame vs export parity (#122 parity
    is CPU-reference vs FFmpeg on a synthetic frame, headless). Decoder-texture
-   frame source: Android identity-graph implementation landed
-   (compile/CI + host selection tests only; device playback/seek
-   NOT RUN), effected graphs still take the FFmpeg-still shader
-   path because Flutter shaders cannot sample external textures,
-   and iOS/macOS/desktop decoder texture is not implemented.
+   frame source: Android + iOS/macOS identity-graph
+   implementations landed (compile/CI + host selection tests
+   only; device playback/seek NOT RUN), effected graphs still
+   take the FFmpeg-still shader path because Flutter shaders
+   cannot sample external textures and no native GL/Metal
+   compositor exists yet (slice-10 spike + seam only), and
+   desktop decoder texture is not implemented.
    Headless compile ≠ device GPU proof — docs/DECODER_TEXTURE_PREVIEW.md.
 4. Native FFmpeg device proof: Android arm64 bundled in-app (J2,
    emulator x86_64 proof), iOS device-arm64 bundled in-app (K1,
