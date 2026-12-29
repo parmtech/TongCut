@@ -33,15 +33,39 @@ String? get _smokeMarkerPath {
   return markerFile;
 }
 
+void _smokeWriteFile(String path, String contents) {
+  // Create parent directories first: on a first launch the
+  // sandbox container's tmp/ may not exist yet, and CI must NOT
+  // pre-create ~/Library/Containers/<bundle-id> -- a hand-made
+  // container directory (no containermanagerd metadata) can make
+  // sandbox setup itself stall/deny before Dart main runs
+  // (PR #142: exit 124 both attempts, no .started, no watchdog).
+  // The sandboxed process creating dirs inside its own container
+  // is always allowed.
+  File(path).parent.createSync(recursive: true);
+  File(path).writeAsStringSync(contents);
+}
+
 void _smokeWriteDiag(String suffix, String line) {
   stderr.writeln(line);
   final markerPath = _smokeMarkerPath;
   if (markerPath == null) return;
   try {
-    File('$markerPath$suffix').writeAsStringSync('$line\n');
+    _smokeWriteFile('$markerPath$suffix', '$line\n');
   } on Object {
-    // Diagnostics must never break startup; CI reports a missing
-    // sidecar honestly in the failure annotation.
+    // Marker path unwritable (outside container / container not
+    // yet created): fall back to the process temp directory,
+    // which the sandbox always provides, so CI can still tell
+    // how far startup got. Diagnostics only, never proof.
+    try {
+      _smokeWriteFile(
+        '${Directory.systemTemp.path}/tongcut-smoke-marker.txt$suffix',
+        '$line (fallback temp)\n',
+      );
+    } on Object {
+      // Diagnostics must never break startup; CI reports a
+      // missing sidecar honestly in the failure annotation.
+    }
   }
 }
 
@@ -133,7 +157,7 @@ Future<void> main() async {
       final markerPath = _smokeMarkerPath;
       if (markerPath != null) {
         try {
-          File(markerPath).writeAsStringSync('TONGCUT_SMOKE_READY\n');
+          _smokeWriteFile(markerPath, 'TONGCUT_SMOKE_READY\n');
           markerWritten = true;
         } on Object {
           // Marker write failure must not mask the launch proof:
@@ -145,6 +169,17 @@ Future<void> main() async {
             '.marker-error',
             'TONGCUT_SMOKE_MARKER_WRITE_FAILED: $markerPath',
           );
+          // Same first-frame proof, sandbox temp location: CI
+          // accepts either path and labels which one it found.
+          try {
+            _smokeWriteFile(
+              '${Directory.systemTemp.path}/tongcut-smoke-marker.txt',
+              'TONGCUT_SMOKE_READY\n',
+            );
+            markerWritten = true;
+          } on Object {
+            // Both locations failed; CI annotation says so.
+          }
         }
       } else {
         markerWritten = true;

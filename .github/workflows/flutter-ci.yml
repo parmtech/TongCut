@@ -592,7 +592,22 @@ jobs:
           # container, the one place the sandboxed process can
           # always write.
           MARKER="$HOME/Library/Containers/au.parmtech.tongcut/Data/tmp/tongcut-smoke-marker.txt"
-          mkdir -p "$(dirname "$MARKER")"
+          # Do NOT mkdir the container: a hand-made
+          # ~/Library/Containers/<id> (no containermanagerd
+          # metadata) can stall/deny sandbox setup before Dart
+          # main runs -- PR #142 exit 124 x2, no .started, no
+          # watchdog. Let the system create the container on
+          # launch; main.dart/AppDelegate create their own dirs
+          # inside it. Remove any stale container so this run
+          # proves first-launch container creation too.
+          rm -rf "$HOME/Library/Containers/au.parmtech.tongcut"
+          # Ad-hoc signed CI build: strip any quarantine xattr so
+          # Gatekeeper cannot stall the direct-exec launch.
+          xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+          NATIVE_DIAG="$HOME/Library/Containers/au.parmtech.tongcut/Data/Library/Application Support/tongcut-smoke-native.txt"
+          # Sandbox temp fallback marker (main.dart writes there
+          # only if the container marker path is unwritable).
+          DARWIN_TMP="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)"
           # GNU timeout is gtimeout on macOS (coreutils, installed
           # in the deps step); never assume `timeout` exists here.
           TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || true)"
@@ -611,7 +626,9 @@ jobs:
           codes=""
           for attempt in 1 2; do
             rm -f "$MARKER" "$MARKER.started" "$MARKER.runapp" \
-              "$MARKER.timeout" "$MARKER.marker-error"
+              "$MARKER.timeout" "$MARKER.marker-error" "$NATIVE_DIAG"
+            find "$DARWIN_TMP" -maxdepth 3 \
+              -name 'tongcut-smoke-marker.txt*' -delete 2>/dev/null || true
             set +e
             TONGCUT_HEADLESS_SMOKE=1 \
             TONGCUT_SMOKE_MARKER_FILE="$MARKER" \
@@ -621,11 +638,14 @@ jobs:
             codes="$codes attempt$attempt=$code"
             echo "macOS launch smoke attempt $attempt exit $code"
             cat /tmp/tongcut-macos-smoke.log
-            if [ "$code" -eq 0 ] && grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null; then
+            FALLBACK_MARKER="$(find "$DARWIN_TMP" -maxdepth 3 -name 'tongcut-smoke-marker.txt' 2>/dev/null | head -1)"
+            if [ "$code" -eq 0 ] && { grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null || { [ -n "$FALLBACK_MARKER" ] && grep -q TONGCUT_SMOKE_READY "$FALLBACK_MARKER" 2>/dev/null; }; }; then
+              echo "macOS smoke marker found: container=$MARKER fallback=${FALLBACK_MARKER:-none}"
               break
             fi
           done
-          if [ "$code" -ne 0 ] || ! grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null; then
+          FALLBACK_MARKER="$(find "$DARWIN_TMP" -maxdepth 3 -name 'tongcut-smoke-marker.txt' 2>/dev/null | head -1)"
+          if [ "$code" -ne 0 ] || ! { grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null || { [ -n "$FALLBACK_MARKER" ] && grep -q TONGCUT_SMOKE_READY "$FALLBACK_MARKER" 2>/dev/null; }; }; then
             # One annotation with everything needed to tell the
             # failure stages apart (job logs are not readable
             # through our tooling): attempt codes, marker and
@@ -641,9 +661,18 @@ jobs:
                 diag="$diag $(basename "$f")=absent"
               fi
             done
+            if [ -f "$NATIVE_DIAG" ]; then
+              diag="$diag native=present[$(cat "$NATIVE_DIAG" | tr '\n' ';')]"
+            else
+              diag="$diag native=absent"
+            fi
+            diag="$diag fallback=[$(find "$DARWIN_TMP" -maxdepth 3 -name 'tongcut-smoke-marker.txt*' 2>/dev/null | tr '\n' ';')]"
+            diag="$diag container=[$(ls -la "$HOME/Library/Containers/au.parmtech.tongcut/Data" 2>&1 | tail -8 | tr '\n' ';')]"
             diag="$diag file=[$(file "$BIN" 2>&1)]"
             diag="$diag archs=[$(lipo -archs "$BIN" 2>&1)]"
             diag="$diag codesign=[$(codesign -dv "$APP" 2>&1 | tail -6 | tr '\n' ';')]"
+            diag="$diag codesignverify=[$(codesign --verify --deep --strict "$APP" 2>&1 | tail -3 | tr '\n' ';')]"
+            diag="$diag spctl=[$(spctl -a -vv "$APP" 2>&1 | tail -3 | tr '\n' ';')]"
             diag="$diag logtail=[$(tail -15 /tmp/tongcut-macos-smoke.log | tr '\n' '|')]"
             echo "::error::macOS launch smoke FAILED $diag" | sed 's/%/%25/g'
             exit 1
