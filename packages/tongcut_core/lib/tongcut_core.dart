@@ -18,6 +18,11 @@
 /// - **Autosave:** snapshot model + debounce policy ([AutosavePolicy]).
 /// - **AI hooks:** [AiProvider] interface only; AI itself is Phase 5
 ///   and [DisabledAiProvider] is the shipped implementation.
+/// - **Media depth (slice 11):** link/copy identity, missing-media
+///   health, relink validation and folder matching
+///   ([evaluateMediaHealth], [validateRelink], [planFolderRelink]).
+/// - **Effect plugins (slice 11):** declarative-only plugin API
+///   ([EffectPluginRegistry]); no dynamic code loading, ever.
 library;
 
 export 'src/ai_provider.dart';
@@ -25,9 +30,11 @@ export 'src/autosave.dart';
 export 'src/canvas.dart';
 export 'src/clip.dart';
 export 'src/commands.dart';
+export 'src/effect_plugin.dart';
 export 'src/format.dart';
 export 'src/ids.dart';
 export 'src/keyframes.dart';
+export 'src/media_link.dart';
 export 'src/project.dart';
 export 'src/timeline.dart';
 export 'src/track.dart';

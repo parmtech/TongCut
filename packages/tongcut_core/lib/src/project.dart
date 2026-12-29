@@ -25,6 +25,10 @@ class MediaAsset {
     this.height,
     this.proxyUri,
     this.displayName = '',
+    this.originalUri,
+    this.fileSizeBytes,
+    this.fileModifiedAt,
+    this.contentHash,
   }) {
     if (id.isEmpty) throw ArgumentError.value(id, 'id', 'Must not be empty');
     if (uri.isEmpty) {
@@ -35,6 +39,16 @@ class MediaAsset {
     }
     if ((width != null && width! <= 0) || (height != null && height! <= 0)) {
       throw ArgumentError('Media dimensions must be positive');
+    }
+    if (fileSizeBytes != null && fileSizeBytes! < 0) {
+      throw ArgumentError.value(fileSizeBytes, 'fileSizeBytes', 'Must be >= 0');
+    }
+    if (contentHash != null && contentHash!.isEmpty) {
+      throw ArgumentError.value(
+        contentHash,
+        'contentHash',
+        'Must not be empty',
+      );
     }
   }
 
@@ -66,6 +80,31 @@ class MediaAsset {
   /// Name shown in the media bin.
   final String displayName;
 
+  /// Where the user picked this media from, when that differs from
+  /// [uri] (copy-mode imports: [uri] is the app-private copy,
+  /// [originalUri] is the source the user chose). Null for linked
+  /// imports (where [uri] IS the original) and for legacy projects
+  /// written before slice 11 recorded it.
+  final String? originalUri;
+
+  /// Identity of the file at [uri] when it was imported/relinked:
+  /// byte size, modification time (UTC) and content hash
+  /// (`sha256:...` full-file, or `sha256-sampled:...` for very
+  /// large files — the prefix says which, hashes are only compared
+  /// within the same scheme). All optional and additive in schema
+  /// v1: projects written before slice 11 have none of them and
+  /// load unchanged; missing-media detection then falls back to
+  /// existence + probe. A present file whose recorded identity no
+  /// longer matches is reported as *changed*, never silently
+  /// treated as the same media.
+  final int? fileSizeBytes;
+  final DateTime? fileModifiedAt;
+  final String? contentHash;
+
+  /// True when any identity was recorded for this asset.
+  bool get hasIdentity =>
+      fileSizeBytes != null || fileModifiedAt != null || contentHash != null;
+
   /// Returns a copy with the given fields replaced.
   /// Pass explicit null for [proxyUri]/[duration] to clear them.
   MediaAsset copyWith({
@@ -78,34 +117,61 @@ class MediaAsset {
     Object? height = unset,
     Object? proxyUri = unset,
     String? displayName,
+    Object? originalUri = unset,
+    Object? fileSizeBytes = unset,
+    Object? fileModifiedAt = unset,
+    Object? contentHash = unset,
   }) {
     return MediaAsset(
       id: id ?? this.id,
       uri: uri ?? this.uri,
       kind: kind ?? this.kind,
       mode: mode ?? this.mode,
-      duration:
-          identical(duration, unset) ? this.duration : duration as Duration?,
+      duration: identical(duration, unset)
+          ? this.duration
+          : duration as Duration?,
       width: identical(width, unset) ? this.width : width as int?,
       height: identical(height, unset) ? this.height : height as int?,
-      proxyUri:
-          identical(proxyUri, unset) ? this.proxyUri : proxyUri as String?,
+      proxyUri: identical(proxyUri, unset)
+          ? this.proxyUri
+          : proxyUri as String?,
       displayName: displayName ?? this.displayName,
+      originalUri: identical(originalUri, unset)
+          ? this.originalUri
+          : originalUri as String?,
+      fileSizeBytes: identical(fileSizeBytes, unset)
+          ? this.fileSizeBytes
+          : fileSizeBytes as int?,
+      fileModifiedAt: identical(fileModifiedAt, unset)
+          ? this.fileModifiedAt
+          : fileModifiedAt as DateTime?,
+      contentHash: identical(contentHash, unset)
+          ? this.contentHash
+          : contentHash as String?,
     );
   }
 
   /// Serializes to the `.tongcut` JSON shape (schema v1).
+  ///
+  /// Slice-11 identity fields are emitted only when recorded, so a
+  /// project without them serializes byte-identically to the
+  /// pre-slice shape and old readers ignore the extra keys.
   Map<String, Object?> toJson() => {
-        'id': id,
-        'uri': uri,
-        'kind': kind.name,
-        'mode': mode.name,
-        'durationUs': duration?.inMicroseconds,
-        'width': width,
-        'height': height,
-        'proxyUri': proxyUri,
-        'displayName': displayName,
-      };
+    'id': id,
+    'uri': uri,
+    'kind': kind.name,
+    'mode': mode.name,
+    'durationUs': duration?.inMicroseconds,
+    'width': width,
+    'height': height,
+    'proxyUri': proxyUri,
+    'displayName': displayName,
+    if (originalUri != null) 'originalUri': originalUri,
+    if (fileSizeBytes != null) 'fileSizeBytes': fileSizeBytes,
+    if (fileModifiedAt != null)
+      'fileModifiedAt': fileModifiedAt!.toUtc().toIso8601String(),
+    if (contentHash != null) 'contentHash': contentHash,
+  };
 
   /// Parses [toJson] output. Throws [FormatException] on bad input.
   factory MediaAsset.fromJson(Map<String, Object?> json) {
@@ -123,6 +189,15 @@ class MediaAsset {
       displayName: json['displayName'] == null
           ? ''
           : asString(json['displayName'], 'media.displayName'),
+      originalUri: asNullableString(json['originalUri'], 'media.originalUri'),
+      fileSizeBytes: asNullableInt(
+        json['fileSizeBytes'],
+        'media.fileSizeBytes',
+      ),
+      fileModifiedAt: json['fileModifiedAt'] == null
+          ? null
+          : asDateTime(json['fileModifiedAt'], 'media.fileModifiedAt'),
+      contentHash: asNullableString(json['contentHash'], 'media.contentHash'),
     );
   }
 
@@ -137,20 +212,28 @@ class MediaAsset {
       other.width == width &&
       other.height == height &&
       other.proxyUri == proxyUri &&
-      other.displayName == displayName;
+      other.displayName == displayName &&
+      other.originalUri == originalUri &&
+      other.fileSizeBytes == fileSizeBytes &&
+      other.fileModifiedAt == fileModifiedAt &&
+      other.contentHash == contentHash;
 
   @override
   int get hashCode => Object.hash(
-        id,
-        uri,
-        kind,
-        mode,
-        duration,
-        width,
-        height,
-        proxyUri,
-        displayName,
-      );
+    id,
+    uri,
+    kind,
+    mode,
+    duration,
+    width,
+    height,
+    proxyUri,
+    displayName,
+    originalUri,
+    fileSizeBytes,
+    fileModifiedAt,
+    contentHash,
+  );
 
   @override
   String toString() => 'MediaAsset($id, ${kind.name}, $uri)';
@@ -172,8 +255,8 @@ class Project {
     required this.modifiedAt,
     this.fps = 30,
     Map<String, Object?> properties = const {},
-  })  : mediaAssets = List.unmodifiable(mediaAssets),
-        properties = Map.unmodifiable(properties) {
+  }) : mediaAssets = List.unmodifiable(mediaAssets),
+       properties = Map.unmodifiable(properties) {
     if (id.isEmpty) throw ArgumentError.value(id, 'id', 'Must not be empty');
     if (fps < 1 || fps > 240) {
       throw ArgumentError.value(fps, 'fps', 'Must be within 1..240');
@@ -200,9 +283,9 @@ class Project {
       id: id,
       name: name,
       canvas: canvas ?? CanvasSettings.vertical9x16(),
-      timeline: Timeline(tracks: [
-        Track(id: firstTrackId, type: TrackType.video),
-      ]),
+      timeline: Timeline(
+        tracks: [Track(id: firstTrackId, type: TrackType.video)],
+      ),
       createdAt: utcNow,
       modifiedAt: utcNow,
       fps: fps,
@@ -307,24 +390,42 @@ class Project {
     if (mediaById(mediaId) == null) {
       throw ArgumentError('Media asset "$mediaId" not found');
     }
-    return copyWith(mediaAssets: [
-      for (final asset in mediaAssets)
-        if (asset.id != mediaId) asset,
-    ]);
+    return copyWith(
+      mediaAssets: [
+        for (final asset in mediaAssets)
+          if (asset.id != mediaId) asset,
+      ],
+    );
+  }
+
+  /// Replaces the asset with the same id (relink/repair, identity
+  /// refresh). Clips keep referencing the id, so every clip using
+  /// the media follows the relink; undo restores the old reference
+  /// because the session snapshots whole projects.
+  Project replaceMediaAsset(MediaAsset asset) {
+    if (mediaById(asset.id) == null) {
+      throw ArgumentError('Media asset "${asset.id}" not found');
+    }
+    return copyWith(
+      mediaAssets: [
+        for (final existing in mediaAssets)
+          if (existing.id == asset.id) asset else existing,
+      ],
+    );
   }
 
   /// Serializes the project body (the format envelope wraps this).
   Map<String, Object?> toJson() => {
-        'id': id,
-        'name': name,
-        'canvas': canvas.toJson(),
-        'fps': fps,
-        'createdAt': createdAt.toUtc().toIso8601String(),
-        'modifiedAt': modifiedAt.toUtc().toIso8601String(),
-        'mediaAssets': [for (final asset in mediaAssets) asset.toJson()],
-        'timeline': timeline.toJson(),
-        if (properties.isNotEmpty) 'properties': properties,
-      };
+    'id': id,
+    'name': name,
+    'canvas': canvas.toJson(),
+    'fps': fps,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    'modifiedAt': modifiedAt.toUtc().toIso8601String(),
+    'mediaAssets': [for (final asset in mediaAssets) asset.toJson()],
+    'timeline': timeline.toJson(),
+    if (properties.isNotEmpty) 'properties': properties,
+  };
 
   /// Parses [toJson] output. Throws [FormatException] on bad input.
   factory Project.fromJson(Map<String, Object?> json) {
@@ -336,8 +437,10 @@ class Project {
       createdAt: asDateTime(json['createdAt'], 'project.createdAt'),
       modifiedAt: asDateTime(json['modifiedAt'], 'project.modifiedAt'),
       mediaAssets: [
-        for (final raw
-            in asList(json['mediaAssets'] ?? const [], 'project.mediaAssets'))
+        for (final raw in asList(
+          json['mediaAssets'] ?? const [],
+          'project.mediaAssets',
+        ))
           MediaAsset.fromJson(asMap(raw, 'project.mediaAssets[]')),
       ],
       timeline: Timeline.fromJson(asMap(json['timeline'], 'project.timeline')),
@@ -362,16 +465,16 @@ class Project {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        name,
-        canvas,
-        timeline,
-        createdAt,
-        modifiedAt,
-        fps,
-        deepHash(properties),
-        Object.hashAll(mediaAssets),
-      );
+    id,
+    name,
+    canvas,
+    timeline,
+    createdAt,
+    modifiedAt,
+    fps,
+    deepHash(properties),
+    Object.hashAll(mediaAssets),
+  );
 
   @override
   String toString() => 'Project($id, "$name", $timeline)';

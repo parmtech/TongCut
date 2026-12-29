@@ -16,6 +16,8 @@ import 'audio_depth2.dart';
 import 'audio_fx.dart';
 import 'colour_grade.dart';
 import 'effect_library.dart';
+import 'effect_plugin.dart';
+import 'media_depth.dart';
 import 'layer_animation.dart';
 import 'font_pack.dart';
 import 'motion_edit.dart';
@@ -202,6 +204,8 @@ String _effectDetail(core.Clip clip) {
       if (anim.isActive) 'anim:${describeLayerAnimation(anim)}',
       if (describeLibraryEffects(libraryEffectsForClip(clip)).isNotEmpty)
         describeLibraryEffects(libraryEffectsForClip(clip)),
+      if (hasPluginEffects(clip))
+        core.describePluginResolutions(pluginResolutionsForClip(clip)),
     ].join('+');
   } on Object {
     return 'effects-unreadable';
@@ -217,6 +221,71 @@ List<AppliedLibraryEffect> _libraryFor(core.Clip clip) {
   } on FormatException catch (e) {
     throw StateError(e.message);
   }
+}
+
+/// True when [clip] carries library and/or plugin effects.
+bool _hasPostEffects(core.Clip clip) =>
+    libraryEffectsForClipOrEmpty(clip).isNotEmpty || hasPluginEffects(clip);
+
+/// Combined library + plugin post-effect chains for [clip]
+/// (library first, then plugin, in stored order). The single
+/// fragment builder preview graph-still and export share, so
+/// plugin effects are preview=export by construction.
+/// Missing/incompatible plugins throw [StateError] naming the
+/// plugin — export refuses, never silently drops.
+List<String> _postEffectChains(
+  core.Clip clip, {
+  required String inputLabel,
+  required String outputLabel,
+  required String scratchPrefix,
+  required int width,
+  required int height,
+  String? enable,
+}) {
+  final library = _libraryFor(clip);
+  final resolutions = pluginResolutionsForClip(clip);
+  if (library.isEmpty && resolutions.isEmpty) {
+    return ['[$inputLabel]null[$outputLabel]'];
+  }
+  if (library.isEmpty) {
+    return pluginEffectChains(
+      resolutions,
+      inputLabel: inputLabel,
+      outputLabel: outputLabel,
+      scratchPrefix: scratchPrefix,
+      enable: enable,
+    );
+  }
+  if (resolutions.isEmpty) {
+    return libraryEffectChains(
+      library,
+      inputLabel: inputLabel,
+      outputLabel: outputLabel,
+      scratchPrefix: scratchPrefix,
+      width: width,
+      height: height,
+      enable: enable,
+    );
+  }
+  final mid = '${scratchPrefix}mid';
+  return [
+    ...libraryEffectChains(
+      library,
+      inputLabel: inputLabel,
+      outputLabel: mid,
+      scratchPrefix: '${scratchPrefix}lib',
+      width: width,
+      height: height,
+      enable: enable,
+    ),
+    ...pluginEffectChains(
+      resolutions,
+      inputLabel: mid,
+      outputLabel: outputLabel,
+      scratchPrefix: '${scratchPrefix}plug',
+      enable: enable,
+    ),
+  ];
 }
 
 /// Layer animation on [clip], refusing the export on
@@ -407,9 +476,8 @@ List<CompositeLayer> previewLayersAt(core.Project project, Duration time) {
               label: clip.label,
               kind: 'effect',
               detail: [
-                if (describeLibraryEffects(libraryEffectsForClipOrEmpty(clip))
-                    .isNotEmpty)
-                  describeLibraryEffects(libraryEffectsForClipOrEmpty(clip))
+                if (_effectDetail(clip).isNotEmpty)
+                  _effectDetail(clip)
                 else
                   '${clip.properties['effect'] ?? ''}',
                 if (layerAnimationForClipOrNone(clip).isActive)
@@ -617,13 +685,12 @@ previewGraphStillPostFilters(
 
   // Base clip library stack first (export applies it to the
   // base segment before range/adjustment layers composite).
-  if (baseClip != null) {
-    final stack = libraryEffectsForClipOrEmpty(baseClip);
-    if (stack.isNotEmpty) {
-      final i = fragmentIndex++;
+  if (baseClip != null && _hasPostEffects(baseClip)) {
+    final i = fragmentIndex++;
+    try {
       fragments.addAll(
-        libraryEffectChains(
-          stack,
+        _postEffectChains(
+          baseClip,
           inputLabel: 'adj${i}in',
           outputLabel: 'adj${i}out',
           scratchPrefix: 'adj$i',
@@ -631,6 +698,11 @@ previewGraphStillPostFilters(
           height: h,
         ),
       );
+    } on StateError {
+      // Missing/incompatible plugin: preview shows the frame
+      // without it and the layer detail labels it
+      // plugin-missing; export refuses naming the plugin.
+      fragments.add('[adj${i}in]null[adj${i}out]');
     }
   }
   var rangeDone = false;
@@ -657,21 +729,23 @@ previewGraphStillPostFilters(
     }
     if (rangeDone) continue;
     rangeDone = true;
-    final stack = libraryEffectsForClipOrEmpty(clip);
     final anim = layerAnimationForClipOrNone(clip);
-    if (stack.isNotEmpty) {
-      addFragment(
-        clip,
-        (input, output, scratch) => libraryEffectChains(
-          stack,
-          inputLabel: input,
-          outputLabel: output,
-          scratchPrefix: scratch,
-          width: w,
-          height: h,
-          enable: 'between(t,0,86400)',
-        ),
-      );
+    if (_hasPostEffects(clip)) {
+      addFragment(clip, (input, output, scratch) {
+        try {
+          return _postEffectChains(
+            clip,
+            inputLabel: input,
+            outputLabel: output,
+            scratchPrefix: scratch,
+            width: w,
+            height: h,
+            enable: 'between(t,0,86400)',
+          );
+        } on StateError {
+          return ['[$input]null[$output]'];
+        }
+      });
       continue;
     }
     final effect = clip.properties['effect'];
@@ -976,6 +1050,63 @@ ExportPlan planExport({
       'template slot with your media (Edit > Templates) before '
       'exporting.',
     );
+  }
+
+  // Slice 11: media with recorded identity whose file is gone
+  // (or changed) refuses export listing every file — relink
+  // first. Legacy/fake assets without identity keep the
+  // bin-presence refusal in assetFor; the controller gate
+  // covers verified-missing legacy media.
+  final missingIdentity = <String>[];
+  final changedIdentity = <String>[];
+  for (final asset in project.mediaAssets) {
+    if (!asset.hasIdentity) continue;
+    final used = project.timeline.tracks.any(
+      (t) => !t.hidden && t.clips.any((c) => c.mediaId == asset.id),
+    );
+    if (!used) continue;
+    final health = core.evaluateMediaHealth(
+      asset,
+      observeMediaFileSync(asset.uri),
+    );
+    if (health.isMissing) missingIdentity.add(health.label);
+    if (health.availability == core.MediaAvailability.changed) {
+      changedIdentity.add(health.label);
+    }
+  }
+  if (missingIdentity.isNotEmpty || changedIdentity.isNotEmpty) {
+    throw StateError(
+      'Export refused: '
+      '${missingIdentity.isNotEmpty ? 'media missing (${missingIdentity.join('; ')}). Relink it in the media bin. ' : ''}'
+      '${changedIdentity.isNotEmpty ? 'media changed on disk (${changedIdentity.join('; ')}). Accept or relink it in the media bin.' : ''}',
+    );
+  }
+  // Slice 11: plugin effects resolve or refuse by name.
+  for (final track in project.timeline.tracks) {
+    if (track.hidden) continue;
+    for (final clip in track.clips) {
+      if (!hasPluginEffects(clip)) continue;
+      final applies =
+          track.type == core.TrackType.video ||
+          track.type == core.TrackType.overlay ||
+          track.type == core.TrackType.effect ||
+          (track.type == core.TrackType.sticker && clip.mediaId != null);
+      if (!applies) {
+        warnings.add(
+          'Plugin effects on "${clip.label}" are not applied: '
+          'they apply to video, overlay and effect-range clips.',
+        );
+        continue;
+      }
+      for (final resolution in pluginResolutionsForClip(clip)) {
+        if (!resolution.isOk) {
+          throw StateError(
+            '${resolution.detail} Remove the effect from '
+            '"${clip.label}" or install the plugin before exporting.',
+          );
+        }
+      }
+    }
   }
 
   // N4b transitions between adjacent base clips. Unreadable motion
@@ -1553,8 +1684,7 @@ ExportPlan planExport({
     // Effect-library stack on the base clip, after the
     // mask/chroma post chain (preview graph still compiles the
     // identical fragment).
-    final libraryStack = _libraryFor(clip);
-    if (libraryStack.isEmpty) {
+    if (!_hasPostEffects(clip)) {
       chains.addAll(segmentChains);
       chains.addAll(extraAudioChains);
     } else {
@@ -1563,8 +1693,8 @@ ExportPlan planExport({
           chain.replaceAll('[v$segment]', '[vprelib$segment]'),
       ]);
       chains.addAll(
-        libraryEffectChains(
-          libraryStack,
+        _postEffectChains(
+          clip,
           inputLabel: 'vprelib$segment',
           outputLabel: 'v$segment',
           scratchPrefix: 'baselib$segment',
@@ -2047,9 +2177,9 @@ ExportPlan planExport({
     // animated scale the stream size changes per frame, which
     // split/blend library fragments cannot reinit through, so
     // the stack runs after the fixed-canvas pad instead.
-    final libraryStack = _libraryFor(clip);
-    final libraryAfterPost = libraryStack.isNotEmpty && scaleAnimated;
-    final needsStage = needsPost || libraryStack.isNotEmpty;
+    final hasPost = _hasPostEffects(clip);
+    final libraryAfterPost = hasPost && scaleAnimated;
+    final needsStage = needsPost || hasPost;
     final lutFragment = grade.lutGraphFragment(
       inputLabel: 'ovgrade$layer',
       outputLabel: needsStage ? 'ovlut$layer' : ovLabel,
@@ -2114,11 +2244,11 @@ ExportPlan planExport({
       chains.add(lutFragment);
       currentLabel = needsStage ? 'ovlut$layer' : ovLabel;
     }
-    if (libraryStack.isNotEmpty && !libraryAfterPost) {
+    if (hasPost && !libraryAfterPost) {
       final libOut = needsPost ? 'ovlib$layer' : ovLabel;
       chains.addAll(
-        libraryEffectChains(
-          libraryStack,
+        _postEffectChains(
+          clip,
           inputLabel: currentLabel,
           outputLabel: libOut,
           scratchPrefix: 'ovlib$layer',
@@ -2143,8 +2273,8 @@ ExportPlan planExport({
     if (libraryAfterPost) {
       final canvas = overlayCanvasSize ?? even(math.max(baseW, baseH));
       chains.addAll(
-        libraryEffectChains(
-          libraryStack,
+        _postEffectChains(
+          clip,
           inputLabel: currentLabel,
           outputLabel: ovLabel,
           scratchPrefix: 'ovlib$layer',
@@ -2929,9 +3059,9 @@ ExportPlan planExport({
     // nothing — identity already warned in validation.
     final settings = adjustmentLayerForClip(clip)!;
     if (settings.isNoOp) return;
-    if (_libraryFor(clip).isNotEmpty) {
+    if (_hasPostEffects(clip)) {
       throw StateError(
-        'Effect-library effects on adjustment layer '
+        'Effect-library/plugin effects on adjustment layer '
         '"${clip.label}" cannot combine with its grade. Remove '
         'them in Effects before exporting.',
       );
@@ -2958,13 +3088,12 @@ ExportPlan planExport({
       compositeAdjustment(track, clip);
       return;
     }
-    final libraryStack = _libraryFor(clip);
-    if (libraryStack.isNotEmpty) {
+    if (_hasPostEffects(clip)) {
       withStrengthEnvelope(clip, () {
         final outLabel = 'vc${layer++}';
         chains.addAll(
-          libraryEffectChains(
-            libraryStack,
+          _postEffectChains(
+            clip,
             inputLabel: videoLabel,
             outputLabel: outLabel,
             scratchPrefix: 'rangelib$layer',

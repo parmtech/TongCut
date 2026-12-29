@@ -28,6 +28,7 @@ class AppSettings {
     this.proxyEditing = true,
     this.autosave = true,
     this.respectLargeText = true,
+    this.importMode = 'linked',
   });
 
   /// Default resolution tier preselected in the export dialog.
@@ -50,18 +51,31 @@ class AppSettings {
   /// app renders at 1.0 scale (the user's explicit choice).
   final bool respectLargeText;
 
+  /// Remembered media import choice (slice 11): `linked`
+  /// (project references the original file; moving it breaks
+  /// the link until relinked) or `copied` (TongCut copies
+  /// media into app/project storage at import). The import
+  /// dialog can override per import. Picker imports on
+  /// Android/iOS are always copies (the system picker hands
+  /// TongCut a copy; there is no original path to link).
+  final String importMode;
+
+  bool get importCopiesMedia => importMode == 'copied';
+
   AppSettings copyWith({
     ResolutionTier? exportTier,
     String? exportFormatId,
     bool? proxyEditing,
     bool? autosave,
     bool? respectLargeText,
+    String? importMode,
   }) => AppSettings(
     exportTier: exportTier ?? this.exportTier,
     exportFormatId: exportFormatId ?? this.exportFormatId,
     proxyEditing: proxyEditing ?? this.proxyEditing,
     autosave: autosave ?? this.autosave,
     respectLargeText: respectLargeText ?? this.respectLargeText,
+    importMode: importMode ?? this.importMode,
   );
 
   Map<String, Object?> toJson() => {
@@ -70,6 +84,7 @@ class AppSettings {
     'proxyEditing': proxyEditing,
     'autosave': autosave,
     'respectLargeText': respectLargeText,
+    'importMode': importMode,
   };
 
   /// Tolerant parse: missing/wrong-typed/unknown values fall back
@@ -91,6 +106,7 @@ class AppSettings {
       proxyEditing: flag('proxyEditing', true),
       autosave: flag('autosave', true),
       respectLargeText: flag('respectLargeText', true),
+      importMode: json['importMode'] == 'copied' ? 'copied' : 'linked',
     );
   }
 
@@ -101,7 +117,8 @@ class AppSettings {
       other.exportFormatId == exportFormatId &&
       other.proxyEditing == proxyEditing &&
       other.autosave == autosave &&
-      other.respectLargeText == respectLargeText;
+      other.respectLargeText == respectLargeText &&
+      other.importMode == importMode;
 
   @override
   int get hashCode => Object.hash(
@@ -110,6 +127,7 @@ class AppSettings {
     proxyEditing,
     autosave,
     respectLargeText,
+    importMode,
   );
 }
 

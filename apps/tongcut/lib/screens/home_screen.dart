@@ -132,9 +132,15 @@ class _HomeScreenState extends State<HomeScreen> {
       // Generated proxies live in the app cache beside drafts, so
       // Settings cache clear covers them.
       proxyCacheDir: Directory('${_store.root.parent.path}/cache/proxies'),
+      // Copy-mode imports live in the app media library beside
+      // drafts (user data, never cache-cleared).
+      mediaLibraryDir: Directory('${_store.root.parent.path}/media'),
     );
     final settings = context.appSettings;
     controller.proxyEditingEnabled = settings.proxyEditing;
+    controller.importModeDefault = settings.importCopiesMedia
+        ? core.MediaReferenceMode.copied
+        : core.MediaReferenceMode.linked;
     // Autosave setting gates the debounced snapshots; the explicit
     // save on return below happens either way.
     final autosaver = settings.autosave ? DraftAutosaver(_store) : null;

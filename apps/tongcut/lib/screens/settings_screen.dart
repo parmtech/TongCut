@@ -261,6 +261,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                     ),
+                    ListTile(
+                      key: const Key('settings-import-mode'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Imported media'),
+                      subtitle: const Text(
+                        'Link keeps the project referencing the '
+                        'original file (moving it needs a relink). '
+                        'Copy stores media in TongCut project '
+                        'storage. The import dialog can override '
+                        'per import; gallery/Files picker imports '
+                        'are always copies.',
+                        style: TcType.caption,
+                      ),
+                    ),
+                    Wrap(
+                      spacing: TcSpacing.xs,
+                      children: [
+                        ChoiceChip(
+                          key: const Key('settings-import-linked'),
+                          label: const Text('Link original'),
+                          selected: !settings.importCopiesMedia,
+                          onSelected: (_) => update(
+                            widget.settingsController.settings.copyWith(
+                              importMode: 'linked',
+                            ),
+                          ),
+                        ),
+                        ChoiceChip(
+                          key: const Key('settings-import-copied'),
+                          label: const Text('Copy into project'),
+                          selected: settings.importCopiesMedia,
+                          onSelected: (_) => update(
+                            widget.settingsController.settings.copyWith(
+                              importMode: 'copied',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                     SwitchListTile(
                       key: const Key('settings-autosave-toggle'),
                       contentPadding: EdgeInsets.zero,

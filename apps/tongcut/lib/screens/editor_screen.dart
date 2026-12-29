@@ -202,6 +202,12 @@ class _EditorScreenState extends State<EditorScreen> {
     // Waveform peaks for clips already on the timeline (draft
     // reopen); imports trigger their own generation.
     _controller.ensureWaveformsForTimeline();
+    // Slice 11: rebuild the bin from project media records;
+    // missing/changed files surface in the banner + status.
+    if (_controller.project.mediaAssets.isNotEmpty &&
+        _controller.mediaBin.isEmpty) {
+      _controller.restoreMediaBin();
+    }
   }
 
   void _onChanged() {
@@ -214,6 +220,9 @@ class _EditorScreenState extends State<EditorScreen> {
     // Settings proxy toggle reaches a directly-opened editor too
     // (home also sets it when opening a draft).
     _controller.proxyEditingEnabled = context.appSettings.proxyEditing;
+    _controller.importModeDefault = context.appSettings.importCopiesMedia
+        ? core.MediaReferenceMode.copied
+        : core.MediaReferenceMode.linked;
   }
 
   @override
@@ -226,75 +235,132 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _importDialog() async {
     final pathController = TextEditingController();
-    final path = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.tr(L10nKey.importMedia)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            FilledButton.icon(
-              key: const Key('import-gallery'),
-              // System gallery/Photos picker. Disabled where
-              // the native bridge does not exist yet — honest, not a
-              // dead button that pretends.
-              onPressed: _controller.canPickMedia
-                  ? () => Navigator.of(context).pop(' gallery')
-                  : null,
-              icon: const Icon(Icons.photo_library_outlined),
-              label: const Text('Gallery'),
-            ),
-            const SizedBox(height: TcSpacing.sm),
-            OutlinedButton.icon(
-              key: const Key('import-files'),
-              onPressed: _controller.canPickMedia
-                  ? () => Navigator.of(context).pop(' files')
-                  : null,
-              icon: const Icon(Icons.folder_open_outlined),
-              label: const Text('Files'),
-            ),
-            if (!_controller.canPickMedia) ...[
-              const SizedBox(height: TcSpacing.sm),
-              const Text(
-                'Gallery/Files picker is not available on this platform; '
-                'enter a path below.',
-                style: TcType.caption,
+    var mode = _controller.importModeDefault;
+    final result =
+        await showDialog<({String path, core.MediaReferenceMode mode})>(
+          context: context,
+          builder: (context) => StatefulBuilder(
+            builder: (context, setDialogState) => AlertDialog(
+              title: Text(context.tr(L10nKey.importMedia)),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'How should TongCut store imported media?',
+                    style: TcType.label,
+                  ),
+                  const SizedBox(height: TcSpacing.xs),
+                  Wrap(
+                    spacing: TcSpacing.xs,
+                    children: [
+                      ChoiceChip(
+                        key: const Key('import-mode-linked'),
+                        label: const Text('Link original'),
+                        selected: mode == core.MediaReferenceMode.linked,
+                        onSelected: (_) => setDialogState(
+                          () => mode = core.MediaReferenceMode.linked,
+                        ),
+                      ),
+                      ChoiceChip(
+                        key: const Key('import-mode-copied'),
+                        label: const Text('Copy into project'),
+                        selected: mode == core.MediaReferenceMode.copied,
+                        onSelected: (_) => setDialogState(
+                          () => mode = core.MediaReferenceMode.copied,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: TcSpacing.xs),
+                  Text(
+                    mode == core.MediaReferenceMode.copied
+                        ? 'Media is copied into TongCut project storage; '
+                              'moving the original will not break the project.'
+                        : 'The project references the original file; moving '
+                              'or deleting it will need a relink. Gallery/Files '
+                              'picker imports are always copies (the system '
+                              'hands TongCut a copy).',
+                    style: TcType.caption,
+                  ),
+                  const SizedBox(height: TcSpacing.md),
+                  FilledButton.icon(
+                    key: const Key('import-gallery'),
+                    onPressed: _controller.canPickMedia
+                        ? () =>
+                              Navigator.of(context)
+                                  .pop((path: ' gallery', mode: mode))
+                        : null,
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Gallery'),
+                  ),
+                  const SizedBox(height: TcSpacing.sm),
+                  OutlinedButton.icon(
+                    key: const Key('import-files'),
+                    onPressed: _controller.canPickMedia
+                        ? () =>
+                              Navigator.of(context)
+                                  .pop((path: ' files', mode: mode))
+                        : null,
+                    icon: const Icon(Icons.folder_open_outlined),
+                    label: const Text('Files'),
+                  ),
+                  if (!_controller.canPickMedia) ...[
+                    const SizedBox(height: TcSpacing.sm),
+                    const Text(
+                      'Gallery/Files picker is not available on this platform; '
+                      'enter a path below.',
+                      style: TcType.caption,
+                    ),
+                  ],
+                  const SizedBox(height: TcSpacing.md),
+                  TextField(
+                    key: const Key('import-path-field'),
+                    controller: pathController,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Media file path',
+                      hintText: '/home/you/Videos/clip.mp4',
+                    ),
+                    onSubmitted: (v) =>
+                        Navigator.of(context).pop((path: v, mode: mode)),
+                  ),
+                ],
               ),
-            ],
-            const SizedBox(height: TcSpacing.md),
-            TextField(
-              key: const Key('import-path-field'),
-              controller: pathController,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Media file path',
-                hintText: '/home/you/Videos/clip.mp4',
-              ),
-              onSubmitted: (v) => Navigator.of(context).pop(v),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(context.tr(L10nKey.cancel)),
+                ),
+                FilledButton(
+                  key: const Key('import-confirm'),
+                  onPressed: () =>
+                      Navigator.of(context)
+                          .pop((path: pathController.text, mode: mode)),
+                  child: const Text('Import'),
+                ),
+              ],
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.tr(L10nKey.cancel)),
           ),
-          FilledButton(
-            key: const Key('import-confirm'),
-            onPressed: () => Navigator.of(context).pop(pathController.text),
-            child: const Text('Import'),
-          ),
-        ],
-      ),
-    );
-    if (path == ' gallery') {
+        );
+    if (result == null) return;
+    if (result.path == ' gallery') {
       await _controller.importFromPicker(gallery: true);
-    } else if (path == ' files') {
+    } else if (result.path == ' files') {
       await _controller.importFromPicker(gallery: false);
-    } else if (path != null && path.trim().isNotEmpty) {
-      await _controller.importFile(path);
+    } else if (result.path.trim().isNotEmpty) {
+      await _controller.importFile(result.path, mode: result.mode);
     }
+  }
+
+  /// Missing/changed media repair (slice 11): list every file,
+  /// relink one by path (warnings need explicit confirmation),
+  /// relink all from a folder, or accept a changed file.
+  Future<void> _relinkDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _RelinkDialog(controller: _controller),
+    );
   }
 
   Future<void> _saveAsTemplateDialog() async {
@@ -933,6 +999,27 @@ class _EditorScreenState extends State<EditorScreen> {
                         ],
                       ),
               ),
+              if (controller.missingMedia.isNotEmpty ||
+                  controller.changedMedia.isNotEmpty)
+                MaterialBanner(
+                  key: const Key('missing-media-banner'),
+                  content: Text(
+                    '${controller.missingMedia.length} media file(s) '
+                    'missing'
+                    '${controller.changedMedia.isEmpty ? '' : ', ${controller.changedMedia.length} changed on disk'}'
+                    ' — export is refused until relinked'
+                    '${controller.missingMedia.isEmpty ? '' : ': ${controller.missingMedia.first.label}'}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  actions: [
+                    TextButton(
+                      key: const Key('missing-media-relink'),
+                      onPressed: _relinkDialog,
+                      child: const Text('Relink media'),
+                    ),
+                  ],
+                ),
               _StatusBar(controller: controller),
             ],
           ),
@@ -2629,4 +2716,187 @@ class TransitionRadialClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(TransitionRadialClipper old) => old.progress != progress;
+}
+
+/// Relink/repair dialog (slice 11).
+class _RelinkDialog extends StatefulWidget {
+  const _RelinkDialog({required this.controller});
+  final EditorController controller;
+
+  @override
+  State<_RelinkDialog> createState() => _RelinkDialogState();
+}
+
+class _RelinkDialogState extends State<_RelinkDialog> {
+  final _folderController = TextEditingController();
+  final Map<String, TextEditingController> _pathControllers = {};
+  String? _note;
+
+  EditorController get controller => widget.controller;
+
+  @override
+  void dispose() {
+    _folderController.dispose();
+    for (final c in _pathControllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _relinkOne(String mediaId) async {
+    final path = _pathControllers[mediaId]?.text.trim() ?? '';
+    if (path.isEmpty) {
+      setState(() => _note = 'Enter the replacement file path first.');
+      return;
+    }
+    final verdict = await controller.checkRelink(mediaId, path);
+    if (!mounted) return;
+    if (verdict.isRefused) {
+      setState(() => _note = 'Relink refused: ${verdict.summary}');
+      return;
+    }
+    var accept = false;
+    if (verdict.needsConfirmation) {
+      accept =
+          await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Replacement differs'),
+              content: Text(
+                '${verdict.summary}\n\nRelink anyway? Clips keep '
+                'their timing and effects.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  key: const Key('relink-confirm-warnings'),
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('Relink anyway'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+      if (!accept || !mounted) return;
+    }
+    final ok = await controller.relinkMedia(
+      mediaId,
+      path,
+      acceptWarnings: accept,
+    );
+    if (mounted) {
+      setState(() => _note = controller.status);
+      if (ok && controller.missingMedia.isEmpty) {
+        Navigator.of(context).pop();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final missing = controller.missingMedia;
+    final changed = controller.changedMedia;
+    return AlertDialog(
+      title: const Text('Missing media'),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (missing.isEmpty && changed.isEmpty)
+                const Text('All project media is present.'),
+              for (final health in missing) ...[
+                Text(health.label, style: TcType.label),
+                Text(health.detail, style: TcType.caption),
+                if (health.asset != null) ...[
+                  TextField(
+                    key: Key('relink-path-${health.mediaId}'),
+                    controller: _pathControllers.putIfAbsent(
+                      health.mediaId,
+                      TextEditingController.new,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Replacement file path',
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton(
+                      key: Key('relink-apply-${health.mediaId}'),
+                      onPressed: () => _relinkOne(health.mediaId),
+                      child: const Text('Relink'),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: TcSpacing.sm),
+              ],
+              for (final health in changed) ...[
+                Text(health.label, style: TcType.label),
+                Text(health.detail, style: TcType.caption),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton(
+                    key: Key('relink-accept-${health.mediaId}'),
+                    onPressed: () async {
+                      await controller.acceptChangedMedia(health.mediaId);
+                      if (mounted) setState(() => _note = controller.status);
+                    },
+                    child: const Text('Accept changed file'),
+                  ),
+                ),
+                const SizedBox(height: TcSpacing.sm),
+              ],
+              const Divider(),
+              const Text('Relink all from a folder', style: TcType.label),
+              const Text(
+                'Matches by content hash, then name+size, then unique '
+                'name. Ambiguous files are never guessed.',
+                style: TcType.caption,
+              ),
+              TextField(
+                key: const Key('relink-folder-field'),
+                controller: _folderController,
+                decoration: const InputDecoration(
+                  labelText: 'Folder path',
+                  hintText: '/home/you/Videos',
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  key: const Key('relink-folder-apply'),
+                  onPressed: () async {
+                    await controller.relinkAllFromFolder(
+                      _folderController.text,
+                    );
+                    if (mounted) setState(() => _note = controller.status);
+                  },
+                  child: const Text('Relink all'),
+                ),
+              ),
+              if (_note != null) ...[
+                const SizedBox(height: TcSpacing.sm),
+                Text(
+                  _note!,
+                  key: const Key('relink-note'),
+                  style: TcType.caption,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
 }
