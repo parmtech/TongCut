@@ -16,12 +16,9 @@
 // means only "the share UI was shown" -- never that the file
 // was sent anywhere.
 
-// MSVC 14.52 STL hard-errors on <experimental/coroutine>, which
-// the C++/WinRT headers pull in at C++17; silence that specific
-// deprecation (Microsoft's own documented switch) before any
-// WinRT header. Long-term fix is C++20, a runner-wide change.
-#define _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
-
+// _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS is set in
+// CMakeLists.txt (C++/WinRT at C++17 vs MSVC 14.52 STL1011);
+// defining it here too is a C4005 redefinition error.
 #include "share_windows.h"
 
 #include <roapi.h>
