@@ -1,0 +1,58 @@
+name: perf-gates
+# Host perf regression gate (slice 14, blueprint 7.8).
+# Deterministic synthetic workloads in
+# apps/tongcut/test/perf_gate_test.dart (env-gated so the
+# sharded flutter-ci suite never pays for or flakes on it),
+# median-of-N vs tools/perf/baseline.json, fail only on a
+# large regression (>2x median AND >5ms over baseline).
+# HOST ONLY: not device fps / hardware export / binary cold
+# start. See docs/PERF_GATES.md.
+on:
+  pull_request:
+    paths:
+      - 'apps/tongcut/lib/**'
+      - 'apps/tongcut/test/perf_gate_test.dart'
+      - 'packages/**'
+      - 'tools/perf/**'
+      - '.github/workflows/perf-gates.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/tongcut/lib/**'
+      - 'apps/tongcut/test/perf_gate_test.dart'
+      - 'packages/**'
+      - 'tools/perf/**'
+      - '.github/workflows/perf-gates.yml'
+jobs:
+  perf-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - run: flutter --version
+      - working-directory: apps/tongcut
+        run: flutter pub get
+      - name: Host perf gate (synthetic, baseline-compared)
+        working-directory: apps/tongcut
+        env:
+          TONGCUT_PERF_GATE: '1'
+          TONGCUT_PERF_OUT: ${{ github.workspace }}/perf-results.json
+          TONGCUT_PERF_HOST: 'github ubuntu-latest runner (shared)'
+        run: |
+          flutter test --no-pub --no-track-widget-creation \
+            --concurrency=1 test/perf_gate_test.dart 2>&1 | tee /tmp/perf.log
+          code=${PIPESTATUS[0]}
+          grep -E 'PERF |PERF-GATE' /tmp/perf.log || true
+          test "$code" -eq 0 || {
+            echo "::error::perf gate failed code=$code $(grep -E 'PERF-GATE|REGRESSION' /tmp/perf.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"
+            exit 1
+          }
+      - name: Upload perf results JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-results
+          path: perf-results.json
+          if-no-files-found: warn

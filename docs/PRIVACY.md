@@ -28,19 +28,26 @@ service for editing. You do not need an account to edit.
   data is collected, stored by us, or used to identify anyone.
 - No advertising SDKs, no ad tracking, no sale of personal data.
 
-[Verify at release: if analytics/crash reporting ships, it must be opt-in,
-described in the section below with the provider named, and reflected in
-store data-safety/privacy labels. If it does not ship, delete that section
-rather than leaving a vague promise.]
+Crash reporting is opt-in and local-only (see below); there is no
+analytics. Store data-safety/privacy labels must still be checked
+against the release build before submission.
 
-## Optional diagnostics (only if shipped and only with your consent)
+## Optional crash reports (opt-in, on-device only)
 
-[TO CONFIRM BEFORE PUBLICATION: provider name, exactly what is sent
-(e.g. crash stack traces, app version, OS version, device model), what is
-never sent (media, project contents, file names/paths), retention period,
-and how to turn it off. Default must be off / opt-in. If no diagnostics
-ship, replace this section with: "TongCut sends no analytics or crash
-reports."]
+TongCut can save a crash log **on your device** if you turn it on in
+Settings → Privacy ("Save crash reports on this device"). It is
+**off by default**. When on, an uncaught error is recorded locally
+(error message and stack trace, app version, OS version, time) with
+file paths, media file names and email addresses removed before
+saving. No media, project contents, captions or clip names are
+included. At most 10 reports are kept on the device.
+
+**TongCut never uploads crash reports** — there is no server and no
+third-party crash/analytics provider. A report leaves your device
+only if you explicitly tap "Share report" and choose where to send
+it. You can view or delete saved reports at any time in
+Settings → Privacy, and turning the setting off stops capture
+immediately.
 
 ## Permissions and why they are requested
 
@@ -101,8 +108,8 @@ store developer account details].
 
 - [ ] Audit release build: all SDKs, permissions, network endpoints.
 - [ ] Confirm beauty/face processing is fully on-device in the build.
-- [ ] Confirm no analytics/crash/ads SDKs, or complete the diagnostics
-      section with provider + opt-in.
+- [x] No analytics/ads SDKs; crash capture is opt-in, local-only,
+      no provider (docs/CRASH_REPORTING.md). Re-verify on release build.
 - [ ] Fill date, contact email, developer legal name.
 - [ ] Host at stable HTTPS URL; link from every store listing and in-app
       (Settings → Privacy).
