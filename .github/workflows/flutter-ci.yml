@@ -780,7 +780,7 @@ jobs:
           # sidecars never satisfy the proof.
           code=1
           for attempt in 1 2; do
-            rm -f "$MARKER" "$MARKER.native" "$MARKER.scene"
+            rm -f "$MARKER" "$MARKER.native" "$MARKER.scene" "$MARKER.active" "$MARKER.started" "$MARKER.timeout" "$CONTAINER/Documents/tongcut-smoke-config.txt"
             set +e
             SIMCTL_CHILD_TONGCUT_HEADLESS_SMOKE=1 \
             SIMCTL_CHILD_TONGCUT_SMOKE_MARKER_FILE="$MARKER" \
@@ -812,7 +812,7 @@ jobs:
           elif grep -q TONGCUT_SMOKE_READY /tmp/sim-launch.log; then
             echo "smoke marker in simulator console log"
           else
-            echo "::error::iOS simulator launch smoke marker missing (launch exit $code) container=$(ls -la "$CONTAINER/Documents" 2>/dev/null | tr '\n' '|') log=$(tail -20 /tmp/sim-launch.log | sed 's/%/%25/g' | tr '\n' '|')"
+            echo "::error::iOS simulator launch smoke marker missing (launch exit $code) container=$(ls -la "$CONTAINER/Documents" 2>/dev/null | tr '\n' '|') sidecars=$(for f in "$MARKER.native" "$MARKER.scene" "$MARKER.active" "$MARKER.started" "$MARKER.timeout" "$CONTAINER/Documents/tongcut-smoke-config.txt"; do echo "$(basename "$f")=[$(cat "$f" 2>/dev/null | tr '\n' ';')]"; done | tr '\n' '|') log=$(tail -20 /tmp/sim-launch.log | sed 's/%/%25/g' | tr '\n' '|')"
             exit 1
           fi
           echo "OK iOS simulator app-binary launch smoke (first frame)"

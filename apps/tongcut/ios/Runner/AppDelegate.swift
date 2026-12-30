@@ -25,7 +25,22 @@ import UIKit
     // `.native` sidecar next to it, SceneDelegate a `.scene`
     // sidecar. Diagnostics only -- the proof marker is still
     // written by Dart after the first frame, never here.
-    AppDelegate.writeSmokeSidecar(".native")
+    // Record the pre-setenv environment in the sidecar: this is
+    // the only evidence of whether SIMCTL_CHILD_ forwarding
+    // delivered the smoke vars to the native process at all
+    // (round 2 could not distinguish that from Dart not seeing
+    // them). Key names + the smoke value only.
+    let preEnv = ProcessInfo.processInfo.environment
+    let tongcutKeys = preEnv.keys
+      .filter { $0.hasPrefix("TONGCUT_") }.sorted()
+    AppDelegate.writeSmokeSidecar(
+      ".native",
+      extra: "envBeforeSetenv smoke="
+        + (preEnv["TONGCUT_HEADLESS_SMOKE"] ?? "(unset)")
+        + " marker="
+        + (preEnv["TONGCUT_SMOKE_MARKER_FILE"] ?? "(unset)")
+        + " tongcutKeys=" + tongcutKeys.joined(separator: ",")
+    )
     // Arm the Dart smoke hook from the launch argument itself:
     // if SIMCTL_CHILD_ env forwarding failed, Dart's
     // Platform.environment would never see the smoke vars and
@@ -36,6 +51,25 @@ import UIKit
     if let markerPath = AppDelegate.smokeMarkerPath {
       setenv("TONGCUT_HEADLESS_SMOKE", "1", 1)
       setenv("TONGCUT_SMOKE_MARKER_FILE", markerPath, 1)
+      // Round 2: setenv before super still did not arm the Dart
+      // hook (Dart main ran -- Documents/imports+exports were
+      // created via nativePaths -- but no watchdog, no marker),
+      // so Platform.environment cannot be trusted on this launch
+      // path. Also drop the marker path in a config file in
+      // Documents, which Dart reads synchronously at startup
+      // (consume-once). Written only when CI passes the launch
+      // argument; normal launches write nothing. The proof
+      // marker is still written only by Dart after frame one.
+      if let documents = FileManager.default.urls(
+        for: .documentDirectory, in: .userDomainMask
+      ).first {
+        try? (markerPath + "\n").write(
+          to: documents.appendingPathComponent(
+            "tongcut-smoke-config.txt"
+          ),
+          atomically: true, encoding: .utf8
+        )
+      }
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -57,9 +91,9 @@ import UIKit
     return nil
   }
 
-  static func writeSmokeSidecar(_ suffix: String) {
+  static func writeSmokeSidecar(_ suffix: String, extra: String = "") {
     guard let markerPath = smokeMarkerPath else { return }
-    try? "TONGCUT_SMOKE_SIDECAR \(suffix)\n".write(
+    try? "TONGCUT_SMOKE_SIDECAR \(suffix) \(extra)\n".write(
       toFile: markerPath + suffix, atomically: true, encoding: .utf8
     )
   }
