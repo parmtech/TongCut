@@ -107,16 +107,19 @@ void main() {
   });
 
   group('navigation and honesty', () {
-    testWidgets('new project opens editor, back returns home', (tester) async {
+    testWidgets('new project opens media picker first, back returns home', (
+      tester,
+    ) async {
       await pumpAt(tester, const Size(390, 844));
       await tester.tap(find.byKey(const Key('entry-new-project')));
       await tester.pumpAndSettle();
-      expect(find.byType(EditorScreen), findsOneWidget);
-      expect(find.text('Untitled project'), findsOneWidget);
-
-      await tester.tap(find.byTooltip('Back to home'));
-      await tester.pumpAndSettle();
+      // Slice 19: picker grid first, not an empty editor.
+      expect(find.byKey(const Key('media-picker')), findsOneWidget);
       expect(find.byType(EditorScreen), findsNothing);
+
+      await tester.tap(find.byKey(const Key('picker-back')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('media-picker')), findsNothing);
       expect(find.byKey(const Key('entry-new-project')), findsOneWidget);
     });
 
@@ -160,7 +163,7 @@ void main() {
       expect(status, contains('Import media or add a sample clip'));
     });
 
-    testWidgets('canvas ratio chip re-shapes preview stage', (tester) async {
+    testWidgets('canvas sheet ratio re-shapes preview stage', (tester) async {
       await pumpAt(tester, const Size(834, 1112), const EditorScreen());
       AspectRatio stage() => tester.widget<AspectRatio>(
         find.descendant(
@@ -169,7 +172,11 @@ void main() {
         ),
       );
       expect(stage().aspectRatio, closeTo(9 / 16, 0.001));
-      await tester.tap(find.widgetWithText(ChoiceChip, '16:9'));
+      // Slice 19: ratio lives in the Canvas sheet, no permanent row.
+      expect(find.widgetWithText(ChoiceChip, '16:9'), findsNothing);
+      await tester.tap(find.text('Canvas').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('canvas-ratio-16:9')));
       await tester.pumpAndSettle();
       expect(stage().aspectRatio, closeTo(16 / 9, 0.001));
     });

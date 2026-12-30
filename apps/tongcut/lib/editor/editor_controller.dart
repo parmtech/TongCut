@@ -696,6 +696,55 @@ class EditorController extends ChangeNotifier {
     return imported;
   }
 
+  /// Opens the system picker (slice 19 picker-first flow) and
+  /// returns the app-private copies WITHOUT importing them, so the
+  /// media-picker grid can stage, order and confirm the selection
+  /// before anything lands on the timeline. Empty = cancelled or
+  /// no picker on this platform ([status] says which).
+  Future<List<String>> pickMediaPaths({required bool gallery}) async {
+    final bridge = nativeBridge;
+    if (bridge == null) {
+      _setStatus(
+        'The system picker is not available on this platform; '
+        'enter a media file path instead.',
+      );
+      notifyListeners();
+      return const [];
+    }
+    try {
+      return await bridge.pickMedia(gallery: gallery);
+    } on Exception catch (e) {
+      _setStatus('Import failed: $e');
+      notifyListeners();
+      return const [];
+    }
+  }
+
+  /// Imports already-picked app-private copies in exactly the
+  /// order given (the picker grid's order badges), each through
+  /// the same probe/validate path as [importFromPicker]. Returns
+  /// how many landed; refusals stay in [status]/warnings.
+  Future<int> importPickedPaths(List<String> paths) async {
+    var imported = 0;
+    for (final path in paths) {
+      if (await importFile(path, sourceAlreadyCopied: true)) imported++;
+    }
+    if (paths.length > 1) {
+      _setStatus(
+        'Imported $imported of ${paths.length} picked file(s) '
+        'to the timeline.',
+      );
+      notifyListeners();
+    }
+    return imported;
+  }
+
+  /// One thumbnail frame (PNG) for a picked/bin file, for the
+  /// media-picker grid. Null when FFmpeg cannot read a frame —
+  /// the grid then shows the kind icon, never a fake thumbnail.
+  Future<Uint8List?> extractThumbnail(String path) =>
+      gateway.extractFrame(path, at: Duration.zero, maxWidth: 240);
+
   /// Generates a synthetic sample clip with FFmpeg and imports it
   /// through the exact same path as a user file.
   Future<bool> addSampleClip({String? directory}) async {

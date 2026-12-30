@@ -590,7 +590,7 @@ void main() {
       // openTool's pumpAndSettle.
       final tile = find.descendant(
         of: find.byKey(const Key('side-inspector')),
-        matching: find.text('Stickers'),
+        matching: find.text('Overlay'),
       );
       await tester.ensureVisible(tile);
       await tester.tap(tile);

@@ -158,9 +158,10 @@ void main() {
       await pumpHome(tester);
       await tester.tap(find.byKey(const Key('entry-new-project')));
       await tester.pumpAndSettle();
-      expect(find.byType(EditorScreen), findsOneWidget);
+      // Slice 19: picker first; draft already saved before it.
+      expect(find.byKey(const Key('media-picker')), findsOneWidget);
       expect(store.list().drafts, hasLength(1));
-      await tester.tap(find.byTooltip('Back to home'));
+      await tester.tap(find.byKey(const Key('picker-back')));
       await tester.pumpAndSettle();
       expect(store.list().drafts.single.project.name, 'Untitled project');
       expect(store.list().recovery, isEmpty);
@@ -220,7 +221,10 @@ void main() {
         find.byKey(const Key('template-punjabi-wedding-reel-9x16')),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('templates-category-wedding')), findsOneWidget);
+      expect(
+        find.byKey(const Key('templates-category-wedding')),
+        findsOneWidget,
+      );
       // Category filter narrows to wedding templates only.
       await tester.tap(find.byKey(const Key('templates-category-wedding')));
       await tester.pumpAndSettle();

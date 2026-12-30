@@ -426,14 +426,14 @@ void main() {
     'Filters',
     'Audio',
     'Text',
-    'Stickers',
+    'Overlay',
     'Effects',
     'Captions',
   ]) {
     testWidgets('tool sheet $label phone', (tester) async {
       await pumpEditorWithClip(tester, phone);
       await tapTool(tester, label);
-      if (label == 'Stickers') {
+      if (label == 'Overlay') {
         // Own SVG shape stickers render in the sheet (real artwork,
         // loaded from the bundled pack); scroll them into view.
         await waitFor(tester, find.byKey(const Key('shape-sticker-heart')));

@@ -36,6 +36,7 @@ import '../settings/app_settings.dart';
 import '../preview/gpu_preview.dart';
 import '../preview/whole_frame_preview.dart';
 import '../share/share_sheet.dart';
+import 'media_picker_screen.dart';
 import '../timeline/timeline_widget.dart';
 
 /// One editor tool entry. Tools whose feature UI is not wired yet say
@@ -60,23 +61,27 @@ class _Tool {
 
 const _tools = <_Tool>[
   _Tool(Icons.content_cut, 'edit', null, 'Edit', null),
-  _Tool(Icons.filter_outlined, 'filters', L10nKey.filters, 'Filters', null),
   // L1: Audio/Text/Stickers/Effects/Captions sheets wired to real
   // timeline state (see editor/tool_sheets.dart).
   _Tool(Icons.audiotrack_outlined, 'audio', L10nKey.audio, 'Audio', null),
   _Tool(Icons.text_fields, 'text', L10nKey.text, 'Text', null),
-  _Tool(
-    Icons.emoji_emotions_outlined,
-    'stickers',
-    L10nKey.stickers,
-    'Stickers',
-    null,
-  ),
+  // Overlay = sticker/overlay sheet under its CapCut-style name.
+  _Tool(Icons.layers_outlined, 'overlay', L10nKey.overlay, 'Overlay', null),
   _Tool(
     Icons.auto_awesome_outlined,
     'effects',
     L10nKey.effects,
     'Effects',
+    null,
+  ),
+  _Tool(Icons.filter_outlined, 'filters', L10nKey.filters, 'Filters', null),
+  // Adjust opens the colour sheet's Adjust/HSL/Curves sections.
+  _Tool(Icons.tune, 'adjust', L10nKey.adjust, 'Adjust', null),
+  _Tool(
+    Icons.face_retouching_natural_outlined,
+    'beauty',
+    L10nKey.beauty,
+    'Beauty',
     null,
   ),
   _Tool(
@@ -86,13 +91,7 @@ const _tools = <_Tool>[
     'Captions',
     null,
   ),
-  _Tool(
-    Icons.face_retouching_natural_outlined,
-    'beauty',
-    L10nKey.beauty,
-    'Beauty',
-    null,
-  ),
+  // Canvas ratio lives in this sheet, not a permanent row.
   _Tool(Icons.aspect_ratio, 'canvas', L10nKey.canvas, 'Canvas', null),
   // Slice 7: template media-slot fill/replace/trim/clear.
   _Tool(
@@ -103,22 +102,6 @@ const _tools = <_Tool>[
     null,
   ),
 ];
-
-const _ratios = <String, core.CanvasSettings Function()>{
-  '9:16': core.CanvasSettings.vertical9x16,
-  '16:9': core.CanvasSettings.horizontal16x9,
-  '1:1': core.CanvasSettings.square1x1,
-  '4:5': core.CanvasSettings.portrait4x5,
-};
-
-String _ratioLabel(core.CanvasSettings canvas) => switch (canvas.ratio) {
-  core.CanvasRatio.vertical9x16 => '9:16',
-  core.CanvasRatio.horizontal16x9 => '16:9',
-  core.CanvasRatio.square1x1 => '1:1',
-  core.CanvasRatio.portrait4x5 => '4:5',
-  core.CanvasRatio.original => 'Original',
-  core.CanvasRatio.custom => 'Custom',
-};
 
 /// Editor (I1 end-to-end, J2 Android, K1 iOS): real import (ffprobe +
 /// validation) → timeline edit (split/trim/reorder, undo/redo) →
@@ -353,6 +336,17 @@ class _EditorScreenState extends State<EditorScreen> {
     } else if (result.path.trim().isNotEmpty) {
       await _controller.importFile(result.path, mode: result.mode);
     }
+  }
+
+  /// Slice 19: media picker grid first (gallery/files staging,
+  /// order badges, big Add). The typed-path/mode dialog remains
+  /// on the desktop menu/keyboard import action.
+  Future<void> _openPicker() async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => MediaPickerScreen(controller: _controller),
+      ),
+    );
   }
 
   /// Missing/changed media repair (slice 11): list every file,
@@ -592,8 +586,10 @@ class _EditorScreenState extends State<EditorScreen> {
         showAudioSheet(context, _controller);
       case 'text':
         showTextSheet(context, _controller);
-      case 'stickers':
+      case 'overlay':
         showStickersSheet(context, _controller);
+      case 'adjust':
+        _filterSheet();
       case 'effects':
         showEffectsSheet(context, _controller);
       case 'captions':
@@ -877,7 +873,9 @@ class _EditorScreenState extends State<EditorScreen> {
             key: const Key('import-button'),
             icon: const Icon(Icons.file_open_outlined),
             tooltip: context.tr(L10nKey.importMedia),
-            onPressed: controller.busy ? null : _importDialog,
+            onPressed: controller.busy
+                ? null
+                : (controller.canPickMedia ? _openPicker : _importDialog),
           ),
           IconButton(
             key: const Key('sample-button'),
@@ -1088,22 +1086,16 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   List<Widget> _editorColumn(EditorController controller) {
+    final isPhone = TcBreakpoints.of(context).isPhone;
     return [
-      Expanded(child: _PreviewStage(controller: controller)),
-      _RatioBar(
-        selected: _ratioLabel(controller.project.canvas),
-        onSelected: (r) {
-          if (r == 'Original') {
-            controller.setCanvasOriginal();
-          } else if (r == 'Custom') {
-            showCanvasSheet(context, controller);
-          } else {
-            // Preserve crop/rotate/background/frame across ratios.
-            controller.setCanvasRatio(_ratios[r]!());
-          }
-        },
+      Expanded(
+        child: _PreviewStage(controller: controller, onAddMedia: _openPicker),
       ),
+      // Slice 19: timeline directly under the preview. Canvas
+      // ratio is in the Canvas sheet; the phone media-bin strip
+      // is replaced by the picker (bin items live in its grid).
       if (controller.mediaBin.isNotEmpty &&
+          !isPhone &&
           TcBreakpoints.of(context).isDesktop == false)
         _MediaBin(controller: controller),
       TimelineWidget(
@@ -1118,6 +1110,11 @@ class _EditorScreenState extends State<EditorScreen> {
           final clip = controller.selectedClip;
           if (clip != null) controller.deleteClip(clip.id, ripple: true);
         },
+        onDeleteClip: () {
+          final clip = controller.selectedClip;
+          if (clip != null) controller.deleteClip(clip.id);
+        },
+        onAddClip: controller.busy ? null : _openPicker,
         onToggleReverse: controller.toggleSelectedReverse,
         onToggleFreeze: controller.toggleSelectedFreeze,
         onAddMarker: (label) => controller.addMarkerAtPlayhead(label: label),
@@ -1145,8 +1142,11 @@ Widget _wholeFrameWrap(EditorController controller, Widget stage) {
 }
 
 class _PreviewStage extends StatelessWidget {
-  const _PreviewStage({required this.controller});
+  const _PreviewStage({required this.controller, this.onAddMedia});
   final EditorController controller;
+
+  /// Opens the media picker (empty-state big Add button).
+  final VoidCallback? onAddMedia;
 
   @override
   Widget build(BuildContext context) {
@@ -1214,32 +1214,47 @@ class _PreviewStage extends StatelessWidget {
                             gaplessPlayback: true,
                           )
                         else
-                          SingleChildScrollView(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.movie_creation_outlined,
-                                  size: 32,
-                                  color: TcColors.textMuted,
-                                ),
-                                SizedBox(height: TcSpacing.sm),
-                                Padding(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: TcSpacing.md,
+                          Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.video_library_outlined,
+                                    size: 48,
+                                    color: TcColors.textMuted,
                                   ),
-                                  child: Text(
-                                    context.t(
-                                      'Import media or add a sample clip — preview frames come from the same render graph as export',
+                                  const SizedBox(height: TcSpacing.md),
+                                  FilledButton.icon(
+                                    key: const Key('add-media-button'),
+                                    onPressed: controller.busy
+                                        ? null
+                                        : onAddMedia,
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size(200, 56),
+                                      textStyle: const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
-                                    textAlign: TextAlign.center,
-                                    maxLines: 6,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TcType.bodySecondary,
+                                    icon: const Icon(Icons.add, size: 24),
+                                    label: Text(context.t('Add media')),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: TcSpacing.sm),
+                                  TextButton.icon(
+                                    key: const Key('empty-sample-button'),
+                                    onPressed: controller.busy
+                                        ? null
+                                        : () => controller.addSampleClip(),
+                                    icon: const Icon(
+                                      Icons.science_outlined,
+                                      size: 18,
+                                    ),
+                                    label: Text(context.t('Add sample clip')),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         // Transition blend: incoming frame over the
@@ -1334,53 +1349,52 @@ class _PreviewStage extends StatelessWidget {
                       ),
                     ),
                   ),
-                Positioned(
-                  left: TcSpacing.sm,
-                  right: TcSpacing.sm,
-                  bottom: TcSpacing.sm,
-                  child: Row(
-                    children: [
-                      IconButton.filled(
-                        key: const Key('play-button'),
-                        icon: Icon(
-                          controller.playing ? Icons.pause : Icons.play_arrow,
+                if (clip != null)
+                  Positioned(
+                    left: TcSpacing.sm,
+                    right: TcSpacing.sm,
+                    bottom: TcSpacing.sm,
+                    child: Row(
+                      children: [
+                        IconButton.filled(
+                          key: const Key('play-button'),
+                          icon: Icon(
+                            controller.playing ? Icons.pause : Icons.play_arrow,
+                          ),
+                          tooltip: controller.playing
+                              ? context.tr(L10nKey.pause)
+                              : context.tr(L10nKey.play),
+                          onPressed: controller.togglePlay,
                         ),
-                        tooltip: controller.playing
-                            ? context.tr(L10nKey.pause)
-                            : context.tr(L10nKey.play),
-                        onPressed: controller.togglePlay,
-                      ),
-                      const SizedBox(width: TcSpacing.sm),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              clip == null
-                                  ? 'No clip at playhead'
-                                  : '${clip.label} · '
-                                        '${formatTimelineTime(controller.playhead)}'
-                                        '${descriptor == null ? '' : ' · preview ${descriptor.target} · graph ${descriptor.graphHash}'}'
-                                        '${controller.previewLayers.length <= 1 ? '' : ' · layers: ${controller.previewLayers.map((l) => l.detail.isEmpty ? l.kind : '${l.kind}(${l.detail})').join('+')}'}',
-                              key: const Key('preview-info'),
-                              style: TcType.caption,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            // M1: preview-audio state, honestly
-                            // (rendering/playing/silent/unavailable).
-                            Text(
-                              controller.previewAudioStatus,
-                              key: const Key('preview-audio-status'),
-                              style: TcType.caption,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
+                        const SizedBox(width: TcSpacing.sm),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '${clip.label} · '
+                                '${formatTimelineTime(controller.playhead)}'
+                                '${descriptor == null ? '' : ' · preview ${descriptor.target} · graph ${descriptor.graphHash}'}'
+                                '${controller.previewLayers.length <= 1 ? '' : ' · layers: ${controller.previewLayers.map((l) => l.detail.isEmpty ? l.kind : '${l.kind}(${l.detail})').join('+')}'}',
+                                key: const Key('preview-info'),
+                                style: TcType.caption,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              // M1: preview-audio state, honestly
+                              // (rendering/playing/silent/unavailable).
+                              Text(
+                                controller.previewAudioStatus,
+                                key: const Key('preview-audio-status'),
+                                style: TcType.caption,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -1855,40 +1869,6 @@ Widget _overlayPositioned(
   );
 }
 
-class _RatioBar extends StatelessWidget {
-  const _RatioBar({required this.selected, required this.onSelected});
-  final String selected;
-  final ValueChanged<String> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: TcSpacing.md,
-        vertical: TcSpacing.sm,
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(context.tr(L10nKey.canvas), style: TcType.label),
-            const SizedBox(width: TcSpacing.sm),
-            for (final r in [..._ratios.keys, 'Original', 'Custom']) ...[
-              ChoiceChip(
-                label: Text(r),
-                selected: r == selected,
-                onSelected: (_) => onSelected(r),
-              ),
-              const SizedBox(width: TcSpacing.xs),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Imported media bin strip (phone/tablet); tapping an item adds
 /// another clip of it, long-press-dragging drops it on a timeline
 /// lane at the drop point (slice 8).
@@ -2105,7 +2085,7 @@ class _StatusBar extends StatelessWidget {
                   key: const Key('editor-status'),
                   style: TcType.caption,
                   overflow: TextOverflow.ellipsis,
-                  maxLines: 2,
+                  maxLines: 1,
                 ),
                 if (controller.proxyStatusLine != null)
                   Text(
@@ -2177,7 +2157,7 @@ class _BottomToolbar extends StatelessWidget {
       color: TcColors.carbon700,
       child: SafeArea(
         child: SizedBox(
-          height: 72 + (textScale - 1).clamp(0, 1) * 36,
+          height: 64 + (textScale - 1).clamp(0, 1) * 36,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: TcSpacing.sm),
@@ -2186,18 +2166,22 @@ class _BottomToolbar extends StatelessWidget {
             itemBuilder: (context, i) {
               final tool = _tools[i];
               return InkWell(
+                key: Key('tool-${tool.id}'),
                 borderRadius: BorderRadius.circular(TcRadius.md),
                 onTap: () => onToolTap(tool),
                 child: SizedBox(
-                  width: 64 * textScale.clamp(1, 1.5),
+                  width: 58 * textScale.clamp(1, 1.5),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(tool.icon, color: TcColors.textPrimary),
-                      const SizedBox(height: TcSpacing.xs),
+                      Icon(tool.icon, size: 26, color: TcColors.textPrimary),
+                      const SizedBox(height: 2),
                       Text(
                         tool.localizedLabel(context),
-                        style: TcType.label,
+                        style: TcType.caption.copyWith(
+                          fontSize: 11,
+                          color: TcColors.textPrimary,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

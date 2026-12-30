@@ -1,11 +1,19 @@
 # TongCut feature matrix — cross-platform truth record
 
-Updated 2026-12-30 (slice 18 beauty MediaPipe landing). Base:
-GitHub main `f040c48d` — tally slices 1-17 merged (slice 15
-PR #142, slice 16 PR #143, slice 17 PR #144); this slice 18
-change lands on top of that main. Recount below is the slice-17
-recount updated only for beauty rows 4.3/4.4/8.9 moving
-EXCLUDED -> PARTIAL in this slice. The current product is the
+Updated 2026-12-30 (slice 19 UX workflow/icon rework, this
+change). Base: main `d0de3cea` (slice 18 PR #145 merged) +
+slice 19 (this change). Slice 19 is the CapCut-style workflow/icon
+rework ordered after the owner's 2026-12-30 device test
+(import flow unclear, excess text): media picker grid first
+with order badges + big Add (n), icon-first scrollable bottom
+bar (Edit/Audio/Text/Overlay/Effects/Filters/Adjust/Beauty/
+Captions/Canvas/Templates), contextual clip icon toolbar,
+taller timeline lanes, no canvas ratio row / phone media-bin
+strip / text-card empty state. Own icons/assets only, no
+CapCut code/assets. Recount below is the slice-17 recount
+updated only for beauty rows 4.3/4.4/8.9 moving EXCLUDED ->
+PARTIAL (slice 18); slice 19 changes no tally row's status,
+so the recount is unchanged. Real-device retest NOT RUN. The current product is the
 Flutter app in `apps/tongcut` for Android, iPhone/iPad,
 Windows, Mac and Linux, with own code and own assets only
 (CapCut-inspired UX, no CapCut code or assets). AI features
@@ -14,7 +22,7 @@ feature is claimed. Device testing comes after code
 completion, per owner order — no real-device run has happened
 on any platform, and nothing here is a readiness claim.
 
-## Recount (slice 17, 2026-12-29; updated slice 18, 2026-12-30)
+## Recount (slice 17, 2026-12-29; updated slices 18-19, 2026-12-30)
 
 Every row of the 2026-12-28 blueprint tally (102 rows) was
 re-audited against the code in this tree at slice 17:
@@ -99,6 +107,16 @@ docs/STATUS.md; device evidence in docs/DEVICE_MATRIX.md.
 
 ## Editor tools (all 9 wired; depth gaps listed)
 
+Slice 19 UX note (no status change): bottom bar is icon-first
+and horizontally scrollable — Edit, Audio, Text, Overlay
+(renamed from Stickers, same sheet), Effects, Filters, Adjust
+(new entry, colour sheet), Beauty, Captions, Canvas, Templates.
+New project opens the media picker grid first; clip actions
+(split/duplicate/delete/ripple/reverse/freeze) are a contextual
+icon toolbar shown only with a clip selected. Real-device
+retest NOT RUN.
+
+
 | Tool | Wired in app | Model-only / not done |
 |---|---|---|
 | Edit / timeline | Split at playhead, trim handles (+ ripple-trim toggle), drag reorder, magnet snapping, zoom, scrub, undo/redo, autosave drafts; keyframes (position/scale/rotation/opacity/volume + effect parameters blur/denoise/brightness/contrast/saturation/effect opacity, graph, easings; preview via labelled FFmpeg graph still, blur/denoise intermediate frames are a labelled blend), speed presets + 5-point custom curves with ripple over the full 0.1x-100x log-slider range, variable-speed audio segmented atempo (sync exact at slice boundaries), xfade-equivalent transitions, PiP overlay transform (N4b/N4d); ripple delete, duplicate (ripple insert), replace media keeping timing/effects (wrong-kind/too-short/missing refused), freeze frame at playhead (held frame, silent audio), reverse (chunked `reverse`/`areverse` export, bounded memory, variable curve + reverse in playback order, labelled still preview), markers add/name/jump/delete with ruler ticks following ripple delete/trim/duplicate and speed ripple — all undoable, timeline toolbar + Clip sheet (#121, docs/TIMELINE_COMPLETENESS.md) | Markers follow ripple on the edited track (reorder repack does not remap markers); device NOT RUN — docs/KEYFRAME_DEPTH.md |
@@ -171,7 +189,7 @@ real-time fps and store privacy-label submission: NOT RUN.
 | Font pack | Wired | Bundled OFL fonts (Noto Sans/Gurmukhi/Devanagari + Bebas Neue, licences in-app) used by text/sticker/caption rendering and drawtext |
 | Larger/premium packs, user templates | Partial | Save-own-template + export/import/share file wired (#114/#116, device NOT RUN); downloadable packs wired as user-picked local `.tongcut-pack.json` import in Settings (slice 16: fail-closed validation, version rules, merged catalogues, uninstall; no store/server/account — a pack file is downloaded/copied by the user); 10,000+ template catalogue remains owner-later backlog |
 
-## Blueprint tally recount — all 102 rows (slice 17; beauty rows updated slice 18)
+## Blueprint tally recount — all 102 rows (slice 17; beauty rows updated slice 18; slice 19 UX rework, no row status change)
 
 States: DONE-wired / PARTIAL (named gap) / MISSING (none) /
 EXCLUDED (gate outside code slices). Evidence is host/CI
