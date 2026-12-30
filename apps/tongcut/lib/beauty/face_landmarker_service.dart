@@ -1,5 +1,8 @@
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart' show Utf8, StringUtf8Pointer;
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:mediapipe_vision/mediapipe_vision.dart' as mp;
@@ -20,12 +23,23 @@ import 'package:tongcut_beauty/tongcut_beauty.dart';
 /// stays false; we pass model bytes explicitly).
 ///
 /// Metrics: MediaPipe Tasks sends API performance/usage metrics
-/// to Google and exposes no opt-out API. The owner accepted this,
-/// preferring disabled where possible; TongCut mitigations are
-/// structural — no INTERNET permission on Android, no macOS
-/// network-client entitlement, no runtime downloads. Input frames
-/// and landmarks never leave the device (see
-/// [mediaPipeMetricsDisclosure], shown in Settings > Privacy).
+/// to Google and exposes no opt-out API. The owner accepted this
+/// (2026-12-29), preferring disabled where possible, so TongCut
+/// blocks first and discloses the rest (slice 20): no INTERNET
+/// permission on Android, no macOS network-client entitlement,
+/// and on desktop (Linux/Windows/macOS) the process proxy
+/// environment is pointed at a dead loopback address before the
+/// runtime starts ([blockMediaPipeMetricsOnDesktop]), which
+/// stopped the metrics connection in a Linux test build while
+/// detection kept working (capture record:
+/// docs/BEAUTY_METRICS_CAPTURE.md). Where the proxy block is the
+/// only block (Linux/Windows) and it cannot be applied, beauty
+/// fails closed with a labelled reason instead of starting the
+/// runtime unblocked. iOS has no equivalent block, so metrics
+/// may still be sent there — disclosed, never hidden. No runtime
+/// downloads. Input frames and landmarks never leave the device
+/// (see [mediaPipeMetricsDisclosure], shown in Settings >
+/// Privacy). Do not claim "nothing leaves the device".
 ///
 /// Failure is labelled, never silent: any platform-floor,
 /// runtime, model-integrity or inference failure returns
@@ -136,6 +150,19 @@ class MediaPipeBeautyDetector implements BeautyLandmarkDetector {
       }
       // Belt and braces: never allow a runtime model download.
       mp.ModelStore.allowDownloads = false;
+      // Desktop metrics block: before the native runtime starts.
+      // Fail closed where the proxy block is the only block
+      // (Linux/Windows): if it cannot be applied, do not start
+      // the runtime and label why. On macOS the sandbox (no
+      // network-client entitlement) is the primary block and the
+      // proxy block is belt-and-braces, so a proxy failure there
+      // does not disable beauty.
+      final metricsBlocked = blockMediaPipeMetricsOnDesktop();
+      if (!metricsBlocked && (Platform.isLinux || Platform.isWindows)) {
+        return _initFailure =
+            'desktop MediaPipe metrics block could not be applied, '
+            'so beauty was not started (fail-closed)';
+      }
       _task = await mp.FaceLandmarker.create(
         mp.FaceLandmarkerOptions(
           modelBytes: bytes,
@@ -228,4 +255,88 @@ Future<BeautyFrameResult> detectAndApplyBeauty(
     faces: detection.faces,
     detectorUnavailableReason: detection.unavailableReason,
   );
+}
+
+/// Dead loopback proxy the desktop metrics block points at
+/// (port 9, discard; nothing listens there in a normal install).
+const String kDeadProxyUrl = 'http://127.0.0.1:9';
+
+/// Proxy variables the MediaPipe runtime's metrics client reads.
+/// `no_proxy`/`NO_PROXY` are cleared so a pre-existing bypass list
+/// cannot route the metrics host around the dead proxy.
+const List<String> kMetricsProxyKeys = [
+  'https_proxy',
+  'http_proxy',
+  'HTTPS_PROXY',
+  'HTTP_PROXY',
+  'ALL_PROXY',
+  'all_proxy',
+];
+
+/// Points the process proxy environment at a dead loopback address
+/// so the MediaPipe runtime's metrics client cannot reach Google.
+///
+/// Mechanism extracted from the parallel slice-18 worker's verified
+/// implementation (beauty18) and adapted onto the landed slice-18
+/// code in slice 20. Verified on Linux (2026-12-29, strace network
+/// capture of a test build): without this, creating the landmarker
+/// opened a TLS connection to play.googleapis.com:443; with the
+/// proxy variables set in-process before `FaceLandmarker.create`,
+/// no external connection was made and detection still returned
+/// 478 landmarks. Capture record: docs/BEAUTY_METRICS_CAPTURE.md.
+/// TongCut itself has no network features, so nothing else in the
+/// process needs a proxy; this overwrites any proxy the user had
+/// set for the app process only.
+///
+/// Desktop only: Android is blocked by the missing INTERNET
+/// permission, macOS additionally by its sandbox, and iOS has no
+/// equivalent block (disclosed, not hidden). Returns true only
+/// when every variable was set successfully (libc return codes
+/// checked); false on non-desktop platforms and on any failure,
+/// so the caller can fail closed where this is the only block.
+bool blockMediaPipeMetricsOnDesktop() {
+  if (!(Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
+    return false;
+  }
+  try {
+    if (Platform.isWindows) {
+      final putenv = DynamicLibrary.process()
+          .lookupFunction<
+            Int32 Function(Pointer<Utf8>, Pointer<Utf8>),
+            int Function(Pointer<Utf8>, Pointer<Utf8>)
+          >('_putenv_s');
+      for (final key in kMetricsProxyKeys) {
+        // Intentionally not freed: some libc setenv/putenv
+        // implementations keep the pointer; a handful of tiny
+        // strings for the process lifetime is the safe trade.
+        if (putenv(key.toNativeUtf8(), kDeadProxyUrl.toNativeUtf8()) != 0) {
+          return false;
+        }
+      }
+      // Clear any proxy-bypass list (see kMetricsProxyKeys).
+      if (putenv('no_proxy'.toNativeUtf8(), ''.toNativeUtf8()) != 0 ||
+          putenv('NO_PROXY'.toNativeUtf8(), ''.toNativeUtf8()) != 0) {
+        return false;
+      }
+    } else {
+      final setenv = DynamicLibrary.process()
+          .lookupFunction<
+            Int32 Function(Pointer<Utf8>, Pointer<Utf8>, Int32),
+            int Function(Pointer<Utf8>, Pointer<Utf8>, int)
+          >('setenv');
+      for (final key in kMetricsProxyKeys) {
+        // Intentionally not freed (see Windows branch).
+        if (setenv(key.toNativeUtf8(), kDeadProxyUrl.toNativeUtf8(), 1) != 0) {
+          return false;
+        }
+      }
+      if (setenv('no_proxy'.toNativeUtf8(), ''.toNativeUtf8(), 1) != 0 ||
+          setenv('NO_PROXY'.toNativeUtf8(), ''.toNativeUtf8(), 1) != 0) {
+        return false;
+      }
+    }
+    return true;
+  } on Object {
+    return false;
+  }
 }

@@ -62,6 +62,11 @@ dependencies:
   tongcut_l10n:
     path: ../../packages/tongcut_l10n
   mediapipe_vision: ^0.7.0
+  # Slice 20: direct dep for the desktop MediaPipe metrics block
+  # (Utf8 helpers for libc setenv/_putenv_s in
+  # lib/beauty/face_landmarker_service.dart). Already in the lock
+  # transitively at this exact version via mediapipe_vision.
+  ffi: 2.2.0
 
 dev_dependencies:
   flutter_test:

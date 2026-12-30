@@ -29,16 +29,49 @@ service for editing. You do not need an account to edit.
 - No advertising SDKs, no ad tracking, no sale of personal data.
 
 Crash reporting is opt-in and local-only (see below); there is no
-TongCut analytics. One exception must be disclosed in store
-labels: beauty face detection uses Google MediaPipe on-device,
-and MediaPipe Tasks may send Google metrics about the
-performance/utilization of its API (never your images or face
-data). MediaPipe offers no opt-out; TongCut mitigates by shipping
-without INTERNET permission on Android and without a macOS
-network-client entitlement, and by bundling the model at build
-time (never downloading it). Store data-safety/privacy labels
-must declare this third-party metrics collection and be checked
-against the release build before submission.
+TongCut analytics. One exception is disclosed in full below and
+must be reflected in store labels: Google MediaPipe
+performance/utilisation metrics when you use beauty — blocked
+where the platform allows, disclosed where it cannot be. Store
+data-safety/privacy labels must still be checked against the
+release build before submission.
+
+## Beauty and Google MediaPipe metrics (disclosed)
+
+Beauty tools detect face landmarks on your device using Google's
+MediaPipe Face Landmarker, bundled inside the app at build time
+(never downloaded). Your photos, video frames and face landmarks
+are processed on-device and are never uploaded by TongCut or
+sent to Google.
+
+Google's MediaPipe Tasks privacy notice says the MediaPipe APIs
+send metrics about the performance and utilisation of the APIs
+in the app to Google (for example that the landmarker ran,
+timing and device/runtime characteristics — not your media or
+landmarks), and Google provides no switch to turn this off. We
+block it where the platform allows:
+
+- Android: the app has no Internet permission, so these metrics
+  cannot leave the device.
+- Mac: the app sandbox has no network-client permission, and
+  the desktop build also blocks the metrics connection
+  in-process (below).
+- Windows and Linux: the desktop build blocks the metrics
+  connection in-process by pointing the app's own proxy
+  settings at a dead loopback address before the MediaPipe
+  runtime starts (verified on Linux by network capture; see
+  `docs/BEAUTY_METRICS_CAPTURE.md`. Windows uses the same
+  mechanism; capture verification there is still pending). If
+  that block cannot be applied, beauty does not start and the
+  app says so, rather than running unblocked.
+- iPhone/iPad: iOS gives apps no equivalent block, so when you
+  use beauty on iOS these performance/utilisation metrics may
+  be sent to Google and processed under Google's Privacy
+  Policy. If you do not want that, do not use the beauty tools
+  on iOS; every other feature works fully offline.
+
+We do not claim that "nothing leaves the device" — the
+statement above is the exact position, per platform.
 
 ## Optional crash reports (opt-in, on-device only)
 
@@ -71,10 +104,11 @@ only disables that feature:
   on your device and is never uploaded.
 - Notifications: only if you enable export-complete or similar alerts.
   [Remove if not shipped.]
-- Network: the editor works offline. Network is used only for actions you
-  initiate that need it, such as opening our website/support links or
-  downloading optional asset packs you choose. [List every actual network
-  use in the release build; if there are none, say so plainly.]
+- Network: the editor works offline and needs no network
+  permission on Android. The only network flow in the app is the
+  disclosed Google MediaPipe metrics above, blocked where the
+  platform allows. [Re-verify against the release build before
+  publishing.]
 
 ## Your files and project data
 
@@ -115,10 +149,13 @@ store developer account details].
 ## Pre-publication checklist (internal — remove before publishing)
 
 - [ ] Audit release build: all SDKs, permissions, network endpoints.
-- [x] Beauty/face processing on-device (MediaPipe, slice 18);
-      declare MediaPipe API metrics in store labels (no opt-out
-      exists; Android no INTERNET permission, macOS no network
-      client entitlement). Re-verify on release build.
+- [ ] Confirm beauty/face processing is on-device in the build
+      and the MediaPipe metrics position per platform matches
+      this policy (Android merged manifest has no INTERNET;
+      macOS sandbox; desktop dead-proxy block, Linux
+      capture-verified, Windows capture pending; iOS disclosed —
+      do not declare Apple "Data Not Collected" while iOS beauty
+      can send metrics). Re-verify on release build.
 - [x] No analytics/ads SDKs; crash capture is opt-in, local-only,
       no provider (docs/CRASH_REPORTING.md). Re-verify on release build.
 - [ ] Fill date, contact email, developer legal name.
