@@ -103,7 +103,8 @@ class AndroidMediaBridge(private val context: Context) {
                     MediaMetadataRetriever.METADATA_KEY_MIMETYPE,
                 )
             } finally {
-                retriever.release()
+                // release() is API 29+; minSdk is 28.
+                if (Build.VERSION.SDK_INT >= 29) retriever.release()
             }
         } catch (_: Exception) {
             // Fall through to image bounds below.

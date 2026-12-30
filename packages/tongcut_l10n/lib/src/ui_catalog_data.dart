@@ -1449,6 +1449,7 @@ const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
     hi: 'इम्पोर्ट रद्द किया गया।'
   ),
   'Import failed: {0}': (pa: 'ਇੰਪੋਰਟ ਅਸਫ਼ਲ: {0}', hi: 'आयात विफल: {0}'),
+  'Import failed: {0}{1}': (pa: 'ਇੰਪੋਰਟ ਅਸਫ਼ਲ: {0}{1}', hi: 'आयात विफल: {0}{1}'),
   'Import failed: {0} ({1}). Nothing was imported; copy-mode import never silently falls back to linking.':
       (
     pa: 'ਇੰਪੋਰਟ ਅਸਫਲ: {0} ({1})। ਕੁਝ ਵੀ ਇੰਪੋਰਟ ਨਹੀਂ ਹੋਇਆ; ਕਾਪੀ-ਮੋਡ ਇੰਪੋਰਟ ਕਦੇ ਵੀ ਚੁੱਪਚਾਪ ਲਿੰਕਿੰਗ \'ਤੇ ਵਾਪਸ ਨਹੀਂ ਜਾਂਦਾ।',
