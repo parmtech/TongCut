@@ -1,10 +1,10 @@
 name: flutter-ci
 on:
   pull_request:
-    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', 'native/ffmpeg/**', '.github/workflows/flutter-ci.yml']
+    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', 'native/ffmpeg/**', '.github/workflows/flutter-ci.yml', 'tools/fetch_beauty_model.py']
   push:
     branches: [main]
-    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', 'native/ffmpeg/**', '.github/workflows/flutter-ci.yml']
+    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', 'native/ffmpeg/**', '.github/workflows/flutter-ci.yml', 'tools/fetch_beauty_model.py']
 jobs:
   analyze-test:
     # Sharded across runners: the single-runner per-file loop
@@ -31,6 +31,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - run: flutter --version
@@ -192,6 +199,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       # Slice 15 (9.6): pinned-source deps, no distro codec -dev
       # packages (libva/libdrm = VAAPI driver interface exception,
       # docs/PACKAGING_CI_DEPTH.md).
@@ -270,6 +284,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       - uses: actions/setup-java@v5
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
@@ -283,6 +304,14 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        shell: pwsh
+        run: python tools/fetch_beauty_model.py
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -510,6 +539,13 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       # macOS bundled FFmpeg, UNIVERSAL (slice 15, 9.5): pinned
       # external deps built from DEPS_PIN.txt for BOTH arm64 and
       # x86_64 (build-deps-macos.sh cross-compiles the non-host
@@ -518,11 +554,13 @@ jobs:
       # single-arch file), staged into Contents/Resources/ffmpeg
       # by the Runner "Bundle FFmpeg" build phase;
       # TONGCUT_REQUIRE_BUNDLED_FFMPEG=true fails the build closed
-      # if staging was skipped. verify-universal-macos.sh asserts
-      # arm64+x86_64 on every Mach-O in the .app. Only the
-      # host-arch slice executes in CI (in-bundle encodes + launch
-      # smoke below); the other slice is compile/link/arch proof.
-      # Same recipe as release-builds.yml macos job.
+      # if staging was skipped. Slice 18: the APP is arm64-only
+      # (AppInfo.xcconfig ARCHS=arm64; mediapipe_vision ships no
+      # macos/x64 library), FFmpeg stays universal for now (its
+      # x86_64 slice is inert). verify-macos-arm64.sh asserts
+      # arm64-only app/frameworks + arm64 present in FFmpeg.
+      # Only the host arch executes in CI (in-bundle encodes +
+      # launch smoke below). Same recipe as release-builds.yml.
       - uses: actions/cache@v4
         with:
           path: |
@@ -563,13 +601,13 @@ jobs:
         run: |
           flutter build macos --release 2>&1 | tee /tmp/flutter-macos.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE' /tmp/flutter-macos.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/flutter-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
-      - name: Prove universal macOS app + bundled FFmpeg encodes
+      - name: Prove arm64-only macOS app + bundled FFmpeg encodes
         run: |
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
           test -d "$APP" || { echo "::error::macOS app missing at $APP"; exit 1; }
-          native/ffmpeg/scripts/verify-universal-macos.sh "$APP" \
-            2>&1 | tee /tmp/verify-universal.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/verify-universal.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/verify-macos-arm64.sh "$APP" \
+            2>&1 | tee /tmp/verify-macos-arm64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/verify-macos-arm64.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           # Software encoder from the pinned deps + VideoToolbox
           # hardware encoder: both must encode in-bundle (host arch).
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
@@ -832,6 +870,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut

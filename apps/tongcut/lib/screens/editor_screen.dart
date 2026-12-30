@@ -643,6 +643,8 @@ class _EditorScreenState extends State<EditorScreen> {
         child: BeautyPanel(
           initialSettings: _controller.selectedBeauty,
           onCommit: _controller.setSelectedBeauty,
+          frameLoader: _controller.extractSelectedBeautyFrame,
+          detector: _controller.beautyDetector,
         ),
       ),
     );
@@ -2300,10 +2302,9 @@ class _InspectorProperties extends StatelessWidget {
                   : context.t(' · denoise {0}', [clip.properties['denoise']]),
               controller.selectedBeauty.isIdentity
                   ? ''
-                  : context.t(
-                      ' · beauty {0} effects (saved, not in export yet)',
-                      [controller.selectedBeauty.activeParameters.length],
-                    ),
+                  : context.t(' · beauty {0} effects', [
+                      controller.selectedBeauty.activeParameters.length,
+                    ]),
               clip.keyframeTracks.isEmpty
                   ? ''
                   : context.t(' · keyframes {0}', [

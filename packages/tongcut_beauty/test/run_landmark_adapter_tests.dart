@@ -37,7 +37,7 @@ Future<void> main() async {
   // --- Licence record + gate (fail closed by default) ----------------------
   check('record permissive code+weights',
       mediaPipeFaceLandmarkerRecord.permissiveCodeAndWeights);
-  check('record not bundled', !mediaPipeFaceLandmarkerRecord.bundled);
+  check('record bundled (slice 18)', mediaPipeFaceLandmarkerRecord.bundled);
   check('record on-device only', mediaPipeFaceLandmarkerRecord.onDeviceOnly);
   check('record hash is sha256 hex',
       mediaPipeFaceLandmarkerRecord.expectedSha256.length == 64);

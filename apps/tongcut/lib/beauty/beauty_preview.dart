@@ -1,17 +1,16 @@
+import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:tongcut_beauty/tongcut_beauty.dart';
 
 /// CPU-reference beauty preview rendering (K3).
 ///
-/// Honest scope: no face-landmark model is bundled yet (see
-/// docs/BEAUTY_MODEL_LICENCES.md), so this renders
-/// [BeautyPipeline.applyCpu] on the package's synthetic fixture face
-/// with synthetic landmarks. It proves the slider -> settings ->
-/// pipeline wiring and shows the deterministic effect direction; it
-/// is NOT a preview of the user's clip and must be labelled as a
-/// synthetic preview wherever it is shown. When a landmark model is
-/// approved and bundled, the same settings/plan drive the real frame.
+/// Slice 18: the panel previews beauty on a real clip frame via
+/// face_landmarker_service.dart when one can be extracted and a
+/// face detected. This synthetic renderer remains only as the
+/// labelled fallback (no frame / no face / detector unavailable)
+/// and for tests; it must be labelled synthetic wherever shown.
 class BeautyPreviewRenderer {
   BeautyPreviewRenderer({this.size = 192});
 
@@ -92,4 +91,28 @@ double beautyMeanAbsDiff(RgbaImage a, RgbaImage b) {
     sum += (a.pixels[i] - b.pixels[i]).abs();
   }
   return sum / (a.width * a.height * 3);
+}
+
+/// Decodes a [ui.Image] to the pipeline's RGBA form (slice 18).
+Future<RgbaImage?> uiImageToRgba(ui.Image image) async {
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  if (data == null) return null;
+  return RgbaImage(
+    image.width,
+    image.height,
+    data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+  );
+}
+
+/// Builds a [ui.Image] from pipeline RGBA pixels (slice 18).
+Future<ui.Image> rgbaToUiImage(RgbaImage image) {
+  final completer = Completer<ui.Image>();
+  ui.decodeImageFromPixels(
+    Uint8List.fromList(image.pixels),
+    image.width,
+    image.height,
+    ui.PixelFormat.rgba8888,
+    completer.complete,
+  );
+  return completer.future;
 }

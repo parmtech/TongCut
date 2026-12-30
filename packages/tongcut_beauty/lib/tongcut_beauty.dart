@@ -14,8 +14,10 @@
 ///
 /// L3 adds mediapipe_adapter.dart: licence record, fail-closed gate,
 /// documented MediaPipe 478-point topology and conversion to the
-/// 468-point set, proven on a synthetic 478-point fixture. No model
-/// is bundled (owner approval pending).
+/// 468-point set. Slice 18 (owner approval 2026-12-29) bundles the
+/// model in the app layer and adds frame_applier.dart: the single
+/// preview/photo/export application path with labelled no-face and
+/// detector-unavailable outcomes.
 ///
 /// NOT in this package (platform layer, not run here): real face
 /// detection/landmark inference, GPU shader compile/run, device
@@ -24,6 +26,7 @@ library;
 
 export 'src/beauty_params.dart';
 export 'src/before_after.dart';
+export 'src/frame_applier.dart';
 export 'src/landmarks.dart';
 export 'src/mediapipe_adapter.dart';
 export 'src/photo_mode.dart';

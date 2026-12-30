@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -14,6 +15,9 @@ import '../home/drafts_directory.dart';
 import '../home/library_packs.dart'
     show loadLibraryFilters, loadLibraryShapeStickerIds;
 import '../home/template_catalog.dart';
+import '../beauty/beauty_export_prerender.dart' show downscaleForDetection;
+import '../beauty/beauty_preview.dart' show encodeBmp, uiImageToRgba;
+import '../beauty/face_landmarker_service.dart';
 import '../photo/photo_exporter.dart';
 import '../l10n/app_locale.dart';
 
@@ -38,8 +42,9 @@ import '../l10n/app_locale.dart';
 ///
 /// Honest limits (labelled in the UI and in export warnings): the
 /// filter colour matrix does not model gamma/hue (preview and
-/// export share the same matrix) and beauty strengths are recorded
-/// but not rendered (no landmark model chosen yet). No AI features.
+/// export share the same matrix). Beauty renders on-device via
+/// MediaPipe Face Landmarker (slice 18) in preview and export;
+/// no face / detector unavailable is labelled, never silent.
 class PhotoScreen extends StatefulWidget {
   const PhotoScreen({
     super.key,
@@ -83,6 +88,12 @@ class _PhotoScreenState extends State<PhotoScreen> {
   DraftStore get _store => _storeOrNull!;
 
   beauty.PhotoEditSession? _session;
+
+  // Slice 18 beautified preview (downscaled copy; export renders
+  // full resolution through the same application path).
+  Uint8List? _beautyPreviewBytes;
+  String? _beautyPreviewNote;
+  int _beautyPreviewGeneration = 0;
   List<assets.FilterPreset> _filters = const [];
   List<String> _shapeStickerIds = kStarterStickerIds;
   String _status = 'Enter an image file path to start a photo edit.';
@@ -320,6 +331,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
   }
 
   void _update(beauty.PhotoEditSession session, [String? status]) {
+    _refreshBeautyPreview(session);
     setState(() {
       _session = session;
       if (status != null) _status = status;
@@ -426,6 +438,54 @@ class _PhotoScreenState extends State<PhotoScreen> {
       );
     } catch (e) {
       setState(() => _status = 'Could not load photo session: $e');
+    }
+  }
+
+  /// Re-renders the beautified preview when beauty is active.
+  /// Failures keep the original preview and label why.
+  Future<void> _refreshBeautyPreview(beauty.PhotoEditSession session) async {
+    final generation = ++_beautyPreviewGeneration;
+    if (session.beauty.isIdentity) {
+      if (mounted && _beautyPreviewBytes != null) {
+        setState(() {
+          _beautyPreviewBytes = null;
+          _beautyPreviewNote = null;
+        });
+      }
+      return;
+    }
+    try {
+      final bytes = await File(session.imageRef).readAsBytes();
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      final rgba = await uiImageToRgba(frame.image);
+      frame.image.dispose();
+      codec.dispose();
+      if (rgba == null || !mounted || generation != _beautyPreviewGeneration) {
+        return;
+      }
+      final small = downscaleForDetection(rgba, maxWidth: 720);
+      final result = await detectAndApplyBeauty(
+        small,
+        session.beauty,
+        detector: widget.photoExporter.beautyDetector,
+      );
+      if (!mounted || generation != _beautyPreviewGeneration) return;
+      setState(() {
+        _beautyPreviewBytes = encodeBmp(result.image);
+        _beautyPreviewNote = result.notes.isEmpty
+            ? 'Beauty preview: on-device face detection; export '
+                  'renders the same beauty at full resolution.'
+            : result.notes.join(' ');
+      });
+    } on Object catch (e) {
+      if (!mounted || generation != _beautyPreviewGeneration) return;
+      setState(() {
+        _beautyPreviewBytes = null;
+        _beautyPreviewNote =
+            'Beauty preview unavailable ($e); export will label '
+            'whether beauty applied.';
+      });
     }
   }
 
@@ -609,10 +669,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
               ),
             ],
             const SizedBox(height: TcSpacing.md),
-            _sectionTitle(
-              'Beauty (recorded; rendering needs a '
-              'landmark model — not chosen yet)',
-            ),
+            _sectionTitle('Beauty (on-device face detection)'),
             for (final param in _beautyParams)
               Row(
                 children: [
@@ -646,6 +703,12 @@ class _PhotoScreenState extends State<PhotoScreen> {
                     style: TcType.caption,
                   ),
                 ],
+              ),
+            if (_beautyPreviewNote != null)
+              Text(
+                context.tStrict(_beautyPreviewNote!),
+                key: const Key('photo-beauty-note'),
+                style: TcType.caption,
               ),
             const SizedBox(height: TcSpacing.md),
             _sectionTitle('Text & stickers'),
@@ -866,16 +929,23 @@ class _PhotoScreenState extends State<PhotoScreen> {
   Widget _preview(beauty.PhotoEditSession session) {
     final output = session.outputPixelSize;
     final ratio = output.width / math.max(1, output.height);
-    Widget image = Image.file(
-      File(session.imageRef),
-      fit: BoxFit.cover,
-      errorBuilder: (context, error, stack) => Center(
-        child: Text(
-          context.t('Image file no longer readable at its saved path.'),
-          style: TcType.caption,
-        ),
-      ),
-    );
+    Widget image = _beautyPreviewBytes != null && !session.beauty.isIdentity
+        ? Image.memory(
+            _beautyPreviewBytes!,
+            key: const Key('photo-beauty-preview'),
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+          )
+        : Image.file(
+            File(session.imageRef),
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stack) => Center(
+              child: Text(
+                context.t('Image file no longer readable at its saved path.'),
+                style: TcType.caption,
+              ),
+            ),
+          );
     final filter = _previewFilter(session);
     if (filter != null) {
       image = ColorFiltered(colorFilter: filter, child: image);

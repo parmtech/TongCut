@@ -183,16 +183,20 @@ check("release macos verifies software encoder in-bundle",
 check("release macos deps builder script exists",
       (ROOT / "native/ffmpeg/scripts/build-deps-macos.sh").exists())
 
-# Slice 15: macOS release is universal (both archs built,
-# lipo-merged, arch-asserted) and Linux release deps come from
-# pinned sources, not distro codec packages.
-check("release macos builds both archs universal",
+# Slice 15 built a universal macOS bundle; slice 18 makes the
+# app arm64-only (mediapipe_vision ships no macos/x64 library
+# and its hook throws for Intel slices). Bundled FFmpeg is
+# still built universal and lipo-merged; the arm64 verifier
+# asserts arm64-only app/frameworks + arm64 in FFmpeg.
+# Linux release deps come from pinned sources, not distro
+# codec packages.
+check("release macos builds universal ffmpeg, arm64 app",
       'TC_MACOS_ARCHS="arm64 x86_64"' in macos_section
       and "make-universal-macos.sh" in macos_section
-      and "verify-universal-macos.sh" in macos_section)
-check("release macos universal scripts exist",
+      and "verify-macos-arm64.sh" in macos_section)
+check("release macos arm64 scripts exist",
       (ROOT / "native/ffmpeg/scripts/make-universal-macos.sh").exists()
-      and (ROOT / "native/ffmpeg/scripts/verify-universal-macos.sh").exists())
+      and (ROOT / "native/ffmpeg/scripts/verify-macos-arm64.sh").exists())
 linux_section = job_section("linux")
 check("release linux builds pinned deps from source",
       "build-deps-linux.sh" in linux_section

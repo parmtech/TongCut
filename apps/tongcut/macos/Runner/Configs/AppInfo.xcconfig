@@ -12,3 +12,12 @@ PRODUCT_BUNDLE_IDENTIFIER = au.parmtech.tongcut
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 au.parmtech. All rights reserved.
+
+// Slice 18: Apple Silicon only. mediapipe_vision 0.7.0 ships no
+// macos/x64 MediaPipe library and its native-assets hook throws
+// for the Intel slice of a universal build, so the app itself is
+// arm64-only (Intel Macs no longer launch TongCut; beauty floor
+// was already macOS 14+ Apple Silicon). Bundled FFmpeg stays
+// universal for now; its x86_64 slice is inert in an arm64 app.
+ARCHS = arm64
+EXCLUDED_ARCHS = x86_64

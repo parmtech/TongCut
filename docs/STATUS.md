@@ -1,12 +1,12 @@
-# TongCut status — 2026-12-30 (slice 17 docs truth refresh; GitHub main `69d830e7` = tally slices 1-16 merged, PRs #127-#143; recount below)
+# TongCut status — 2026-12-30 (slice 18 beauty MediaPipe landing on GitHub main `f040c48d` = tally slices 1-17 merged, PRs #127-#144; recount below)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4, then blueprint-tally slices 1-17 of 2026-12-28). Own
 code/assets, CapCut-inspired UX only. AI skipped, hooks ready.
-This refresh describes GitHub main `69d830e7` (tally slices
-1-16 merged CI-green on their exact heads; slice 15 PR #142
-head `3059c89b` 52/52, slice 16 PR #143 head `60f562f5`
-46/46). This file is the truth record: **proven** means
+This update describes GitHub main `f040c48d` (tally slices
+1-17 merged; slice 15 PR #142, slice 16 PR #143, slice 17
+PR #144) plus this slice 18 change landing on top of it.
+This file is the truth record: **proven** means
 executed and measured as stated; everything else is **NOT RUN**
 and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 
@@ -105,46 +105,55 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | Preview parity II (tally slice 10) | #136 | iOS/macOS decoder texture (AVPlayerItemVideoOutput -> CVPixelBuffer, identity graphs only); native-compositor spike + tested capability/parity seam (effected=false, compositor not implemented); Windows/Linux decoder texture assessed, not done. Device playback NOT RUN — docs/DECODER_TEXTURE_PREVIEW.md |
 | Crash reporting + perf gates (tally slice 14) | merged (pre-#142 main) | Opt-in crash capture OFF by default, redacted bounded local log, no upload endpoint, Dart/Flutter errors only (no native capture); host perf harness 10 workloads, median vs baseline, CI gate >2x + 5ms. Device crash flow/fps NOT RUN — docs/CRASH_REPORTING.md, docs/PERF_GATES.md |
 | Packaging/CI depth (tally slice 15) | #142 | Universal macOS arm64+x86_64 bundle built + arch-asserted in CI (host-arch slice executes, other slice not executed); Linux pinned-deps source build (libva/glibc exceptions documented); macOS/Windows/iOS-simulator launch-first-frame e2e in CI (launch only); golden pixel tests (3 renders) + core coverage gate measured 90.76%, floor 90.0%; Windows WinRT native share, Linux fallback (no portal share interface). Signing/notarization/device NOT RUN — docs/PACKAGING_CI_DEPTH.md |
-| Docs truth refresh (tally slice 17) | this change | FEATURE_MATRIX/STATUS/BLUEPRINT recount of all 102 blueprint-tally rows against this tree: DONE-wired 78, PARTIAL 20, MISSING 0, EXCLUDED 4. Docs only; no code, no device/readiness claim |
+| Docs truth refresh (tally slice 17) | #144 | FEATURE_MATRIX/STATUS/BLUEPRINT recount of all 102 blueprint-tally rows against this tree: DONE-wired 78, PARTIAL 20, MISSING 0, EXCLUDED 4. Docs only; no code, no device/readiness claim |
+| Beauty MediaPipe integration (slice 18) | this change | Owner approval 2026-12-29: face_landmarker.task float16 v1 fetched pinned at build time, not in git (3.7 MB blob rejected by upload path; tools/fetch_beauty_model.py, 3,758,596 B, SHA-256 64184e22…bc9ff verified at fetch + in-app before inference, bundled into app asset, Apache-2.0 notices in-app/assets), mediapipe_vision ^0.7.0 face_landmarker only, runtime downloads disabled, no metrics opt-out exists (disclosed; Android no INTERNET permission, macOS no network-client entitlement). One application path: panel preview on real clip frame, photo preview/export incl. collage, video export frame pre-render (3,600-frame cap/clip labelled, no-face frames unchanged+counted, detector-unavailable labelled saved-not-applied, body reshape not rendered). Rows 4.3/4.4/8.9 EXCLUDED -> PARTIAL in FEATURE_MATRIX. Build-time floors enforced by the mediapipe hook (CI-proven): Android minSdk raised 24 -> 28 (Android 7-8.1 can no longer install the app; Google's library needs API 28) and macOS app is arm64-only (no macos/x64 MediaPipe library exists; Intel Macs can no longer launch TongCut — reverses slice 15 universal bundle, row 9.5 DONE -> PARTIAL, FFmpeg stays universal but x64 slice inert). Recount updated below on the slice-17 basis (77/24/0/1, 88.1%). Real-face inference/topology-vs-live-output/device/store-label proof NOT RUN — docs/BEAUTY_MODEL_LICENCES.md |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
-Main at slice-17 landing: GitHub main `69d830e7` (tally
-slices 1-16 merged, PRs #127-#143), slice 17 = this docs
-refresh. Slice 18 (beauty MediaPipe) and slice 19 (CapCut-style
-UX workflow) are staged after this and not yet merged; the
-recount below is as of slices through 16, so beauty rows are
-still EXCLUDED here and move to PARTIAL in slice 18. CI claims always
-name the head; do not quote a run for any other commit. This
-recount is docs-only and credits no new code beyond the slices
-named above.
+Main at slice-18 landing: GitHub main `f040c48d` (tally
+slices 1-17 merged, PRs #127-#144), slice 18 = this beauty
+MediaPipe change landing on top. The recount below is the
+slice-17 recount with only beauty rows 4.3/4.4/8.9 moved
+EXCLUDED -> PARTIAL. CI claims always name the head; do not
+quote a run for any other commit.
 
-## Honest completion recount (2026-12-29, slice 17)
+## Honest completion recount (2026-12-29, slice 17; updated 2026-12-30, slice 18)
 
 Method changed from the 2026-12-27 weighted-layer recount:
 every one of the 102 blueprint-tally rows (2026-12-28) was
 re-audited against the code in this tree and classified
 DONE-wired / PARTIAL / MISSING / EXCLUDED in
-docs/FEATURE_MATRIX.md (full table there). Result:
-**DONE-wired 78 · PARTIAL 20 · MISSING 0 · EXCLUDED 4**
-(was DONE 51 / PARTIAL 28 / MISSING 21 / IN-FLIGHT 2 at the
-2026-12-28 tally, main `5ce816c8`).
+docs/FEATURE_MATRIX.md (full table there). Slice-17 result:
+DONE-wired 78 · PARTIAL 20 · MISSING 0 · EXCLUDED 4. Slice 18
+moves beauty rows 4.3/4.4/8.9 EXCLUDED -> PARTIAL, and
+row 9.5 (universal macOS) DONE -> PARTIAL because the
+MediaPipe hook has no macos/x64 library, so the macOS app
+is arm64-only from slice 18 (Intel Macs unsupported;
+Android minSdk likewise raised 24 -> 28 by the hook).
+Result now: **DONE-wired 77 · PARTIAL 24 · MISSING 0 ·
+EXCLUDED 1** (remaining EXCLUDED row: 7.4 effected native
+compositor).
 
-**Code-complete: 89.8% ≈ 90%, basis stated.** Denominator =
-102 rows − 4 EXCLUDED = 98 in-scope code rows; PARTIAL counts
-one half: (78 + 20/2) / 98 = 88/98 = 89.8%. Strict DONE-only
-floor 78/98 = 79.6%. Host/CI evidence only.
+**Code-complete: 88.1%, basis stated.** Same basis as
+slice 17: denominator = 102 rows − EXCLUDED rows; PARTIAL
+counts one half. Now (77 + 24/2) / (102 − 1) = 89/101 =
+88.1%. Strict DONE-only floor 77/101 = 76.2%. This is lower
+than slice 17's 89.8% (88/98) because the three beauty rows
+entered the denominator as PARTIAL half-credit instead of
+sitting outside it as EXCLUDED, and row 9.5 dropped DONE ->
+PARTIAL (macOS arm64-only) — honest arithmetic on the
+stated basis. Host/CI evidence only.
 
 **Device/store split (separate, never blended):** real-device
 proof 0/9 device classes run; no signed build, notarization,
 store submission or beta — **device/store proof 0% proven**
-(configs/drafts/validator exist; that is not proof). The ~90%
-must never be quoted as overall completion. The old ~64%
+(configs/drafts/validator exist; that is not proof). The
+88.1% must never be quoted as overall completion. The old ~64%
 (2026-12-27, main `19c13d52`, weighted layers incl. device/
 store at ~10%) is superseded, not re-credited: it predates
 tally slices 1-16 and blended what this recount keeps apart.
 No readiness claim follows from either number.
 
-The 20 PARTIAL rows (named gaps in FEATURE_MATRIX): 1.5 media
+The 23 PARTIAL rows (named gaps in FEATURE_MATRIX; the 20 from slice 17 plus beauty 4.3/4.4/8.9): 1.5 media
 link/copy (mobile picker copy-only, folder relink one level),
 1.9 preview=export (effected still-based), 1.11/6.11 export
 queue (not persisted, editor-exit cancels, iOS/Windows
@@ -158,12 +167,12 @@ synthetic-only/fps unmeasured, 5.4 blue despill graph still,
 9.4 crash capture Dart-only, 9.7 app-binary e2e launch-only on
 iOS-sim/macOS/Windows, 9.8 goldens 3 renders not full screens.
 
-## Remaining work after slice 17
+## Remaining work after slice 18
 
 EXCLUDED gates (nothing silently dropped; owner/architecture
 decisions first, then code): AI features (owner skip);
-beauty landmark-model approval then beauty application
-integration (rows 4.3/4.4/8.9); device/store/signing/beta
+beauty real-face/device proof (rows 4.3/4.4/8.9 now PARTIAL,
+model bundled + wired in slice 18); device/store/signing/beta
 proof (0/9 classes, signed builds, notarization, submission);
 native-speaker EN/PA/HI review; 10,000+ worldwide templates
 (owner-later); effected native GL/Metal compositor (row 7.4,
@@ -171,7 +180,7 @@ seam only); Windows/Linux decoder texture (row 7.6
 remainder); blue-despill shader preview is inside PARTIAL
 5.4 below.
 
-Slice-18+ candidates (the PARTIAL rows above, if owner wants
+Later candidates (the PARTIAL rows above, if owner wants
 them closed): persisted/cross-project export queue + iOS/
 Windows running-pause; shaped-transition exact preview;
 body-effect segmentation (needs model decision, AI-adjacent);
@@ -186,8 +195,7 @@ on mobile pickers + recursive folder relink. No in-scope row
 is MISSING, so none of these is a missing feature — each is
 depth on a wired feature.
 
-Owner-gated, unchanged: beauty model approval (four decisions
-in docs/BEAUTY_MODEL_LICENCES.md), signed/store go-ahead +
+Owner-gated: signed/store go-ahead +
 secrets + route choices (docs/RELEASE_CHECKLIST.md), beta
 go-ahead, external native-speaker + licence review. Accounts/
 Mac are ready; execution is not done. Priority (owner,
@@ -347,30 +355,25 @@ device testing after, 10,000+ templates later.
    1080p/4K export time, peak memory, low-end proxy smoothness —
    still unmeasured on hardware (NOT RUN).
 
-10. Remaining depth gaps are exactly the 20 PARTIAL rows in
-    the slice-17 recount (docs/FEATURE_MATRIX.md) plus the
-    EXCLUDED gates; no in-scope blueprint row is MISSING.
-    Beauty not applied (item 5); effected preview still-based
-    (native compositor EXCLUDED). Real microphone capture,
+10. Remaining depth gaps are exactly the 23 PARTIAL rows in
+    the slice-17 recount as updated by slice 18
+    (docs/FEATURE_MATRIX.md) plus the EXCLUDED gates; no
+    in-scope blueprint row is MISSING. Beauty is applied
+    on-device since slice 18 (real-face/device proof NOT
+    RUN); effected preview still-based (native compositor
+    EXCLUDED). Real microphone capture,
     language persistence and picker flows on hardware: NOT RUN.
 
 ## Owner decisions pending (nothing below is bundled/submitted)
 
 - **Beauty landmark model** (docs/BEAUTY_MODEL_LICENCES.md):
-  recommended **MediaPipe Face Landmarker** (`face_landmarker.task`
-  float16 v1, ~3.8 MB, 478 points) via Google's official
-  `mediapipe_vision` Flutter package — Apache-2.0 code *and*
-  weights, on-device, all five platforms. **Not bundled**; the
-  L3 adapter is fail-closed until the owner approves: (1)
-  bundling + notices, (2) 478-point topology, (3) beauty
-  platform floors (Android API 28+, macOS 14+ Apple Silicon;
-  feature-gating vs raising the app floor), (4) store/privacy
-  disclosure wording. Rejected: dlib and InsightFace weights
-  (non-commercial), face-api.js and OpenCV LBF (unclear weights
-  licence), ML Kit / Apple Vision (not five-platform), YuNet
-  (5 points, insufficient). Until approved, beauty preview is
-  a labelled synthetic face and export warns beauty is not
-  applied; beauty must not be advertised as applied.
+  owner approved MediaPipe Face Landmarker 2026-12-29
+  (including Google usage metrics, disable if possible — no
+  SDK opt-out exists in mediapipe_vision 0.7.0, disclosed);
+  slice 18 bundles + wires it. Remaining owner/store gates:
+  real-face/device proof and store privacy-label submission
+  wording at submission time. Beauty must not be advertised
+  as device-proven until that proof exists.
 - **Signed/store release** (docs/RELEASE_CHECKLIST.md): no
   signed build, beta or submission on any platform; the
   dispatch-only `release-builds.yml` has NOT RUN and never

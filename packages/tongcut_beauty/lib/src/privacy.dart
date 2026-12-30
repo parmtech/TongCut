@@ -82,3 +82,19 @@ const List<String> forbiddenNetworkFragments = <String>[
   'Uri.parse',
   'fetch(',
 ];
+
+/// Disclosure for the one exception to "no telemetry": Google's
+/// MediaPipe Tasks runtime sends API performance/usage metrics to
+/// Google and exposes no opt-out API (owner accepted this
+/// 2026-12-29, preferring disabled where possible). Input frames
+/// and landmarks are never sent. TongCut mitigations: no INTERNET
+/// permission on Android, no macOS network-client entitlement, no
+/// runtime model download (model bundled, verified by SHA-256).
+/// Shown in Settings > Privacy and the store privacy wording.
+const String mediaPipeMetricsDisclosure =
+    'Beauty face detection runs on your device with Google '
+    'MediaPipe. Your photos and videos are never uploaded. '
+    'MediaPipe itself may send Google usage/performance metrics '
+    'about the detection API (never your images); TongCut cannot '
+    'switch that off inside MediaPipe, so on Android and macOS '
+    'the app ships without network permission/entitlement for it.';

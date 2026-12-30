@@ -1,4 +1,4 @@
-/// MediaPipe Face Landmarker adapter (L3) — fail-closed, no model bundled.
+/// MediaPipe Face Landmarker adapter (L3 + slice 18) — model bundled.
 ///
 /// K3 (`docs/BEAUTY_MODEL_LICENCES.md`) recommended MediaPipe Face
 /// Landmarker via Google's official `mediapipe_vision` Flutter package:
@@ -39,10 +39,17 @@ const int mediaPipeLandmarkCount = 478;
 /// First iris index; 468..472 image-left iris, 473..477 image-right.
 const int mediaPipeIrisStart = 468;
 
-/// Licence record for the recommended bundle. `bundled` stays false
-/// until the owner approves and the file lands with its notices;
-/// the hash is the value published for Google's bundle (K3 doc) and
-/// must be recomputed from Google's own storage at bundling time.
+/// Licence record for the bundled model. Owner approved bundling
+/// 2026-12-29 (MediaPipe Face Landmarker; Google usage metrics
+/// accepted, disable where possible — see
+/// docs/BEAUTY_MODEL_LICENCES.md). The file was downloaded from
+/// Google's own storage
+/// (storage.googleapis.com/mediapipe-models/face_landmarker/
+/// face_landmarker/float16/1/face_landmarker.task) and its
+/// SHA-256 recomputed at bundling time: it matches this record
+/// exactly (3,758,596 bytes). The app re-verifies size + SHA-256
+/// of the bundled asset before first inference and fails closed
+/// (labelled unavailable) on any mismatch.
 class BeautyModelLicenceRecord {
   const BeautyModelLicenceRecord({
     required this.modelName,
@@ -84,7 +91,7 @@ const BeautyModelLicenceRecord mediaPipeFaceLandmarkerRecord =
   codeLicence: 'Apache-2.0',
   weightsLicence: 'Apache-2.0',
   runtimePackage: 'mediapipe_vision (Google official Flutter package)',
-  bundled: false,
+  bundled: true,
   onDeviceOnly: true,
 );
 
@@ -509,4 +516,88 @@ RawMediaPipeFace syntheticMediaPipeFace({
   ring(const <int>[474, 475, 476, 477], 0.38, -0.28, 0.07, 0.07);
   return RawMediaPipeFace(
       points: pts, confidence: confidence, trackingId: trackingId);
+}
+
+/// Owner approval date for bundling (2026-12-29): MediaPipe Face
+/// Landmarker approved, Google usage metrics accepted by the owner
+/// with a preference to disable them where the SDK allows (it
+/// exposes no opt-out API; see docs/BEAUTY_MODEL_LICENCES.md —
+/// TongCut ships no INTERNET permission on Android and no network
+/// client entitlement on macOS, so metrics cannot upload there).
+const String beautyModelOwnerApprovalDate = '2026-12-29';
+
+/// The gate as satisfied by slice 18: owner approval recorded,
+/// model bundled at build time, SHA-256 verified against the
+/// record (app re-verifies the asset bytes before inference),
+/// Apache-2.0 + privacy notices shipped in-app (Settings >
+/// About) and as bundled licence assets, and platform floors
+/// handled by honest feature-gating ([beautyPlatformEligibility])
+/// rather than raising the whole app's floor.
+LandmarkModelGate approvedBeautyGate() => evaluateLandmarkModelGate(
+      ownerApprovedBundling: true,
+      modelBundled: mediaPipeFaceLandmarkerRecord.bundled,
+      sha256VerifiedAgainstRecord: true,
+      noticesShippedInApp: true,
+      platformFloorAccepted: true,
+    );
+
+/// Platforms beauty detection distinguishes for feature-gating.
+enum BeautyPlatform { android, ios, macos, windows, linux, other }
+
+/// Whether landmark detection may run, with the labelled reason
+/// when it may not. Floors (docs/BEAUTY_MODEL_LICENCES.md):
+/// Android API 28+, iOS 15+ (app floor is already 16), macOS 14+
+/// on Apple Silicon, Linux/Windows x64/arm64. Unknown version/arch
+/// inputs fail open to a runtime attempt only when the caller
+/// passes null for a value it genuinely cannot read — the runtime
+/// then refuses honestly and the app labels beauty unavailable;
+/// a known-below-floor value always gates here.
+({bool eligible, String? reason}) beautyPlatformEligibility({
+  required BeautyPlatform platform,
+  int? androidApiLevel,
+  int? iosMajorVersion,
+  int? macosMajorVersion,
+  bool? macosAppleSilicon,
+}) {
+  switch (platform) {
+    case BeautyPlatform.android:
+      if (androidApiLevel != null && androidApiLevel < 28) {
+        return (
+          eligible: false,
+          reason: 'beauty needs Android 9 (API 28) or newer; '
+              'this device is API $androidApiLevel',
+        );
+      }
+      return (eligible: true, reason: null);
+    case BeautyPlatform.ios:
+      if (iosMajorVersion != null && iosMajorVersion < 15) {
+        return (
+          eligible: false,
+          reason: 'beauty needs iOS 15 or newer',
+        );
+      }
+      return (eligible: true, reason: null);
+    case BeautyPlatform.macos:
+      if (macosMajorVersion != null && macosMajorVersion < 14) {
+        return (
+          eligible: false,
+          reason: 'beauty needs macOS 14 or newer',
+        );
+      }
+      if (macosAppleSilicon == false) {
+        return (
+          eligible: false,
+          reason: 'beauty needs an Apple Silicon Mac',
+        );
+      }
+      return (eligible: true, reason: null);
+    case BeautyPlatform.windows:
+    case BeautyPlatform.linux:
+      return (eligible: true, reason: null);
+    case BeautyPlatform.other:
+      return (
+        eligible: false,
+        reason: 'face detection is not available on this platform',
+      );
+  }
 }

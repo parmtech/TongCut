@@ -61,6 +61,7 @@ dependencies:
     path: ../../packages/tongcut_text
   tongcut_l10n:
     path: ../../packages/tongcut_l10n
+  mediapipe_vision: ^0.7.0
 
 dev_dependencies:
   flutter_test:
@@ -123,6 +124,25 @@ flutter:
     # assets/starter/luts/ (drift-checked by test). Installed to a
     # real file before use so FFmpeg lut3d gets a path.
     - assets/starter/luts/
+    # Slice 18: MediaPipe Face Landmarker model (Apache-2.0 code +
+    # weights, owner-approved 2026-12-29). Not in git (3.7 MB blob
+    # rejected by the upload path): fetched pinned at build time
+    # by tools/fetch_beauty_model.py (size + SHA-256 verified,
+    # fail-closed; run it before analyze/test/build), bundled
+    # into the app here, never downloaded at runtime; SHA-256
+    # re-verified before first inference
+    # (lib/beauty/face_landmarker_service.dart).
+    # Notices: assets/mediapipe/licences/MODEL_NOTICES.md.
+    - assets/mediapipe/face_landmarker.task
+    - assets/mediapipe/licences/
+
+# Slice 18: only the face landmarker task/model are used; the
+# hooks validate the names against each platform's runtime.
+hooks:
+  user_defines:
+    mediapipe_vision:
+      tasks: [face_landmarker]
+      models: [face_landmarker]
 
   fonts:
     - family: Noto Sans

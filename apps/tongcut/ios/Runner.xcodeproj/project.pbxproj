@@ -18,8 +18,8 @@
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		AA1100012C00000000000001 /* IosMediaBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100022C00000000000002 /* IosMediaBridge.swift */; };
 		AA1100032C00000000000003 /* TongCutFFmpegRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100042C00000000000004 /* TongCutFFmpegRunner.swift */; };
-		AA1100112C00000000000011 /* DecoderTextureBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100122C00000000000012 /* DecoderTextureBridge.swift */; };
-		AA1100052C00000000000005 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AA1100062C00000000000006 /* PrivacyInfo.xcprivacy */; };
+		AA1100052C00000000000005 /* DecoderTextureBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100062C00000000000006 /* DecoderTextureBridge.swift */; };
+		AA1100102C00000000000010 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AA1100112C00000000000011 /* PrivacyInfo.xcprivacy */; };
 		AA1100072C00000000000007 /* IosFFmpegTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100082C00000000000008 /* IosFFmpegTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -66,8 +66,8 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA1100022C00000000000002 /* IosMediaBridge.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = IosMediaBridge.swift; sourceTree = "<group>"; };
 		AA1100042C00000000000004 /* TongCutFFmpegRunner.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TongCutFFmpegRunner.swift; sourceTree = "<group>"; };
-		AA1100122C00000000000012 /* DecoderTextureBridge.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DecoderTextureBridge.swift; sourceTree = "<group>"; };
-		AA1100062C00000000000006 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		AA1100062C00000000000006 /* DecoderTextureBridge.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DecoderTextureBridge.swift; sourceTree = "<group>"; };
+		AA1100112C00000000000011 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AA1100082C00000000000008 /* IosFFmpegTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = IosFFmpegTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -137,8 +137,8 @@
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				AA1100022C00000000000002 /* IosMediaBridge.swift */,
 				AA1100042C00000000000004 /* TongCutFFmpegRunner.swift */,
-				AA1100122C00000000000012 /* DecoderTextureBridge.swift */,
-				AA1100062C00000000000006 /* PrivacyInfo.xcprivacy */,
+				AA1100062C00000000000006 /* DecoderTextureBridge.swift */,
+				AA1100112C00000000000011 /* PrivacyInfo.xcprivacy */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -245,7 +245,7 @@
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
-				AA1100052C00000000000005 /* PrivacyInfo.xcprivacy in Resources */,
+				AA1100102C00000000000010 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -319,7 +319,7 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				AA1100012C00000000000001 /* IosMediaBridge.swift in Sources */,
 				AA1100032C00000000000003 /* TongCutFFmpegRunner.swift in Sources */,
-				AA1100112C00000000000011 /* DecoderTextureBridge.swift in Sources */,
+				AA1100052C00000000000005 /* DecoderTextureBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -410,6 +410,8 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
+				/* Slice 18: mediapipe_vision has no ios-simulator/x64 library; simulator is arm64-only. */
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
@@ -430,6 +432,8 @@
 		331C8088294A63A400263BE5 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				/* Slice 18: mediapipe_vision has no ios-simulator/x64 library; simulator is arm64-only. */
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -447,6 +451,8 @@
 		331C8089294A63A400263BE5 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				/* Slice 18: mediapipe_vision has no ios-simulator/x64 library; simulator is arm64-only. */
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -462,6 +468,8 @@
 		331C808A294A63A400263BE5 /* Profile */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				/* Slice 18: mediapipe_vision has no ios-simulator/x64 library; simulator is arm64-only. */
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -591,6 +599,8 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
 			buildSettings = {
+				/* Slice 18: mediapipe_vision has no ios-simulator/x64 library; simulator is arm64-only. */
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
@@ -613,6 +623,8 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
+				/* Slice 18: mediapipe_vision has no ios-simulator/x64 library; simulator is arm64-only. */
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";

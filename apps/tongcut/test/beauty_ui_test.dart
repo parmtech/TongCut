@@ -16,8 +16,8 @@ import 'package:tongcut_media/tongcut_media.dart' as media;
 /// K3 beauty UI wiring: panel sliders/presets/before-after drive the
 /// deterministic CPU-reference pipeline on the synthetic fixture,
 /// settings save per clip (undoable, project-format round-trip), and
-/// export warns honestly that beauty is not applied yet (no landmark
-/// model bundled). No real face, no model, no device claim.
+/// export warns honestly when beauty was not pre-rendered
+/// (slice 18). No real face/device claim in this file.
 core.Project _project({Map<String, Object?> clipProperties = const {}}) {
   final now = DateTime.utc(2026);
   return core.Project(
@@ -138,7 +138,10 @@ void main() {
       );
       controller.setSelectedBeauty(settings);
       expect(controller.selectedBeauty, settings);
-      expect(controller.status, contains('Not applied in export yet'));
+      expect(
+        controller.status,
+        contains('Applied on-device in preview and export'),
+      );
       // Stored JSON-safe in clip properties (project format bag).
       final raw = controller.selectedClip!.properties['beauty'];
       expect(raw, isA<Map<String, Object?>>());
@@ -197,7 +200,7 @@ void main() {
     );
     expect(
       plan.warnings.join(' '),
-      contains('not applied in export yet (no landmark model bundled)'),
+      contains('not applied in export (face detection unavailable'),
     );
     // And no beauty filter sneaks into the graph.
     final graph = plan.args[plan.args.indexOf('-filter_complex') + 1];

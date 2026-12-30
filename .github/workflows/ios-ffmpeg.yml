@@ -14,6 +14,7 @@ on:
       - 'apps/tongcut/test/ios_media_test.dart'
       - 'native/ffmpeg/**'
       - '.github/workflows/ios-ffmpeg.yml'
+      - 'tools/fetch_beauty_model.py'
   push:
     branches: [main]
     paths:
@@ -23,6 +24,7 @@ on:
       - 'apps/tongcut/test/ios_media_test.dart'
       - 'native/ffmpeg/**'
       - '.github/workflows/ios-ffmpeg.yml'
+      - 'tools/fetch_beauty_model.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,6 +38,13 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       - name: Toolchain versions
         run: |
           xcodebuild -version
@@ -84,7 +93,7 @@ jobs:
         run: |
           flutter build ios --release --no-codesign \
             2>&1 | tee /tmp/flutter-ios-device.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE|Could not' /tmp/flutter-ios-device.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE|Could not' /tmp/flutter-ios-device.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::dup: $(grep -A8 -i 'duplicate tasks' /tmp/flutter-ios-device.log | head -20 | sed 's/%/%25/g' | tr '\n' '|' | cut -c1-3000)"; exit 1; }
       - name: Verify device app packaging (arm64 frameworks + licence)
         run: |
           APP=apps/tongcut/build/ios/iphoneos/Runner.app
@@ -114,7 +123,7 @@ jobs:
         run: |
           flutter build ios --simulator --debug \
             2>&1 | tee /tmp/flutter-ios-sim.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE|Could not' /tmp/flutter-ios-sim.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE|Could not' /tmp/flutter-ios-sim.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::dup: $(grep -A8 -i 'duplicate tasks' /tmp/flutter-ios-sim.log | head -20 | sed 's/%/%25/g' | tr '\n' '|' | cut -c1-3000)"; exit 1; }
           APP=build/ios/iphonesimulator/Runner.app
           test -s "$APP/Frameworks/TongCutFFmpeg.framework/TongCutFFmpeg" || {
             echo "::error::TongCutFFmpeg.framework missing from simulator app"; exit 1; }
