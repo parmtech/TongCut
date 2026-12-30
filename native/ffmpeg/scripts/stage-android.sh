@@ -119,7 +119,13 @@ for f in "$DEST"/*.so; do
       | sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p')
   done
   # No RUNPATH into the CI build tree may survive into the APK.
-  patchelf --remove-rpath "$f" 2>/dev/null || true
+  # Point RUNPATH at $ORIGIN instead of removing it: the bundled
+  # executables/libraries sit side by side in nativeLibraryDir, and
+  # some devices/Android versions ignore LD_LIBRARY_PATH for the
+  # exec'd child, which made libffprobe.so fail to load its bundled
+  # libraries on a real device (import failed) while the emulator
+  # passed. $ORIGIN resolves next to each file itself.
+  patchelf --set-rpath '$ORIGIN' "$f" 
   if [[ -n "${TC_STRIP:-}" ]]; then
     "$TC_STRIP" --strip-unneeded "$f"
   fi
@@ -170,6 +176,15 @@ done
 for lib in "${ALL_LIBS[@]}" libffmpeg libffprobe; do
   [[ -s "$DEST/$lib.so" ]] || {
     echo "FAIL: staged $lib.so missing/empty" >&2; fail=1; }
+done
+# Executables must find bundled libraries via $ORIGIN alone
+# (LD_LIBRARY_PATH is not guaranteed to be honoured on device).
+for exe in libffmpeg.so libffprobe.so; do
+  runpath="$(readelf -d "$DEST/$exe" | sed -n 's/.*Library runpath: \[\(.*\)\].*/\1/p')"
+  case "$runpath" in
+    *'$ORIGIN'*) ;;
+    *) echo "FAIL: $exe RUNPATH '$runpath' lacks \$ORIGIN" >&2; fail=1 ;;
+  esac
 done
 [[ $fail -eq 0 ]] || { echo "ERROR: staging verification failed" >&2; exit 1; }
 
