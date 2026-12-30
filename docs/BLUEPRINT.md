@@ -1,12 +1,27 @@
 # TongCut Cross-Platform Blueprint
 
-**Owner:** Ramanpreet · **Date:** 25 December 2026 · **Status:** Approved direction, execution-ready
+**Owner:** Ramanpreet · **Date:** 25 December 2026 · **Status:** Approved direction; execution tracked in docs/STATUS.md + docs/FEATURE_MATRIX.md (slice-17 recount 2026-12-29)
 **Platforms:** Android, iPhone/iOS (incl. iPad), Windows, macOS, Linux — one app, one project format
 **Goal:** Apni premium video editor app — CapCut-style UX ton inspired, par apna code, apne assets, apni branding. CapCut da koi code, asset, template, font, music, effect ya trademark copy nahi. AI features haje SKIP — architecture vich hooks rakhe jaange, baad vich integrate hovega. Baaki sab premium-level.
 
+> **Execution status (2026-12-29, slice 17):** this blueprint is
+> the approved direction, not a status claim. Current truth is
+> docs/STATUS.md and docs/FEATURE_MATRIX.md: all 102
+> blueprint-tally rows re-audited — DONE-wired 78, PARTIAL 20,
+> MISSING 0, EXCLUDED 4; code-complete 89.8% on the stated
+> basis (98 in-scope rows, PARTIAL = half), device/store proof
+> 0% proven (0/9 device classes, no signed/store/beta build).
+> AI remains skipped (hooks only), beauty application remains
+> gated on landmark-model approval (no model bundled), and
+> 10,000+ templates remain owner-later. Section 1 below is the
+> historical 25 Dec 2026 audit of the legacy Android alpha; it
+> does not describe the current Flutter app. Owner order:
+> whole code per blueprint first, physical-device testing
+> after.
+
 ---
 
-## 1. Audit — hun tak ki hai, te galtiyan kithe ne
+## 1. Audit (historical, 25 Dec 2026) — hun tak ki hai, te galtiyan kithe ne
 
 Repo `parmtech/TongCut` (public, MIT), audit 25 Dec 2026, Parmtech GitHub Remote rahi read-only.
 
@@ -203,7 +218,7 @@ Purana Kotlin alpha `legacy/android-alpha` tag te rakho reference layi; nava Flu
 
 ---
 
-## 10. Worker slices — hun shuru karan layi ready
+## 10. Worker slices — S0-S18 (historical plan; all merged, see docs/STATUS.md)
 
 Har slice: ik branch, ik PR, tests naal, gate pass bina merge nahi. Workers parallel chal sakde ne jithe file overlap nahi.
 
