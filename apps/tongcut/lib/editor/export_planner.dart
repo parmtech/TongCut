@@ -3381,6 +3381,15 @@ ExportPlan planExport({
     chains.join(';'),
     if (!audioOnly) ...['-map', '[vfinal]'],
     if (preset.container != ExportContainer.gif) ...['-map', '[afinal]'],
+    // Bound the output to the timeline duration. Without it a
+    // filter branch whose timestamps run ahead (fps duplication
+    // filling a gap, a stalled overlay/audio branch) queues
+    // frames in memory without limit — observed as FFmpeg's
+    // "1000 buffers queued in out_#0:0" then OOM (exit 143 /
+    // runner lost communication in e2e_proof on CI, export
+    // SIGKILL locally). The export is exactly totalExport long
+    // by construction, so this truncates nothing legitimate.
+    if (totalExport > Duration.zero) ...['-t', _seconds(totalExport)],
     ...const FfmpegArgsBuilder().encodingArgs(
       preset: preset,
       outputPath: tempOutputPath,

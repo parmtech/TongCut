@@ -6491,10 +6491,38 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _previewRenderInFlight = false;
+  bool _previewRenderDirty = false;
+
+  /// Single-flight preview refresh: every edit calls this
+  /// fire-and-forget, and each render spawns an FFmpeg still.
+  /// Without coalescing, a burst of edits (or the e2e proof's
+  /// scripted edits) runs a dozen FFmpeg processes concurrently
+  /// and starves the host — CI runners died with exit 143 /
+  /// lost communication in e2e_proof while the same file passed
+  /// locally. Now at most one render runs; edits during it mark
+  /// dirty and exactly one trailing render picks up the latest
+  /// state (generation checks inside still discard stale work).
+  Future<void> _refreshPreview() async {
+    if (_previewRenderInFlight) {
+      _previewRenderDirty = true;
+      return;
+    }
+    _previewRenderInFlight = true;
+    try {
+      do {
+        _previewRenderDirty = false;
+        await _refreshPreviewOnce();
+      } while (_previewRenderDirty && !_disposed);
+    } finally {
+      _previewRenderInFlight = false;
+    }
+  }
+
   /// Rebuilds the preview descriptor + frame for the clip under the
   /// playhead. The descriptor compiles the same render graph export
   /// uses, at proxy scale.
-  Future<void> _refreshPreview() async {
+  Future<void> _refreshPreviewOnce() async {
     final generation = ++_previewGeneration;
     final clip = clipAtPlayhead;
     final asset = clip?.mediaId == null ? null : _bin[clip!.mediaId];
