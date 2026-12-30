@@ -108,36 +108,14 @@ android {
 
     defaultConfig {
         applicationId = "au.parmtech.tongcut"
-        // Slice 18: mediapipe_vision's native-assets hook refuses
-        // to build below API 28 (Google's MediaPipe library is
-        // built for Android 9; bundleFamilyRuntime throws when
-        // targetNdkApi < 28). flutter.minSdkVersion is 24, so the
-        // app floor itself rises to 28 -- beauty cannot be
-        // feature-gated below the hook's build-time floor.
-        // Devices on API 24-27 (Android 7-8.1) no longer install.
-        minSdk = 28
+        minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         testInstrumentationRunner =
             "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            // clear() first, do NOT use += : the Flutter Gradle
-            // plugin's apply() runs before this script body and
-            // pre-populates abiFilters with every Flutter ABI
-            // (armeabi-v7a, arm64-v8a, x86_64 -- FlutterPlugin
-            // configureAbiWithoutSplits), so += was a no-op and
-            // the shipped arm64 APK also packaged the other ABIs'
-            // native libraries from dependencies (slice 18:
-            // package:jni's CMake-built libdartjni.so for armeabi-v7a
-            // + x86_64, caught by android-ffmpeg's packaging
-            // verify). tongcutAbiList is the whole truth: arm64-v8a
-            // by default, TONGCUT_ABIS=x86_64 for the emulator job.
-            // A plain `flutter build apk --debug` (flutter-ci) now
-            // packages arm64-v8a only, matching the FFmpeg staging;
-            // set TONGCUT_ABIS for other-ABI local/emulator builds.
-            abiFilters.clear()
-            abiFilters.addAll(tongcutAbiList)
+            abiFilters += tongcutAbiList
         }
     }
 
@@ -150,6 +128,10 @@ android {
             // packaging they would stay inside the APK and could not
             // be launched as processes.
             useLegacyPackaging = true
+            // Staged libs are already stripped + SHA-recorded;
+            // AGP re-stripping rewrote libavcodec/libvpx in the
+            // shipped APK (hash mismatch vs SHA256SUMS).
+            keepDebugSymbols += "**/*.so"
         }
     }
 
