@@ -1,11 +1,15 @@
-# TongCut status — 2026-12-30 (slice 18 beauty MediaPipe landing on GitHub main `f040c48d` = tally slices 1-17 merged, PRs #127-#144; recount below)
+# TongCut status — 2026-12-30 (slice 19 UX workflow/icon rework, this change, on main `d0de3cea` (slice 18 PR #145 merged); recount below)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4, then blueprint-tally slices 1-17 of 2026-12-28). Own
 code/assets, CapCut-inspired UX only. AI skipped, hooks ready.
-This update describes GitHub main `f040c48d` (tally slices
-1-17 merged; slice 15 PR #142, slice 16 PR #143, slice 17
-PR #144) plus this slice 18 change landing on top of it.
+This update describes main `d0de3cea` (slice 18 PR #145
+beauty MediaPipe merged, head 0620e90e CI 52/52) + slice 19
+(this change):
+the CapCut-style UX workflow/icon rework ordered after the
+owner's 2026-12-30 device test of the test APK (import flow
+unclear, excess text). Own icons/assets only, same-style UX,
+no CapCut code/assets/branding; AI still skipped.
 This file is the truth record: **proven** means
 executed and measured as stated; everything else is **NOT RUN**
 and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
@@ -106,17 +110,18 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | Crash reporting + perf gates (tally slice 14) | merged (pre-#142 main) | Opt-in crash capture OFF by default, redacted bounded local log, no upload endpoint, Dart/Flutter errors only (no native capture); host perf harness 10 workloads, median vs baseline, CI gate >2x + 5ms. Device crash flow/fps NOT RUN — docs/CRASH_REPORTING.md, docs/PERF_GATES.md |
 | Packaging/CI depth (tally slice 15) | #142 | Universal macOS arm64+x86_64 bundle built + arch-asserted in CI (host-arch slice executes, other slice not executed); Linux pinned-deps source build (libva/glibc exceptions documented); macOS/Windows/iOS-simulator launch-first-frame e2e in CI (launch only); golden pixel tests (3 renders) + core coverage gate measured 90.76%, floor 90.0%; Windows WinRT native share, Linux fallback (no portal share interface). Signing/notarization/device NOT RUN — docs/PACKAGING_CI_DEPTH.md |
 | Docs truth refresh (tally slice 17) | #144 | FEATURE_MATRIX/STATUS/BLUEPRINT recount of all 102 blueprint-tally rows against this tree: DONE-wired 78, PARTIAL 20, MISSING 0, EXCLUDED 4. Docs only; no code, no device/readiness claim |
-| Beauty MediaPipe integration (slice 18) | this change | Owner approval 2026-12-29: face_landmarker.task float16 v1 fetched pinned at build time, not in git (3.7 MB blob rejected by upload path; tools/fetch_beauty_model.py, 3,758,596 B, SHA-256 64184e22…bc9ff verified at fetch + in-app before inference, bundled into app asset, Apache-2.0 notices in-app/assets), mediapipe_vision ^0.7.0 face_landmarker only, runtime downloads disabled, no metrics opt-out exists (disclosed; Android no INTERNET permission, macOS no network-client entitlement). One application path: panel preview on real clip frame, photo preview/export incl. collage, video export frame pre-render (3,600-frame cap/clip labelled, no-face frames unchanged+counted, detector-unavailable labelled saved-not-applied, body reshape not rendered). Rows 4.3/4.4/8.9 EXCLUDED -> PARTIAL in FEATURE_MATRIX. Build-time floors enforced by the mediapipe hook (CI-proven): Android minSdk raised 24 -> 28 (Android 7-8.1 can no longer install the app; Google's library needs API 28) and macOS app is arm64-only (no macos/x64 MediaPipe library exists; Intel Macs can no longer launch TongCut — reverses slice 15 universal bundle, row 9.5 DONE -> PARTIAL, FFmpeg stays universal but x64 slice inert). Recount updated below on the slice-17 basis (77/24/0/1, 88.1%). Real-face inference/topology-vs-live-output/device/store-label proof NOT RUN — docs/BEAUTY_MODEL_LICENCES.md |
+| Beauty MediaPipe integration (slice 18) | #145 | Owner approval 2026-12-29: face_landmarker.task float16 v1 fetched pinned at build time, not in git (3.7 MB blob rejected by upload path; tools/fetch_beauty_model.py, 3,758,596 B, SHA-256 64184e22…bc9ff verified at fetch + in-app before inference, bundled into app asset, Apache-2.0 notices in-app/assets), mediapipe_vision ^0.7.0 face_landmarker only, runtime downloads disabled, no metrics opt-out exists (disclosed; Android no INTERNET permission, macOS no network-client entitlement). One application path: panel preview on real clip frame, photo preview/export incl. collage, video export frame pre-render (3,600-frame cap/clip labelled, no-face frames unchanged+counted, detector-unavailable labelled saved-not-applied, body reshape not rendered). Rows 4.3/4.4/8.9 EXCLUDED -> PARTIAL in FEATURE_MATRIX. Build-time floors enforced by the mediapipe hook (CI-proven): Android minSdk raised 24 -> 28 (Android 7-8.1 can no longer install the app) and macOS app arm64-only (no macos/x64 MediaPipe library; Intel Macs unsupported — reverses slice 15 universal bundle, row 9.5 DONE -> PARTIAL). Recount updated below on the slice-17 basis (77/24/0/1, 88.1%). Real-face inference/topology-vs-live-output/device/store-label proof NOT RUN — docs/BEAUTY_MODEL_LICENCES.md |
+| UX workflow/icon rework (slice 19) | this change | Owner device feedback 2026-12-30 on the test APK: import flow unclear, workflow not CapCut-style, excess text. New project -> media picker grid first (Videos & photos / Files / Sample launch the existing system picker; picks stage in a 3-column thumbnail grid, tap toggles order badges, one big Add (n) imports in badge order through the existing probe/validate path; media-bin items re-addable from the same grid; back returns home, draft already saved; desktop keeps typed-path dialog). Editor: preview top, timeline directly under it, canvas ratio row + phone media-bin strip removed (ratio in Canvas sheet, bin in picker), empty state icon + big Add media + sample link (no text card). Timeline: "+" at end of main track, main lane 56px / other lanes 38px / headers 112px, split/duplicate/delete/ripple-delete/ripple-trim/reverse/freeze/clip actions as contextual icon toolbar only when a clip is selected (plain Delete added; trim edge handles unchanged). Bottom bar icon-first, small labels, horizontally scrollable: Edit, Audio, Text, Overlay (was Stickers), Effects, Filters, Adjust (new; colour sheet), Beauty, Captions, Canvas, Templates — every tool tapped in widget tests at 360x800 (ux_flow_test). l10n EN/PA/HI for new strings via existing catalog (PA/HI first-pass, native-speaker review NOT RUN). Hand-merged onto slice 18 (preview coalescing + beauty wiring preserved, grep-verified). Recount unchanged (77/24/0/1, 88.1% — UX rework of wired surfaces, no tally row changes status). Real-device retest of the new flow NOT RUN; device/store proof stays 0% proven |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
-Main at slice-18 landing: GitHub main `f040c48d` (tally
-slices 1-17 merged, PRs #127-#144), slice 18 = this beauty
-MediaPipe change landing on top. The recount below is the
+Main at slice-19 landing: main `d0de3cea` (slice 18
+PR #145 merged) + slice 19 (this change). The recount below is the
 slice-17 recount with only beauty rows 4.3/4.4/8.9 moved
-EXCLUDED -> PARTIAL. CI claims always name the head; do not
-quote a run for any other commit.
+EXCLUDED -> PARTIAL (slice 18); slice 19 changes no tally
+row's status, so the recount is unchanged. CI claims always
+name the head; do not quote a run for any other commit.
 
-## Honest completion recount (2026-12-29, slice 17; updated 2026-12-30, slice 18)
+## Honest completion recount (2026-12-29, slice 17; updated 2026-12-30, slices 18-19)
 
 Method changed from the 2026-12-27 weighted-layer recount:
 every one of the 102 blueprint-tally rows (2026-12-28) was
@@ -167,7 +172,7 @@ synthetic-only/fps unmeasured, 5.4 blue despill graph still,
 9.4 crash capture Dart-only, 9.7 app-binary e2e launch-only on
 iOS-sim/macOS/Windows, 9.8 goldens 3 renders not full screens.
 
-## Remaining work after slice 18
+## Remaining work after slice 19
 
 EXCLUDED gates (nothing silently dropped; owner/architecture
 decisions first, then code): AI features (owner skip);

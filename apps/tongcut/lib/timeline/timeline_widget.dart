@@ -58,6 +58,8 @@ class TimelineWidget extends StatefulWidget {
     this.pxPerSecond,
     this.onZoomChanged,
     this.onDropBinAsset,
+    this.onAddClip,
+    this.onDeleteClip,
   });
 
   /// Defaults to [demoTimeline] when null.
@@ -110,14 +112,27 @@ class TimelineWidget extends StatefulWidget {
   final void Function(String mediaId, Duration at, String trackId)?
   onDropBinAsset;
 
+  /// Slice 19: the "+" at the end of the main (first video) track
+  /// opens the media picker. Null hides the button (demo/tests
+  /// without an editor behind them).
+  final VoidCallback? onAddClip;
+
+  /// Plain (non-ripple) delete of the selected clip, editor-wired
+  /// like [onRippleDeleteClip]. Null = core timeline op directly.
+  final VoidCallback? onDeleteClip;
+
   @override
   State<TimelineWidget> createState() => _TimelineWidgetState();
 }
 
 class _TimelineWidgetState extends State<TimelineWidget> {
-  static const _headerWidth = 148.0;
+  static const _headerWidth = 112.0;
   static const _rulerHeight = 24.0;
-  static const _trackHeight = 44.0;
+  static const _trackHeight = 38.0;
+
+  /// Main (first video) track is taller, CapCut-style: it is the
+  /// track the user edits most; other lanes stay slim.
+  static const _mainTrackHeight = 56.0;
   static const _snapThresholdPx = 10.0;
   static const _minPxPerSecond = 8.0;
   static const _maxPxPerSecond = 80.0;
@@ -295,6 +310,37 @@ class _TimelineWidgetState extends State<TimelineWidget> {
       'Ripple-deleted "${clip.label}" (gap closed)',
     );
   }
+
+  void _delete() {
+    final clip = _selected;
+    if (clip == null) {
+      setState(() => _status = 'Select a clip to delete');
+      return;
+    }
+    if (widget.onDeleteClip != null) {
+      widget.onDeleteClip!();
+      return;
+    }
+    _runCore(
+      () => _timeline.removeClip(clip.id),
+      'Deleted "${clip.label}" (gap left)',
+    );
+  }
+
+  /// Height of [track]'s lane: the main (first video) track is
+  /// taller; every other lane is slim (slice 19).
+  double _heightFor(Track track) =>
+      identical(track, _mainTrack) ? _mainTrackHeight : _trackHeight;
+
+  Track? get _mainTrack {
+    for (final track in _timeline.tracks) {
+      if (track.type == TrackType.video) return track;
+    }
+    return null;
+  }
+
+  double get _tracksHeight =>
+      _timeline.tracks.fold(0.0, (sum, t) => sum + _heightFor(t));
 
   void _toggleReverse() {
     final clip = _selected;
@@ -711,8 +757,11 @@ class _TimelineWidgetState extends State<TimelineWidget> {
   @override
   Widget build(BuildContext context) {
     final totalSeconds = (_timeline.duration.inMicroseconds / 1e6).ceil();
-    final contentWidth = _x(_timeline.duration) + _pxPerSecond * 2;
-    final tracksHeight = _timeline.tracks.length * _trackHeight;
+    final contentWidth =
+        _x(_timeline.duration) +
+        _pxPerSecond * 2 +
+        (widget.onAddClip == null ? 0 : 56);
+    final tracksHeight = _tracksHeight;
 
     return Container(
       key: const Key('timeline-widget'),
@@ -724,36 +773,38 @@ class _TimelineWidgetState extends State<TimelineWidget> {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: TcSpacing.md),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  Text(context.t('Timeline'), style: TcType.title),
+            child: Row(
+              children: [
+                Text(
+                  formatTimelineTime(_playhead),
+                  key: const Key('playhead-time'),
+                  style: TcType.label,
+                ),
+                if (widget.initialTimeline == null) ...[
                   const SizedBox(width: TcSpacing.sm),
-                  if (widget.initialTimeline == null)
-                    Chip(label: Text(context.t('demo data'))),
-                  const SizedBox(width: TcSpacing.md),
-                  if (_hoverTime != null)
-                    Text(
-                      context.t('hover {0}', [formatTimelineTime(_hoverTime!)]),
-                      key: const Key('hover-time'),
-                      style: TcType.caption,
-                    ),
-                  const SizedBox(width: TcSpacing.sm),
-                  Text(
-                    formatTimelineTime(_playhead),
-                    key: const Key('playhead-time'),
-                    style: TcType.label,
-                  ),
-                  const SizedBox(width: TcSpacing.sm),
-                  FilledButton.tonalIcon(
-                    key: const Key('split-button'),
-                    onPressed: _splitAtPlayhead,
-                    icon: const Icon(Icons.content_cut, size: 16),
-                    label: Text(context.t('Split')),
+                  Chip(
+                    label: Text(context.t('demo data')),
+                    visualDensity: VisualDensity.compact,
                   ),
                 ],
-              ),
+                if (_hoverTime != null) ...[
+                  const SizedBox(width: TcSpacing.sm),
+                  Text(
+                    context.t('hover {0}', [formatTimelineTime(_hoverTime!)]),
+                    key: const Key('hover-time'),
+                    style: TcType.caption,
+                  ),
+                ],
+                const Spacer(),
+                IconButton(
+                  key: const Key('add-marker-button'),
+                  iconSize: 20,
+                  visualDensity: VisualDensity.compact,
+                  tooltip: context.t('Marker'),
+                  icon: const Icon(Icons.bookmark_add_outlined),
+                  onPressed: _addMarker,
+                ),
+              ],
             ),
           ),
           Padding(
@@ -830,10 +881,16 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                         final local = box.globalToLocal(details.offset);
                         var at = _durationForPx(local.dx);
                         if (at.isNegative) at = Duration.zero;
-                        final laneIndex =
-                            ((local.dy - _rulerHeight) / _trackHeight)
-                                .floor()
-                                .clamp(0, _timeline.tracks.length - 1);
+                        var laneIndex = _timeline.tracks.length - 1;
+                        var laneTop = _rulerHeight;
+                        for (var i = 0; i < _timeline.tracks.length; i++) {
+                          final h = _heightFor(_timeline.tracks[i]);
+                          if (local.dy < laneTop + h) {
+                            laneIndex = i;
+                            break;
+                          }
+                          laneTop += h;
+                        }
                         widget.onDropBinAsset!(
                           details.data.mediaId,
                           at,
@@ -951,6 +1008,8 @@ class _TimelineWidgetState extends State<TimelineWidget> {
     );
   }
 
+  /// One contextual clip action: icon-first, tiny label, small
+  /// footprint (slice 19 — no more huge permanent buttons).
   Widget _actionButton({
     required Key key,
     required IconData icon,
@@ -958,34 +1017,69 @@ class _TimelineWidgetState extends State<TimelineWidget> {
     required VoidCallback onPressed,
     bool selected = false,
   }) {
-    return Padding(
-      padding: const EdgeInsets.only(right: TcSpacing.xs),
-      child: selected
-          ? FilledButton.tonalIcon(
-              key: key,
-              onPressed: onPressed,
-              icon: Icon(icon, size: 15),
-              label: Text(context.tKnown(label)),
-            )
-          : OutlinedButton.icon(
-              key: key,
-              onPressed: onPressed,
-              icon: Icon(icon, size: 15),
-              label: Text(context.tKnown(label)),
-              style: OutlinedButton.styleFrom(),
+    final color = selected ? TcColors.matteLemon : TcColors.textPrimary;
+    return InkWell(
+      key: key,
+      borderRadius: BorderRadius.circular(TcRadius.sm),
+      onTap: onPressed,
+      child: SizedBox(
+        width: 60,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 22, color: color),
+            const SizedBox(height: 2),
+            Text(
+              context.tKnown(label),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TcType.caption.copyWith(fontSize: 10, color: color),
             ),
+          ],
+        ),
+      ),
     );
   }
 
+  /// Contextual clip toolbar: shown only while a clip is
+  /// selected (split/trim/duplicate/delete live here, not as
+  /// permanent chrome). Trim itself is the clip's edge handles.
   Widget _actionRow() {
     final clip = _selected;
-    return SizedBox(
-      height: 56,
+    if (clip == null) return const SizedBox.shrink();
+    return Container(
+      key: const Key('clip-toolbar'),
+      height: 52,
+      color: TcColors.carbon600,
       child: ListView(
         key: const Key('timeline-actions'),
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: TcSpacing.md),
+        padding: const EdgeInsets.symmetric(horizontal: TcSpacing.sm),
         children: [
+          _actionButton(
+            key: const Key('split-button'),
+            icon: Icons.content_cut,
+            label: context.t('Split'),
+            onPressed: _splitAtPlayhead,
+          ),
+          _actionButton(
+            key: const Key('duplicate-button'),
+            icon: Icons.content_copy,
+            label: context.t('Duplicate'),
+            onPressed: _duplicate,
+          ),
+          _actionButton(
+            key: const Key('delete-button'),
+            icon: Icons.delete_outline,
+            label: context.t('Delete'),
+            onPressed: _delete,
+          ),
+          _actionButton(
+            key: const Key('ripple-delete-button'),
+            icon: Icons.delete_sweep_outlined,
+            label: context.t('Ripple delete'),
+            onPressed: _rippleDelete,
+          ),
           _actionButton(
             key: const Key('ripple-trim-toggle'),
             icon: Icons.waves,
@@ -999,48 +1093,18 @@ class _TimelineWidgetState extends State<TimelineWidget> {
             }),
           ),
           _actionButton(
-            key: const Key('duplicate-button'),
-            icon: Icons.content_copy,
-            label: context.t('Duplicate'),
-            onPressed: _duplicate,
-          ),
-          _actionButton(
-            key: const Key('ripple-delete-button'),
-            icon: Icons.delete_sweep_outlined,
-            label: context.t('Ripple delete'),
-            onPressed: _rippleDelete,
-          ),
-          _actionButton(
             key: const Key('reverse-button'),
             icon: Icons.swap_horiz,
-            label: (clip?.reversed ?? false) ? 'Un-reverse' : 'Reverse',
-            selected: clip?.reversed ?? false,
+            label: clip.reversed ? 'Un-reverse' : 'Reverse',
+            selected: clip.reversed,
             onPressed: _toggleReverse,
           ),
           _actionButton(
             key: const Key('freeze-button'),
             icon: Icons.ac_unit,
-            label: (clip?.freezeFrame ?? false) ? 'Unfreeze' : 'Freeze',
-            selected: clip?.freezeFrame ?? false,
+            label: clip.freezeFrame ? 'Unfreeze' : 'Freeze',
+            selected: clip.freezeFrame,
             onPressed: _toggleFreeze,
-          ),
-          _actionButton(
-            key: const Key('add-marker-button'),
-            icon: Icons.bookmark_add_outlined,
-            label: context.t('Marker'),
-            onPressed: _addMarker,
-          ),
-          _actionButton(
-            key: const Key('prev-marker-button'),
-            icon: Icons.skip_previous,
-            label: context.t('Prev marker'),
-            onPressed: () => _jumpMarker(next: false),
-          ),
-          _actionButton(
-            key: const Key('next-marker-button'),
-            icon: Icons.skip_next,
-            label: context.t('Next marker'),
-            onPressed: () => _jumpMarker(next: true),
           ),
           if (widget.onClipActions != null)
             _actionButton(
@@ -1056,12 +1120,28 @@ class _TimelineWidgetState extends State<TimelineWidget> {
 
   Widget _markerRow() {
     return SizedBox(
-      height: 56,
+      height: 44,
       child: ListView(
         key: const Key('marker-row'),
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: TcSpacing.md),
         children: [
+          IconButton(
+            key: const Key('prev-marker-button'),
+            iconSize: 18,
+            visualDensity: VisualDensity.compact,
+            tooltip: context.t('Prev marker'),
+            icon: const Icon(Icons.skip_previous),
+            onPressed: () => _jumpMarker(next: false),
+          ),
+          IconButton(
+            key: const Key('next-marker-button'),
+            iconSize: 18,
+            visualDensity: VisualDensity.compact,
+            tooltip: context.t('Next marker'),
+            icon: const Icon(Icons.skip_next),
+            onPressed: () => _jumpMarker(next: true),
+          ),
           for (final marker in _timeline.markers)
             Padding(
               padding: const EdgeInsets.only(right: TcSpacing.xs),
@@ -1097,7 +1177,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
   Widget _trackHeader(Track track) {
     final (icon, _) = _trackStyle(track.type);
     return SizedBox(
-      height: _trackHeight,
+      height: _heightFor(track),
       child: Row(
         children: [
           const SizedBox(width: TcSpacing.sm),
@@ -1112,8 +1192,15 @@ class _TimelineWidgetState extends State<TimelineWidget> {
           ),
           IconButton(
             key: Key('mute-${track.id}'),
-            iconSize: 18,
+            iconSize: 16,
             visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            style: IconButton.styleFrom(
+              minimumSize: const Size(28, 28),
+              padding: EdgeInsets.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
             tooltip: track.muted
                 ? 'Unmute ${track.name}'
                 : 'Mute ${track.name}',
@@ -1125,8 +1212,15 @@ class _TimelineWidgetState extends State<TimelineWidget> {
           ),
           IconButton(
             key: Key('lock-${track.id}'),
-            iconSize: 18,
+            iconSize: 16,
             visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            style: IconButton.styleFrom(
+              minimumSize: const Size(28, 28),
+              padding: EdgeInsets.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
             tooltip: track.locked
                 ? 'Unlock ${track.name}'
                 : 'Lock ${track.name}',
@@ -1218,9 +1312,10 @@ class _TimelineWidgetState extends State<TimelineWidget> {
 
   Widget _trackLane(Track track, double width) {
     final (_, color) = _trackStyle(track.type);
+    final isMain = identical(track, _mainTrack);
     return SizedBox(
       width: width,
-      height: _trackHeight,
+      height: _heightFor(track),
       child: Stack(
         children: [
           Positioned.fill(
@@ -1234,6 +1329,36 @@ class _TimelineWidgetState extends State<TimelineWidget> {
             ),
           ),
           for (final clip in track.clips) _clipWidget(track, clip, color),
+          // Slice 19: "+" at the end of the main track — the
+          // CapCut-style add-clip affordance, always visible.
+          if (isMain && widget.onAddClip != null)
+            Positioned(
+              left:
+                  _x(
+                    track.clips.isEmpty ? Duration.zero : track.clips.last.end,
+                  ) +
+                  TcSpacing.sm,
+              top: 6,
+              bottom: 6,
+              width: 40,
+              child: InkWell(
+                key: const Key('add-clip-button'),
+                borderRadius: BorderRadius.circular(TcRadius.sm),
+                onTap: widget.onAddClip,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: TcColors.carbon500,
+                    borderRadius: BorderRadius.circular(TcRadius.sm),
+                    border: Border.all(color: TcColors.outline),
+                  ),
+                  child: const Icon(
+                    Icons.add,
+                    size: 24,
+                    color: TcColors.matteLemon,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -1246,7 +1371,7 @@ class _TimelineWidgetState extends State<TimelineWidget> {
       left: _x(clip.start),
       top: 4,
       width: _x(clip.duration),
-      height: _trackHeight - 8,
+      height: _heightFor(track) - 8,
       child: Semantics(
         button: true,
         selected: selected,

@@ -18,6 +18,7 @@ import '../settings/app_settings.dart';
 import '../settings/crash_reports.dart';
 import '../share/share_sheet.dart';
 import 'editor_screen.dart';
+import 'media_picker_screen.dart';
 import 'photo_screen.dart';
 import 'settings_screen.dart';
 import 'templates_screen.dart';
@@ -131,7 +132,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// and returning home writes an explicit save + clears autosave.
   /// No editor_screen.dart change needed — the controller is injected
   /// through its existing constructor parameter.
-  Future<void> _openProject(core.Project project) async {
+  Future<void> _openProject(
+    core.Project project, {
+    bool pickerFirst = false,
+  }) async {
     final controller = EditorController(
       project: project,
       clock: widget.clock,
@@ -160,6 +164,26 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     controller.addListener(onChanged);
+    // Slice 19: a brand-new project starts at the media picker
+    // grid (CapCut-style), not an empty editor. Backing out of
+    // the picker returns home; the empty draft is already saved
+    // and can be reopened from Drafts.
+    if (pickerFirst) {
+      final added = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => MediaPickerScreen(controller: controller),
+        ),
+      );
+      if (!mounted) return;
+      if (added != true && controller.timeline.clipCount == 0) {
+        controller.removeListener(onChanged);
+        autosaver?.dispose();
+        controller.dispose();
+        _reload();
+        return;
+      }
+    }
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => EditorScreen(
@@ -205,7 +229,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _reload('Could not create draft: $e');
       return;
     }
-    await _openProject(project);
+    await _openProject(project, pickerFirst: true);
   }
 
   Future<void> _openDraft(DraftSummary draft) async {

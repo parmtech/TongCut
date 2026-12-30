@@ -8,6 +8,16 @@ import 'ui_strings.dart';
 
 /// English source template -> PA/HI templates.
 const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
+  // Slice 19 picker-first flow.
+  'Add media': (pa: 'ਮੀਡੀਆ ਜੋੜੋ', hi: 'मीडिया जोड़ें'),
+  'Add ({0})': (pa: 'ਜੋੜੋ ({0})', hi: 'जोड़ें ({0})'),
+  'Back': (pa: 'ਵਾਪਸ', hi: 'वापस'),
+  'Sample': (pa: 'ਨਮੂਨਾ', hi: 'नमूना'),
+  'Tap Videos & photos to choose media': (
+    pa: 'ਮੀਡੀਆ ਚੁਣਨ ਲਈ ਵੀਡੀਓ ਅਤੇ ਫੋਟੋਆਂ ਦਬਾਓ',
+    hi: 'मीडिया चुनने के लिए वीडियो और फ़ोटो दबाएँ'
+  ),
+  'Videos & photos': (pa: 'ਵੀਡੀਓ ਅਤੇ ਫੋਟੋਆਂ', hi: 'वीडियो और फ़ोटो'),
   ' Not rendered: {0}': (
     pa: ' ਰੈਂਡਰ ਨਹੀਂ ਹੋਇਆ: {0}',
     hi: ' रेंडर नहीं हुआ: {0}'
