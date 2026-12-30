@@ -100,6 +100,8 @@ jobs:
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
+      - name: Fetch pinned beauty model (size+SHA verified)
+        run: python3 tools/fetch_beauty_model.py
       - working-directory: apps/tongcut
         run: flutter pub get
       - name: Kotlin unit tests (picker/export file rules)
@@ -215,6 +217,8 @@ jobs:
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
+      - name: Fetch pinned beauty model (size+SHA verified)
+        run: python3 tools/fetch_beauty_model.py
       - working-directory: apps/tongcut
         run: flutter pub get
       - name: Build x86_64 debug APK for the emulator
