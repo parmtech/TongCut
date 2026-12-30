@@ -1,0 +1,14 @@
+{
+  "id": "spice-market",
+  "kind": "filter",
+  "name": "Spice Market",
+  "params": {
+    "redShift": 0.13,
+    "greenShift": 0.02,
+    "blueShift": -0.1,
+    "hueDegrees": -4,
+    "saturation": 1.3,
+    "gamma": 1.0
+  },
+  "category": "food"
+}

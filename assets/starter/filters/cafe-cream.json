@@ -1,0 +1,14 @@
+{
+  "id": "cafe-cream",
+  "kind": "filter",
+  "name": "Cafe Cream",
+  "params": {
+    "redShift": 0.09,
+    "greenShift": 0.04,
+    "blueShift": -0.05,
+    "hueDegrees": -3,
+    "saturation": 0.98,
+    "gamma": 1.07
+  },
+  "category": "food"
+}

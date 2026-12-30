@@ -481,10 +481,14 @@ void main() {
       // LUT: malformed import rejected, message shown, no LUT stored.
       await tester.tap(find.byKey(const Key('colour-tab-lut')));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('lut-import-path')));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('lut-import-path')),
         '/nonexistent/nope.cube',
       );
+      await tester.ensureVisible(find.byKey(const Key('lut-import')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('lut-import')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('lut-message')), findsOneWidget);

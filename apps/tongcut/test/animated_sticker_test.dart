@@ -288,7 +288,7 @@ void main() {
       final manifest = jsonDecode(
         File('../../assets/starter/manifest.json').readAsStringSync(),
       ) as Map<String, Object?>;
-      expect(manifest['version'], '1.3.0');
+      expect(manifest['version'], '1.4.0');
       final assets = (manifest['assets'] as List).cast<Map<String, Object?>>();
       for (final id in kAnimatedStickerIds) {
         final sticker = await loadAnimatedSticker(id);

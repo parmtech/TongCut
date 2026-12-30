@@ -1,0 +1,14 @@
+{
+  "id": "silver-portrait",
+  "kind": "filter",
+  "name": "Silver Portrait",
+  "params": {
+    "redShift": -0.02,
+    "greenShift": 0.0,
+    "blueShift": 0.05,
+    "hueDegrees": 1,
+    "saturation": 0.55,
+    "gamma": 1.06
+  },
+  "category": "portrait"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "garden-party",
+  "kind": "filter",
+  "name": "Garden Party",
+  "params": {
+    "redShift": 0.03,
+    "greenShift": 0.06,
+    "blueShift": 0.02,
+    "hueDegrees": 2,
+    "saturation": 1.18,
+    "gamma": 1.08
+  },
+  "category": "celebration"
+}

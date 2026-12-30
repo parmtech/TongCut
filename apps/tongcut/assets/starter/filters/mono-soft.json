@@ -1,0 +1,14 @@
+{
+  "id": "mono-soft",
+  "kind": "filter",
+  "name": "Mono Soft",
+  "params": {
+    "redShift": 0.01,
+    "greenShift": 0.01,
+    "blueShift": 0.01,
+    "hueDegrees": 0,
+    "saturation": 0.05,
+    "gamma": 1.12
+  },
+  "category": "mono"
+}

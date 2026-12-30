@@ -1,0 +1,14 @@
+{
+  "id": "track-daylight",
+  "kind": "filter",
+  "name": "Track Daylight",
+  "params": {
+    "redShift": 0.02,
+    "greenShift": 0.02,
+    "blueShift": 0.03,
+    "hueDegrees": 0,
+    "saturation": 1.22,
+    "gamma": 1.02
+  },
+  "category": "sport"
+}

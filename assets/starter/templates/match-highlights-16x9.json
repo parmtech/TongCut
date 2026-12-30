@@ -1,0 +1,40 @@
+{
+  "id": "match-highlights-16x9",
+  "kind": "template",
+  "name": "Match Highlights",
+  "canvas": "16:9",
+  "filterId": "stadium-night",
+  "textSlots": [
+    "match",
+    "score-note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.0,
+      "transitionIn": "slice-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.0,
+      "transitionIn": "distance-zoom",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.0,
+      "transitionIn": "slice-down",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 2.5,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 8.5,
+  "category": "sport",
+  "textStyleId": "sports-score"
+}

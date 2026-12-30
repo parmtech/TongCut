@@ -1,0 +1,10 @@
+{
+  "id": "travel-day",
+  "kind": "sticker",
+  "name": "Travel Day",
+  "category": "travel",
+  "format": "word",
+  "content": "TRAVEL DAY",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

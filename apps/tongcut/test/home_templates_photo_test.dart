@@ -72,7 +72,7 @@ void main() {
     });
 
     test(
-      'all 20 templates + 24 filters load via rootBundle and parse',
+      'all 40 templates + 48 filters load via rootBundle and parse',
       () async {
         TestWidgetsFlutterBinding.ensureInitialized();
         final templates = await loadStarterTemplates();

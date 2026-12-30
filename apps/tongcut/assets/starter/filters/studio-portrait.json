@@ -1,0 +1,14 @@
+{
+  "id": "studio-portrait",
+  "kind": "filter",
+  "name": "Studio Portrait",
+  "params": {
+    "redShift": 0.03,
+    "greenShift": 0.01,
+    "blueShift": 0.01,
+    "hueDegrees": 0,
+    "saturation": 0.96,
+    "gamma": 1.04
+  },
+  "category": "portrait"
+}

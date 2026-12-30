@@ -1,0 +1,40 @@
+{
+  "id": "new-year-9x16",
+  "kind": "template",
+  "name": "New Year Countdown",
+  "canvas": "9:16",
+  "filterId": "city-neon",
+  "textSlots": [
+    "year-note",
+    "wish"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.0,
+      "transitionIn": "zoom-in",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.0,
+      "transitionIn": "slice-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.4,
+      "transitionIn": "fade-grays",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 2.4,
+      "transitionIn": "dip-black",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 8.8,
+  "category": "celebration",
+  "textStyleId": "celebration-banner"
+}

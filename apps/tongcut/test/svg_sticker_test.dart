@@ -149,7 +149,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('all 36 bundled shapes parse and rasterise with real pixels', () async {
-    expect(kStarterStickerIds, hasLength(36));
+    expect(kStarterStickerIds, hasLength(48));
     for (final id in kStarterStickerIds) {
       final svg = await loadSvgSticker(id);
       final art = parseSvgSticker(svg);

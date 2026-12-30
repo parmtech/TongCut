@@ -1,0 +1,10 @@
+{
+  "id": "lets-go",
+  "kind": "sticker",
+  "name": "Lets Go",
+  "category": "sport",
+  "format": "word",
+  "content": "LETS GO",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

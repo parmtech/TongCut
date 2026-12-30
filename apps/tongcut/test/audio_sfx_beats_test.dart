@@ -249,9 +249,9 @@ void main() {
   });
 
   group('own SFX library', () {
-    test('24 effects, 5 categories, complete licence records', () async {
+    test('48 effects, 5 categories, complete licence records', () async {
       final effects = await loadBundledSfx();
-      expect(effects, hasLength(24));
+      expect(effects, hasLength(48));
       final byCategory = <String, int>{};
       for (final e in effects) {
         byCategory[e.category] = (byCategory[e.category] ?? 0) + 1;
@@ -261,11 +261,11 @@ void main() {
         expect(e.sampleRate, 22050, reason: e.id);
       }
       expect(byCategory, {
-        'transition': 6,
-        'ui': 6,
-        'impact': 6,
-        'nature': 3,
-        'fun': 3,
+        'transition': 12,
+        'ui': 12,
+        'impact': 12,
+        'nature': 6,
+        'fun': 6,
       });
     });
 
@@ -527,10 +527,8 @@ void main() {
                 sfxLoader: () async => effects!,
                 // Fake install (real verified install is covered
                 // above; file IO cannot run in the fake-async zone).
-                sfxInstaller: (sfx) async => InstalledSfx(
-                  sfx: sfx,
-                  path: '${dir.path}/${sfx.fileName}',
-                ),
+                sfxInstaller: (sfx) async =>
+                    InstalledSfx(sfx: sfx, path: '${dir.path}/${sfx.fileName}'),
               ),
               child: const Text('open audio'),
             ),
@@ -547,7 +545,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Own sound effects'), findsOneWidget);
-    expect(effects, hasLength(24));
+    expect(effects, hasLength(48));
     // Filter to ui: ding visible, whoosh not built.
     await tester.tap(find.byKey(const Key('sfx-category-ui')));
     await tester.pumpAndSettle();

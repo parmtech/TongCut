@@ -1,0 +1,14 @@
+{
+  "id": "punjabi-caption",
+  "kind": "textStyle",
+  "name": "Punjabi Caption",
+  "category": "punjabi",
+  "fontId": "noto-sans-gurmukhi",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.055,
+  "x": 0.05,
+  "y": 0.84,
+  "color": "#FFFFFF",
+  "sampleText": "ਸ਼ੁਭ ਦਿਨ"
+}

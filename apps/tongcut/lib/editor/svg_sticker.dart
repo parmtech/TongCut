@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -5,10 +6,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
+import '../home/library_pack_paths.dart';
 import '../l10n/app_locale.dart';
 
 /// Rendering for TongCut's own SVG shape stickers
-/// (`assets/starter/stickers/<id>.svg`, 36 geometric shapes generated
+/// (`assets/starter/stickers/<id>.svg`, 48 geometric shapes generated
 /// in-house — see docs/ASSET_PACK.md).
 ///
 /// One parser + painter drives every surface so preview = export:
@@ -488,12 +490,43 @@ Future<Uint8List> rasterizeSvgStickerPng(String svg, {int sizePx = 480}) async {
 
 final _svgCache = <String, Future<String>>{};
 
-/// Bundled SVG text for shape sticker [id] (cached; asset path is
-/// the starter pack layout, see template_catalog.dart).
-Future<String> loadSvgSticker(String id) => _svgCache.putIfAbsent(
-  id,
-  () => rootBundle.loadString('assets/starter/stickers/$id.svg'),
-);
+/// Drops cached sticker SVGs (after a library-pack import or
+/// uninstall, so removed/updated shapes are re-resolved honestly).
+void clearSvgStickerCache() => _svgCache.clear();
+
+/// SVG text for shape sticker [id] (cached): the bundled starter
+/// pack first, then an installed library pack recording
+/// `stickers/<id>.svg` (slice 16). Preview, photo export and video
+/// export all resolve through here, so an installed shape renders
+/// identically everywhere; an id in neither place throws by name.
+Future<String> loadSvgSticker(String id, {Directory? packsRoot}) {
+  final key = '$id|${packsRoot?.path ?? ''}';
+  final future = _svgCache.putIfAbsent(key, () async {
+    try {
+      return await rootBundle.loadString('assets/starter/stickers/$id.svg');
+    } on Object {
+      final file = await findInstalledPackAssetFile(
+        'stickers/$id.svg',
+        packsRoot: packsRoot,
+      );
+      if (file == null) {
+        throw FormatException(
+          'Shape sticker "$id" is in neither the bundled pack nor '
+          'an installed library pack; refusing it',
+        );
+      }
+      return File(file.path).readAsStringSync();
+    }
+  });
+  // Never cache a failure (see loadAnimatedSticker).
+  future.then(
+    (_) {},
+    onError: (Object _) {
+      if (identical(_svgCache[key], future)) _svgCache.remove(key);
+    },
+  );
+  return future;
+}
 
 /// Renders shape sticker [id] from the bundled own SVG. Shows a
 /// labelled error instead of a blank if the asset cannot parse.

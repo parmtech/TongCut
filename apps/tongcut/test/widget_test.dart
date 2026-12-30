@@ -127,6 +127,11 @@ void main() {
       await tester.tap(find.byKey(const Key('entry-templates')));
       await tester.pumpAndSettle();
       expect(find.byType(TemplatesScreen), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Quick Reel'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Quick Reel'), findsOneWidget);
     });
 

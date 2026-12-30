@@ -3834,4 +3834,62 @@ const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
     pa: 'ਕ੍ਰੈਸ਼ ਰਿਪੋਰਟ ਸਟੋਰੇਜ ਉਦੋਂ ਤੱਕ ਉਪਲਬਧ ਨਹੀਂ ਜਦੋਂ ਤੱਕ ਤੁਹਾਡਾ ਡਰਾਫਟ ਫੋਲਡਰ ਨਹੀਂ ਖੁੱਲ੍ਹਦਾ।',
     hi: 'क्रैश रिपोर्ट स्टोरेज तब तक उपलब्ध नहीं है जब तक आपका ड्राफ़्ट फ़ोल्डर नहीं खुलता।'
   ),
+  'Library packs': (pa: 'ਲਾਇਬ੍ਰੇਰੀ ਪੈਕ', hi: 'लाइब्रेरी पैक'),
+  'Bundled library: {0} own assets (pack {1}), ready offline.': (
+    pa: 'ਬੰਡਲ ਲਾਇਬ੍ਰੇਰੀ: {0} ਆਪਣੇ ਐਸੈੱਟ (ਪੈਕ {1}), ਆਫ਼ਲਾਈਨ ਤਿਆਰ।',
+    hi: 'बंडल लाइब्रेरी: {0} अपने एसेट (पैक {1}), ऑफ़लाइन तैयार।'
+  ),
+  'Import a .tongcut-pack.json file you downloaded or copied to this device. Packs are checked (licence record, SHA-256, declarative assets only — no code) before anything is installed. There is no TongCut store or account; core editing never needs a pack.':
+      (
+    pa: 'ਇੱਕ .tongcut-pack.json ਫਾਈਲ ਆਯਾਤ ਕਰੋ ਜੋ ਤੁਸੀਂ ਇਸ ਡਿਵਾਈਸ \'ਤੇ ਡਾਊਨਲੋਡ ਜਾਂ ਕਾਪੀ ਕੀਤੀ ਹੈ। ਕੁਝ ਵੀ ਸਥਾਪਤ ਹੋਣ ਤੋਂ ਪਹਿਲਾਂ ਪੈਕਾਂ ਦੀ ਜਾਂਚ ਹੁੰਦੀ ਹੈ (ਲਾਇਸੈਂਸ ਰਿਕਾਰਡ, SHA-256, ਸਿਰਫ਼ ਘੋਸ਼ਣਾਤਮਕ ਐਸੈੱਟ — ਕੋਈ ਕੋਡ ਨਹੀਂ)। ਕੋਈ TongCut ਸਟੋਰ ਜਾਂ ਖਾਤਾ ਨਹੀਂ ਹੈ; ਮੁੱਖ ਸੰਪਾਦਨ ਲਈ ਪੈਕ ਕਦੇ ਲੋੜੀਂਦਾ ਨਹੀਂ।',
+    hi: 'एक .tongcut-pack.json फ़ाइल आयात करें जो आपने इस डिवाइस पर डाउनलोड या कॉपी की है। कुछ भी स्थापित होने से पहले पैक की जाँच होती है (लाइसेंस रिकॉर्ड, SHA-256, केवल घोषणात्मक एसेट — कोई कोड नहीं)। कोई TongCut स्टोर या खाता नहीं है; मुख्य संपादन के लिए पैक कभी आवश्यक नहीं।'
+  ),
+  'Pack file path': (pa: 'ਪੈਕ ਫਾਈਲ ਦਾ ਰਸਤਾ', hi: 'पैक फ़ाइल का पथ'),
+  'Import pack': (pa: 'ਪੈਕ ਆਯਾਤ ਕਰੋ', hi: 'पैक आयात करें'),
+  'Choose pack file': (pa: 'ਪੈਕ ਫਾਈਲ ਚੁਣੋ', hi: 'पैक फ़ाइल चुनें'),
+  'Installed packs': (pa: 'ਸਥਾਪਤ ਪੈਕ', hi: 'स्थापित पैक'),
+  'No library packs installed. The bundled library is ready offline.': (
+    pa: 'ਕੋਈ ਲਾਇਬ੍ਰੇਰੀ ਪੈਕ ਸਥਾਪਤ ਨਹੀਂ। ਬੰਡਲ ਲਾਇਬ੍ਰੇਰੀ ਆਫ਼ਲਾਈਨ ਤਿਆਰ ਹੈ।',
+    hi: 'कोई लाइब्रेरी पैक स्थापित नहीं। बंडल लाइब्रेरी ऑफ़लाइन तैयार है।'
+  ),
+  'Uninstall': (pa: 'ਹਟਾਓ', hi: 'हटाएँ'),
+  'Uninstall pack?': (pa: 'ਪੈਕ ਹਟਾਉਣਾ ਹੈ?', hi: 'पैक हटाएँ?'),
+  'Templates, filters, music and other library items from "{0}" will be removed from TongCut. Projects you already made are not deleted.':
+      (
+    pa: '"{0}" ਦੇ ਟੈਂਪਲੇਟ, ਫਿਲਟਰ, ਸੰਗੀਤ ਅਤੇ ਹੋਰ ਲਾਇਬ੍ਰੇਰੀ ਆਈਟਮਾਂ TongCut ਤੋਂ ਹਟਾ ਦਿੱਤੀਆਂ ਜਾਣਗੀਆਂ। ਤੁਹਾਡੇ ਪਹਿਲਾਂ ਬਣਾਏ ਪ੍ਰੋਜੈਕਟ ਨਹੀਂ ਮਿਟਾਏ ਜਾਂਦੇ।',
+    hi: '"{0}" के टेम्पलेट, फ़िल्टर, संगीत और अन्य लाइब्रेरी आइटम TongCut से हटा दिए जाएँगे। आपके पहले से बने प्रोजेक्ट नहीं हटाए जाते।'
+  ),
+  'Pack "{0}" version {1} installed ({2} assets).': (
+    pa: 'ਪੈਕ "{0}" ਵਰਜਨ {1} ਸਥਾਪਤ ਹੋਇਆ ({2} ਐਸੈੱਟ)।',
+    hi: 'पैक "{0}" संस्करण {1} स्थापित हुआ ({2} एसेट)।'
+  ),
+  'Pack "{0}" uninstalled.': (
+    pa: 'ਪੈਕ "{0}" ਹਟਾ ਦਿੱਤਾ ਗਿਆ।',
+    hi: 'पैक "{0}" हटा दिया गया।'
+  ),
+  '{0} assets · version {1} · {2}': (
+    pa: '{0} ਐਸੈੱਟ · ਵਰਜਨ {1} · {2}',
+    hi: '{0} एसेट · संस्करण {1} · {2}'
+  ),
+  'calm': (pa: 'ਸ਼ਾਂਤ', hi: 'शांत'),
+  'focus': (pa: 'ਧਿਆਨ', hi: 'ध्यान'),
+  'energetic': (pa: 'ਊਰਜਾਵਾਨ', hi: 'ऊर्जावान'),
+  'celebration': (pa: 'ਜਸ਼ਨ', hi: 'जश्न'),
+  'night': (pa: 'ਰਾਤ', hi: 'रात'),
+  'nature': (pa: 'ਕੁਦਰਤ', hi: 'प्रकृति'),
+  'travel': (pa: 'ਯਾਤਰਾ', hi: 'यात्रा'),
+  'sport': (pa: 'ਖੇਡ', hi: 'खेल'),
+  'food': (pa: 'ਖਾਣਾ', hi: 'खाना'),
+  'education': (pa: 'ਸਿੱਖਿਆ', hi: 'शिक्षा'),
+  'music': (pa: 'ਸੰਗੀਤ', hi: 'संगीत'),
+  'family': (pa: 'ਪਰਿਵਾਰ', hi: 'परिवार'),
+  'fashion': (pa: 'ਫੈਸ਼ਨ', hi: 'फ़ैशन'),
+  'technology': (pa: 'ਤਕਨਾਲੋਜੀ', hi: 'तकनीक'),
+  'portrait': (pa: 'ਪੋਰਟਰੇਟ', hi: 'पोर्ट्रेट'),
+  'city': (pa: 'ਸ਼ਹਿਰ', hi: 'शहर'),
+  'vintage': (pa: 'ਪੁਰਾਣਾ ਅੰਦਾਜ਼', hi: 'पुराना अंदाज़'),
+  'mono': (pa: 'ਮੋਨੋ', hi: 'मोनो'),
+  'slice': (pa: 'ਸਲਾਈਸ', hi: 'स्लाइस'),
+  'shape': (pa: 'ਆਕਾਰ', hi: 'आकार'),
+  'zoom': (pa: 'ਜ਼ੂਮ', hi: 'ज़ूम'),
 };

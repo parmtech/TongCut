@@ -10,7 +10,7 @@ import '../home/template_catalog.dart' show loadStarterManifest;
 
 /// Bundled own music library (music browser/bundling slice).
 ///
-/// The four loops are TongCut's own generated assets from the
+/// The 16 loops (pack 1.4.0) are TongCut's own generated assets from the
 /// starter pack (canonical `assets/starter/music/*.wav`, generated
 /// in-house by `generate_assets.py`, MIT licence record per track in
 /// the pack manifest — no third-party music). This slice bundles
@@ -36,6 +36,10 @@ class BundledMusicTrack {
     required this.bytes,
     required this.licence,
     required this.creator,
+    this.mood = '',
+    this.beatsPerBar = 4,
+    this.beatIntervalSeconds = 0,
+    this.sourcePath,
   });
 
   /// Manifest asset id, e.g. `music-matte-morning`.
@@ -57,6 +61,19 @@ class BundledMusicTrack {
   /// Creator/rights holder from the manifest record.
   final String creator;
 
+  /// Mood/category from the manifest (`calm`, `energetic`, ...);
+  /// empty for the original starter loops.
+  final String mood;
+
+  /// Beat metadata: beats per bar (4/4 for own loops) and the
+  /// seconds between beats at [bpm] (0 = derive from bpm).
+  final int beatsPerBar;
+  final double beatIntervalSeconds;
+
+  /// On-disk WAV path for a track from an installed library pack
+  /// (slice 16); null for a bundled starter-pack track.
+  final String? sourcePath;
+
   String get assetPath => 'assets/starter/music/$fileName';
   Duration get duration => Duration(
     microseconds: (seconds * Duration.microsecondsPerSecond).round(),
@@ -65,7 +82,10 @@ class BundledMusicTrack {
   /// Builds a track from its manifest entry, refusing (throwing)
   /// when the licence record is incomplete or the metadata is not
   /// a usable generated loop.
-  factory BundledMusicTrack.fromPackAsset(assets.PackAsset asset) {
+  factory BundledMusicTrack.fromPackAsset(
+    assets.PackAsset asset, {
+    String? sourcePath,
+  }) {
     if (asset.kind != assets.AssetKind.music) {
       throw FormatException('${asset.id} is not a music asset');
     }
@@ -97,6 +117,14 @@ class BundledMusicTrack {
       bytes: asset.bytes,
       licence: asset.licenceRecord.licence,
       creator: asset.licenceRecord.creator,
+      mood: asset.meta['mood'] is String ? asset.meta['mood'] as String : '',
+      beatsPerBar: asset.meta['beatsPerBar'] is num
+          ? (asset.meta['beatsPerBar'] as num).round()
+          : 4,
+      beatIntervalSeconds: asset.meta['beatIntervalSeconds'] is num
+          ? (asset.meta['beatIntervalSeconds'] as num).toDouble()
+          : 60.0 / metaNum('bpm'),
+      sourcePath: sourcePath,
     );
   }
 }
@@ -202,9 +230,16 @@ Future<InstalledMusic> installBundledMusic(
   required Directory musicDirectory,
   AssetBundle? bundle,
 }) async {
-  final assetBundle = bundle ?? rootBundle;
-  final data = await assetBundle.load(track.assetPath);
-  final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  final Uint8List bytes;
+  if (track.sourcePath != null) {
+    // Installed library-pack track: re-verify size/hash/WAV below
+    // against its pack manifest record before preview/export.
+    bytes = await File(track.sourcePath!).readAsBytes();
+  } else {
+    final assetBundle = bundle ?? rootBundle;
+    final data = await assetBundle.load(track.assetPath);
+    bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  }
   if (bytes.length != track.bytes) {
     throw FormatException(
       '${track.id}: bundled size ${bytes.length} != manifest ${track.bytes}',

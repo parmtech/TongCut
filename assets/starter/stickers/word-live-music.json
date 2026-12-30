@@ -1,0 +1,10 @@
+{
+  "id": "live-music",
+  "kind": "sticker",
+  "name": "Live Music",
+  "category": "music",
+  "format": "word",
+  "content": "LIVE MUSIC",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "game-day",
+  "kind": "sticker",
+  "name": "Game Day",
+  "category": "sport",
+  "format": "word",
+  "content": "GAME DAY",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

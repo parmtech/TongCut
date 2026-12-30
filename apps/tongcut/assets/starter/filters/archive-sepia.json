@@ -1,0 +1,14 @@
+{
+  "id": "archive-sepia",
+  "kind": "filter",
+  "name": "Archive Sepia",
+  "params": {
+    "redShift": 0.12,
+    "greenShift": 0.05,
+    "blueShift": -0.14,
+    "hueDegrees": -6,
+    "saturation": 0.62,
+    "gamma": 0.97
+  },
+  "category": "vintage"
+}

@@ -11,6 +11,8 @@ import '../editor/native_media_bridge.dart';
 import '../editor/svg_sticker.dart';
 import '../home/draft_store.dart';
 import '../home/drafts_directory.dart';
+import '../home/library_packs.dart'
+    show loadLibraryFilters, loadLibraryShapeStickerIds;
 import '../home/template_catalog.dart';
 import '../photo/photo_exporter.dart';
 import '../l10n/app_locale.dart';
@@ -55,7 +57,7 @@ class PhotoScreen extends StatefulWidget {
   /// Injectable async store resolution for tests.
   final Future<DraftStore> Function()? storeLoader;
 
-  /// Injectable for tests; defaults to the bundled K4 filters.
+  /// Injectable for tests; defaults to bundled + installed filters.
   final Future<List<assets.FilterPreset>> Function()? filterLoader;
 
   /// Gallery/exports bridge for photo export; defaults to the
@@ -82,6 +84,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
 
   beauty.PhotoEditSession? _session;
   List<assets.FilterPreset> _filters = const [];
+  List<String> _shapeStickerIds = kStarterStickerIds;
   String _status = 'Enter an image file path to start a photo edit.';
   final TextEditingController _collagePathController = TextEditingController();
   List<String> _savedSessions = const [];
@@ -103,13 +106,22 @@ class _PhotoScreenState extends State<PhotoScreen> {
     } else {
       _resolveStore();
     }
-    (widget.filterLoader ?? loadStarterFilters)()
+    (widget.filterLoader ?? loadLibraryFilters)()
         .then((filters) {
           if (mounted) setState(() => _filters = filters);
         })
         .catchError((Object e) {
           if (mounted) {
             setState(() => _status = 'Starter filters failed to load: $e');
+          }
+        });
+    loadLibraryShapeStickerIds()
+        .then((ids) {
+          if (mounted) setState(() => _shapeStickerIds = ids);
+        })
+        .catchError((Object e) {
+          if (mounted) {
+            setState(() => _status = 'Sticker packs failed to load: $e');
           }
         });
   }
@@ -649,7 +661,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
                     context.t('Add text ({0})', [session.texts.length]),
                   ),
                 ),
-                for (final id in kStarterStickerIds)
+                for (final id in _shapeStickerIds)
                   ActionChip(
                     key: Key('photo-sticker-$id'),
                     avatar: SizedBox(

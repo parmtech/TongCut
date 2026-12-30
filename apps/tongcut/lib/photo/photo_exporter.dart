@@ -8,6 +8,7 @@ import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
 
 import '../editor/native_media_bridge.dart';
 import '../editor/svg_sticker.dart';
+import '../home/library_pack_paths.dart';
 import '../home/template_catalog.dart' show kStarterStickerIds;
 import '../home/draft_store.dart';
 
@@ -145,10 +146,14 @@ class PhotoExporter {
         'is recorded but not rendered yet (no landmark model).',
       );
     }
-    // Fail closed on a sticker id outside the own pack: drawing
-    // nothing while claiming success would silently drop it.
+    // Fail closed on a sticker id outside the bundled + installed
+    // packs: drawing nothing while claiming success would silently
+    // drop it. Installed-pack shapes resolve through loadSvgSticker
+    // below, exactly like bundled ones.
     for (final sticker in session.stickers) {
-      if (!kStarterStickerIds.contains(sticker.assetId)) {
+      if (!kStarterStickerIds.contains(sticker.assetId) &&
+          await findInstalledPackAssetFile('stickers/${sticker.assetId}.svg') ==
+              null) {
         throw PhotoExportException(
           'Sticker "${sticker.assetId}" is not in the own sticker '
           'pack, so the photo was not exported without it.',

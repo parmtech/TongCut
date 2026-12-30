@@ -1,0 +1,14 @@
+{
+  "id": "city-neon",
+  "kind": "filter",
+  "name": "City Neon",
+  "params": {
+    "redShift": 0.05,
+    "greenShift": -0.02,
+    "blueShift": 0.14,
+    "hueDegrees": 6,
+    "saturation": 1.36,
+    "gamma": 0.93
+  },
+  "category": "city"
+}

@@ -8,8 +8,15 @@ import 'package:tongcut_media/tongcut_media.dart' as media;
 import 'package:tongcut_text/tongcut_text.dart' as text;
 
 import '../design/tokens.dart';
-import '../home/template_catalog.dart'
-    show kStarterStickerIds, loadStarterTextStyles, loadStarterWordStickers;
+import '../home/library_packs.dart'
+    show
+        loadLibraryAnimatedStickers,
+        loadLibraryMusic,
+        loadLibraryShapeStickerIds,
+        loadLibrarySfx,
+        loadLibraryTextStyles,
+        loadLibraryWordStickers;
+import '../home/template_catalog.dart' show kStarterStickerIds;
 import '../l10n/app_locale.dart';
 import '../timeline/timeline_widget.dart' show formatTimelineTime;
 import '../preview/preview_audio.dart'
@@ -584,14 +591,14 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
   double? _duckDraft;
 
   late final Future<List<BundledMusicTrack>> _musicFuture =
-      (widget.musicLoader ?? loadBundledMusic)();
+      (widget.musicLoader ?? loadLibraryMusic)();
   late final PreviewAudioPlayer _musicPlayer =
       widget.musicPlayer ?? defaultPreviewAudioPlayer();
   String? _previewingMusicId;
   String? _musicError;
   bool _musicBusy = false;
   late final Future<List<BundledSfx>> _sfxFuture =
-      (widget.sfxLoader ?? loadBundledSfx)();
+      (widget.sfxLoader ?? loadLibrarySfx)();
   String? _previewingSfxId;
   String? _sfxError;
   bool _sfxBusy = false;
@@ -844,7 +851,10 @@ class _AudioSheetState extends _SheetState<_AudioSheet> {
                       context.t('{0} BPM · {1}s loop · {2} · {3}', [
                         track.bpm,
                         track.seconds.toStringAsFixed(0),
-                        track.licence,
+                        track.mood.isEmpty
+                            ? track.licence
+                            : '${context.tKnown(track.mood)} · '
+                                  '${track.licence}',
                         track.creator,
                       ]),
                     ),
@@ -1568,7 +1578,7 @@ class _TextSheetState extends _SheetState<_TextSheet> {
         _animMs = dur.inMilliseconds.toDouble().clamp(200, 2000);
       }
     }
-    loadStarterTextStyles()
+    loadLibraryTextStyles()
         .then((styles) {
           if (mounted) setState(() => _textStyles = styles);
         })
@@ -1975,25 +1985,33 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
   List<assets.WordSticker> _wordStickers = const [];
   String? _wordStickerError;
   List<AnimatedSticker> _animStickers = const [];
+  List<String> _shapeStickerIds = kStarterStickerIds;
   String? _animStickerError;
   AnimStickerLoopMode _animLoopMode = AnimStickerLoopMode.loop;
 
   @override
   void initState() {
     super.initState();
-    loadStarterWordStickers()
+    loadLibraryWordStickers()
         .then((stickers) {
           if (mounted) setState(() => _wordStickers = stickers);
         })
         .catchError((Object e) {
           if (mounted) setState(() => _wordStickerError = '$e');
         });
-    loadAnimatedStickers()
+    loadLibraryAnimatedStickers()
         .then((stickers) {
           if (mounted) setState(() => _animStickers = stickers);
         })
         .catchError((Object e) {
           if (mounted) setState(() => _animStickerError = '$e');
+        });
+    loadLibraryShapeStickerIds()
+        .then((ids) {
+          if (mounted) setState(() => _shapeStickerIds = ids);
+        })
+        .catchError((Object e) {
+          if (mounted) setState(() => _wordStickerError = '$e');
         });
   }
 
@@ -2128,7 +2146,7 @@ class _StickersSheetState extends _SheetState<_StickersSheet> {
           spacing: TcSpacing.sm,
           runSpacing: TcSpacing.sm,
           children: [
-            for (final id in kStarterStickerIds)
+            for (final id in _shapeStickerIds)
               InkWell(
                 key: Key('shape-sticker-$id'),
                 onTap: () {

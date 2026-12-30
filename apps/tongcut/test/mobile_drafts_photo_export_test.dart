@@ -627,6 +627,13 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 800));
       });
       await tester.pumpAndSettle();
+      // Status line sits at the top of the (now longer) photo
+      // screen list; scroll back to it.
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(0);
+      await tester.pumpAndSettle();
       expect(find.textContaining('Photo exported 40×20px'), findsOneWidget);
       final exports = Directory('${tempDir.path}/drafts/exports');
       final pngs = exports

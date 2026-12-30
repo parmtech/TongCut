@@ -26,7 +26,7 @@ import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_render/tongcut_render.dart';
 
 import '../design/tokens.dart';
-import '../home/template_catalog.dart' show loadStarterFilters;
+import '../home/library_packs.dart' show loadLibraryFilters, loadLibraryLuts;
 import 'adjustment_layer.dart';
 import 'colour_grade.dart';
 import 'editor_controller.dart';
@@ -67,6 +67,7 @@ class _ColourSheetState extends State<ColourSheet> {
   String? _lutMessage;
   bool _lutBusy = false;
   List<assets.FilterPreset> _packFilters = const [];
+  List<BundledLut> _luts = bundledLuts;
   double? _layerOpacityDraft;
   String? _packFilterError;
 
@@ -78,12 +79,21 @@ class _ColourSheetState extends State<ColourSheet> {
     _grade = controller.selectedColourGrade;
     _clipId = controller.selectedClipId;
     controller.addListener(_onController);
-    loadStarterFilters()
+    loadLibraryFilters()
         .then((filters) {
           if (mounted) setState(() => _packFilters = filters);
         })
         .catchError((Object e) {
           if (mounted) setState(() => _packFilterError = '$e');
+        });
+    // Bundled + installed-pack LUTs (slice 16); bundled list is
+    // the honest starting point until the merged catalogue loads.
+    loadLibraryLuts()
+        .then((luts) {
+          if (mounted) setState(() => _luts = luts);
+        })
+        .catchError((Object e) {
+          if (mounted) setState(() => _lutMessage = '$e');
         });
   }
 
@@ -782,7 +792,7 @@ class _ColourSheetState extends State<ColourSheet> {
         Wrap(
           spacing: TcSpacing.xs,
           children: [
-            for (final bundled in bundledLuts)
+            for (final bundled in _luts)
               ChoiceChip(
                 key: Key('lut-bundled-${bundled.id}'),
                 label: Text(context.tKnown(bundled.name)),
