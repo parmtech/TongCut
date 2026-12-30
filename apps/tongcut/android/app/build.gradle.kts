@@ -108,7 +108,14 @@ android {
 
     defaultConfig {
         applicationId = "au.parmtech.tongcut"
-        minSdk = flutter.minSdkVersion
+        // Slice 18: mediapipe_vision's native-assets hook refuses
+        // to build below API 28 (Google's MediaPipe library is
+        // built for Android 9; bundleFamilyRuntime throws when
+        // targetNdkApi < 28). flutter.minSdkVersion is 24, so the
+        // app floor itself rises to 28 -- beauty cannot be
+        // feature-gated below the hook's build-time floor.
+        // Devices on API 24-27 (Android 7-8.1) no longer install.
+        minSdk = 28
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

@@ -106,7 +106,7 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | Crash reporting + perf gates (tally slice 14) | merged (pre-#142 main) | Opt-in crash capture OFF by default, redacted bounded local log, no upload endpoint, Dart/Flutter errors only (no native capture); host perf harness 10 workloads, median vs baseline, CI gate >2x + 5ms. Device crash flow/fps NOT RUN — docs/CRASH_REPORTING.md, docs/PERF_GATES.md |
 | Packaging/CI depth (tally slice 15) | #142 | Universal macOS arm64+x86_64 bundle built + arch-asserted in CI (host-arch slice executes, other slice not executed); Linux pinned-deps source build (libva/glibc exceptions documented); macOS/Windows/iOS-simulator launch-first-frame e2e in CI (launch only); golden pixel tests (3 renders) + core coverage gate measured 90.76%, floor 90.0%; Windows WinRT native share, Linux fallback (no portal share interface). Signing/notarization/device NOT RUN — docs/PACKAGING_CI_DEPTH.md |
 | Docs truth refresh (tally slice 17) | #144 | FEATURE_MATRIX/STATUS/BLUEPRINT recount of all 102 blueprint-tally rows against this tree: DONE-wired 78, PARTIAL 20, MISSING 0, EXCLUDED 4. Docs only; no code, no device/readiness claim |
-| Beauty MediaPipe integration (slice 18) | this change | Owner approval 2026-12-29: face_landmarker.task float16 v1 fetched pinned at build time, not in git (3.7 MB blob rejected by upload path; tools/fetch_beauty_model.py, 3,758,596 B, SHA-256 64184e22…bc9ff verified at fetch + in-app before inference, bundled into app asset, Apache-2.0 notices in-app/assets), mediapipe_vision ^0.7.0 face_landmarker only, runtime downloads disabled, no metrics opt-out exists (disclosed; Android no INTERNET permission, macOS no network-client entitlement). One application path: panel preview on real clip frame, photo preview/export incl. collage, video export frame pre-render (3,600-frame cap/clip labelled, no-face frames unchanged+counted, detector-unavailable labelled saved-not-applied, body reshape not rendered). Rows 4.3/4.4/8.9 EXCLUDED -> PARTIAL in FEATURE_MATRIX; recount updated below on the slice-17 basis (78/23/0/1, 88.6%). Real-face inference/topology-vs-live-output/device/store-label proof NOT RUN — docs/BEAUTY_MODEL_LICENCES.md |
+| Beauty MediaPipe integration (slice 18) | this change | Owner approval 2026-12-29: face_landmarker.task float16 v1 fetched pinned at build time, not in git (3.7 MB blob rejected by upload path; tools/fetch_beauty_model.py, 3,758,596 B, SHA-256 64184e22…bc9ff verified at fetch + in-app before inference, bundled into app asset, Apache-2.0 notices in-app/assets), mediapipe_vision ^0.7.0 face_landmarker only, runtime downloads disabled, no metrics opt-out exists (disclosed; Android no INTERNET permission, macOS no network-client entitlement). One application path: panel preview on real clip frame, photo preview/export incl. collage, video export frame pre-render (3,600-frame cap/clip labelled, no-face frames unchanged+counted, detector-unavailable labelled saved-not-applied, body reshape not rendered). Rows 4.3/4.4/8.9 EXCLUDED -> PARTIAL in FEATURE_MATRIX. Build-time floors enforced by the mediapipe hook (CI-proven): Android minSdk raised 24 -> 28 (Android 7-8.1 can no longer install the app; Google's library needs API 28) and macOS app is arm64-only (no macos/x64 MediaPipe library exists; Intel Macs can no longer launch TongCut — reverses slice 15 universal bundle, row 9.5 DONE -> PARTIAL, FFmpeg stays universal but x64 slice inert). Recount updated below on the slice-17 basis (77/24/0/1, 88.1%). Real-face inference/topology-vs-live-output/device/store-label proof NOT RUN — docs/BEAUTY_MODEL_LICENCES.md |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 Main at slice-18 landing: GitHub main `f040c48d` (tally
@@ -124,25 +124,30 @@ re-audited against the code in this tree and classified
 DONE-wired / PARTIAL / MISSING / EXCLUDED in
 docs/FEATURE_MATRIX.md (full table there). Slice-17 result:
 DONE-wired 78 · PARTIAL 20 · MISSING 0 · EXCLUDED 4. Slice 18
-moves only beauty rows 4.3/4.4/8.9 EXCLUDED -> PARTIAL.
-Result now: **DONE-wired 78 · PARTIAL 23 · MISSING 0 ·
+moves beauty rows 4.3/4.4/8.9 EXCLUDED -> PARTIAL, and
+row 9.5 (universal macOS) DONE -> PARTIAL because the
+MediaPipe hook has no macos/x64 library, so the macOS app
+is arm64-only from slice 18 (Intel Macs unsupported;
+Android minSdk likewise raised 24 -> 28 by the hook).
+Result now: **DONE-wired 77 · PARTIAL 24 · MISSING 0 ·
 EXCLUDED 1** (remaining EXCLUDED row: 7.4 effected native
 compositor).
 
-**Code-complete: 88.6%, basis stated.** Same basis as
+**Code-complete: 88.1%, basis stated.** Same basis as
 slice 17: denominator = 102 rows − EXCLUDED rows; PARTIAL
-counts one half. Now (78 + 23/2) / (102 − 1) = 89.5/101 =
-88.6%. Strict DONE-only floor 78/101 = 77.2%. This is lower
+counts one half. Now (77 + 24/2) / (102 − 1) = 89/101 =
+88.1%. Strict DONE-only floor 77/101 = 76.2%. This is lower
 than slice 17's 89.8% (88/98) because the three beauty rows
 entered the denominator as PARTIAL half-credit instead of
-sitting outside it as EXCLUDED — honest arithmetic on the
-stated basis, not a regression. Host/CI evidence only.
+sitting outside it as EXCLUDED, and row 9.5 dropped DONE ->
+PARTIAL (macOS arm64-only) — honest arithmetic on the
+stated basis. Host/CI evidence only.
 
 **Device/store split (separate, never blended):** real-device
 proof 0/9 device classes run; no signed build, notarization,
 store submission or beta — **device/store proof 0% proven**
 (configs/drafts/validator exist; that is not proof). The
-88.6% must never be quoted as overall completion. The old ~64%
+88.1% must never be quoted as overall completion. The old ~64%
 (2026-12-27, main `19c13d52`, weighted layers incl. device/
 store at ~10%) is superseded, not re-credited: it predates
 tally slices 1-16 and blended what this recount keeps apart.

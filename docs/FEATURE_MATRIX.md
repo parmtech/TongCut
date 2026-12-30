@@ -22,28 +22,31 @@ DONE-wired 78 · PARTIAL 20 · MISSING 0 · EXCLUDED 4. Slice 18
 moves only the three beauty-application rows (4.3/4.4/8.9)
 EXCLUDED -> PARTIAL (model bundled + wired, owner approval
 2026-12-29; real-face/device proof still NOT RUN). Result:
-**DONE-wired 78 · PARTIAL 23 · MISSING 0 · EXCLUDED 1**
+**DONE-wired 77 · PARTIAL 24 · MISSING 0 · EXCLUDED 1**
 (102 total; full row table below; the one remaining EXCLUDED
 row is 7.4, the effected native compositor).
 
 **Code-complete percentage, with basis:** same basis as
 slice 17 — denominator = 102 tally rows minus EXCLUDED rows,
 PARTIAL counts as one half. Now: 102 − 1 = **101 in-scope
-code rows**; (78 DONE + 23/2 PARTIAL) / 101 = 89.5/101 =
-**88.6% code-complete** on host/CI evidence. Strict DONE-only
-floor: 78/101 = **77.2%**. The percentage is lower than
+code rows**; (77 DONE + 24/2 PARTIAL) / 101 = 89/101 =
+**88.1% code-complete** on host/CI evidence. Strict DONE-only
+floor: 77/101 = **76.2%**. The percentage is lower than
 slice 17's 89.8% (88/98) even though beauty code landed,
 because the three beauty rows entered the denominator as
 PARTIAL (half credit) instead of sitting outside it as
-EXCLUDED; that is the honest arithmetic on the stated basis,
-not a regression. The 23 PARTIAL rows are named in the table;
+EXCLUDED, and row 9.5 dropped DONE -> PARTIAL (macOS app
+arm64-only from slice 18: no macos/x64 MediaPipe library;
+Android minSdk raised 24 -> 28 by the same hook); that is
+the honest arithmetic on the stated basis. The 24 PARTIAL
+rows are named in the table;
 no in-scope row is MISSING.
 
 **Device/store split (separate, never blended):** real-device
 proof **0 of 9 device classes** run; signed builds, store
 submission and beta **not done** (configs/drafts/validator
 only). Device/store proof is therefore **0% proven**, and the
-88.6% above must never be quoted as overall/product
+88.1% above must never be quoted as overall/product
 completion. The old ~64% figure (2026-12-27, main `19c13d52`)
 is superseded and is not re-credited; it blended layers this
 recount keeps apart. Exact evidence tallies live in
@@ -79,7 +82,7 @@ docs/STATUS.md; device evidence in docs/DEVICE_MATRIX.md.
 | iOS app + bundled LGPL FFmpeg | Wired | Device-arm64 + sim-arm64 dynamic XCFrameworks, in-process fftools, `h264_videotoolbox` export, PHPicker/Files import (no Photos read permission), Photos add-only save, privacy manifests + licence notices in app. Proven: unsigned device packaging contents + simulator XCTest. Real iPhone/iPad NOT RUN; HEVC end-to-end NOT RUN (compiled/probe-recognised only); iPad layout NOT RUN; iOS release job stages XCFrameworks since #109 but the release workflow itself has NOT RUN |
 | Linux desktop | Wired (CI-proven) | Bundled pinned LGPL FFmpeg inside the app bundle since N2 (resolver prefers bundled, fail-closed staging, CI verifies in-bundle binaries clean-env); host import→edit→preview→export proven with synthetic media incl. N6 pixel/audio asserts; Linux bundle headless launch smoke under Xvfb in CI. No real-desktop GUI / clean-machine run recorded |
 | Windows | Wired (CI-proven) | Bundled LGPL FFmpeg (MSYS2 UCRT64, MF/D3D11VA + NVENC/QSV/AMF compiled in) staged beside `tongcut.exe`, in-bundle verify in CI; unsigned CI release build. No Windows app run/export on a real machine recorded; MF/NVENC/QSV/AMF hardware encode NOT PROVEN (GPU-less runner) |
-| macOS | Wired (CI-proven) | Bundled FFmpeg in `Contents/Resources/ffmpeg` with pinned deps (libopenh264/kvazaar/libvpx/SVT-AV1/Opus/MP3/libass/dav1d/webp) since #109, in-bundle verify in CI; unsigned CI release build; universal arm64+x86_64 bundle built + arch-asserted in CI since slice 15 (only host-arch slice executes; docs/PACKAGING_CI_DEPTH.md). No macOS run on a real Mac; sandboxed-app helper spawn NOT RUN; Developer ID/notarization NOT RUN |
+| macOS | Wired (CI-proven) | Bundled FFmpeg in `Contents/Resources/ffmpeg` with pinned deps (libopenh264/kvazaar/libvpx/SVT-AV1/Opus/MP3/libass/dav1d/webp) since #109, in-bundle verify in CI; unsigned CI release build; universal arm64+x86_64 bundle built + arch-asserted in CI since slice 15, but from slice 18 the app is arm64-only (no macos/x64 MediaPipe library; Intel Macs unsupported; FFmpeg x64 slice inert). No macOS run on a real Mac; sandboxed-app helper spawn NOT RUN; Developer ID/notarization NOT RUN |
 | Encoder ladder | Wired (probe-gated) | LGPL-clean FFmpeg only (no libx264/libx265 in bundled builds); availability by trial encode, never by listing. H.264 hardware-first with OpenH264 fallback; H.265 Kvazaar software fallback; VP9/AV1 software paths. Device hardware encode NOT PROVEN — see native/ffmpeg/ENCODER_MATRIX.md |
 | Signed builds / stores / beta | NOT RUN | No signed production build on any platform, no store submission, no beta distributed, `release-builds.yml` dispatch-only and never run as a release build. Configs and listing drafts only — see docs/RELEASE_CHECKLIST.md |
 
@@ -272,7 +275,7 @@ only; DONE-wired never implies real-device proof.
 | 9.2 | Punjabi/English/Hindi UI | DONE-wired | Slice 13 full catalog: 1,529 EN source templates each PA+HI, missing = honest marker, coverage scan test. Native-speaker review EXCLUDED |
 | 9.3 | Accessibility code | DONE-wired | Slice 13 semantics/tooltips/headings/slider formatters, 48dp targets, AA contrast, large-text 2x + focus traversal tests (docs/ACCESSIBILITY.md). Device screen-reader traversal EXCLUDED |
 | 9.4 | Crash reporting opt-in | PARTIAL | Slice 14 OFF by default, redacted bounded local log, view/share/delete, no upload endpoint (docs/CRASH_REPORTING.md). Gap: Dart/Flutter errors only, no native crash capture, no symbolication/grouping backend |
-| 9.5 | Universal macOS arm64+x86_64 bundle | DONE-wired | Slice 15 both-arch deps+FFmpeg, lipo merge, verify-universal asserts every Mach-O both archs (docs/PACKAGING_CI_DEPTH.md). Caveat: only host-arch slice executes in CI, other slice compile/link/arch-asserted not executed; signing/notarization EXCLUDED |
+| 9.5 | Universal macOS arm64+x86_64 bundle | PARTIAL | Slice 15 both-arch deps+FFmpeg, lipo merge, verify-universal asserted every Mach-O both archs. Slice 18: mediapipe_vision has no macos/x64 library (hook throws), so the macOS app is arm64-only (ARCHS=arm64, verify-macos-arm64.sh fail-closed); Intel Macs unsupported from slice 18. FFmpeg bundle stays universal but x64 slice inert. Signing/notarization EXCLUDED |
 | 9.6 | Linux pinned-deps source build | DONE-wired | Slice 15 build-deps-linux.sh from DEPS_PIN tarballs SHA-256 verified, no distro codec -dev packages. Documented exceptions: libva/libdrm host driver interface, glibc/libstdc++/GTK/X11 OS libraries; Windows MSYS2 packages remain recorded versions |
 | 9.7 | App-binary e2e CI iOS-sim/macOS/Windows | PARTIAL | Slice 15 launch/first-frame smoke macOS .app, Windows exe, iOS simulator + Linux bundle; host e2e edit->export + Android emulator edit->export. Gap: iOS-sim/macOS/Windows binaries launch-only, no edit/export proof from those binaries |
 | 9.8 | Golden tests + core coverage gate | PARTIAL | Slice 15 golden pixel tests (3 deterministic renders, tolerance mean <=1.5/255) + core coverage gate measured 90.76% (2003/2207 lines), floor 90.0%. Gap: goldens are 3 renders, not full editor screens at phone/tablet/desktop sizes (15 opt-in screenshots not pixel-compared) |

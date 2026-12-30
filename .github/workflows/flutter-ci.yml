@@ -554,11 +554,13 @@ jobs:
       # single-arch file), staged into Contents/Resources/ffmpeg
       # by the Runner "Bundle FFmpeg" build phase;
       # TONGCUT_REQUIRE_BUNDLED_FFMPEG=true fails the build closed
-      # if staging was skipped. verify-universal-macos.sh asserts
-      # arm64+x86_64 on every Mach-O in the .app. Only the
-      # host-arch slice executes in CI (in-bundle encodes + launch
-      # smoke below); the other slice is compile/link/arch proof.
-      # Same recipe as release-builds.yml macos job.
+      # if staging was skipped. Slice 18: the APP is arm64-only
+      # (AppInfo.xcconfig ARCHS=arm64; mediapipe_vision ships no
+      # macos/x64 library), FFmpeg stays universal for now (its
+      # x86_64 slice is inert). verify-macos-arm64.sh asserts
+      # arm64-only app/frameworks + arm64 present in FFmpeg.
+      # Only the host arch executes in CI (in-bundle encodes +
+      # launch smoke below). Same recipe as release-builds.yml.
       - uses: actions/cache@v4
         with:
           path: |
@@ -599,13 +601,13 @@ jobs:
         run: |
           flutter build macos --release 2>&1 | tee /tmp/flutter-macos.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE' /tmp/flutter-macos.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/flutter-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
-      - name: Prove universal macOS app + bundled FFmpeg encodes
+      - name: Prove arm64-only macOS app + bundled FFmpeg encodes
         run: |
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
           test -d "$APP" || { echo "::error::macOS app missing at $APP"; exit 1; }
-          native/ffmpeg/scripts/verify-universal-macos.sh "$APP" \
-            2>&1 | tee /tmp/verify-universal.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/verify-universal.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/verify-macos-arm64.sh "$APP" \
+            2>&1 | tee /tmp/verify-macos-arm64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/verify-macos-arm64.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           # Software encoder from the pinned deps + VideoToolbox
           # hardware encoder: both must encode in-bundle (host arch).
           native/ffmpeg/scripts/verify-desktop-bundle.sh \

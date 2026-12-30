@@ -275,12 +275,12 @@ jobs:
         run: |
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
           test -d "$APP"
-          native/ffmpeg/scripts/verify-universal-macos.sh "$APP" \
-            2>&1 | tee /tmp/verify-universal.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/verify-universal.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/verify-macos-arm64.sh "$APP" \
+            2>&1 | tee /tmp/verify-macos-arm64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/verify-macos-arm64.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           # Software encoder from the pinned deps + VideoToolbox
-          # hardware encoder: both must encode in-bundle (host arch;
-          # the other slice is arch-asserted, not executed in CI).
+          # hardware encoder: both must encode in-bundle (host arch).
+          # App is arm64-only since slice 18; FFmpeg stays universal.
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
             "$APP/Contents/Resources/ffmpeg" libopenh264 h264
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
