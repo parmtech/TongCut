@@ -54,20 +54,11 @@ jobs:
           key: linux-deps-${{ hashFiles('native/ffmpeg/DEPS_PIN.txt', 'native/ffmpeg/scripts/build-deps-linux.sh') }}
       - name: Build pinned LGPL FFmpeg for integration test
         run: |
-          # Every fetch/build command tees to a log and emits an
-          # ::error:: tail on failure: curl flakes (exit 28/35)
-          # in fetch-verify previously failed this step with no
-          # annotation at all, and job logs are not readable
-          # through our tooling.
-          native/ffmpeg/scripts/check-deps-pin.sh \
-            2>&1 | tee /tmp/check-deps-pin.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::check-deps-pin: $(tail -15 /tmp/check-deps-pin.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/check-deps-pin.sh
           native/ffmpeg/scripts/build-deps-linux.sh \
             2>&1 | tee /tmp/build-deps-linux.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps: $(grep -E 'FAIL|ERROR|error:' /tmp/build-deps-linux.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-deps-linux.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
-          native/ffmpeg/scripts/fetch-verify.sh \
-            2>&1 | tee /tmp/fetch-verify.log
-          code=${PIPESTATUS[0]}; test "$code" -eq 0 || { echo "::error::fetch-verify exit $code: $(tail -15 /tmp/fetch-verify.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/fetch-verify.sh
           TC_DEPS_PREFIX="$PWD/third_party/deps/linux" \
           TC_EXTRA_CFLAGS="-I$PWD/third_party/deps/linux/include" \
           TC_EXTRA_LDFLAGS="-L$PWD/third_party/deps/linux/lib -Wl,-rpath-link,$PWD/third_party/deps/linux/lib" \
@@ -306,37 +297,18 @@ jobs:
           TC_WIN_AMF: '1'
         run: |
           set -e
-          # Each command tees to a log; on failure emit an
-          # ::error:: tail (curl exit 28/35 flakes in
-          # fetch-verify previously failed this step with no
-          # annotation; job logs are not readable through our
-          # tooling). run_step runs in this shell, so the exports
-          # between steps still persist. msys2 bash: PIPESTATUS
-          # is available.
-          : > /tmp/win-ffmpeg.log
-          run_step() {
-            step_name="$1"; shift
-            set +e
-            "$@" 2>&1 | tee -a /tmp/win-ffmpeg.log
-            step_code=${PIPESTATUS[0]}
-            set -e
-            if [ "$step_code" -ne 0 ]; then
-              echo "::error::windows ffmpeg step $step_name exit $step_code tail: $(tail -20 /tmp/win-ffmpeg.log | sed 's/%/%25/g' | tr '\n' '|')"
-              exit "$step_code"
-            fi
-          }
           pacman -Q | grep -E 'ucrt-x86_64-(gcc|opus|lame|libvpx|openh264|svt-av1|dav1d|libass|libwebp|zlib|amf-headers|nasm)' || true
-          run_step check-deps-pin native/ffmpeg/scripts/check-deps-pin.sh
-          run_step fetch-verify native/ffmpeg/scripts/fetch-verify.sh
-          run_step build-deps-pinned native/ffmpeg/scripts/build-deps-pinned.sh "$PWD/third_party/deps/windows"
+          native/ffmpeg/scripts/check-deps-pin.sh
+          native/ffmpeg/scripts/fetch-verify.sh
+          native/ffmpeg/scripts/build-deps-pinned.sh "$PWD/third_party/deps/windows"
           export PKG_CONFIG_PATH="$PWD/third_party/deps/windows/lib/pkgconfig:/ucrt64/lib/pkgconfig"
-          run_step build-windows native/ffmpeg/scripts/build-windows.sh --with-programs \
+          native/ffmpeg/scripts/build-windows.sh --with-programs \
             --deps-prefix "$PWD/third_party/deps/windows" \
             --prefix "$PWD/third_party/prefix/windows-x64" \
             --build-dir "$PWD/third_party/build/windows-x64"
-          run_step check-no-gpl native/ffmpeg/scripts/check-no-gpl.sh third_party/build/windows-x64
+          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/windows-x64
           export TC_DEPS_PREFIX="$PWD/third_party/deps/windows"
-          run_step stage-desktop native/ffmpeg/scripts/stage-desktop.sh windows
+          native/ffmpeg/scripts/stage-desktop.sh windows
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
@@ -382,122 +354,43 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: |
-          # Diagnostics go through Write-Output, not Write-Host:
-          # GitHub workflow commands (::error::) are parsed from
-          # the step's stdout, and Write-Host writes to the host /
-          # information stream, which is not reliably that stdout
-          # under pwsh. (PR #142: this step failed exit 1 with no
-          # annotation at all.) Nothing here may throw before the
-          # ::error:: line is emitted: ErrorActionPreference is
-          # Continue (the runner prepends 'stop' for pwsh) and the
-          # whole step is wrapped in try/catch.
-          # NOTE: PowerShell line continuation is a backtick, NOT
-          # a backslash -- the previous version of this step used
-          # bash-style "\" continuations in Start-Process, which
-          # PowerShell parses as a stray argument followed by a
-          # new command starting "-WorkingDirectory", throwing
-          # before any diagnostic. Splatting avoids continuations.
-          $ErrorActionPreference = 'Continue'
-          function Get-TailText($path) {
-            try {
-              $lines = Get-Content $path -Tail 15 -ErrorAction SilentlyContinue
-              if ($null -eq $lines) { return '<missing>' }
-              return (($lines -join '|') -replace '%', '%25')
-            } catch { return '<unreadable>' }
-          }
-          function Get-SidecarText($path) {
-            if (Test-Path $path -ErrorAction SilentlyContinue) {
-              $c = Get-Content $path -Raw -ErrorAction SilentlyContinue
-              if ($null -eq $c) { $c = '' }
-              return ('present:' + (($c.Trim()) -replace '%', '%25'))
-            }
-            return 'absent'
-          }
-          try {
-            $bundle = "apps\tongcut\build\windows\x64\runner\Release"
-            $exe = Join-Path $bundle "tongcut.exe"
-            if (-not (Test-Path $exe -ErrorAction SilentlyContinue)) {
-              Write-Output "::error::tongcut.exe missing at $exe"
-              exit 1
-            }
-            $exeFull = (Resolve-Path $exe -ErrorAction SilentlyContinue).Path
-            $bundleFull = (Resolve-Path $bundle -ErrorAction SilentlyContinue).Path
-            $marker = Join-Path $env:RUNNER_TEMP "tongcut-smoke-marker.txt"
-            # Env is set in this process; Start-Process children
-            # inherit it. Printed so the log proves what was set.
-            $env:TONGCUT_HEADLESS_SMOKE = "1"
-            $env:TONGCUT_SMOKE_MARKER_FILE = $marker
-            Write-Output "smoke env: TONGCUT_HEADLESS_SMOKE=$env:TONGCUT_HEADLESS_SMOKE TONGCUT_SMOKE_MARKER_FILE=$env:TONGCUT_SMOKE_MARKER_FILE exe=$exeFull"
-            $sidecars = @('.started', '.runapp', '.timeout', '.marker-error')
-            $passed = $false
-            $diag = ''
-            # One retry, same bar as macOS: first-frame marker
-            # AND exit 0 on the same attempt. Window is NOT
-            # hidden: the proof is a drawn first frame, and a
-            # hidden window may never draw one.
-            foreach ($attempt in 1..2) {
-              foreach ($suffix in @('') + $sidecars) {
-                Remove-Item "$marker$suffix" -Force -ErrorAction SilentlyContinue
-              }
-              $outLog = Join-Path $env:RUNNER_TEMP "tongcut-smoke-out-$attempt.log"
-              $errLog = Join-Path $env:RUNNER_TEMP "tongcut-smoke-err-$attempt.log"
-              Remove-Item $outLog, $errLog -Force -ErrorAction SilentlyContinue
-              $code = $null
-              $timedOut = $false
-              try {
-                $startParams = @{
-                  FilePath = $exeFull
-                  WorkingDirectory = $bundleFull
-                  PassThru = $true
-                  RedirectStandardOutput = $outLog
-                  RedirectStandardError = $errLog
-                }
-                $proc = Start-Process @startParams -ErrorAction Stop
-                # Touching Handle before exit keeps ExitCode
-                # readable afterwards (.NET Process quirk).
-                $null = $proc.Handle
-                if (-not $proc.WaitForExit(60000)) {
-                  $timedOut = $true
-                  try { $proc.Kill() } catch { }
-                  try { $proc.WaitForExit(10000) | Out-Null } catch { }
-                } else {
-                  # No-arg WaitForExit flushes async redirect
-                  # handlers so the logs are complete.
-                  try { $proc.WaitForExit() } catch { }
-                }
-                try { $proc.Refresh() } catch { }
-                try { $code = $proc.ExitCode } catch { $code = $null }
-              } catch {
-                $diag = "attempt=$attempt start-failed: $($_.Exception.Message -replace '%', '%25')"
-                Write-Output "windows smoke $diag"
-                continue
-              }
-              $markerText = Get-SidecarText $marker
-              $sideText = ($sidecars | ForEach-Object {
-                "$_=$(Get-SidecarText "$marker$_")"
-              }) -join ' '
-              $diag = "attempt=$attempt exit=$code timedOut=$timedOut marker=$markerText $sideText stdout=$(Get-TailText $outLog) stderr=$(Get-TailText $errLog)"
-              Write-Output "windows smoke $diag"
-              if (-not $timedOut -and $code -eq 0 -and
-                  $markerText -match 'TONGCUT_SMOKE_READY') {
-                $passed = $true
-                break
-              }
-            }
-            if (-not $passed) {
-              # Exit-code legend from main.dart watchdog:
-              # 3 = no first frame in 50s, 4 = frame drawn but
-              # exit stalled, 124-equivalent = timedOut above.
-              # No .started sidecar = Dart main never ran.
-              Write-Output "::error::windows launch smoke failed (bar: first-frame marker + exit 0; 3=no-first-frame 4=exit-stalled) $diag"
-              exit 1
-            }
-            Write-Output "OK windows app-binary launch smoke (first frame, exit 0)"
-          } catch {
-            $msg = $_.Exception.Message -replace '%', '%25'
-            Write-Output "::error::windows launch smoke step threw: $msg"
+          $bundle = "apps\tongcut\build\windows\x64\runner\Release"
+          $exe = Join-Path $bundle "tongcut.exe"
+          if (-not (Test-Path $exe)) {
+            Write-Host "::error::tongcut.exe missing at $exe"
             exit 1
           }
+          $marker = Join-Path $env:RUNNER_TEMP "tongcut-smoke-marker.txt"
+          $outLog = Join-Path $env:RUNNER_TEMP "tongcut-smoke-out.log"
+          $errLog = Join-Path $env:RUNNER_TEMP "tongcut-smoke-err.log"
+          Remove-Item $marker -ErrorAction SilentlyContinue
+          $env:TONGCUT_HEADLESS_SMOKE = "1"
+          $env:TONGCUT_SMOKE_MARKER_FILE = $marker
+          $proc = Start-Process -FilePath (Resolve-Path $exe) \
+            -WorkingDirectory (Resolve-Path $bundle) -PassThru \
+            -RedirectStandardOutput $outLog \
+            -RedirectStandardError $errLog
+          if (-not $proc.WaitForExit(60000)) {
+            $proc.Kill()
+            $tail = (Get-Content $errLog -Tail 15 -ErrorAction SilentlyContinue) -join "|"
+            Write-Host "::error::windows launch smoke timed out after 60s errtail=$tail"
+            exit 1
+          }
+          $proc.Refresh()
+          $code = $proc.ExitCode
+          $outTail = (Get-Content $outLog -Tail 15 -ErrorAction SilentlyContinue) -join "|"
+          $errTail = (Get-Content $errLog -Tail 15 -ErrorAction SilentlyContinue) -join "|"
+          Write-Host "windows smoke exit=$code stdout=$outTail stderr=$errTail"
+          if ($code -ne 0) {
+            Write-Host "::error::windows launch smoke exit $code stderr=$errTail"
+            exit 1
+          }
+          if (-not (Test-Path $marker) -or
+              -not ((Get-Content $marker -Raw) -match "TONGCUT_SMOKE_READY")) {
+            Write-Host "::error::windows launch smoke marker missing stdout=$outTail stderr=$errTail"
+            exit 1
+          }
+          Write-Host "OK windows app-binary launch smoke (first frame, exit 0)"
   build-macos-ios:
     runs-on: macos-latest
     timeout-minutes: 90
@@ -578,155 +471,40 @@ jobs:
       # the TONGCUT_HEADLESS_SMOKE hook (marker file + stdout).
       # Launch/first-frame only, host arch; not a device run.
       - name: Headless launch smoke (macOS app binary)
-        timeout-minutes: 6
+        timeout-minutes: 5
         run: |
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
           BIN="$(find "$APP/Contents/MacOS" -type f | head -1)"
           test -n "$BIN" && test -x "$BIN" || { echo "::error::macOS executable not found in $APP/Contents/MacOS"; ls -la "$APP/Contents/MacOS" || true; exit 1; }
-          # Release build is App-Sandboxed, marker must live in
-          # the app container. Do NOT mkdir the container
-          # (hand-made container stalls sandbox setup, round 2);
-          # remove stale container so system first-launch
-          # creation is what gets proven.
-          MARKER="$HOME/Library/Containers/au.parmtech.tongcut/Data/tmp/tongcut-smoke-marker.txt"
-          rm -rf "$HOME/Library/Containers/au.parmtech.tongcut"
-          xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
-          NATIVE_DIAG="$HOME/Library/Containers/au.parmtech.tongcut/Data/Library/Application Support/tongcut-smoke-native.txt"
-          DARWIN_TMP="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)"
+          rm -f /tmp/tongcut-smoke-marker.txt
+          # GNU timeout is gtimeout on macOS (coreutils, installed
+          # in the deps step); never assume `timeout` exists here.
           TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || true)"
           test -n "$TIMEOUT_BIN" || { echo "::error::no timeout/gtimeout on runner"; exit 1; }
-          marker_ok() {
-            grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null && return 0
-            fb="$(find "$DARWIN_TMP" -maxdepth 3 -name 'tongcut-smoke-marker.txt' 2>/dev/null | head -1)"
-            [ -n "$fb" ] && grep -q TONGCUT_SMOKE_READY "$fb" 2>/dev/null
-          }
-          # Round 4 diagnostic: native didFinish fired, Dart main never
-          # ran, both methods 124. Sample the hung process before killing
-          # it so the annotation shows WHERE it is stuck (engine thread,
-          # Metal, TCC, window server...). Bounded: top frames only.
-          capture_sample() {
-            pid="$(pgrep -f 'tongcut.app/Contents/MacOS/tongcut' | head -1 || true)"
-            if [ -n "$pid" ]; then
-              echo "sampling hung tongcut pid=$pid"
-              sample "$pid" 3 -mayDie > "/tmp/tongcut-sample-$1.txt" 2>&1 || true
-            else
-              echo "no tongcut process to sample ($1)" > "/tmp/tongcut-sample-$1.txt"
-            fi
-          }
-          clean_attempt() {
-            rm -f "$MARKER" "$MARKER.started" "$MARKER.runapp" \
-              "$MARKER.timeout" "$MARKER.marker-error" "$NATIVE_DIAG"
-            find "$DARWIN_TMP" -maxdepth 3 \
-              -name 'tongcut-smoke-marker.txt*' -delete 2>/dev/null || true
-            pkill -f 'tongcut.app/Contents/MacOS/tongcut' 2>/dev/null || true
-          }
-          # Two launch methods, same proof bar both times:
-          # first-frame marker AND the app process exits on its
-          # own within the bound (smoke hook force-exits after
-          # marker; watchdog exits 3/4 without marker). A marker
-          # with a timeout kill is NOT a pass.
-          # Attempt 1 direct-exec: real exit code, env inherited.
-          # Attempt 2 LaunchServices (open -W -n --env): the way
-          # a user launches it; round 3 added because direct-exec
-          # hung 124x2 with no native diagnostic, no .started --
-          # either env/AppKit session handling differs under
-          # direct exec on the runner, or didFinishLaunching
-          # never fired. open's exit code is NOT the app's, so
-          # attempt 2 passes only on marker + open returning
-          # before timeout (app self-exited) + no app process
-          # left running.
-          # Round 5: framework inventory BEFORE launching, so the
-          # log shows exactly what the engine must load (the
-          # universal merge lipo'd FFmpeg/deps only; App.framework
-          # comes from flutter build macos --release itself).
-          echo "macOS Frameworks: $(ls "$APP/Contents/Frameworks" 2>&1 | tr '\n' ';')"
-          echo "App.framework archs: $(lipo -archs "$APP/Contents/Frameworks/App.framework/App" 2>&1)"
-          echo "FlutterMacOS.framework archs: $(lipo -archs "$APP/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS" 2>&1)"
-          echo "flutter_assets: $(ls "$APP/Contents/Frameworks/App.framework/Resources/flutter_assets" 2>&1 | head -5 | tr '\n' ';')"
-          passed=""
-          codes=""
-          for method in direct launchservices; do
-            clean_attempt
-            sleep 2
+          # One retry: a cold GUI session on a shared macOS runner
+          # can stall the first launch (PR #142: exit 124, dead
+          # channel). Both attempts must meet the same bar --
+          # marker file written by the app after its first frame
+          # AND exit 0; the retry cannot fake either.
+          code=1
+          for attempt in 1 2; do
+            rm -f /tmp/tongcut-smoke-marker.txt
             set +e
-            if [ "$method" = direct ]; then
-              TONGCUT_HEADLESS_SMOKE=1 \
-              TONGCUT_SMOKE_MARKER_FILE="$MARKER" \
-                "$TIMEOUT_BIN" 60 "$BIN" > "/tmp/tongcut-macos-smoke-$method.log" 2>&1 &
-                smoke_pid=$!
-                # Poll up to 50s; sample only if still hung then.
-                for _ in $(seq 1 50); do
-                  kill -0 "$smoke_pid" 2>/dev/null || break
-                  sleep 1
-                done
-                if kill -0 "$smoke_pid" 2>/dev/null; then capture_sample direct; fi
-                wait "$smoke_pid"
-              code=$?
-            else
-              "$TIMEOUT_BIN" 75 open -W -n \
-                --env TONGCUT_HEADLESS_SMOKE=1 \
-                --env "TONGCUT_SMOKE_MARKER_FILE=$MARKER" \
-                --stdout "/tmp/tongcut-macos-smoke-$method.log" \
-                --stderr "/tmp/tongcut-macos-smoke-$method.log" \
-                "$APP"
-              code=$?
-              # timeout kills open, not the app: reap any leftover.
-              if pgrep -f 'tongcut.app/Contents/MacOS/tongcut' >/dev/null 2>&1; then
-                capture_sample launchservices
-                echo "launchservices: app still running after open returned code=$code"
-                pkill -f 'tongcut.app/Contents/MacOS/tongcut' 2>/dev/null || true
-                code=124
-              fi
-            fi
+            TONGCUT_HEADLESS_SMOKE=1 \
+            TONGCUT_SMOKE_MARKER_FILE=/tmp/tongcut-smoke-marker.txt \
+              "$TIMEOUT_BIN" 60 "$BIN" > /tmp/tongcut-macos-smoke.log 2>&1
+            code=$?
             set -e
-            codes="$codes $method=$code"
-            echo "macOS launch smoke $method exit $code"
-            cat "/tmp/tongcut-macos-smoke-$method.log" 2>/dev/null || true
-            if [ "$code" -eq 0 ] && marker_ok; then
-              passed="$method"
+            echo "macOS launch smoke attempt $attempt exit $code"
+            if [ "$code" -eq 0 ] && grep -q TONGCUT_SMOKE_READY /tmp/tongcut-smoke-marker.txt 2>/dev/null; then
               break
             fi
           done
-          if [ -z "$passed" ]; then
-            # Round 5: sample FIRST, separate annotation per
-            # method. Round 4 appended samples at the end of one
-            # huge diag string and GitHub truncated them away --
-            # the one diagnostic that shows WHERE it hangs.
-            for m in direct launchservices; do
-              if [ -f "/tmp/tongcut-sample-$m.txt" ]; then
-                echo "::error::macOS smoke sample-$m: $(head -60 "/tmp/tongcut-sample-$m.txt" 2>/dev/null | sed 's/^[[:space:]]*//' | tr '\n' ';' | cut -c1-3500)" | sed 's/%/%25/g'
-              else
-                echo "::error::macOS smoke sample-$m absent (no sample captured)"
-              fi
-            done
-            echo "::error::macOS smoke frameworks: ls=[$(ls "$APP/Contents/Frameworks" 2>&1 | tr '\n' ';')] App=[$(lipo -archs "$APP/Contents/Frameworks/App.framework/App" 2>&1)] FlutterMacOS=[$(lipo -archs "$APP/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS" 2>&1)] fileApp=[$(file "$APP/Contents/Frameworks/App.framework/App" 2>&1)] entitlements=[$(codesign -d --entitlements - "$APP" 2>&1 | tr '\n' ';' | cut -c1-600)] otoolBin=[$(otool -L "$BIN" 2>&1 | head -20 | tr '\n' ';')]" | sed 's/%/%25/g'
-            diag="codes:$codes"
-            for f in "$MARKER" "$MARKER.started" "$MARKER.runapp" "$MARKER.timeout" "$MARKER.marker-error"; do
-              if [ -f "$f" ]; then
-                diag="$diag $(basename "$f")=present[$(cat "$f" | tr '\n' ';')]"
-              else
-                diag="$diag $(basename "$f")=absent"
-              fi
-            done
-            if [ -f "$NATIVE_DIAG" ]; then
-              diag="$diag native=present[$(cat "$NATIVE_DIAG" | tr '\n' ';')]"
-            else
-              diag="$diag native=absent"
-            fi
-            diag="$diag fallback=[$(find "$DARWIN_TMP" -maxdepth 3 -name 'tongcut-smoke-marker.txt*' 2>/dev/null | tr '\n' ';')]"
-            diag="$diag container=[$(ls -la "$HOME/Library/Containers/au.parmtech.tongcut/Data" 2>&1 | tail -8 | tr '\n' ';')]"
-            diag="$diag file=[$(file "$BIN" 2>&1)]"
-            diag="$diag archs=[$(lipo -archs "$BIN" 2>&1)]"
-            diag="$diag codesign=[$(codesign -dv "$APP" 2>&1 | tail -6 | tr '\n' ';')]"
-            diag="$diag codesignverify=[$(codesign --verify --deep --strict "$APP" 2>&1 | tail -3 | tr '\n' ';')]"
-            diag="$diag spctl=[$(spctl -a -vv "$APP" 2>&1 | tail -3 | tr '\n' ';')]"
-            diag="$diag directlog=[$(tail -10 /tmp/tongcut-macos-smoke-direct.log 2>/dev/null | tr '\n' '|')]"
-            diag="$diag lslog=[$(tail -10 /tmp/tongcut-macos-smoke-launchservices.log 2>/dev/null | tr '\n' '|')]"
-            diag="$diag ulog=[$(log show --last 3m --predicate 'process == "tongcut"' --style compact 2>/dev/null | tail -8 | tr '\n' '|' | cut -c1-800)]"
-            echo "::error::macOS launch smoke FAILED $diag" | sed 's/%/%25/g'
-            exit 1
-          fi
-          echo "OK macOS app-binary launch smoke via $passed (first frame marker, process self-exited)"
+          cat /tmp/tongcut-macos-smoke.log
+          test "$code" -eq 0 || { echo "::error::macOS launch smoke exit $code: $(tail -15 /tmp/tongcut-macos-smoke.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          grep -q TONGCUT_SMOKE_READY /tmp/tongcut-smoke-marker.txt || {
+            echo "::error::macOS launch smoke marker missing: $(tail -15 /tmp/tongcut-macos-smoke.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          echo "OK macOS app-binary launch smoke (first frame, exit 0)"
       - working-directory: apps/tongcut
         run: |
           flutter build ios --release --no-codesign \
@@ -769,30 +547,50 @@ jobs:
           rm -f "$MARKER"
           TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || true)"
           test -n "$TIMEOUT_BIN" || { echo "::error::no timeout/gtimeout on runner"; exit 1; }
-          set +e
-          SIMCTL_CHILD_TONGCUT_HEADLESS_SMOKE=1 \
-          SIMCTL_CHILD_TONGCUT_SMOKE_MARKER_FILE="$MARKER" \
-            "$TIMEOUT_BIN" 90 xcrun simctl launch --console-pty "$UDID" \
-              au.parmtech.tongcut > /tmp/sim-launch.log 2>&1
-          code=$?
-          set -e
+          # One retry, same bar both attempts (first-frame marker
+          # file or console marker): a cold first launch on a
+          # freshly booted simulator can stall before the Dart
+          # isolate starts (PR #142: exit 124, no marker, no Dart
+          # watchdog line), exactly as the macOS smoke above.
+          # The marker path is ALSO passed as a launch argument
+          # so native startup can drop .native/.scene diagnostic
+          # sidecars even if SIMCTL_CHILD_ env forwarding fails;
+          # sidecars never satisfy the proof.
+          code=1
+          for attempt in 1 2; do
+            rm -f "$MARKER" "$MARKER.native" "$MARKER.scene"
+            set +e
+            SIMCTL_CHILD_TONGCUT_HEADLESS_SMOKE=1 \
+            SIMCTL_CHILD_TONGCUT_SMOKE_MARKER_FILE="$MARKER" \
+              "$TIMEOUT_BIN" 90 xcrun simctl launch --console-pty "$UDID" \
+                au.parmtech.tongcut \
+                "--tongcut-smoke-marker=$MARKER" \
+                > /tmp/sim-launch.log 2>&1
+            code=$?
+            set -e
+            echo "iOS simulator launch smoke attempt $attempt exit $code"
+            # The app exits 0 itself after the first frame; if
+            # the console attach outlives it, the marker is the
+            # proof and we terminate the app explicitly.
+            if [ ! -f "$MARKER" ]; then
+              for i in $(seq 1 15); do
+                [ -f "$MARKER" ] && break
+                sleep 2
+              done
+            fi
+            xcrun simctl terminate "$UDID" au.parmtech.tongcut || true
+            if grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null ||
+               grep -q TONGCUT_SMOKE_READY /tmp/sim-launch.log; then
+              break
+            fi
+          done
           cat /tmp/sim-launch.log
-          # The app exits 0 itself after the first frame; if the
-          # console attach outlives it, the marker is the proof
-          # and we terminate the app explicitly.
-          if [ ! -f "$MARKER" ]; then
-            for i in $(seq 1 15); do
-              [ -f "$MARKER" ] && break
-              sleep 2
-            done
-          fi
-          xcrun simctl terminate "$UDID" au.parmtech.tongcut || true
           if grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null; then
             echo "smoke marker file present in app container"
           elif grep -q TONGCUT_SMOKE_READY /tmp/sim-launch.log; then
             echo "smoke marker in simulator console log"
           else
-            echo "::error::iOS simulator launch smoke marker missing (launch exit $code): $(tail -20 /tmp/sim-launch.log | sed 's/%/%25/g' | tr '\n' '|')"
+            echo "::error::iOS simulator launch smoke marker missing (launch exit $code) container=$(ls -la "$CONTAINER/Documents" 2>/dev/null | tr '\n' '|') log=$(tail -20 /tmp/sim-launch.log | sed 's/%/%25/g' | tr '\n' '|')"
             exit 1
           fi
           echo "OK iOS simulator app-binary launch smoke (first frame)"
