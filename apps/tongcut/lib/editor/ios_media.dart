@@ -65,7 +65,31 @@ class IosNativeBridge implements NativeMediaBridge {
     return null;
   }
 
-  Future<IosNativePaths> nativePaths() async {
+  Future<IosNativePaths>? _nativePathsFuture;
+
+  /// Native paths, memoized per bridge instance: they are fixed
+  /// for the install's lifetime, and startup now asks once in
+  /// `main()` (smoke-config documents dir, PR #142 round 3) and
+  /// reuses the same instance for drafts/settings resolution --
+  /// one channel call total, as before. A failure is not cached:
+  /// the next call on this instance retries the channel.
+  Future<IosNativePaths> nativePaths() {
+    final cached = _nativePathsFuture;
+    if (cached != null) return cached;
+    final future = _fetchNativePaths();
+    _nativePathsFuture = future;
+    future.then(
+      (_) {},
+      onError: (Object _) {
+        if (identical(_nativePathsFuture, future)) {
+          _nativePathsFuture = null;
+        }
+      },
+    );
+    return future;
+  }
+
+  Future<IosNativePaths> _fetchNativePaths() async {
     final raw = await _channel.invokeMapMethod<String, Object?>('nativePaths');
     if (raw == null) {
       throw MediaGatewayException(

@@ -33,6 +33,13 @@ import UIKit
     let preEnv = ProcessInfo.processInfo.environment
     let tongcutKeys = preEnv.keys
       .filter { $0.hasPrefix("TONGCUT_") }.sorted()
+    // Round 3: also record the Documents path written to, so it
+    // can be compared with the documentsDir Dart reports in its
+    // `.started` sidecar (they must be the same directory: both
+    // are FileManager .documentDirectory).
+    let documentsDir = FileManager.default.urls(
+      for: .documentDirectory, in: .userDomainMask
+    ).first
     AppDelegate.writeSmokeSidecar(
       ".native",
       extra: "envBeforeSetenv smoke="
@@ -40,6 +47,7 @@ import UIKit
         + " marker="
         + (preEnv["TONGCUT_SMOKE_MARKER_FILE"] ?? "(unset)")
         + " tongcutKeys=" + tongcutKeys.joined(separator: ",")
+        + " documents=" + (documentsDir?.path ?? "(none)")
     )
     // Arm the Dart smoke hook from the launch argument itself:
     // if SIMCTL_CHILD_ env forwarding failed, Dart's
@@ -51,18 +59,19 @@ import UIKit
     if let markerPath = AppDelegate.smokeMarkerPath {
       setenv("TONGCUT_HEADLESS_SMOKE", "1", 1)
       setenv("TONGCUT_SMOKE_MARKER_FILE", markerPath, 1)
-      // Round 2: setenv before super still did not arm the Dart
-      // hook (Dart main ran -- Documents/imports+exports were
-      // created via nativePaths -- but no watchdog, no marker),
-      // so Platform.environment cannot be trusted on this launch
-      // path. Also drop the marker path in a config file in
-      // Documents, which Dart reads synchronously at startup
-      // (consume-once). Written only when CI passes the launch
+      // Rounds 2-3: setenv before super still did not arm the
+      // Dart hook, and the `.native` sidecar proved the native
+      // process received the SIMCTL_CHILD_ env -- Dart's
+      // Platform.environment snapshot simply never contains it
+      // (nor a usable HOME: round 2's $HOME/Documents config
+      // read never found this file). Dart now locates Documents
+      // via the nativePaths channel instead, which reports this
+      // same .documentDirectory. Drop the marker path in a
+      // config file there; Dart reads it consume-once at
+      // startup. Written only when CI passes the launch
       // argument; normal launches write nothing. The proof
       // marker is still written only by Dart after frame one.
-      if let documents = FileManager.default.urls(
-        for: .documentDirectory, in: .userDomainMask
-      ).first {
+      if let documents = documentsDir {
         try? (markerPath + "\n").write(
           to: documents.appendingPathComponent(
             "tongcut-smoke-config.txt"
