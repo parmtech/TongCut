@@ -129,7 +129,7 @@ android {
             // configureAbiWithoutSplits), so += was a no-op and
             // the shipped arm64 APK also packaged the other ABIs'
             // native libraries from dependencies (slice 18:
-            // package:jni's CMake-built libjni.so for armeabi-v7a
+            // package:jni's CMake-built libdartjni.so for armeabi-v7a
             // + x86_64, caught by android-ffmpeg's packaging
             // verify). tongcutAbiList is the whole truth: arm64-v8a
             // by default, TONGCUT_ABIS=x86_64 for the emulator job.

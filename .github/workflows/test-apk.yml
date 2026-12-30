@@ -101,7 +101,7 @@ jobs:
                    lib/arm64-v8a/libvpx.so \
                    lib/arm64-v8a/libSvtAv1Enc.so \
                    lib/arm64-v8a/libmediapipe_tasks_vision.so \
-                   lib/arm64-v8a/libjni.so \
+                   lib/arm64-v8a/libdartjni.so \
                    assets/flutter_assets/assets/fonts/NotoSans-Regular.ttf \
                    assets/flutter_assets/assets/fonts/NotoSansGurmukhi-Bold.ttf \
                    assets/flutter_assets/assets/fonts/BebasNeue-Regular.ttf \
