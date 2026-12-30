@@ -122,7 +122,22 @@ android {
         testInstrumentationRunner =
             "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            abiFilters += tongcutAbiList
+            // clear() first, do NOT use += : the Flutter Gradle
+            // plugin's apply() runs before this script body and
+            // pre-populates abiFilters with every Flutter ABI
+            // (armeabi-v7a, arm64-v8a, x86_64 -- FlutterPlugin
+            // configureAbiWithoutSplits), so += was a no-op and
+            // the shipped arm64 APK also packaged the other ABIs'
+            // native libraries from dependencies (slice 18:
+            // package:jni's CMake-built libjni.so for armeabi-v7a
+            // + x86_64, caught by android-ffmpeg's packaging
+            // verify). tongcutAbiList is the whole truth: arm64-v8a
+            // by default, TONGCUT_ABIS=x86_64 for the emulator job.
+            // A plain `flutter build apk --debug` (flutter-ci) now
+            // packages arm64-v8a only, matching the FFmpeg staging;
+            // set TONGCUT_ABIS for other-ABI local/emulator builds.
+            abiFilters.clear()
+            abiFilters.addAll(tongcutAbiList)
         }
     }
 
