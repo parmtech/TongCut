@@ -10,8 +10,8 @@ import '../home/template_catalog.dart' show loadStarterManifest;
 
 /// Bundled own sound-effects library (audio slice 3, tally 6.3).
 ///
-/// The 24 effects are TongCut's own synthesised assets from the
-/// starter pack 1.2.0 (canonical `assets/starter/sfx/*.wav`,
+/// The 48 effects (pack 1.4.0) are TongCut's own synthesised assets
+/// from the starter pack (canonical `assets/starter/sfx/*.wav`,
 /// generated in-house by `generate_assets.py` — seeded noise +
 /// sine glides + one-pole filters, no samples and no third-party
 /// audio; MIT licence record per effect in the pack manifest).
@@ -40,6 +40,7 @@ class BundledSfx {
     required this.bytes,
     required this.licence,
     required this.creator,
+    this.sourcePath,
   });
 
   /// Manifest asset id, e.g. `sfx-whoosh-up`.
@@ -63,6 +64,10 @@ class BundledSfx {
   /// Creator/rights holder from the manifest record.
   final String creator;
 
+  /// On-disk WAV path for an effect from an installed library pack
+  /// (slice 16); null for a bundled starter-pack effect.
+  final String? sourcePath;
+
   String get assetPath => 'assets/starter/sfx/$fileName';
   Duration get duration => Duration(
     microseconds: (seconds * Duration.microsecondsPerSecond).round(),
@@ -71,7 +76,10 @@ class BundledSfx {
   /// Builds an effect from its manifest entry, refusing
   /// (throwing) when the licence record is incomplete or the
   /// metadata is not a usable generated effect.
-  factory BundledSfx.fromPackAsset(assets.PackAsset asset) {
+  factory BundledSfx.fromPackAsset(
+    assets.PackAsset asset, {
+    String? sourcePath,
+  }) {
     if (asset.kind != assets.AssetKind.sfx) {
       throw FormatException('${asset.id} is not an sfx asset');
     }
@@ -107,6 +115,7 @@ class BundledSfx {
       bytes: asset.bytes,
       licence: asset.licenceRecord.licence,
       creator: asset.licenceRecord.creator,
+      sourcePath: sourcePath,
     );
   }
 }
@@ -219,9 +228,14 @@ Future<InstalledSfx> installBundledSfx(
   required Directory sfxDirectory,
   AssetBundle? bundle,
 }) async {
-  final assetBundle = bundle ?? rootBundle;
-  final data = await assetBundle.load(sfx.assetPath);
-  final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  final Uint8List bytes;
+  if (sfx.sourcePath != null) {
+    bytes = await File(sfx.sourcePath!).readAsBytes();
+  } else {
+    final assetBundle = bundle ?? rootBundle;
+    final data = await assetBundle.load(sfx.assetPath);
+    bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  }
   if (bytes.length != sfx.bytes) {
     throw FormatException(
       '${sfx.id}: bundled size ${bytes.length} != manifest ${sfx.bytes}',

@@ -4,8 +4,8 @@ import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 
 import '../design/tokens.dart';
-import '../home/template_catalog.dart'
-    show loadStarterFilters, loadStarterTransitions;
+import '../home/library_packs.dart'
+    show loadLibraryFilters, loadLibraryTransitions;
 import 'colour_grade.dart' show gradeForPackFilter;
 import 'editor_controller.dart';
 import 'motion_edit.dart' show packTransitionInstance;
@@ -53,7 +53,7 @@ class _TemplateSlotSheetState extends State<_TemplateSlotSheet> {
   void initState() {
     super.initState();
     controller.addListener(_rebuild);
-    Future.wait([loadStarterFilters(), loadStarterTransitions()])
+    Future.wait([loadLibraryFilters(), loadLibraryTransitions()])
         .then((loaded) {
           if (!mounted) return;
           setState(() {

@@ -1,0 +1,14 @@
+{
+  "id": "tech-review",
+  "kind": "textStyle",
+  "name": "Tech Review",
+  "category": "technology",
+  "fontId": "noto-sans",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.055,
+  "x": 0.05,
+  "y": 0.8,
+  "color": "#4ECDC4",
+  "sampleText": "Tech review"
+}

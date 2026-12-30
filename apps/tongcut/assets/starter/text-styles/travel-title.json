@@ -1,0 +1,14 @@
+{
+  "id": "travel-title",
+  "kind": "textStyle",
+  "name": "Travel Title",
+  "category": "travel",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.085,
+  "x": 0.05,
+  "y": 0.08,
+  "color": "#FFFFFF",
+  "sampleText": "TRAVEL DAY"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "good-morning",
+  "kind": "sticker",
+  "name": "Good Morning",
+  "category": "general",
+  "format": "word",
+  "content": "GOOD MORNING",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

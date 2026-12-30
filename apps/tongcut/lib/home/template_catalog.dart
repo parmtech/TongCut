@@ -4,7 +4,8 @@ import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 
-/// TongCut own asset pack (K4 starter + 1.1.0 expansion), bundled.
+/// TongCut own asset pack (K4 starter + expansions to pack 1.4.0,
+/// slice 16 library depth), bundled.
 ///
 /// The canonical pack lives at repo-root `assets/starter/`
 /// (generated in-house, licence manifest there). The app bundles
@@ -42,6 +43,26 @@ const List<String> kStarterTemplateIds = [
   'product-square-1x1',
   'portrait-4x5',
   'mono-memory-4x5',
+  'album-promo-1x1',
+  'beach-day-9x16',
+  'birthday-world-9x16',
+  'cafe-menu-1x1',
+  'city-walk-16x9',
+  'family-album-4x5',
+  'fashion-lookbook-9x16',
+  'garden-day-4x5',
+  'lesson-intro-16x9',
+  'live-set-9x16',
+  'match-highlights-16x9',
+  'nature-walk-16x9',
+  'new-year-9x16',
+  'portrait-story-4x5',
+  'recipe-steps-9x16',
+  'study-notes-9x16',
+  'tech-review-16x9',
+  'training-reel-9x16',
+  'travel-diary-9x16',
+  'unboxing-9x16',
 ];
 
 /// Filter preset ids in display order.
@@ -70,6 +91,30 @@ const List<String> kStarterFilterIds = [
   'golden-hour',
   'fresh-green',
   'rose-glow',
+  'alpine-clear',
+  'archive-sepia',
+  'autumn-ember',
+  'bakery-soft',
+  'cafe-cream',
+  'city-dawn',
+  'city-neon',
+  'classroom-clean',
+  'desert-sand',
+  'festival-bright',
+  'forest-deep',
+  'garden-party',
+  'golden-portrait',
+  'meadow-light',
+  'mono-contrast',
+  'mono-soft',
+  'ocean-breeze',
+  'retro-print',
+  'silver-portrait',
+  'spice-market',
+  'stadium-night',
+  'stage-spotlight',
+  'studio-portrait',
+  'track-daylight',
 ];
 
 /// Transition preset ids in display order.
@@ -98,6 +143,22 @@ const List<String> kStarterTransitionIds = [
   'zoom-in',
   'pixel-pop',
   'radial-spin',
+  'diag-sweep-bl',
+  'diag-sweep-br',
+  'distance-zoom',
+  'fade-grays',
+  'horz-close',
+  'horz-open',
+  'rect-crop',
+  'slice-down',
+  'slice-left',
+  'slice-right',
+  'slice-up',
+  'smooth-down',
+  'smooth-up',
+  'squeeze-tall',
+  'vert-close',
+  'vert-open',
 ];
 
 /// Own geometric sticker shape ids (`assets/starter/stickers/*.svg`).
@@ -143,6 +204,18 @@ const List<String> kStarterStickerIds = [
   'gift',
   'balloon',
   'rainbow',
+  'anchor',
+  'house',
+  'mountain',
+  'octagon',
+  'oval',
+  'parallelogram',
+  'pentagon',
+  'rocket',
+  'semicircle',
+  'target',
+  'trapezoid',
+  'umbrella',
 ];
 
 /// Own word-sticker ids (`stickers/word-<id>.json`), glyph-verified
@@ -172,6 +245,18 @@ const List<String> kStarterWordStickerIds = [
   'welcome',
   'congrats',
   'best',
+  'fresh-today',
+  'game-day',
+  'good-morning',
+  'good-night',
+  'happy-new-year',
+  'lets-go',
+  'live-music',
+  'now-open',
+  'shubh-din-hi',
+  'shubh-din-pa',
+  'travel-day',
+  'well-done',
 ];
 
 /// Own text-style preset ids (`text-styles/<id>.json`).
@@ -188,6 +273,18 @@ const List<String> kStarterTextStyleIds = [
   'vlog-title',
   'subtitle-clean',
   'hindi-title',
+  'celebration-banner',
+  'family-album',
+  'fashion-look',
+  'food-menu',
+  'hindi-caption',
+  'lesson-title',
+  'music-stage',
+  'nature-caption',
+  'punjabi-caption',
+  'sports-score',
+  'tech-review',
+  'travel-title',
 ];
 
 String templateAssetPath(String id) => 'assets/starter/templates/$id.json';

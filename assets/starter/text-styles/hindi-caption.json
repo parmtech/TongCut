@@ -1,0 +1,14 @@
+{
+  "id": "hindi-caption",
+  "kind": "textStyle",
+  "name": "Hindi Caption",
+  "category": "hindi",
+  "fontId": "noto-sans-devanagari",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.055,
+  "x": 0.05,
+  "y": 0.84,
+  "color": "#FFFFFF",
+  "sampleText": "शुभ दिन"
+}

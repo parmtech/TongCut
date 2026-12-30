@@ -1,0 +1,14 @@
+{
+  "id": "classroom-clean",
+  "kind": "filter",
+  "name": "Classroom Clean",
+  "params": {
+    "redShift": 0.0,
+    "greenShift": 0.01,
+    "blueShift": 0.04,
+    "hueDegrees": 0,
+    "saturation": 1.0,
+    "gamma": 1.08
+  },
+  "category": "education"
+}

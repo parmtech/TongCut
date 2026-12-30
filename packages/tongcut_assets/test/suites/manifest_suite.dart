@@ -35,16 +35,16 @@ void registerManifestSuite(Harness h) {
 
   h.test('manifest identity and exact counts', () {
     h.expectEq(manifest.packId, 'tongcut-starter');
-    h.expectEq(manifest.version, '1.3.0');
-    h.expectEq(manifest.assets.length, 186);
-    h.expectEq(manifest.ofKind(AssetKind.template).length, 20);
-    h.expectEq(manifest.ofKind(AssetKind.transition).length, 24);
-    h.expectEq(manifest.ofKind(AssetKind.filter).length, 24);
-    h.expectEq(manifest.ofKind(AssetKind.sticker).length, 74);
-    h.expectEq(manifest.ofKind(AssetKind.music).length, 4);
-    h.expectEq(manifest.ofKind(AssetKind.lut).length, 4);
-    h.expectEq(manifest.ofKind(AssetKind.textStyle).length, 12);
-    h.expectEq(manifest.ofKind(AssetKind.sfx).length, 24);
+    h.expectEq(manifest.version, '1.4.0');
+    h.expectEq(manifest.assets.length, 326);
+    h.expectEq(manifest.ofKind(AssetKind.template).length, 40);
+    h.expectEq(manifest.ofKind(AssetKind.transition).length, 40);
+    h.expectEq(manifest.ofKind(AssetKind.filter).length, 48);
+    h.expectEq(manifest.ofKind(AssetKind.sticker).length, 98);
+    h.expectEq(manifest.ofKind(AssetKind.music).length, 16);
+    h.expectEq(manifest.ofKind(AssetKind.lut).length, 12);
+    h.expectEq(manifest.ofKind(AssetKind.textStyle).length, 24);
+    h.expectEq(manifest.ofKind(AssetKind.sfx).length, 48);
   });
 
   h.test('manifest validates with zero problems', () {
@@ -205,8 +205,8 @@ void registerManifestSuite(Harness h) {
         h.expectEq(sticker.fontId, 'noto-sans-gurmukhi', asset.id);
       }
     }
-    h.expectEq(wordCount, 24);
-    h.expectEq(punjabiWords, 8);
+    h.expectEq(wordCount, 36);
+    h.expectEq(punjabiWords, 9);
     for (final asset in manifest.ofKind(AssetKind.textStyle)) {
       final doc = jsonDecode(
         File('${pack.path}/${asset.file}').readAsStringSync(),

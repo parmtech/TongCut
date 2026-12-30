@@ -18,6 +18,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
@@ -50,11 +51,15 @@ ColourGradeNode colourGradeForClip(core.Clip? clip) {
 /// One bundled own starter LUT (K4 pack, byte-identical copies in
 /// `assets/starter/luts/`, drift-checked by test).
 class BundledLut {
-  const BundledLut(this.id, this.name, this.fileName);
+  const BundledLut(this.id, this.name, this.fileName, {this.sourcePath});
 
   final String id;
   final String name;
   final String fileName;
+
+  /// On-disk `.cube` path for a LUT from an installed library pack
+  /// (slice 16); null for a bundled starter-pack LUT.
+  final String? sourcePath;
 
   String get assetPath => 'assets/starter/luts/$fileName';
 }
@@ -64,6 +69,14 @@ const bundledLuts = <BundledLut>[
   BundledLut('cool', 'Cool', 'lut-cool.cube'),
   BundledLut('faded', 'Faded', 'lut-faded.cube'),
   BundledLut('mono', 'Mono', 'lut-mono.cube'),
+  BundledLut('alpine', 'Alpine', 'lut-alpine.cube'),
+  BundledLut('contrast', 'Contrast', 'lut-contrast.cube'),
+  BundledLut('desert', 'Desert', 'lut-desert.cube'),
+  BundledLut('forest', 'Forest', 'lut-forest.cube'),
+  BundledLut('golden', 'Golden', 'lut-golden.cube'),
+  BundledLut('neon-city', 'Neon City', 'lut-neon-city.cube'),
+  BundledLut('pastel', 'Pastel', 'lut-pastel.cube'),
+  BundledLut('sepia', 'Sepia', 'lut-sepia.cube'),
 ];
 
 /// Directory LUT files are installed into: `luts/` beside the
@@ -104,10 +117,20 @@ Future<InstalledLut> installBundledLut(
   required Directory lutsDirectory,
   AssetBundle? bundle,
 }) async {
-  final assets = bundle ?? rootBundle;
-  final data = await assets.load(bundled.assetPath);
-  final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  final Uint8List bytes;
+  if (bundled.sourcePath != null) {
+    // Installed library-pack LUT: already hash-verified at pack
+    // install; re-validate the cube before referencing it.
+    bytes = await File(bundled.sourcePath!).readAsBytes();
+  } else {
+    final assets = bundle ?? rootBundle;
+    final data = await assets.load(bundled.assetPath);
+    bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  }
   final lut = colour.CubeLut.parse(utf8.decode(bytes));
+  if (!lutsDirectory.existsSync()) {
+    lutsDirectory.createSync(recursive: true);
+  }
   final target = File('${lutsDirectory.path}/${bundled.fileName}');
   if (!target.existsSync() || target.lengthSync() != bytes.length) {
     await target.writeAsBytes(bytes, flush: true);

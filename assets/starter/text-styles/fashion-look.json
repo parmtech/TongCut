@@ -1,0 +1,14 @@
+{
+  "id": "fashion-look",
+  "kind": "textStyle",
+  "name": "Fashion Look",
+  "category": "fashion",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.09,
+  "x": 0.05,
+  "y": 0.12,
+  "color": "#FFFFFF",
+  "sampleText": "NEW LOOK"
+}

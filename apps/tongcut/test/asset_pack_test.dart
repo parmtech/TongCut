@@ -18,7 +18,7 @@ import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 
-/// Own asset pack (pack 1.3.0, 186 assets incl. 24 own SFX + 14 own animated stickers): bundled copies
+/// Own asset pack (pack 1.4.0, 326 assets incl. 48 own SFX + 14 own animated stickers): bundled copies
 /// drift-checked against the canonical pack + licence manifest,
 /// every catalogue loads/parses, cross-references resolve, and the
 /// new templates/filters/transitions/word stickers/text styles are
@@ -153,8 +153,8 @@ void main() {
       final manifest = assets.AssetPackManifest.parse(
         File('../../assets/starter/manifest.json').readAsStringSync(),
       );
-      expect(manifest.version, '1.3.0');
-      expect(manifest.assets, hasLength(186));
+      expect(manifest.version, '1.4.0');
+      expect(manifest.assets, hasLength(326));
       expect(manifest.validate(), isEmpty);
       expect(
         File(starterManifestAssetPath).readAsBytesSync(),
@@ -172,18 +172,18 @@ void main() {
         );
         bundled++;
       }
-      // All 186 bundled, including the 4 own music loops, the
-      // 24 own sound effects (audio slice 3) and the 14 own
+      // All 326 bundled, including the 16 own music loops, the
+      // 48 own sound effects (audio slice 3 + slice 16) and the 14 own
       // animated stickers (slice 12; byte-identical +
       // licence-checked above).
-      expect(bundled, 186);
+      expect(bundled, 326);
       expect(
         Directory('assets/starter/sfx').listSync().whereType<File>().length,
-        24,
+        48,
       );
       expect(
         Directory('assets/starter/music').listSync().whereType<File>().length,
-        4,
+        16,
       );
       // No unrecorded bundled files in the pack directories.
       final recorded = {
@@ -221,8 +221,8 @@ void main() {
       expect(transitions.map((t) => t.id), kStarterTransitionIds);
       expect(words.map((w) => w.id), kStarterWordStickerIds);
       expect(styles.map((s) => s.id), kStarterTextStyleIds);
-      expect(kStarterStickerIds, hasLength(36));
-      expect(manifest.assets, hasLength(186));
+      expect(kStarterStickerIds, hasLength(48));
+      expect(manifest.assets, hasLength(326));
       expect(
         manifest.ofKind(assets.AssetKind.textStyle),
         hasLength(styles.length),
@@ -244,13 +244,36 @@ void main() {
           expect(styleIds, contains(template.textStyleId), reason: template.id);
         }
       }
-      // Expansion coverage: wedding/Punjabi/business/reel present.
+      // Expansion coverage: wedding/Punjabi/business/reel plus the
+      // slice-16 worldwide categories.
       final categories = templates.map((t) => t.category).toSet();
       expect(
         categories,
-        containsAll(['wedding', 'punjabi', 'business', 'reel', 'starter']),
+        containsAll([
+          'wedding',
+          'punjabi',
+          'business',
+          'reel',
+          'starter',
+          'travel',
+          'sport',
+          'food',
+          'education',
+          'music',
+          'nature',
+          'family',
+          'fashion',
+          'technology',
+          'celebration',
+          'portrait',
+        ]),
       );
-      expect(words.where((w) => w.category == 'punjabi'), hasLength(8));
+      expect(templates, hasLength(40));
+      expect(filters, hasLength(48));
+      expect(transitions, hasLength(40));
+      expect(words, hasLength(36));
+      expect(styles, hasLength(24));
+      expect(words.where((w) => w.category == 'punjabi'), hasLength(9));
       expect(
         words.firstWhere((w) => w.id == 'sat-sri-akal').fontId,
         'noto-sans-gurmukhi',

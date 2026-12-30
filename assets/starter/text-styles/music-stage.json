@@ -1,0 +1,14 @@
+{
+  "id": "music-stage",
+  "kind": "textStyle",
+  "name": "Music Stage",
+  "category": "music",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": false,
+  "sizeFraction": 0.095,
+  "x": 0.05,
+  "y": 0.78,
+  "color": "#F26D9D",
+  "sampleText": "LIVE MUSIC"
+}

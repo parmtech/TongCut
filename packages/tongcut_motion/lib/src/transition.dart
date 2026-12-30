@@ -73,6 +73,22 @@ const Set<String> kXfadePrimitiveNames = {
   'zoomin',
   'hblur',
   'squeezeh',
+  'rectcrop',
+  'distance',
+  'smoothup',
+  'smoothdown',
+  'vertopen',
+  'vertclose',
+  'horzopen',
+  'horzclose',
+  'diagbl',
+  'diagbr',
+  'hlslice',
+  'hrslice',
+  'vuslice',
+  'vdslice',
+  'fadegrays',
+  'squeezev',
 };
 
 /// One placed transition between two clips, with user-tuned parameters.

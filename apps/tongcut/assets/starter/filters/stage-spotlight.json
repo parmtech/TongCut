@@ -1,0 +1,14 @@
+{
+  "id": "stage-spotlight",
+  "kind": "filter",
+  "name": "Stage Spotlight",
+  "params": {
+    "redShift": 0.04,
+    "greenShift": 0.0,
+    "blueShift": 0.07,
+    "hueDegrees": 1,
+    "saturation": 1.2,
+    "gamma": 0.9
+  },
+  "category": "music"
+}

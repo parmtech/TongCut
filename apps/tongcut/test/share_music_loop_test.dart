@@ -304,7 +304,9 @@ void main() {
     test('addBundledMusic loops to timeline end, one undo', () async {
       final dir = await Directory.systemTemp.createTemp('tongcut-loop-add');
       addTearDown(() => dir.delete(recursive: true));
-      final track = (await loadBundledMusic()).first; // 124 BPM, 4s
+      final track = (await loadBundledMusic()).firstWhere(
+        (t) => t.id == 'music-festival-pulse',
+      ); // 124 BPM, 4s
       final installed = await installBundledMusic(track, musicDirectory: dir);
       final controller = EditorController(
         gateway: _FakeGateway(),
@@ -330,7 +332,9 @@ void main() {
     test('addBundledMusic loop + beat trim ends on the grid', () async {
       final dir = await Directory.systemTemp.createTemp('tongcut-loop-beat');
       addTearDown(() => dir.delete(recursive: true));
-      final track = (await loadBundledMusic()).first; // 124 BPM
+      final track = (await loadBundledMusic()).firstWhere(
+        (t) => t.id == 'music-festival-pulse',
+      ); // 124 BPM
       final installed = await installBundledMusic(track, musicDirectory: dir);
       final controller = EditorController(
         gateway: _FakeGateway(),
@@ -353,7 +357,9 @@ void main() {
       final dir = await Directory.systemTemp.createTemp('tongcut-beat-one');
       addTearDown(() => dir.delete(recursive: true));
       final tracks = await loadBundledMusic();
-      final river = tracks.last; // 72 BPM: 4s = 4.8 beats
+      final river = tracks.firstWhere(
+        (t) => t.id == 'music-river-calm',
+      ); // 72 BPM: 4s = 4.8 beats
       final installed = await installBundledMusic(river, musicDirectory: dir);
       final controller = EditorController(
         gateway: _FakeGateway(),
@@ -370,7 +376,9 @@ void main() {
     test('loop stops before the next audio clip', () async {
       final dir = await Directory.systemTemp.createTemp('tongcut-loop-next');
       addTearDown(() => dir.delete(recursive: true));
-      final track = (await loadBundledMusic()).first;
+      final track = (await loadBundledMusic()).firstWhere(
+        (t) => t.id == 'music-festival-pulse',
+      );
       final installed = await installBundledMusic(track, musicDirectory: dir);
       final controller = EditorController(
         gateway: _FakeGateway(),
@@ -474,7 +482,9 @@ void main() {
       }
       final dir = await Directory.systemTemp.createTemp('tongcut-loop-ff');
       addTearDown(() => dir.delete(recursive: true));
-      final track = (await loadBundledMusic()).first;
+      final track = (await loadBundledMusic()).firstWhere(
+        (t) => t.id == 'music-festival-pulse',
+      );
       final installed = await installBundledMusic(track, musicDirectory: dir);
       final controller = EditorController(
         gateway: _FakeGateway(),
@@ -758,7 +768,9 @@ void main() {
       // Loop defaults on; turn beat trim on, then add the 124 BPM loop.
       await tester.tap(find.byKey(const Key('music-beat-trim-toggle')));
       await tester.pumpAndSettle();
-      final first = tracks.first;
+      final first = tracks.firstWhere((t) => t.id == 'music-festival-pulse');
+      await tester.ensureVisible(find.byKey(Key('music-add-${first.id}')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(Key('music-add-${first.id}')));
       await tester.pumpAndSettle();
       final clips = _audioClips(controller);

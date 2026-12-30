@@ -1,0 +1,14 @@
+{
+  "id": "golden-portrait",
+  "kind": "filter",
+  "name": "Golden Portrait",
+  "params": {
+    "redShift": 0.11,
+    "greenShift": 0.04,
+    "blueShift": -0.09,
+    "hueDegrees": -4,
+    "saturation": 1.08,
+    "gamma": 1.03
+  },
+  "category": "portrait"
+}

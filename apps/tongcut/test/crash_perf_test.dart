@@ -222,6 +222,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const Key('settings-crash-toggle')),
         200,
+        scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('settings-crash-count')), findsOneWidget);

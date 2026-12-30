@@ -2,14 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 
 import '../design/tokens.dart';
-import '../home/template_catalog.dart';
+import '../home/library_packs.dart' show loadLibraryTemplates;
 import '../home/user_template.dart';
 import '../l10n/app_locale.dart';
 
 /// Templates screen (L2 + asset-pack expansion): the own pack.
 ///
-/// Lists the bundled templates (wedding/Punjabi/business/reel plus
-/// the K4 starters) parsed through the pack model
+/// Lists the bundled + installed-pack templates (worldwide
+/// categories plus the K4 starters) parsed through the pack model
 /// ([assets.TemplateDef]), filterable by own category. "Use
 /// template" hands the definition to
 /// [onUseTemplate], which instantiates + saves a draft project and
@@ -19,7 +19,7 @@ class TemplatesScreen extends StatefulWidget {
   const TemplatesScreen({
     super.key,
     required this.onUseTemplate,
-    this.loader = loadStarterTemplates,
+    this.loader = loadLibraryTemplates,
     this.userTemplates = const [],
     this.onUseUserTemplate,
     this.onExportUserTemplate,
@@ -31,7 +31,7 @@ class TemplatesScreen extends StatefulWidget {
   /// Called with the chosen template definition.
   final void Function(assets.TemplateDef template) onUseTemplate;
 
-  /// Injectable for tests; defaults to the bundled starter pack.
+  /// Injectable for tests; defaults to bundled + installed packs.
   final Future<List<assets.TemplateDef>> Function() loader;
 
   /// The user's own saved templates (save-own-template slice).

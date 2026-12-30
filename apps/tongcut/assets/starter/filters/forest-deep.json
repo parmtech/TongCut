@@ -1,0 +1,14 @@
+{
+  "id": "forest-deep",
+  "kind": "filter",
+  "name": "Forest Deep",
+  "params": {
+    "redShift": -0.05,
+    "greenShift": 0.09,
+    "blueShift": -0.02,
+    "hueDegrees": 4,
+    "saturation": 1.16,
+    "gamma": 0.95
+  },
+  "category": "nature"
+}

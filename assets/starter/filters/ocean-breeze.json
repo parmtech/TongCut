@@ -1,0 +1,14 @@
+{
+  "id": "ocean-breeze",
+  "kind": "filter",
+  "name": "Ocean Breeze",
+  "params": {
+    "redShift": -0.06,
+    "greenShift": 0.05,
+    "blueShift": 0.12,
+    "hueDegrees": 5,
+    "saturation": 1.18,
+    "gamma": 1.03
+  },
+  "category": "travel"
+}

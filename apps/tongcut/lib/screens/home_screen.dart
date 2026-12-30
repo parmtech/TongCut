@@ -8,6 +8,7 @@ import 'package:tongcut_l10n/tongcut_l10n.dart';
 import '../design/tokens.dart';
 import '../editor/editor_controller.dart';
 import '../editor/music_library.dart';
+import '../home/library_packs.dart' show loadLibraryMusic;
 import '../home/draft_store.dart';
 import '../home/drafts_directory.dart';
 import '../home/template_catalog.dart';
@@ -238,7 +239,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final installed = <String, String>{};
     try {
       if (template.bundledMusicIds.isNotEmpty) {
-        final tracks = await loadBundledMusic();
+        final tracks = await loadLibraryMusic();
         final dir = await resolveMusicDirectory(
           draftsDirectory: () async => _store.root,
         );

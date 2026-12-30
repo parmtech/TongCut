@@ -21,7 +21,7 @@ import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 
 import '../design/tokens.dart';
-import '../home/template_catalog.dart' show loadStarterTransitions;
+import '../home/library_packs.dart' show loadLibraryTransitions;
 import 'editor_controller.dart';
 import 'motion_edit.dart';
 import '../l10n/app_locale.dart';
@@ -106,7 +106,7 @@ class _MotionSheetState extends State<MotionSheet> {
       ];
     }
     _transitionDuration = controller.selectedTransition?.durationSeconds;
-    loadStarterTransitions()
+    loadLibraryTransitions()
         .then((transitions) {
           if (mounted) setState(() => _packTransitions = transitions);
         })

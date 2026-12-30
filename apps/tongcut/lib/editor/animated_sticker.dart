@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -7,6 +8,7 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
+import '../home/library_pack_paths.dart';
 import '../l10n/app_locale.dart';
 
 /// TongCut's own animated-sticker format (blueprint 5.13, slice 12).
@@ -834,19 +836,33 @@ Future<List<Uint8List>> rasterizeAnimatedStickerSequence(
 
 final _animCache = <String, Future<AnimatedSticker>>{};
 
-/// Bundled animated sticker [id], parsed + validated (cached).
-/// Throws (asset missing / [FormatException]) rather than returning
-/// a substitute — callers label or refuse honestly.
-Future<AnimatedSticker> loadAnimatedSticker(String id) {
-  if (!kAnimatedStickerIds.contains(id)) {
-    return Future.error(
-      FormatException('Unknown animated sticker "$id"; refusing it'),
-    );
-  }
-  return _animCache.putIfAbsent(id, () async {
-    final text = await rootBundle.loadString(
-      'assets/starter/stickers/anim-$id.json',
-    );
+/// Drops cached animated stickers (after a library-pack import or
+/// uninstall).
+void clearAnimatedStickerCache() => _animCache.clear();
+
+/// Animated sticker [id], parsed + validated (cached): bundled
+/// starter set first, then an installed library pack recording
+/// `stickers/anim-<id>.json` (slice 16). Throws (asset missing /
+/// [FormatException]) rather than returning a substitute —
+/// callers label or refuse honestly.
+Future<AnimatedSticker> loadAnimatedSticker(String id, {Directory? packsRoot}) {
+  final key = '$id|${packsRoot?.path ?? ''}';
+  final future = _animCache.putIfAbsent(key, () async {
+    final String text;
+    if (kAnimatedStickerIds.contains(id)) {
+      text = await rootBundle.loadString(
+        'assets/starter/stickers/anim-$id.json',
+      );
+    } else {
+      final file = await findInstalledPackAssetFile(
+        'stickers/anim-$id.json',
+        packsRoot: packsRoot,
+      );
+      if (file == null) {
+        throw FormatException('Unknown animated sticker "$id"; refusing it');
+      }
+      text = File(file.path).readAsStringSync();
+    }
     final sticker = parseAnimatedSticker(text);
     if (sticker.id != id) {
       throw FormatException(
@@ -855,6 +871,16 @@ Future<AnimatedSticker> loadAnimatedSticker(String id) {
     }
     return sticker;
   });
+  // Never cache a failure: a later pack install (or a fresh
+  // FutureBuilder subscription) must re-resolve, not replay a
+  // stale errored future.
+  future.then(
+    (_) {},
+    onError: (Object _) {
+      if (identical(_animCache[key], future)) _animCache.remove(key);
+    },
+  );
+  return future;
 }
 
 /// Loads the whole starter set in catalogue order.

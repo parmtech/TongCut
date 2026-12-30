@@ -1,0 +1,14 @@
+{
+  "id": "alpine-clear",
+  "kind": "filter",
+  "name": "Alpine Clear",
+  "params": {
+    "redShift": -0.04,
+    "greenShift": 0.01,
+    "blueShift": 0.08,
+    "hueDegrees": 3,
+    "saturation": 1.12,
+    "gamma": 1.05
+  },
+  "category": "travel"
+}

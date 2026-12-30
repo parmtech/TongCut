@@ -143,6 +143,22 @@ const Set<String> kXfadePrimitives = {
   'hblur',
   'circlecrop',
   'squeezeh',
+  'rectcrop',
+  'distance',
+  'smoothup',
+  'smoothdown',
+  'vertopen',
+  'vertclose',
+  'horzopen',
+  'horzclose',
+  'diagbl',
+  'diagbr',
+  'hlslice',
+  'hrslice',
+  'vuslice',
+  'vdslice',
+  'fadegrays',
+  'squeezev',
 };
 
 /// One own transition preset.

@@ -1,0 +1,14 @@
+{
+  "id": "lesson-title",
+  "kind": "textStyle",
+  "name": "Lesson Title",
+  "category": "education",
+  "fontId": "noto-sans",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.065,
+  "x": 0.05,
+  "y": 0.08,
+  "color": "#FFFFFF",
+  "sampleText": "Lesson one"
+}

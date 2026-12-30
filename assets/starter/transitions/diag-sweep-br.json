@@ -1,0 +1,9 @@
+{
+  "id": "diag-sweep-br",
+  "kind": "transition",
+  "name": "Diagonal Sweep BR",
+  "xfade": "diagbr",
+  "defaultDurationSeconds": 0.5,
+  "easing": "easeOut",
+  "category": "wipe"
+}

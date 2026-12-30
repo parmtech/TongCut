@@ -1,0 +1,10 @@
+{
+  "id": "well-done",
+  "kind": "sticker",
+  "name": "Well Done",
+  "category": "general",
+  "format": "word",
+  "content": "WELL DONE",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

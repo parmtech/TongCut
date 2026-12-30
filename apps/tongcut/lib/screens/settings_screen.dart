@@ -5,7 +5,12 @@ import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_l10n/tongcut_l10n.dart';
 
 import '../design/tokens.dart';
+import '../editor/animated_sticker.dart' show clearAnimatedStickerCache;
 import '../editor/export_dialog.dart';
+import '../editor/svg_sticker.dart' show clearSvgStickerCache;
+import '../home/drafts_directory.dart' show defaultNativeBridge;
+import '../home/library_packs.dart';
+import '../home/template_catalog.dart' show loadStarterManifest;
 import '../l10n/app_locale.dart';
 import '../settings/app_settings.dart';
 import '../settings/crash_reports.dart';
@@ -26,6 +31,8 @@ class SettingsScreen extends StatefulWidget {
     this.systemTemp,
     this.crashStore,
     this.shareService,
+    this.libraryPackStore,
+    this.packFilePicker,
   });
 
   final AppLocaleController localeController;
@@ -45,6 +52,14 @@ class SettingsScreen extends StatefulWidget {
   /// Share service for the explicit Share-report tap.
   final ShareService? shareService;
 
+  /// Installed library-pack store (slice 16); null resolves beside
+  /// [draftsRoot] (or the platform drafts directory).
+  final LibraryPackStore? libraryPackStore;
+
+  /// Injectable pack-file picker for tests; null uses the system
+  /// file picker on Android/iOS and the path field elsewhere.
+  final Future<String?> Function()? packFilePicker;
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -54,11 +69,261 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _crashNote;
   int? _cacheBytes;
   String? _storageNote;
+  LibraryPackStore? _packStore;
+  List<LibraryPackListing> _packListings = const [];
+  String? _packNote;
+  String? _packError;
+  bool _packBusy = false;
+  String? _bundledLibraryLine;
+  final TextEditingController _packPathController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _measureStorage();
+    _loadPacks();
+  }
+
+  @override
+  void dispose() {
+    _packPathController.dispose();
+    super.dispose();
+  }
+
+  Future<LibraryPackStore> _resolvePackStore() async {
+    final injected = widget.libraryPackStore;
+    if (injected != null) return injected;
+    final draftsRoot = widget.draftsRoot;
+    if (draftsRoot != null) {
+      return LibraryPackStore(
+        Directory('${draftsRoot.parent.path}/library-packs'),
+      );
+    }
+    return LibraryPackStore.resolve();
+  }
+
+  Future<void> _loadPacks() async {
+    try {
+      final manifest = await loadStarterManifest();
+      if (mounted) {
+        setState(() {
+          _bundledLibraryLine = '${manifest.assets.length}|${manifest.version}';
+        });
+      }
+    } on Object {
+      // The bundled-library line is informational; pack controls
+      // below still load and report their own errors.
+    }
+    try {
+      final store = await _resolvePackStore();
+      final listings = await store.listForSettings();
+      if (!mounted) return;
+      setState(() {
+        _packStore = store;
+        _packListings = listings;
+      });
+    } on Object catch (e) {
+      if (mounted) setState(() => _packError = '$e');
+    }
+  }
+
+  Future<void> _importPack(String path) async {
+    if (path.trim().isEmpty || _packBusy) return;
+    setState(() {
+      _packBusy = true;
+      _packNote = null;
+      _packError = null;
+    });
+    try {
+      final store = _packStore ?? await _resolvePackStore();
+      final pack = await store.importPackFile(path);
+      clearSvgStickerCache();
+      clearAnimatedStickerCache();
+      final listings = await store.listForSettings();
+      if (!mounted) return;
+      setState(() {
+        _packStore = store;
+        _packListings = listings;
+        _packNote =
+            'installed|${pack.name}|${pack.version}|${pack.assets.length}';
+      });
+      _packPathController.clear();
+    } on Object catch (e) {
+      if (mounted) setState(() => _packError = '$e');
+    } finally {
+      if (mounted) setState(() => _packBusy = false);
+    }
+  }
+
+  Future<void> _pickPackFile() async {
+    final picker = widget.packFilePicker;
+    String? path;
+    if (picker != null) {
+      path = await picker();
+    } else {
+      final bridge = defaultNativeBridge();
+      if (bridge == null) {
+        setState(() {
+          _packError =
+              'File picker is not available here; enter a pack file path.';
+        });
+        return;
+      }
+      final paths = await bridge.pickMedia(gallery: false);
+      path = paths.isEmpty ? null : paths.first;
+    }
+    if (path != null && mounted) await _importPack(path);
+  }
+
+  Future<void> _uninstallPack(LibraryPackListing listing) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.t('Uninstall pack?')),
+        content: Text(
+          context.t(
+            'Templates, filters, music and other library items from "{0}" will be removed from TongCut. Projects you already made are not deleted.',
+            [listing.pack?.name ?? listing.packId],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(context.tr(L10nKey.cancel)),
+          ),
+          FilledButton(
+            key: Key('settings-pack-uninstall-confirm-${listing.packId}'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(context.t('Uninstall')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final store = _packStore ?? await _resolvePackStore();
+      await store.uninstall(listing.packId);
+      clearSvgStickerCache();
+      clearAnimatedStickerCache();
+      final listings = await store.listForSettings();
+      if (!mounted) return;
+      setState(() {
+        _packStore = store;
+        _packListings = listings;
+        _packError = null;
+        _packNote = 'uninstalled|${listing.pack?.name ?? listing.packId}';
+      });
+    } on Object catch (e) {
+      if (mounted) setState(() => _packError = '$e');
+    }
+  }
+
+  Widget _libraryPacksSection() {
+    final bundled = _bundledLibraryLine?.split('|');
+    return _section('Library packs', [
+      if (bundled != null && bundled.length == 2)
+        Text(
+          context.t(
+            'Bundled library: {0} own assets (pack {1}), ready offline.',
+            [bundled[0], bundled[1]],
+          ),
+          key: const Key('settings-bundled-library'),
+          style: TcType.caption,
+        ),
+      const SizedBox(height: TcSpacing.xs),
+      Text(
+        context.t(
+          'Import a .tongcut-pack.json file you downloaded or copied to this device. Packs are checked (licence record, SHA-256, declarative assets only — no code) before anything is installed. There is no TongCut store or account; core editing never needs a pack.',
+        ),
+        style: TcType.caption,
+      ),
+      const SizedBox(height: TcSpacing.sm),
+      TextField(
+        key: const Key('settings-pack-path'),
+        controller: _packPathController,
+        decoration: InputDecoration(
+          labelText: context.t('Pack file path'),
+          hintText: '/home/you/packs/my-pack.tongcut-pack.json',
+        ),
+      ),
+      const SizedBox(height: TcSpacing.sm),
+      Wrap(
+        spacing: TcSpacing.sm,
+        children: [
+          FilledButton.icon(
+            key: const Key('settings-pack-import'),
+            onPressed: _packBusy
+                ? null
+                : () => _importPack(_packPathController.text),
+            icon: const Icon(Icons.file_open_outlined),
+            label: Text(context.t('Import pack')),
+          ),
+          OutlinedButton.icon(
+            key: const Key('settings-pack-pick'),
+            onPressed: _packBusy ? null : _pickPackFile,
+            icon: const Icon(Icons.folder_open_outlined),
+            label: Text(context.t('Choose pack file')),
+          ),
+        ],
+      ),
+      const SizedBox(height: TcSpacing.md),
+      Text(context.t('Installed packs'), style: TcType.label),
+      if (_packListings.isEmpty)
+        Text(
+          context.t(
+            'No library packs installed. The bundled library is ready offline.',
+          ),
+          key: const Key('settings-pack-empty'),
+          style: TcType.caption,
+        )
+      else
+        for (final listing in _packListings)
+          ListTile(
+            key: Key('settings-pack-${listing.packId}'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.library_books_outlined),
+            title: Text(listing.pack?.name ?? listing.packId),
+            subtitle: Text(
+              listing.error != null
+                  ? context.tStrict(listing.error!)
+                  : context.t('{0} assets · version {1} · {2}', [
+                      listing.pack!.assets.length,
+                      listing.pack!.version,
+                      formatBytes(listing.pack!.totalBytes),
+                    ]),
+              style: TcType.caption,
+            ),
+            trailing: OutlinedButton(
+              key: Key('settings-pack-uninstall-${listing.packId}'),
+              onPressed: _packBusy ? null : () => _uninstallPack(listing),
+              child: Text(context.t('Uninstall')),
+            ),
+          ),
+      if (_packNote != null) ...[
+        const SizedBox(height: TcSpacing.sm),
+        Text(
+          _packNote!.startsWith('installed|')
+              ? context.t('Pack "{0}" version {1} installed ({2} assets).', [
+                  _packNote!.split('|')[1],
+                  _packNote!.split('|')[2],
+                  _packNote!.split('|')[3],
+                ])
+              : context.t('Pack "{0}" uninstalled.', [
+                  _packNote!.split('|')[1],
+                ]),
+          key: const Key('settings-pack-note'),
+          style: TcType.caption,
+        ),
+      ],
+      if (_packError != null) ...[
+        const SizedBox(height: TcSpacing.sm),
+        Text(
+          context.tStrict(_packError!),
+          key: const Key('settings-pack-error'),
+          style: TcType.caption,
+        ),
+      ],
+    ]);
   }
 
   void _measureStorage() {
@@ -380,6 +645,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ]),
+                  _libraryPacksSection(),
                   _section('Accessibility', [
                     SwitchListTile(
                       key: const Key('settings-large-text-toggle'),

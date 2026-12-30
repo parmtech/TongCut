@@ -1,0 +1,14 @@
+{
+  "id": "meadow-light",
+  "kind": "filter",
+  "name": "Meadow Light",
+  "params": {
+    "redShift": 0.02,
+    "greenShift": 0.07,
+    "blueShift": -0.04,
+    "hueDegrees": 2,
+    "saturation": 1.1,
+    "gamma": 1.09
+  },
+  "category": "nature"
+}

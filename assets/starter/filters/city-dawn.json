@@ -1,0 +1,14 @@
+{
+  "id": "city-dawn",
+  "kind": "filter",
+  "name": "City Dawn",
+  "params": {
+    "redShift": 0.1,
+    "greenShift": 0.03,
+    "blueShift": 0.02,
+    "hueDegrees": -2,
+    "saturation": 1.04,
+    "gamma": 1.06
+  },
+  "category": "city"
+}
