@@ -65,8 +65,10 @@ const BeautyPrivacyGuarantee beautyPrivacyGuarantee = BeautyPrivacyGuarantee(
   landmarkFlow: DataFlow.ephemeralOnDevice,
   settingsFlow: DataFlow.userProjectFile,
   frameFlow: DataFlow.ephemeralOnDevice,
-  summary: 'Beauty runs entirely on your device. Face landmarks are '
-      'computed per frame and discarded; nothing is uploaded.',
+  summary: 'Beauty runs on your device: photos and video are never '
+      'uploaded, and face landmarks are computed per frame and '
+      'discarded. Google MediaPipe may send performance metrics '
+      'where the platform cannot block them (see Privacy Policy).',
 );
 
 /// Import/identifier fragments that must never appear under `lib/`.
@@ -87,14 +89,24 @@ const List<String> forbiddenNetworkFragments = <String>[
 /// MediaPipe Tasks runtime sends API performance/usage metrics to
 /// Google and exposes no opt-out API (owner accepted this
 /// 2026-12-29, preferring disabled where possible). Input frames
-/// and landmarks are never sent. TongCut mitigations: no INTERNET
-/// permission on Android, no macOS network-client entitlement, no
-/// runtime model download (model bundled, verified by SHA-256).
-/// Shown in Settings > Privacy and the store privacy wording.
+/// and landmarks are never sent. TongCut blocks first (slice 20):
+/// no INTERNET permission on Android, no macOS network-client
+/// entitlement, and on desktop (Linux/Windows/macOS) the process
+/// proxy environment is pointed at a dead loopback address before
+/// the runtime starts (verified on Linux by network capture,
+/// docs/BEAUTY_METRICS_CAPTURE.md; Windows/macOS same mechanism,
+/// capture NOT RUN there). iOS has no equivalent block, so
+/// metrics may still be sent there. No runtime model download
+/// (model bundled, verified by SHA-256). Shown in Settings >
+/// Privacy and the store privacy wording.
 const String mediaPipeMetricsDisclosure =
     'Beauty face detection runs on your device with Google '
     'MediaPipe. Your photos and videos are never uploaded. '
     'MediaPipe itself may send Google usage/performance metrics '
     'about the detection API (never your images); TongCut cannot '
-    'switch that off inside MediaPipe, so on Android and macOS '
-    'the app ships without network permission/entitlement for it.';
+    'switch that off inside MediaPipe, so it blocks them where '
+    'the platform allows: no network permission on Android, no '
+    'network entitlement on macOS, and a dead-proxy block on '
+    'desktop (Linux/Windows/macOS). On iPhone/iPad there is no '
+    'equivalent block, so those metrics may be sent to Google '
+    'when you use beauty.';

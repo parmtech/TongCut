@@ -159,11 +159,14 @@ What landed:
   building/testing needs the one pinned fetch.
 - Runtime: `mediapipe_vision` ^0.7.0 (Google official, Apache-2.0),
   hooks limited to `face_landmarker` task/model. No metrics
-  opt-out API exists in the SDK (checked 0.7.0 API + NOTICE);
-  mitigations are structural: no INTERNET permission on Android,
-  no macOS network-client entitlement. Windows runtime may wait
-  for a usage-log upload on dispose (upstream README) — owner
-  accepted metrics; disclosed here and in-app.
+  opt-out API exists in the SDK (checked 0.7.0 API + NOTICE).
+  Slice 20 (desktop metrics block, below) adds the in-process
+  dead-proxy block on desktop to the structural mitigations
+  (no INTERNET permission on Android, no macOS network-client
+  entitlement). Windows runtime may wait for a usage-log upload
+  on dispose (upstream README) — with the proxy block applied
+  that upload has nowhere to go; owner accepted metrics where
+  they cannot be blocked (iOS); disclosed here and in-app.
 - Platform floors feature-gated, app floor unchanged: Android
   API 28+, iOS 15+ (app floor 16), macOS 14+ Apple Silicon,
   Linux/Windows x64/arm64. Known-below-floor gates in
@@ -179,3 +182,50 @@ What landed:
 - NOT RUN: real model inference on a real face, topology
   verification against live output, any device run, store
   privacy-label submission. Synthetic-fixture tests only.
+
+## Slice 20 status: desktop metrics block + capture record
+
+Owner direction (2026-12-29): block Google usage metrics first,
+verify, disclose what cannot be blocked. A parallel slice-18
+worker verified a desktop block locally (alternate beauty
+implementation, not landed wholesale); slice 20 extracts only
+that mechanism and adapts it onto the landed slice-18 code.
+
+Mechanism (`blockMediaPipeMetricsOnDesktop` in
+`apps/tongcut/lib/beauty/face_landmarker_service.dart`, called
+in `_ensureTask` before `FaceLandmarker.create`): on desktop
+(Linux/Windows/macOS) the app sets its own process proxy
+environment (`https_proxy`/`http_proxy`/`HTTPS_PROXY`/
+`HTTP_PROXY`/`ALL_PROXY`/`all_proxy`) to the dead loopback
+address `http://127.0.0.1:9` via libc `setenv` (POSIX) /
+`_putenv_s` (Windows), clearing `no_proxy`/`NO_PROXY` so a
+pre-existing bypass list cannot route the metrics host around
+it. TongCut has no network features, so nothing else in the
+process needs a proxy. Libc return codes are checked; where
+the proxy block is the only block (Linux/Windows) and it
+cannot be applied, beauty fails closed with a labelled reason
+instead of starting the runtime unblocked. On macOS the
+sandbox (no network-client entitlement) is the primary block
+and the proxy block is belt-and-braces.
+
+Per-platform metrics status (honest):
+
+- Android: blocked — no INTERNET permission (merged-manifest
+  check on the release AAB still required before submission).
+- macOS: blocked — sandbox has no network-client entitlement,
+  plus the desktop proxy block. Capture NOT RUN on macOS.
+- Linux: blocked by the proxy mechanism, verified by network
+  capture on a Linux test build (2026-12-29; record in
+  `docs/BEAUTY_METRICS_CAPTURE.md`).
+- Windows: same proxy mechanism via `_putenv_s`; capture
+  verification NOT RUN (needs a Windows build/host). Until
+  verified, do not claim Windows metrics are proven blocked —
+  the mechanism is in place and fails closed if it cannot be
+  applied, but egress proof is pending.
+- iOS: no equivalent block exists; metrics may be sent to
+  Google when beauty is used. Disclosed in `docs/PRIVACY.md`
+  and in-app; Apple privacy labels must not declare "Data Not
+  Collected" while this stands.
+
+Do not claim "nothing leaves the device" on any platform.
+Recount unchanged by this slice (no feature row moves).

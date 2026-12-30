@@ -520,10 +520,12 @@ RawMediaPipeFace syntheticMediaPipeFace({
 
 /// Owner approval date for bundling (2026-12-29): MediaPipe Face
 /// Landmarker approved, Google usage metrics accepted by the owner
-/// with a preference to disable them where the SDK allows (it
-/// exposes no opt-out API; see docs/BEAUTY_MODEL_LICENCES.md —
-/// TongCut ships no INTERNET permission on Android and no network
-/// client entitlement on macOS, so metrics cannot upload there).
+/// with a preference to disable/block them first (the SDK exposes
+/// no opt-out API; see docs/BEAUTY_MODEL_LICENCES.md and
+/// docs/BEAUTY_METRICS_CAPTURE.md — TongCut ships no INTERNET
+/// permission on Android, no network-client entitlement on macOS,
+/// and a dead-proxy block on desktop, verified on Linux; iOS has
+/// no equivalent block, so metrics may still be sent there).
 const String beautyModelOwnerApprovalDate = '2026-12-29';
 
 /// The gate as satisfied by slice 18: owner approval recorded,
