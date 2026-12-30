@@ -78,9 +78,27 @@ fetch() { # $1=name -> sets SRC, verifies pin hash fail-closed
     echo "FAIL: $name not in DEPS_PIN.txt" >&2; exit 1; }
   version="$(cut -d'|' -f2 <<<"$row")"; url="$(cut -d'|' -f4 <<<"$row")"
   sha="$(cut -d'|' -f5 <<<"$row")"; file="$WORK/$(basename "$url")"
-  [[ -f "$file" ]] || curl -fsSL --retry 3 -o "$file" "$url"
-  echo "$sha  $file" | sha256sum -c - || {
-    echo "FAIL: SHA-256 mismatch for $name" >&2; exit 1; }
+  # A cached tarball may be truncated/corrupt (actions/cache,
+  # interrupted download): verify first, and on mismatch delete
+  # and re-download (up to 3 attempts total) before failing
+  # closed. The pin itself never changes. Any previously
+  # extracted tree from a bad tarball is discarded too.
+  local attempt=0
+  while ! { [[ -f "$file" ]] && echo "$sha  $file" | sha256sum -c - >/dev/null 2>&1; }; do
+    attempt=$((attempt + 1))
+    if [[ "$attempt" -gt 3 ]]; then
+      echo "FAIL: SHA-256 mismatch for $name after $((attempt - 1)) download attempts" >&2
+      rm -f "$file"; exit 1
+    fi
+    rm -f "$file"
+    rm -rf "$WORK/${name}-${version}" "$WORK/${name}-${version}.tmp"
+    echo "fetch $name attempt $attempt: $url"
+    curl -fsSL --retry 3 --retry-delay 2 -o "$file.part" "$url" || {
+      echo "FAIL: download failed for $name (attempt $attempt)" >&2
+      rm -f "$file.part"; continue; }
+    mv "$file.part" "$file"
+  done
+  echo "$sha  $file" | sha256sum -c -
   SRC="$WORK/${name}-${version}"
   if [[ ! -d "$SRC" ]]; then
     mkdir -p "$SRC.tmp"; tar -xf "$file" -C "$SRC.tmp" --strip-components=1

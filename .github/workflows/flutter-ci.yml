@@ -24,6 +24,11 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
     runs-on: ubuntu-latest
+    # Fail fast: a starved runner previously burned ~50 min
+    # before "hosted runner lost communication" (PR #142 shard
+    # 18, 3 attempts). A healthy shard (FFmpeg build + analyze +
+    # ~2 test files) finishes well inside 25 min.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -34,21 +39,52 @@ jobs:
       # build has no libopenh264 (the LGPL-clean H.264 encoder export
       # selects since I3), so the integration export cannot pass
       # against it. Same build recipe as ffmpeg-ci linux-lgpl-build.
-      - name: Build pinned LGPL FFmpeg for integration test
+      # Slice 15 (9.6): external deps are built from the pinned
+      # DEPS_PIN.txt sources (build-deps-linux.sh), not distro
+      # codec -dev packages. Only build tools + the VAAPI driver
+      # interface headers (libva/libdrm, documented exception in
+      # docs/PACKAGING_CI_DEPTH.md) come from apt. The deps prefix
+      # is cached keyed on the pin file + build script; the
+      # script's marker makes a cache hit a no-op verify.
+      - name: Install build tools (no distro codec libraries)
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm pkg-config libopus-dev \
-            libmp3lame-dev libvpx-dev libopenh264-dev libsvtav1enc-dev libkvazaar-dev \
-            libdav1d-dev libass-dev libfreetype-dev libfribidi-dev \
-            libharfbuzz-dev libwebp-dev libva-dev libdrm-dev
-          native/ffmpeg/scripts/fetch-verify.sh
-          native/ffmpeg/scripts/build-linux.sh --with-programs \
+          sudo apt-get install -y nasm pkg-config meson ninja-build \
+            cmake build-essential curl tar xz-utils libva-dev libdrm-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            third_party/deps/linux
+            third_party/deps-src-linux
+          key: linux-deps-${{ hashFiles('native/ffmpeg/DEPS_PIN.txt', 'native/ffmpeg/scripts/build-deps-linux.sh') }}
+      - name: Build pinned LGPL FFmpeg for integration test
+        run: |
+          # Every fetch/build command tees to a log and emits an
+          # ::error:: tail on failure: curl flakes (exit 28/35)
+          # in fetch-verify previously failed this step with no
+          # annotation at all, and job logs are not readable
+          # through our tooling.
+          native/ffmpeg/scripts/check-deps-pin.sh \
+            2>&1 | tee /tmp/check-deps-pin.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::check-deps-pin: $(tail -15 /tmp/check-deps-pin.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/build-deps-linux.sh \
+            2>&1 | tee /tmp/build-deps-linux.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps: $(grep -E 'FAIL|ERROR|error:' /tmp/build-deps-linux.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-deps-linux.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/fetch-verify.sh \
+            2>&1 | tee /tmp/fetch-verify.log
+          code=${PIPESTATUS[0]}; test "$code" -eq 0 || { echo "::error::fetch-verify exit $code: $(tail -15 /tmp/fetch-verify.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          TC_DEPS_PREFIX="$PWD/third_party/deps/linux" \
+          TC_EXTRA_CFLAGS="-I$PWD/third_party/deps/linux/include" \
+          TC_EXTRA_LDFLAGS="-L$PWD/third_party/deps/linux/lib -Wl,-rpath-link,$PWD/third_party/deps/linux/lib" \
+            native/ffmpeg/scripts/build-linux.sh --with-programs \
             --prefix "$PWD/third_party/prefix/linux" \
-            --build-dir "$PWD/third_party/build/linux"
+            --build-dir "$PWD/third_party/build/linux" \
+            2>&1 | tee /tmp/ffmpeg-build.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::ffmpeg: $(grep -E 'FAIL|ERROR|error:' /tmp/ffmpeg-build.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -20 third_party/build/linux/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           native/ffmpeg/scripts/check-no-gpl.sh third_party/build/linux
           echo "TONGCUT_FFMPEG=$PWD/third_party/prefix/linux/bin/ffmpeg" >> "$GITHUB_ENV"
           echo "TONGCUT_FFPROBE=$PWD/third_party/prefix/linux/bin/ffprobe" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$PWD/third_party/prefix/linux/lib" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$PWD/third_party/prefix/linux/lib:$PWD/third_party/deps/linux/lib" >> "$GITHUB_ENV"
       - working-directory: apps/tongcut
         run: flutter pub get
       - working-directory: apps/tongcut
@@ -59,14 +95,16 @@ jobs:
       # a runner that refuses swap still runs the tests.
       # 16 GiB swap (canvas-depth head) can exceed the runner's
       # free disk and fill it, which kills test processes just
-      # the same (exit 143 in e2e_proof repeatedly). 4 GiB was
-      # enough then; e2e_proof exit-143'd on every attempt on
-      # the keyframe-depth head and on main 2812eb83 with
-      # ~80 GiB disk free, so 8 GiB fits and gives headroom.
+      # the same (exit 143 in e2e_proof repeatedly). Back to
+      # 4 GiB: oversized swap on a ~16 GiB runner turns a memory
+      # spike into a swap-thrash death spiral (heartbeat lost,
+      # ~50 min jobs on PR #142 shard 18) instead of a fast,
+      # retryable OOM kill. Root-cause fixes (preview-render
+      # coalescing + bounded export duration) land with this.
       - name: Add swap for test step
         run: |
           df -h / || true
-          sudo fallocate -l 16G /swapfile-tongcut || sudo dd if=/dev/zero of=/swapfile-tongcut bs=1M count=16384
+          sudo fallocate -l 4G /swapfile-tongcut || sudo dd if=/dev/zero of=/swapfile-tongcut bs=1M count=4096
           sudo chmod 600 /swapfile-tongcut
           sudo mkswap /swapfile-tongcut
           sudo swapon /swapfile-tongcut || true
@@ -122,9 +160,7 @@ jobs:
               # 9/9 in-step attempts across 3 job runs with
               # ~14.5 GiB available before the file, while the
               # same file passes locally 2/2 in 11 s — so retry
-              # up to 3 attempts (180 s timeout each; e2e normally
-              # ~1 min, 6x420 s hung shards for ~45 min on slices
-              # 10-11), drop page cache and report
+              # up to 6 attempts, drop page cache and report
               # memory before each retry, and skip the redundant
               # pub get (--no-pub; pub get already ran above).
               attempt=$((attempt + 1))
@@ -137,10 +173,6 @@ jobs:
               # Heap cap + arena cap keep the Dart VM / glibc
               # from ballooning into the runner memory kill;
               # same tests, same asserts.
-              # timeout bounds a hung attempt (slice-9 shard 16 sat
-              # in_progress ~40 min until force-cancelled; e2e
-              # normally finishes in ~1 min): 124 is retryable
-              # like 143/137, any other code still fails at once.
               ( trap - TERM; exec timeout -k 10 180 env DART_VM_OPTIONS=--old_gen_heap_size=1024 MALLOC_ARENA_MAX=2 flutter test --no-pub --no-track-widget-creation --concurrency=1 "$file" ) 2>&1 | tee "/tmp/flutter-test.log"
               code=${PIPESTATUS[0]}
               echo "::notice::ATTEMPT $file attempt $attempt code $code MEM $(free -m | awk 'NR==2{print $2,$3,$7}')"
@@ -157,25 +189,40 @@ jobs:
   # required: GPU-less runners cannot prove VAAPI/MF/NVENC/QSV/AMF.
   build-linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Slice 15 (9.6): pinned-source deps, no distro codec -dev
+      # packages (libva/libdrm = VAAPI driver interface exception,
+      # docs/PACKAGING_CI_DEPTH.md).
       - run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config \
-            libgtk-3-dev liblzma-dev nasm patchelf xvfb libopus-dev \
-            libmp3lame-dev libvpx-dev libopenh264-dev libsvtav1enc-dev \
-            libkvazaar-dev libdav1d-dev libass-dev libfreetype-dev \
-            libfribidi-dev libharfbuzz-dev libwebp-dev libva-dev libdrm-dev
-          dpkg -l | grep -E 'lib(opus|mp3lame|vpx|openh264|svtav1|kvazaar|ass|webp|va)' || true
-      - name: Build + stage bundled LGPL FFmpeg (Linux)
+            libgtk-3-dev liblzma-dev nasm patchelf xvfb meson \
+            build-essential curl tar xz-utils libva-dev libdrm-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            third_party/deps/linux
+            third_party/deps-src-linux
+          key: linux-deps-${{ hashFiles('native/ffmpeg/DEPS_PIN.txt', 'native/ffmpeg/scripts/build-deps-linux.sh') }}
+      - name: Build + stage bundled LGPL FFmpeg (Linux, pinned deps)
         run: |
+          native/ffmpeg/scripts/check-deps-pin.sh
+          native/ffmpeg/scripts/build-deps-linux.sh \
+            2>&1 | tee /tmp/build-deps-linux.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps: $(grep -E 'FAIL|ERROR|error:' /tmp/build-deps-linux.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-deps-linux.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           native/ffmpeg/scripts/fetch-verify.sh
-          native/ffmpeg/scripts/build-linux.sh --with-programs \
+          TC_DEPS_PREFIX="$PWD/third_party/deps/linux" \
+          TC_EXTRA_CFLAGS="-I$PWD/third_party/deps/linux/include" \
+          TC_EXTRA_LDFLAGS="-L$PWD/third_party/deps/linux/lib -Wl,-rpath-link,$PWD/third_party/deps/linux/lib" \
+            native/ffmpeg/scripts/build-linux.sh --with-programs \
             --prefix "$PWD/third_party/prefix/linux" \
             --build-dir "$PWD/third_party/build/linux" 2>&1 | tee /tmp/ffmpeg-build.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/ffmpeg-build.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/ffmpeg-build.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -20 third_party/build/linux/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           native/ffmpeg/scripts/check-no-gpl.sh third_party/build/linux
-          native/ffmpeg/scripts/stage-desktop.sh linux 2>&1 | tee /tmp/stage.log
+          TC_DEPS_PREFIX="$PWD/third_party/deps/linux" \
+            native/ffmpeg/scripts/stage-desktop.sh linux 2>&1 | tee /tmp/stage.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(tail -15 /tmp/stage.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
@@ -206,6 +253,7 @@ jobs:
           mkdir -p /tmp/tongcut-smoke-home
           set +e
           HOME=/tmp/tongcut-smoke-home TONGCUT_HEADLESS_SMOKE=1 \
+          TONGCUT_SMOKE_MARKER_FILE=/tmp/tongcut-smoke-marker.txt \
             timeout 60 xvfb-run -a "$PWD/$BUNDLE/tongcut" \
             > /tmp/tongcut-smoke.log 2>&1
           code=$?
@@ -232,6 +280,7 @@ jobs:
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E -A3 'error:|e: file|What went wrong|Execution failed|Could not|SDK location' /tmp/flutter-apk.log | head -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
   build-windows:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
@@ -264,24 +313,61 @@ jobs:
           TC_WIN_AMF: '1'
         run: |
           set -e
+          # Each command tees to a log; on failure emit an
+          # ::error:: tail (curl exit 28/35 flakes in
+          # fetch-verify previously failed this step with no
+          # annotation; job logs are not readable through our
+          # tooling). run_step runs in this shell, so the exports
+          # between steps still persist. msys2 bash: PIPESTATUS
+          # is available.
+          : > /tmp/win-ffmpeg.log
+          run_step() {
+            step_name="$1"; shift
+            set +e
+            "$@" 2>&1 | tee -a /tmp/win-ffmpeg.log
+            step_code=${PIPESTATUS[0]}
+            set -e
+            if [ "$step_code" -ne 0 ]; then
+              echo "::error::windows ffmpeg step $step_name exit $step_code tail: $(tail -20 /tmp/win-ffmpeg.log | sed 's/%/%25/g' | tr '\n' '|')"
+              exit "$step_code"
+            fi
+          }
           pacman -Q | grep -E 'ucrt-x86_64-(gcc|opus|lame|libvpx|openh264|svt-av1|dav1d|libass|libwebp|zlib|amf-headers|nasm)' || true
-          native/ffmpeg/scripts/check-deps-pin.sh
-          native/ffmpeg/scripts/fetch-verify.sh
-          native/ffmpeg/scripts/build-deps-pinned.sh "$PWD/third_party/deps/windows"
+          run_step check-deps-pin native/ffmpeg/scripts/check-deps-pin.sh
+          run_step fetch-verify native/ffmpeg/scripts/fetch-verify.sh
+          run_step build-deps-pinned native/ffmpeg/scripts/build-deps-pinned.sh "$PWD/third_party/deps/windows"
           export PKG_CONFIG_PATH="$PWD/third_party/deps/windows/lib/pkgconfig:/ucrt64/lib/pkgconfig"
-          native/ffmpeg/scripts/build-windows.sh --with-programs \
+          run_step build-windows native/ffmpeg/scripts/build-windows.sh --with-programs \
             --deps-prefix "$PWD/third_party/deps/windows" \
             --prefix "$PWD/third_party/prefix/windows-x64" \
             --build-dir "$PWD/third_party/build/windows-x64"
-          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/windows-x64
+          run_step check-no-gpl native/ffmpeg/scripts/check-no-gpl.sh third_party/build/windows-x64
           export TC_DEPS_PREFIX="$PWD/third_party/deps/windows"
-          native/ffmpeg/scripts/stage-desktop.sh windows
+          run_step stage-desktop native/ffmpeg/scripts/stage-desktop.sh windows
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
+        shell: pwsh
         env:
           TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
-        run: flutter build windows --release
+        run: |
+          # Capture output so a compile failure is diagnosable
+          # from check-run annotations (job logs are not readable
+          # through our tooling): emit the tail as ::error::.
+          $ErrorActionPreference = 'Continue'
+          if (Get-Variable PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+            $PSNativeCommandUseErrorActionPreference = $false
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'flutter-windows.log'
+          flutter build windows --release *> $log
+          $code = $LASTEXITCODE
+          Get-Content $log -ErrorAction SilentlyContinue
+          if ($code -ne 0) {
+            $tail = (Get-Content $log -Tail 40 -ErrorAction SilentlyContinue) -join '|'
+            $tail = $tail -replace '%', '%25'
+            Write-Host "::error::flutter build windows exit $code tail=$tail"
+            exit $code
+          }
       - name: Prove bundled FFmpeg inside the Windows build
         shell: msys2 {0}
         run: |
@@ -293,54 +379,483 @@ jobs:
           echo "Hardware probe (recorded only; MF/NVENC/QSV/AMF NOT PROVEN on a GPU-less runner):"
           FFMPEG="$PWD/$BUNDLE/ffmpeg/ffmpeg.exe" \
             native/ffmpeg/scripts/probe-encoders.sh windows || true
+      # Slice 15 (9.7): Windows app-binary launch smoke. The built
+      # tongcut.exe must start, draw its first frame and exit 0 via
+      # the TONGCUT_HEADLESS_SMOKE hook; the marker file is the
+      # proof (a GUI-subsystem binary's stdout is not reliably
+      # capturable). Launch/first-frame only -- not a device run,
+      # not an edit/export/share proof.
+      - name: Headless launch smoke (Windows app binary)
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          # Diagnostics go through Write-Output, not Write-Host:
+          # GitHub workflow commands (::error::) are parsed from
+          # the step's stdout, and Write-Host writes to the host /
+          # information stream, which is not reliably that stdout
+          # under pwsh. (PR #142: this step failed exit 1 with no
+          # annotation at all.) Nothing here may throw before the
+          # ::error:: line is emitted: ErrorActionPreference is
+          # Continue (the runner prepends 'stop' for pwsh) and the
+          # whole step is wrapped in try/catch.
+          # NOTE: PowerShell line continuation is a backtick, NOT
+          # a backslash -- the previous version of this step used
+          # bash-style "\" continuations in Start-Process, which
+          # PowerShell parses as a stray argument followed by a
+          # new command starting "-WorkingDirectory", throwing
+          # before any diagnostic. Splatting avoids continuations.
+          $ErrorActionPreference = 'Continue'
+          function Get-TailText($path) {
+            try {
+              $lines = Get-Content $path -Tail 15 -ErrorAction SilentlyContinue
+              if ($null -eq $lines) { return '<missing>' }
+              return (($lines -join '|') -replace '%', '%25')
+            } catch { return '<unreadable>' }
+          }
+          function Get-SidecarText($path) {
+            if (Test-Path $path -ErrorAction SilentlyContinue) {
+              $c = Get-Content $path -Raw -ErrorAction SilentlyContinue
+              if ($null -eq $c) { $c = '' }
+              return ('present:' + (($c.Trim()) -replace '%', '%25'))
+            }
+            return 'absent'
+          }
+          try {
+            $bundle = "apps\tongcut\build\windows\x64\runner\Release"
+            $exe = Join-Path $bundle "tongcut.exe"
+            if (-not (Test-Path $exe -ErrorAction SilentlyContinue)) {
+              Write-Output "::error::tongcut.exe missing at $exe"
+              exit 1
+            }
+            $exeFull = (Resolve-Path $exe -ErrorAction SilentlyContinue).Path
+            $bundleFull = (Resolve-Path $bundle -ErrorAction SilentlyContinue).Path
+            $marker = Join-Path $env:RUNNER_TEMP "tongcut-smoke-marker.txt"
+            # Env is set in this process; Start-Process children
+            # inherit it. Printed so the log proves what was set.
+            $env:TONGCUT_HEADLESS_SMOKE = "1"
+            $env:TONGCUT_SMOKE_MARKER_FILE = $marker
+            Write-Output "smoke env: TONGCUT_HEADLESS_SMOKE=$env:TONGCUT_HEADLESS_SMOKE TONGCUT_SMOKE_MARKER_FILE=$env:TONGCUT_SMOKE_MARKER_FILE exe=$exeFull"
+            $sidecars = @('.started', '.runapp', '.timeout', '.marker-error')
+            $passed = $false
+            $diag = ''
+            # One retry, same bar as macOS: first-frame marker
+            # AND exit 0 on the same attempt. Window is NOT
+            # hidden: the proof is a drawn first frame, and a
+            # hidden window may never draw one.
+            foreach ($attempt in 1..2) {
+              foreach ($suffix in @('') + $sidecars) {
+                Remove-Item "$marker$suffix" -Force -ErrorAction SilentlyContinue
+              }
+              $outLog = Join-Path $env:RUNNER_TEMP "tongcut-smoke-out-$attempt.log"
+              $errLog = Join-Path $env:RUNNER_TEMP "tongcut-smoke-err-$attempt.log"
+              Remove-Item $outLog, $errLog -Force -ErrorAction SilentlyContinue
+              $code = $null
+              $timedOut = $false
+              try {
+                $startParams = @{
+                  FilePath = $exeFull
+                  WorkingDirectory = $bundleFull
+                  PassThru = $true
+                  RedirectStandardOutput = $outLog
+                  RedirectStandardError = $errLog
+                }
+                $proc = Start-Process @startParams -ErrorAction Stop
+                # Touching Handle before exit keeps ExitCode
+                # readable afterwards (.NET Process quirk).
+                $null = $proc.Handle
+                if (-not $proc.WaitForExit(60000)) {
+                  $timedOut = $true
+                  try { $proc.Kill() } catch { }
+                  try { $proc.WaitForExit(10000) | Out-Null } catch { }
+                } else {
+                  # No-arg WaitForExit flushes async redirect
+                  # handlers so the logs are complete.
+                  try { $proc.WaitForExit() } catch { }
+                }
+                try { $proc.Refresh() } catch { }
+                try { $code = $proc.ExitCode } catch { $code = $null }
+              } catch {
+                $diag = "attempt=$attempt start-failed: $($_.Exception.Message -replace '%', '%25')"
+                Write-Output "windows smoke $diag"
+                continue
+              }
+              $markerText = Get-SidecarText $marker
+              $sideText = ($sidecars | ForEach-Object {
+                "$_=$(Get-SidecarText "$marker$_")"
+              }) -join ' '
+              $diag = "attempt=$attempt exit=$code timedOut=$timedOut marker=$markerText $sideText stdout=$(Get-TailText $outLog) stderr=$(Get-TailText $errLog)"
+              Write-Output "windows smoke $diag"
+              if (-not $timedOut -and $code -eq 0 -and
+                  $markerText -match 'TONGCUT_SMOKE_READY') {
+                $passed = $true
+                break
+              }
+            }
+            if (-not $passed) {
+              # Exit-code legend from main.dart watchdog:
+              # 3 = no first frame in 50s, 4 = frame drawn but
+              # exit stalled, 124-equivalent = timedOut above.
+              # No .started sidecar = Dart main never ran.
+              Write-Output "::error::windows launch smoke failed (bar: first-frame marker + exit 0; 3=no-first-frame 4=exit-stalled) $diag"
+              exit 1
+            }
+            Write-Output "OK windows app-binary launch smoke (first frame, exit 0)"
+          } catch {
+            $msg = $_.Exception.Message -replace '%', '%25'
+            Write-Output "::error::windows launch smoke step threw: $msg"
+            exit 1
+          }
   build-macos-ios:
     runs-on: macos-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      # macOS bundled FFmpeg: pinned external deps built from
-      # DEPS_PIN.txt (build-deps-macos.sh: libopenh264/kvazaar/
-      # libvpx/SVT-AV1/Opus/MP3/libass/dav1d/webp) + VideoToolbox,
-      # staged into Contents/Resources/ffmpeg by the Runner
-      # "Bundle FFmpeg" build phase;
+      # macOS bundled FFmpeg, UNIVERSAL (slice 15, 9.5): pinned
+      # external deps built from DEPS_PIN.txt for BOTH arm64 and
+      # x86_64 (build-deps-macos.sh cross-compiles the non-host
+      # arch), FFmpeg built for both archs + VideoToolbox,
+      # lipo-merged (make-universal-macos.sh, fail-closed on a
+      # single-arch file), staged into Contents/Resources/ffmpeg
+      # by the Runner "Bundle FFmpeg" build phase;
       # TONGCUT_REQUIRE_BUNDLED_FFMPEG=true fails the build closed
-      # if staging was skipped. Same recipe as release-builds.yml
-      # macos job.
-      - name: Build + stage bundled LGPL FFmpeg (macOS)
+      # if staging was skipped. verify-universal-macos.sh asserts
+      # arm64+x86_64 on every Mach-O in the .app. Only the
+      # host-arch slice executes in CI (in-bundle encodes + launch
+      # smoke below); the other slice is compile/link/arch proof.
+      # Same recipe as release-builds.yml macos job.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            third_party/deps/macos
+            third_party/deps-src-macos
+          key: macos-deps-${{ hashFiles('native/ffmpeg/DEPS_PIN.txt', 'native/ffmpeg/scripts/build-deps-macos.sh') }}
+      - name: Build + stage bundled LGPL FFmpeg (macOS universal)
+        timeout-minutes: 60
         run: |
           brew install nasm pkg-config gnupg coreutils xz meson ninja cmake || true
           native/ffmpeg/scripts/check-deps-pin.sh
           native/ffmpeg/scripts/fetch-verify.sh
-          native/ffmpeg/scripts/build-deps-macos.sh "$(uname -m)" \
-            2>&1 | tee /tmp/build-deps-macos.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR|error:' /tmp/build-deps-macos.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-deps-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
-          TC_MACOS_ARCHS="$(uname -m)" \
+          for arch in arm64 x86_64; do
+            native/ffmpeg/scripts/build-deps-macos.sh "$arch" \
+              2>&1 | tee "/tmp/build-deps-macos-$arch.log"
+            test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps $arch: $(grep -E 'FAIL|ERROR|error:' "/tmp/build-deps-macos-$arch.log" | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail $arch: $(tail -15 "/tmp/build-deps-macos-$arch.log" | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          done
+          TC_MACOS_ARCHS="arm64 x86_64" \
           TC_DEPS_PREFIX="$PWD/third_party/deps/macos" \
             native/ffmpeg/scripts/build-macos.sh --with-programs \
             2>&1 | tee /tmp/build-macos.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR|error:' /tmp/build-macos.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -25 third_party/build/macos/$(uname -m)/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
-          native/ffmpeg/scripts/check-no-gpl.sh \
-            "third_party/build/macos/$(uname -m)"
-          TC_DEPS_PREFIX="$PWD/third_party/deps/macos/$(uname -m)" \
-            native/ffmpeg/scripts/stage-desktop.sh macos
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR|error:' /tmp/build-macos.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; for arch in arm64 x86_64; do echo "::error::config $arch: $(tail -20 "third_party/build/macos/$arch/ffbuild/config.log" 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; done; exit 1; }
+          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/macos/arm64
+          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/macos/x86_64
+          native/ffmpeg/scripts/make-universal-macos.sh \
+            2>&1 | tee /tmp/make-universal.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::universal: $(tail -15 /tmp/make-universal.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          TC_DEPS_PREFIX="$PWD/third_party/deps/macos/universal" \
+            native/ffmpeg/scripts/stage-desktop.sh macos \
+            "$PWD/third_party/prefix/macos/universal" \
+            2>&1 | tee /tmp/stage-macos.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::stage: $(tail -15 /tmp/stage-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
         env:
           TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
         run: |
-          flutter build macos --release 2>&1 | tee /tmp/build-macos-app.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAIL' /tmp/build-macos-app.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-macos-app.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
-      - name: Prove bundled FFmpeg inside the macOS app
+          flutter build macos --release 2>&1 | tee /tmp/flutter-macos.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE' /tmp/flutter-macos.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/flutter-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - name: Prove universal macOS app + bundled FFmpeg encodes
         run: |
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
-          test -d "$APP"
+          test -d "$APP" || { echo "::error::macOS app missing at $APP"; exit 1; }
+          native/ffmpeg/scripts/verify-universal-macos.sh "$APP" \
+            2>&1 | tee /tmp/verify-universal.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/verify-universal.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           # Software encoder from the pinned deps + VideoToolbox
-          # hardware encoder: both must encode in-bundle.
+          # hardware encoder: both must encode in-bundle (host arch).
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
-            "$APP/Contents/Resources/ffmpeg" libopenh264 h264
+            "$APP/Contents/Resources/ffmpeg" libopenh264 h264 \
+            2>&1 | tee /tmp/verify-bundle.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(tail -15 /tmp/verify-bundle.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
-            "$APP/Contents/Resources/ffmpeg" h264_videotoolbox h264
+            "$APP/Contents/Resources/ffmpeg" h264_videotoolbox h264 \
+            2>&1 | tee /tmp/verify-bundle-vt.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(tail -15 /tmp/verify-bundle-vt.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      # Slice 15 (9.7): macOS app-binary launch smoke -- the built
+      # .app executable starts, draws its first frame, exits 0 via
+      # the TONGCUT_HEADLESS_SMOKE hook (marker file + stdout).
+      # Launch/first-frame only, host arch; not a device run.
+      - name: Headless launch smoke (macOS app binary)
+        timeout-minutes: 6
+        run: |
+          APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
+          BIN="$(find "$APP/Contents/MacOS" -type f | head -1)"
+          test -n "$BIN" && test -x "$BIN" || { echo "::error::macOS executable not found in $APP/Contents/MacOS"; ls -la "$APP/Contents/MacOS" || true; exit 1; }
+          # Release build is App-Sandboxed, marker must live in
+          # the app container. Do NOT mkdir the container
+          # (hand-made container stalls sandbox setup, round 2);
+          # remove stale container so system first-launch
+          # creation is what gets proven.
+          MARKER="$HOME/Library/Containers/au.parmtech.tongcut/Data/tmp/tongcut-smoke-marker.txt"
+          rm -rf "$HOME/Library/Containers/au.parmtech.tongcut"
+          xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+          NATIVE_DIAG="$HOME/Library/Containers/au.parmtech.tongcut/Data/Library/Application Support/tongcut-smoke-native.txt"
+          DARWIN_TMP="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)"
+          TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || true)"
+          test -n "$TIMEOUT_BIN" || { echo "::error::no timeout/gtimeout on runner"; exit 1; }
+          marker_ok() {
+            grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null && return 0
+            fb="$(find "$DARWIN_TMP" -maxdepth 3 -name 'tongcut-smoke-marker.txt' 2>/dev/null | head -1)"
+            [ -n "$fb" ] && grep -q TONGCUT_SMOKE_READY "$fb" 2>/dev/null
+          }
+          # Round 4 diagnostic: native didFinish fired, Dart main never
+          # ran, both methods 124. Sample the hung process before killing
+          # it so the annotation shows WHERE it is stuck (engine thread,
+          # Metal, TCC, window server...). Bounded: top frames only.
+          capture_sample() {
+            pid="$(pgrep -f 'tongcut.app/Contents/MacOS/tongcut' | head -1 || true)"
+            if [ -n "$pid" ]; then
+              echo "sampling hung tongcut pid=$pid"
+              sample "$pid" 3 -mayDie > "/tmp/tongcut-sample-$1.txt" 2>&1 || true
+            else
+              echo "no tongcut process to sample ($1)" > "/tmp/tongcut-sample-$1.txt"
+            fi
+          }
+          clean_attempt() {
+            rm -f "$MARKER" "$MARKER.started" "$MARKER.runapp" \
+              "$MARKER.timeout" "$MARKER.marker-error" "$NATIVE_DIAG"
+            find "$DARWIN_TMP" -maxdepth 3 \
+              -name 'tongcut-smoke-marker.txt*' -delete 2>/dev/null || true
+            pkill -f 'tongcut.app/Contents/MacOS/tongcut' 2>/dev/null || true
+          }
+          # Two launch methods, same proof bar both times:
+          # first-frame marker AND the app process exits on its
+          # own within the bound (smoke hook force-exits after
+          # marker; watchdog exits 3/4 without marker). A marker
+          # with a timeout kill is NOT a pass.
+          # Attempt 1 direct-exec: real exit code, env inherited.
+          # Attempt 2 LaunchServices (open -W -n --env): the way
+          # a user launches it; round 3 added because direct-exec
+          # hung 124x2 with no native diagnostic, no .started --
+          # either env/AppKit session handling differs under
+          # direct exec on the runner, or didFinishLaunching
+          # never fired. open's exit code is NOT the app's, so
+          # attempt 2 passes only on marker + open returning
+          # before timeout (app self-exited) + no app process
+          # left running.
+          # Round 5: framework inventory BEFORE launching, so the
+          # log shows exactly what the engine must load (the
+          # universal merge lipo'd FFmpeg/deps only; App.framework
+          # comes from flutter build macos --release itself).
+          echo "macOS Frameworks: $(ls "$APP/Contents/Frameworks" 2>&1 | tr '\n' ';')"
+          echo "App.framework archs: $(lipo -archs "$APP/Contents/Frameworks/App.framework/App" 2>&1)"
+          echo "FlutterMacOS.framework archs: $(lipo -archs "$APP/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS" 2>&1)"
+          echo "flutter_assets: $(ls "$APP/Contents/Frameworks/App.framework/Resources/flutter_assets" 2>&1 | head -5 | tr '\n' ';')"
+          passed=""
+          codes=""
+          for method in direct launchservices; do
+            clean_attempt
+            sleep 2
+            set +e
+            if [ "$method" = direct ]; then
+              TONGCUT_HEADLESS_SMOKE=1 \
+              TONGCUT_SMOKE_MARKER_FILE="$MARKER" \
+                "$TIMEOUT_BIN" 60 "$BIN" > "/tmp/tongcut-macos-smoke-$method.log" 2>&1 &
+                smoke_pid=$!
+                # Poll up to 50s; sample only if still hung then.
+                for _ in $(seq 1 50); do
+                  kill -0 "$smoke_pid" 2>/dev/null || break
+                  sleep 1
+                done
+                if kill -0 "$smoke_pid" 2>/dev/null; then capture_sample direct; fi
+                wait "$smoke_pid"
+              code=$?
+            else
+              "$TIMEOUT_BIN" 75 open -W -n \
+                --env TONGCUT_HEADLESS_SMOKE=1 \
+                --env "TONGCUT_SMOKE_MARKER_FILE=$MARKER" \
+                --stdout "/tmp/tongcut-macos-smoke-$method.log" \
+                --stderr "/tmp/tongcut-macos-smoke-$method.log" \
+                "$APP"
+              code=$?
+              # timeout kills open, not the app: reap any leftover.
+              if pgrep -f 'tongcut.app/Contents/MacOS/tongcut' >/dev/null 2>&1; then
+                capture_sample launchservices
+                echo "launchservices: app still running after open returned code=$code"
+                pkill -f 'tongcut.app/Contents/MacOS/tongcut' 2>/dev/null || true
+                code=124
+              fi
+            fi
+            set -e
+            codes="$codes $method=$code"
+            echo "macOS launch smoke $method exit $code"
+            cat "/tmp/tongcut-macos-smoke-$method.log" 2>/dev/null || true
+            if [ "$code" -eq 0 ] && marker_ok; then
+              passed="$method"
+              break
+            fi
+          done
+          if [ -z "$passed" ]; then
+            # Round 5: sample FIRST, separate annotation per
+            # method. Round 4 appended samples at the end of one
+            # huge diag string and GitHub truncated them away --
+            # the one diagnostic that shows WHERE it hangs.
+            for m in direct launchservices; do
+              if [ -f "/tmp/tongcut-sample-$m.txt" ]; then
+                echo "::error::macOS smoke sample-$m: $(head -60 "/tmp/tongcut-sample-$m.txt" 2>/dev/null | sed 's/^[[:space:]]*//' | tr '\n' ';' | cut -c1-3500)" | sed 's/%/%25/g'
+              else
+                echo "::error::macOS smoke sample-$m absent (no sample captured)"
+              fi
+            done
+            echo "::error::macOS smoke frameworks: ls=[$(ls "$APP/Contents/Frameworks" 2>&1 | tr '\n' ';')] App=[$(lipo -archs "$APP/Contents/Frameworks/App.framework/App" 2>&1)] FlutterMacOS=[$(lipo -archs "$APP/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS" 2>&1)] fileApp=[$(file "$APP/Contents/Frameworks/App.framework/App" 2>&1)] entitlements=[$(codesign -d --entitlements - "$APP" 2>&1 | tr '\n' ';' | cut -c1-600)] otoolBin=[$(otool -L "$BIN" 2>&1 | head -20 | tr '\n' ';')]" | sed 's/%/%25/g'
+            diag="codes:$codes"
+            for f in "$MARKER" "$MARKER.started" "$MARKER.runapp" "$MARKER.timeout" "$MARKER.marker-error"; do
+              if [ -f "$f" ]; then
+                diag="$diag $(basename "$f")=present[$(cat "$f" | tr '\n' ';')]"
+              else
+                diag="$diag $(basename "$f")=absent"
+              fi
+            done
+            if [ -f "$NATIVE_DIAG" ]; then
+              diag="$diag native=present[$(cat "$NATIVE_DIAG" | tr '\n' ';')]"
+            else
+              diag="$diag native=absent"
+            fi
+            diag="$diag fallback=[$(find "$DARWIN_TMP" -maxdepth 3 -name 'tongcut-smoke-marker.txt*' 2>/dev/null | tr '\n' ';')]"
+            diag="$diag container=[$(ls -la "$HOME/Library/Containers/au.parmtech.tongcut/Data" 2>&1 | tail -8 | tr '\n' ';')]"
+            diag="$diag file=[$(file "$BIN" 2>&1)]"
+            diag="$diag archs=[$(lipo -archs "$BIN" 2>&1)]"
+            diag="$diag codesign=[$(codesign -dv "$APP" 2>&1 | tail -6 | tr '\n' ';')]"
+            diag="$diag codesignverify=[$(codesign --verify --deep --strict "$APP" 2>&1 | tail -3 | tr '\n' ';')]"
+            diag="$diag spctl=[$(spctl -a -vv "$APP" 2>&1 | tail -3 | tr '\n' ';')]"
+            diag="$diag directlog=[$(tail -10 /tmp/tongcut-macos-smoke-direct.log 2>/dev/null | tr '\n' '|')]"
+            diag="$diag lslog=[$(tail -10 /tmp/tongcut-macos-smoke-launchservices.log 2>/dev/null | tr '\n' '|')]"
+            diag="$diag ulog=[$(log show --last 3m --predicate 'process == "tongcut"' --style compact 2>/dev/null | tail -8 | tr '\n' '|' | cut -c1-800)]"
+            echo "::error::macOS launch smoke FAILED $diag" | sed 's/%/%25/g'
+            exit 1
+          fi
+          echo "OK macOS app-binary launch smoke via $passed (first frame marker, process self-exited)"
       - working-directory: apps/tongcut
         run: |
-          flutter build ios --release --no-codesign 2>&1 | tee /tmp/build-ios-app.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAIL' /tmp/build-ios-app.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-ios-app.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          flutter build ios --release --no-codesign \
+            2>&1 | tee /tmp/flutter-ios.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE' /tmp/flutter-ios.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/flutter-ios.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      # Slice 15 (9.7): iOS simulator app-binary launch smoke.
+      # Builds the simulator app, boots an iPhone simulator,
+      # installs and launches the real Runner.app with the smoke
+      # hook (SIMCTL_CHILD_ env), and asserts the first-frame
+      # marker inside the app container. Launch/first-frame only:
+      # simulator, not a device; no FFmpeg/edit proof here (that
+      # is ios-ffmpeg.yml XCTest + the analyze e2e proof).
+      - name: iOS simulator launch smoke (app binary)
+        timeout-minutes: 20
+        run: |
+          cd apps/tongcut
+          flutter build ios --simulator --debug \
+            2>&1 | tee /tmp/flutter-ios-sim.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE' /tmp/flutter-ios-sim.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/flutter-ios-sim.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          cd "$GITHUB_WORKSPACE"
+          APP=apps/tongcut/build/ios/iphonesimulator/Runner.app
+          test -d "$APP" || { echo "::error::simulator app missing at $APP"; exit 1; }
+          UDID=$(xcrun simctl list devices available \
+            | grep -E 'iPhone' | head -1 \
+            | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          test -n "$UDID" || { echo "::error::no iPhone simulator available"; xcrun simctl list devices available; exit 1; }
+          echo "simulator UDID=$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b \
+            2>&1 | tee /tmp/sim-boot.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::simulator boot failed: $(tail -15 /tmp/sim-boot.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          xcrun simctl install "$UDID" "$APP" \
+            2>&1 | tee /tmp/sim-install.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::simulator install failed: $(tail -15 /tmp/sim-install.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          CONTAINER=$(xcrun simctl get_app_container "$UDID" \
+            au.parmtech.tongcut data)
+          test -n "$CONTAINER" || { echo "::error::app container not found"; exit 1; }
+          MARKER="$CONTAINER/Documents/tongcut-smoke-marker.txt"
+          mkdir -p "$CONTAINER/Documents"
+          rm -f "$MARKER"
+          TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || true)"
+          test -n "$TIMEOUT_BIN" || { echo "::error::no timeout/gtimeout on runner"; exit 1; }
+          # One retry, same bar both attempts (first-frame marker
+          # file or console marker): a cold first launch on a
+          # freshly booted simulator can stall before the Dart
+          # isolate starts (PR #142: exit 124, no marker, no Dart
+          # watchdog line), exactly as the macOS smoke above.
+          # The marker path is ALSO passed as a launch argument
+          # so native startup can drop .native/.scene diagnostic
+          # sidecars even if SIMCTL_CHILD_ env forwarding fails;
+          # sidecars never satisfy the proof.
+          code=1
+          for attempt in 1 2; do
+            rm -f "$MARKER" "$MARKER.native" "$MARKER.scene" "$MARKER.active" "$MARKER.started" "$MARKER.timeout" "$CONTAINER/Documents/tongcut-smoke-config.txt"
+            set +e
+            SIMCTL_CHILD_TONGCUT_HEADLESS_SMOKE=1 \
+            SIMCTL_CHILD_TONGCUT_SMOKE_MARKER_FILE="$MARKER" \
+              "$TIMEOUT_BIN" 90 xcrun simctl launch --console-pty "$UDID" \
+                au.parmtech.tongcut \
+                "--tongcut-smoke-marker=$MARKER" \
+                > /tmp/sim-launch.log 2>&1
+            code=$?
+            set -e
+            echo "iOS simulator launch smoke attempt $attempt exit $code"
+            # The app exits 0 itself after the first frame; if
+            # the console attach outlives it, the marker is the
+            # proof and we terminate the app explicitly.
+            if [ ! -f "$MARKER" ]; then
+              for i in $(seq 1 15); do
+                [ -f "$MARKER" ] && break
+                sleep 2
+              done
+            fi
+            xcrun simctl terminate "$UDID" au.parmtech.tongcut || true
+            if grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null ||
+               grep -q TONGCUT_SMOKE_READY /tmp/sim-launch.log; then
+              break
+            fi
+          done
+          cat /tmp/sim-launch.log
+          if grep -q TONGCUT_SMOKE_READY "$MARKER" 2>/dev/null; then
+            echo "smoke marker file present in app container"
+          elif grep -q TONGCUT_SMOKE_READY /tmp/sim-launch.log; then
+            echo "smoke marker in simulator console log"
+          else
+            echo "::error::iOS simulator launch smoke marker missing (launch exit $code) container=$(ls -la "$CONTAINER/Documents" 2>/dev/null | tr '\n' '|') sidecars=$(for f in "$MARKER.native" "$MARKER.scene" "$MARKER.active" "$MARKER.started" "$MARKER.timeout" "$CONTAINER/Documents/tongcut-smoke-config.txt"; do echo "$(basename "$f")=[$(cat "$f" 2>/dev/null | tr '\n' ';')]"; done | tr '\n' '|') log=$(tail -20 /tmp/sim-launch.log | sed 's/%/%25/g' | tr '\n' '|')"
+            exit 1
+          fi
+          echo "OK iOS simulator app-binary launch smoke (first frame)"
+  # Slice 15 (9.8): golden pixel comparison of deterministic
+  # renders (test/golden_pixel_test.dart vs test/goldens/). The
+  # sharded analyze-test job skips it (env-gated); this job runs
+  # it and uploads actual/diff PNGs on failure.
+  golden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - working-directory: apps/tongcut
+        run: flutter pub get
+      - name: Golden pixel tests (tolerance compare)
+        working-directory: apps/tongcut
+        env:
+          TONGCUT_GOLDEN: '1'
+          TONGCUT_GOLDEN_DIFF_DIR: ${{ github.workspace }}/golden-diffs
+        run: |
+          flutter test --no-pub --no-track-widget-creation \
+            --concurrency=1 test/golden_pixel_test.dart \
+            2>&1 | tee /tmp/golden.log
+          code=${PIPESTATUS[0]}
+          grep -E 'golden ' /tmp/golden.log || true
+          test "$code" -eq 0 || {
+            echo "::error::golden pixel tests failed code=$code $(grep -E 'golden|EXCEPTION|Expected|Actual' /tmp/golden.log | tail -15 | sed 's/%/%25/g' | tr '\n' '|')"
+            echo "::error::tail: $(tail -20 /tmp/golden.log | sed 's/%/%25/g' | tr '\n' '|')"
+            exit 1
+          }
+      - name: Upload golden diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-diffs
+          path: golden-diffs/
+          if-no-files-found: warn

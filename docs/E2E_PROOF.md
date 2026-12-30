@@ -12,6 +12,7 @@ exists". AI features are skipped (manual captions only); the
 | `apps/tongcut/test/e2e_proof_test.dart` | `flutter-ci` **analyze-test** job (pinned LGPL FFmpeg, `TONGCUT_E2E_REQUIRE=1` so it fails instead of skipping) | Full host pipeline with real FFmpeg (below) |
 | `apps/tongcut/integration_test/e2e_proof_test.dart` | `android-ffmpeg` **x86_64 emulator** job, after the bridge tests | Same edit sequence inside the real app binary, exported through the bundled FFmpeg + `h264_mediacodec`, ffprobe-asserted in Dart |
 | Headless launch smoke | `flutter-ci` **build-linux** job, after the bundle FFmpeg proof | Built Linux bundle starts under Xvfb, draws its first frame, exits 0 (`TONGCUT_HEADLESS_SMOKE=1` hook in `lib/main.dart`) |
+| App-binary launch smokes (slice 15) | `flutter-ci` **build-macos-ios** (macOS `.app` + iOS simulator `Runner.app`) and **build-windows** (`tongcut.exe`) | Each built binary starts, draws its first frame and exits 0 / writes the smoke marker (`TONGCUT_SMOKE_MARKER_FILE`); launch/first-frame only, host arch / simulator — see `docs/PACKAGING_CI_DEPTH.md` |
 
 ## Host proof in detail
 
@@ -80,10 +81,11 @@ flutter test integration_test/e2e_proof_test.dart -d <device-id>
   filled via `docs/DEVICE_SMOKE.md`.
 - The emulator proof asserts streams/duration, not pixels/audio
   content (that proof is host-side, above). iOS simulator, macOS
-  and Windows app-binary e2e: **NOT RUN** (their CI jobs build
-  and prove bundled FFmpeg only).
-- The Linux headless smoke proves launch + first frame only. It
-  does not drive the UI, import, or export from the bundle binary.
+  and Windows app binaries now launch-smoke in CI (slice 15,
+  table above); a full edit/export e2e inside those binaries is
+  still **NOT RUN**.
+- The headless smokes prove launch + first frame only. They do
+  not drive the UI, import, or export from the bundle binary.
 - Scale-only keyframes (formerly a known gap, found 2026-12-26
   at main `6ebe625b`): FFmpeg's `overlay` resamples a
   varying-size foreground back to its initial size, so

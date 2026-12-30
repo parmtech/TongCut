@@ -208,19 +208,36 @@ jobs:
       # Contents/Resources/ffmpeg by the Runner build phase. The
       # build fails closed if staging was skipped; a
       # native+VideoToolbox-only bundle must not ship as release.
-      - name: Build + stage bundled LGPL FFmpeg (macOS)
+      # Universal (slice 15, 9.5): both archs' pinned deps +
+      # FFmpeg, lipo-merged fail-closed, staged universal. Same
+      # recipe as flutter-ci build-macos-ios (which also asserts
+      # every Mach-O in the .app is arm64+x86_64).
+      - name: Build + stage bundled LGPL FFmpeg (macOS universal)
+        timeout-minutes: 60
         run: |
           brew install nasm pkg-config gnupg coreutils xz meson ninja cmake || true
           native/ffmpeg/scripts/check-deps-pin.sh
           native/ffmpeg/scripts/fetch-verify.sh
-          native/ffmpeg/scripts/build-deps-macos.sh "$(uname -m)"
-          TC_MACOS_ARCHS="$(uname -m)" \
+          for arch in arm64 x86_64; do
+            native/ffmpeg/scripts/build-deps-macos.sh "$arch" \
+              2>&1 | tee "/tmp/build-deps-macos-$arch.log"
+            test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps $arch: $(tail -15 "/tmp/build-deps-macos-$arch.log" | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          done
+          TC_MACOS_ARCHS="arm64 x86_64" \
           TC_DEPS_PREFIX="$PWD/third_party/deps/macos" \
-            native/ffmpeg/scripts/build-macos.sh --with-programs
-          native/ffmpeg/scripts/check-no-gpl.sh \
-            "third_party/build/macos/$(uname -m)"
-          TC_DEPS_PREFIX="$PWD/third_party/deps/macos/$(uname -m)" \
-            native/ffmpeg/scripts/stage-desktop.sh macos
+            native/ffmpeg/scripts/build-macos.sh --with-programs \
+            2>&1 | tee /tmp/build-macos.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR|error:' /tmp/build-macos.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/macos/arm64
+          native/ffmpeg/scripts/check-no-gpl.sh third_party/build/macos/x86_64
+          native/ffmpeg/scripts/make-universal-macos.sh \
+            2>&1 | tee /tmp/make-universal.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::universal: $(tail -15 /tmp/make-universal.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          TC_DEPS_PREFIX="$PWD/third_party/deps/macos/universal" \
+            native/ffmpeg/scripts/stage-desktop.sh macos \
+            "$PWD/third_party/prefix/macos/universal" \
+            2>&1 | tee /tmp/stage-macos.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::stage: $(tail -15 /tmp/stage-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       # Unsigned CI build for inspection. Signed + notarized DMG is made
@@ -237,8 +254,12 @@ jobs:
         run: |
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
           test -d "$APP"
+          native/ffmpeg/scripts/verify-universal-macos.sh "$APP" \
+            2>&1 | tee /tmp/verify-universal.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/verify-universal.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           # Software encoder from the pinned deps + VideoToolbox
-          # hardware encoder: both must encode in-bundle.
+          # hardware encoder: both must encode in-bundle (host arch;
+          # the other slice is arch-asserted, not executed in CI).
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
             "$APP/Contents/Resources/ffmpeg" libopenh264 h264
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
@@ -304,12 +325,26 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
+        shell: pwsh
         env:
           TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
-        run: >-
-          flutter build windows --release
-          --build-name=${{ inputs.build_name }}
-          --build-number=${{ inputs.build_number }}
+        run: |
+          # Same ::error:: tail capture as flutter-ci (job logs
+          # are not readable through our tooling).
+          $ErrorActionPreference = 'Continue'
+          if (Get-Variable PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+            $PSNativeCommandUseErrorActionPreference = $false
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'flutter-windows.log'
+          flutter build windows --release --build-name=${{ inputs.build_name }} --build-number=${{ inputs.build_number }} *> $log
+          $code = $LASTEXITCODE
+          Get-Content $log -ErrorAction SilentlyContinue
+          if ($code -ne 0) {
+            $tail = (Get-Content $log -Tail 40 -ErrorAction SilentlyContinue) -join '|'
+            $tail = $tail -replace '%', '%25'
+            Write-Output "::error::flutter build windows exit $code tail=$tail"
+            exit $code
+          }
       - name: Prove bundled FFmpeg inside the Windows build
         shell: msys2 {0}
         run: |
@@ -362,21 +397,41 @@ jobs:
       # build-linux): pinned build staged into the bundle's
       # ffmpeg/ dir. The build fails closed if staging was skipped
       # (TONGCUT_REQUIRE_BUNDLED_FFMPEG=true).
+      # Pinned-source deps (slice 15, 9.6), same recipe as
+      # flutter-ci build-linux; libva/libdrm are the documented
+      # VAAPI driver-interface exception.
       - run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config \
-            libgtk-3-dev liblzma-dev nasm patchelf libopus-dev \
-            libmp3lame-dev libvpx-dev libopenh264-dev libsvtav1enc-dev \
-            libkvazaar-dev libdav1d-dev libass-dev libfreetype-dev \
-            libfribidi-dev libharfbuzz-dev libwebp-dev libva-dev libdrm-dev
-      - name: Build + stage bundled LGPL FFmpeg (Linux)
+            libgtk-3-dev liblzma-dev nasm patchelf meson \
+            build-essential curl tar xz-utils libva-dev libdrm-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            third_party/deps/linux
+            third_party/deps-src-linux
+          key: linux-deps-${{ hashFiles('native/ffmpeg/DEPS_PIN.txt', 'native/ffmpeg/scripts/build-deps-linux.sh') }}
+      - name: Build + stage bundled LGPL FFmpeg (Linux, pinned deps)
+        timeout-minutes: 45
         run: |
+          native/ffmpeg/scripts/check-deps-pin.sh
+          native/ffmpeg/scripts/build-deps-linux.sh \
+            2>&1 | tee /tmp/build-deps-linux.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps: $(tail -15 /tmp/build-deps-linux.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           native/ffmpeg/scripts/fetch-verify.sh
-          native/ffmpeg/scripts/build-linux.sh --with-programs \
+          TC_DEPS_PREFIX="$PWD/third_party/deps/linux" \
+          TC_EXTRA_CFLAGS="-I$PWD/third_party/deps/linux/include" \
+          TC_EXTRA_LDFLAGS="-L$PWD/third_party/deps/linux/lib -Wl,-rpath-link,$PWD/third_party/deps/linux/lib" \
+            native/ffmpeg/scripts/build-linux.sh --with-programs \
             --prefix "$PWD/third_party/prefix/linux" \
-            --build-dir "$PWD/third_party/build/linux"
+            --build-dir "$PWD/third_party/build/linux" \
+            2>&1 | tee /tmp/ffmpeg-build.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::ffmpeg: $(tail -15 /tmp/ffmpeg-build.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           native/ffmpeg/scripts/check-no-gpl.sh third_party/build/linux
-          native/ffmpeg/scripts/stage-desktop.sh linux
+          TC_DEPS_PREFIX="$PWD/third_party/deps/linux" \
+            native/ffmpeg/scripts/stage-desktop.sh linux \
+            2>&1 | tee /tmp/stage.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::stage: $(tail -15 /tmp/stage.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut

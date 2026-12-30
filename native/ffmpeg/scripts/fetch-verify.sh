@@ -14,8 +14,22 @@ cd "$DEST"
 if [[ "$FFMPEG_SHA256" == REPLACE_* ]]; then
   echo "FATAL: FFMPEG_SHA256 placeholder in VERSION_PIN.txt" >&2; exit 1
 fi
-[[ -f "$FFMPEG_TARBALL" ]] || curl -fsSLO "$FFMPEG_URL"
-[[ -f "$FFMPEG_TARBALL.asc" ]] || curl -fsSLO "$FFMPEG_SIG_URL"
+# Cached files may be truncated/corrupt (actions/cache,
+# interrupted download): download to .part and move into place,
+# and if SHA-256 verification below fails, delete and retry the
+# whole fetch+verify up to 3 attempts before failing closed.
+# Pins/fingerprint never change.
+sha256_check() {
+  if command -v sha256sum >/dev/null; then
+    echo "${FFMPEG_SHA256}  ${FFMPEG_TARBALL}" | sha256sum -c - >/dev/null 2>&1
+  else # macOS without coreutils
+    echo "${FFMPEG_SHA256}  ${FFMPEG_TARBALL}" | shasum -a 256 -c - >/dev/null 2>&1
+  fi
+}
+fetch_file() { # $1=url $2=dest
+  [[ -f "$2" ]] && return 0
+  curl -fsSL --retry 3 --retry-delay 2 -o "$2.part" "$1" && mv "$2.part" "$2"
+}
 
 # Isolated keyring; import release key and REQUIRE the pinned
 # fingerprint, so a substituted key file cannot pass verification.
@@ -31,6 +45,22 @@ if [[ "$actual_fp" != "$FFMPEG_SIGNING_KEY_FPR" ]]; then
   echo "FATAL: signing key fingerprint $actual_fp != pinned $FFMPEG_SIGNING_KEY_FPR" >&2
   exit 1
 fi
+attempt=0
+until fetch_file "$FFMPEG_URL" "$FFMPEG_TARBALL" \
+   && fetch_file "$FFMPEG_SIG_URL" "$FFMPEG_TARBALL.asc" \
+   && sha256_check; do
+  attempt=$((attempt + 1))
+  if [[ "$attempt" -gt 3 ]]; then
+    echo "FATAL: FFmpeg tarball SHA-256 mismatch after 3 attempts" >&2
+    rm -f "$FFMPEG_TARBALL" "$FFMPEG_TARBALL.asc"
+    rm -rf "ffmpeg-$FFMPEG_VERSION"
+    exit 1
+  fi
+  echo "fetch ffmpeg attempt $attempt failed verification; re-downloading" >&2
+  rm -f "$FFMPEG_TARBALL" "$FFMPEG_TARBALL.asc" \
+        "$FFMPEG_TARBALL.part" "$FFMPEG_TARBALL.asc.part"
+  rm -rf "ffmpeg-$FFMPEG_VERSION"
+done
 gpg --batch --verify "$FFMPEG_TARBALL.asc" "$FFMPEG_TARBALL"
 if command -v sha256sum >/dev/null; then
   echo "${FFMPEG_SHA256}  ${FFMPEG_TARBALL}" | sha256sum -c -

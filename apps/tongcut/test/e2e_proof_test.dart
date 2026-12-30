@@ -60,7 +60,18 @@ bool _hasFfmpeg() {
 String get _ffmpeg => Platform.environment['TONGCUT_FFMPEG'] ?? 'ffmpeg';
 
 Future<void> _runFfmpeg(List<String> args) async {
-  final result = await Process.run(_ffmpeg, args);
+  // -threads 2: synthetic-media generation must not fan out to
+  // every core on a small CI runner (see _refreshPreview
+  // coalescing; e2e_proof repeatedly starved hosted runners).
+  final result = await Process.run(_ffmpeg, [
+    '-threads',
+    '2',
+    '-filter_threads',
+    '2',
+    '-filter_complex_threads',
+    '2',
+    ...args,
+  ]);
   expect(
     result.exitCode,
     0,
@@ -119,6 +130,8 @@ Future<_Frame> _frameAt(
   final result = await Process.run(_ffmpeg, [
     '-v',
     'error',
+    '-threads',
+    '2',
     '-ss',
     '$atSeconds',
     '-i',
@@ -141,7 +154,10 @@ Future<_Frame> _frameAt(
   expect(frame.image.width, width);
   expect(frame.image.height, height);
   final data = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
-  final bytes = data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  final bytes = data!.buffer.asUint8List(
+    data.offsetInBytes,
+    data.lengthInBytes,
+  );
   frame.image.dispose();
   codec.dispose();
   return _Frame(bytes, width, height);
@@ -154,6 +170,8 @@ Future<List<double>> _pcm(String path) async {
   final result = await Process.run(_ffmpeg, [
     '-v',
     'error',
+    '-threads',
+    '2',
     '-i',
     path,
     '-map',
@@ -686,7 +704,15 @@ void main() {
         contains(':color=black@0:eval=frame'),
         reason: 'animated scale must pad onto a fixed canvas: $graph',
       );
-      final run = await Process.run(_ffmpeg, plan.args);
+      final run = await Process.run(_ffmpeg, [
+        '-threads',
+        '2',
+        '-filter_threads',
+        '2',
+        '-filter_complex_threads',
+        '2',
+        ...plan.args,
+      ]);
       expect(run.exitCode, 0, reason: 'export: ${run.stderr}');
 
       final early = await _frameAt(outPath, 0.2, width: 768, height: 432);

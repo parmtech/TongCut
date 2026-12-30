@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_l10n/tongcut_l10n.dart';
 
 import '../design/tokens.dart';
+import '../editor/native_media_bridge.dart';
 import '../home/drafts_directory.dart';
 import '../settings/app_settings.dart';
 
@@ -124,8 +125,14 @@ class AppLocaleController extends ChangeNotifier {
 /// drafts use, never a temp folder). Throws when that root cannot be
 /// resolved; `main` catches and runs session-only rather than
 /// blocking startup on a language preference.
-Future<File> resolveLocaleSettingsFile() async {
-  final drafts = await resolveDraftsDirectory();
+/// [bridge] lets `main()` pass the iOS bridge it already created
+/// at startup (PR #142 round 3) so drafts resolution reuses its
+/// memoized nativePaths result instead of a second channel call;
+/// null keeps the previous behaviour (bridge created on demand).
+Future<File> resolveLocaleSettingsFile({
+  NativeMediaBridge? bridge,
+}) async {
+  final drafts = await resolveDraftsDirectory(bridge: bridge);
   return File('${drafts.parent.path}/tongcut-settings.json');
 }
 

@@ -44,6 +44,13 @@ jobs:
           if native/ffmpeg/scripts/stage-desktop.sh plan9; then
             echo "FAIL: stage-desktop accepted an unknown platform"; exit 1
           fi
+          # Slice 15 universal-macOS scripts must fail closed too.
+          if native/ffmpeg/scripts/verify-universal-macos.sh /tmp/no-such.app; then
+            echo "FAIL: verify-universal-macos accepted a missing app"; exit 1
+          fi
+          if native/ffmpeg/scripts/build-deps-linux.sh not-a-dep; then
+            echo "FAIL: build-deps-linux accepted an unknown dep"; exit 1
+          fi
           echo "OK: desktop staging/verify fail closed"
       - name: GPL dep must be refused before configure
         run: |
@@ -79,28 +86,46 @@ jobs:
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'RESULT|tally|verify' /tmp/integration.log | tail -20 | sed 's/%/%25/g' | tr '\n' '|' )"; exit 1; }
   linux-lgpl-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Install LGPL/BSD dep headers (bootstrap; exact versions recorded)
+      # Slice 15 (9.6): deps from pinned DEPS_PIN.txt sources, not
+      # distro codec -dev packages (libva/libdrm = VAAPI driver
+      # interface exception, docs/PACKAGING_CI_DEPTH.md).
+      - name: Install build tools (no distro codec libraries)
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm pkg-config libopus-dev \
-            libmp3lame-dev libvpx-dev libopenh264-dev libsvtav1enc-dev \
-            libdav1d-dev libkvazaar-dev libass-dev libfreetype-dev libfribidi-dev libharfbuzz-dev \
-            libwebp-dev libva-dev libdrm-dev
-          dpkg -l | grep -E 'lib(opus|mp3lame|vpx|openh264|svtav1|kvazaar|ass|webp|va)' \
+          sudo apt-get install -y nasm pkg-config meson ninja-build \
+            cmake build-essential curl tar xz-utils libva-dev libdrm-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            third_party/deps/linux
+            third_party/deps-src-linux
+          key: linux-deps-${{ hashFiles('native/ffmpeg/DEPS_PIN.txt', 'native/ffmpeg/scripts/build-deps-linux.sh') }}
+      - name: Build pinned external deps from source (Linux)
+        run: |
+          native/ffmpeg/scripts/check-deps-pin.sh
+          native/ffmpeg/scripts/build-deps-linux.sh \
+            2>&1 | tee /tmp/build-deps-linux.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps: $(grep -E 'FAIL|ERROR|error:' /tmp/build-deps-linux.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/build-deps-linux.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          grep -E '^(arch|deps|pin_sha256)=' \
+            third_party/deps/linux/.tongcut-deps-complete \
             > /tmp/dep-versions.txt; cat /tmp/dep-versions.txt
       - name: Fetch + PGP/SHA256 verify pinned FFmpeg
         run: native/ffmpeg/scripts/fetch-verify.sh
       - name: Build LGPL-clean FFmpeg (with CLI for CI proof)
         run: |
-          native/ffmpeg/scripts/build-linux.sh --with-programs \
+          TC_DEPS_PREFIX="$PWD/third_party/deps/linux" \
+          TC_EXTRA_CFLAGS="-I$PWD/third_party/deps/linux/include" \
+          TC_EXTRA_LDFLAGS="-L$PWD/third_party/deps/linux/lib -Wl,-rpath-link,$PWD/third_party/deps/linux/lib" \
+            native/ffmpeg/scripts/build-linux.sh --with-programs \
             --prefix "$PWD/third_party/prefix/linux" \
             --build-dir "$PWD/third_party/build/linux" 2>&1 | tee /tmp/build.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/build.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -25 third_party/build/linux/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - name: Licence gate on built binary
         run: |
-          export LD_LIBRARY_PATH="$PWD/third_party/prefix/linux/lib"
+          export LD_LIBRARY_PATH="$PWD/third_party/prefix/linux/lib:$PWD/third_party/deps/linux/lib"
           third_party/prefix/linux/bin/ffmpeg -hide_banner -buildconf \
             > /tmp/buildconf.txt
           cat /tmp/buildconf.txt
@@ -108,14 +133,14 @@ jobs:
           native/ffmpeg/scripts/check-no-gpl.sh third_party/build/linux
       - name: Encoder probe (trial encode, LGPL software must pass)
         run: |
-          export LD_LIBRARY_PATH="$PWD/third_party/prefix/linux/lib"
+          export LD_LIBRARY_PATH="$PWD/third_party/prefix/linux/lib:$PWD/third_party/deps/linux/lib"
           FFMPEG="$PWD/third_party/prefix/linux/bin/ffmpeg" \
             native/ffmpeg/scripts/probe-encoders.sh linux \
             --require libopenh264,libkvazaar,libvpx-vp9,libsvtav1
       - uses: dart-lang/setup-dart@v1
       - name: Synthetic export integration (H.264/H.265/VP9/AV1 proven)
         run: |
-          export LD_LIBRARY_PATH="$PWD/third_party/prefix/linux/lib"
+          export LD_LIBRARY_PATH="$PWD/third_party/prefix/linux/lib:$PWD/third_party/deps/linux/lib"
           cd packages/tongcut_export
           dart pub get
           dart run tool/integration_export.dart --platform linux \

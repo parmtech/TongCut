@@ -6491,10 +6491,57 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Rebuilds the preview descriptor + frame for the clip under the
-  /// playhead. The descriptor compiles the same render graph export
-  /// uses, at proxy scale.
+  bool _previewRenderInFlight = false;
+  bool _previewRenderDirty = false;
+
+  /// Single-flight preview refresh: every edit calls this
+  /// fire-and-forget, and each render spawns an FFmpeg still.
+  /// Without coalescing, a burst of edits (or the e2e proof's
+  /// scripted edits) runs a dozen FFmpeg processes concurrently
+  /// and starves the host — CI runners died with exit 143 /
+  /// lost communication in e2e_proof while the same file passed
+  /// locally. Now at most one render runs; edits during it mark
+  /// dirty and exactly one trailing render picks up the latest
+  /// state (generation checks inside still discard stale work).
+  ///
+  /// The descriptor/graph rebuild is NOT coalesced: it runs
+  /// synchronously on every call, before the in-flight check, so
+  /// [previewDescriptor]/[previewGraph]/[previewClipId] always
+  /// describe the latest edit even while a frame render is still
+  /// in flight (the trailing render may start much later — real
+  /// async FFmpeg/codec work that a widget test's fake-time
+  /// pumpAndSettle does not wait for, which left the descriptor
+  /// describing the pre-edit graph). Only the FFmpeg frame
+  /// rendering below stays single-flight.
   Future<void> _refreshPreview() async {
+    _syncPreviewDescriptor();
+    if (_previewRenderInFlight) {
+      _previewRenderDirty = true;
+      return;
+    }
+    _previewRenderInFlight = true;
+    try {
+      do {
+        _previewRenderDirty = false;
+        await _refreshPreviewOnce();
+      } while (_previewRenderDirty && !_disposed);
+    } finally {
+      _previewRenderInFlight = false;
+    }
+  }
+
+  /// Synchronously rebuilds the preview descriptor + graph for
+  /// the clip under the playhead (or clears every preview field
+  /// when there is none) and bumps the preview generation, so
+  /// any frame render already in flight is stale and discards
+  /// its result instead of overwriting this newer state. The
+  /// descriptor compiles the same render graph export uses, at
+  /// proxy scale — same graph hash, by construction. Pure Dart,
+  /// no I/O: safe to run on every edit, unlike the frame render.
+  /// Returns the generation + clip/asset the descriptor was
+  /// built for, for [_refreshPreviewOnce].
+  ({int generation, core.Clip? clip, media.ProbedMediaAsset? asset})
+  _syncPreviewDescriptor() {
     final generation = ++_previewGeneration;
     final clip = clipAtPlayhead;
     final asset = clip?.mediaId == null ? null : _bin[clip!.mediaId];
@@ -6513,7 +6560,7 @@ class EditorController extends ChangeNotifier {
       _previewTexturePath = null;
       _previewFrameSource = null;
       unawaited(decoderTextureSession.dispose());
-      return;
+      return (generation: generation, clip: null, asset: null);
     }
     try {
       // Preview compiles the exact graph export will use (720p-tier
@@ -6536,6 +6583,22 @@ class EditorController extends ChangeNotifier {
       _previewGraph = null;
     }
     _previewClipId = clip.id;
+    return (generation: generation, clip: clip, asset: asset);
+  }
+
+  /// Renders the preview frame for the clip under the playhead.
+  /// Rebuilds the descriptor/graph at its start (rather than
+  /// reusing the wrapper's synchronous build) so the frame
+  /// render always works from a graph built for its own
+  /// generation and the state as of render start; the rebuild
+  /// is pure Dart and descriptor/graph are swapped together
+  /// with no await between them. If a newer edit rebuilds them
+  /// mid-render, the generation bump makes every post-await
+  /// check below discard this render before it can assign a
+  /// frame, clear the newer graph, or relabel the frame source.
+  Future<void> _refreshPreviewOnce() async {
+    final (:generation, :clip, :asset) = _syncPreviewDescriptor();
+    if (clip == null || asset == null) return;
     final local = _playhead - clip.start;
     // One mapping for speed curve / reverse / freeze, shared
     // with freeze-at-playhead (sourceInstantAt).

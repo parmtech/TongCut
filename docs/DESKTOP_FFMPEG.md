@@ -55,9 +55,11 @@ environment (no PATH/`LD_LIBRARY_PATH` help), version, licence
 gate, synthetic encode, ffprobe verification of codec/size/
 duration.
 
-- Linux: distro `-dev` dependency packages (exact versions
-  printed in the CI log; pinned source builds remain the release
-  gate per `DEPS_PIN.txt`), required encoder `libopenh264`.
+- Linux: pinned external deps built from `DEPS_PIN.txt`
+  (`build-deps-linux.sh`, slice 15; no distro codec `-dev`
+  packages — libva/libdrm headers are the documented VAAPI
+  driver-interface exception), required encoder `libopenh264`.
+  See `docs/PACKAGING_CI_DEPTH.md`.
 - Windows: MSYS2 UCRT64 packages plus kvazaar/nv-codec-headers/
   libvpl built from `DEPS_PIN.txt` (`build-deps-pinned.sh`),
   MediaFoundation + NVENC/QSV/AMF compiled in, required encoder
@@ -69,9 +71,13 @@ duration.
   zlib) plus VideoToolbox (`build-macos.sh` with
   `TC_DEPS_PREFIX` set defaults to that full set). Required
   encoders verified in-bundle: `libopenh264` (software) and
-  `h264_videotoolbox` (hardware). Host arch only (arm64 on CI
-  runners): a universal arm64+x86_64 bundle needs a cross build
-  + lipo step and is NOT RUN. Without a deps prefix
+  `h264_videotoolbox` (hardware). Universal arm64+x86_64
+  (slice 15): deps + FFmpeg are built for both archs
+  (cross-compiling the non-host arch), lipo-merged fail-closed
+  (`make-universal-macos.sh`), and every Mach-O in the `.app`
+  is arch-asserted (`verify-universal-macos.sh`). Only the
+  host-arch slice executes in CI; the other slice is
+  compile/link/arch proof, NOT RUN on that hardware. Without a deps prefix
   `build-macos.sh` still produces the native + VideoToolbox-only
   proof build (ffmpeg-ci); that reduced bundle must not ship as
   a release. Staged binaries are ad-hoc signed so they execute;
@@ -105,6 +111,8 @@ duration.
   signing (Authenticode incl. bundled DLLs / Developer ID +
   notarization) and any store submission remain owner-gated.
   Do not ship a desktop release built without the staged bundle.
-- Linux dependency libraries come from the CI runner's distro
-  packages (versions recorded in the log), not yet from pinned
-  source builds; see the release gate in `DEPS_PIN.txt`.
+- Linux dependency libraries are built from the pinned
+  `DEPS_PIN.txt` sources in CI (slice 15); libva/libdrm remain
+  host driver-interface libraries (bundled closure, driver from
+  the user's system). Windows MSYS2 codec packages remain the
+  recorded-version exception in `DEPS_PIN.txt`.
