@@ -86,8 +86,10 @@ import 'track_effects.dart';
 /// below it in track order, split/blend at true opacity gated
 /// to the clip range; see adjustment_layer.dart),
 /// `beauty`
-/// (BeautySettings JSON; saved per clip, NOT applied in export
-/// until a landmark model is bundled — warned, not dropped),
+/// (BeautySettings JSON; applied in export via the slice-18
+/// on-device pre-render — clips in `beautyPrerenderedClipIds`
+/// already point at beautified intermediates; any other active
+/// beauty clip warns saved-not-applied, never dropped silently),
 /// `eqLowDb`/`eqMidDb`/`eqHighDb`, `noiseReduction`, `voiceFx`,
 /// `duckAmountDb`, `audioRole`, `fadeCurve` (N4e audio depth, see
 /// audio_fx.dart — the same compiler the preview mix uses, so
@@ -1057,6 +1059,11 @@ ExportPlan planExport({
   /// animated_sticker.dart). An animated clip without its sequence
   /// refuses the export — never a silent static/drop fallback.
   Map<String, AnimatedStickerSequenceInput> animatedStickerSequences = const {},
+
+  /// Base clips whose beauty was pre-rendered on-device into an
+  /// intermediate source (slice 18, beauty_export_prerender.dart).
+  /// Those clips do not get the saved-not-applied warning.
+  Set<String> beautyPrerenderedClipIds = const {},
 }) {
   // N5a: every preset container is planned, not just MP4/MOV.
   // Audio-only presets have no output frame; the graph still
@@ -1290,11 +1297,12 @@ ExportPlan planExport({
     );
   }
   final totalExport = exportTime(total);
-  // K3: beauty settings are saved per clip but cannot be applied
-  // in export until a face-landmark model is approved and bundled
-  // (docs/BEAUTY_MODEL_LICENCES.md). Warn per clip, never drop
-  // silently.
+  // Slice 18: beauty is applied by the on-device pre-render
+  // before planning. Warn per clip that was not pre-rendered
+  // (detector unavailable, over frame cap, image clip,
+  // unreadable data), never drop silently.
   for (final clip in baseClips) {
+    if (beautyPrerenderedClipIds.contains(clip.id)) continue;
     final raw = clip.properties['beauty'];
     if (raw is Map) {
       var active = true;
@@ -1308,7 +1316,8 @@ ExportPlan planExport({
       if (active) {
         warnings.add(
           'Beauty settings on clip "${clip.label}" are saved but '
-          'not applied in export yet (no landmark model bundled).',
+          'not applied in export (face detection unavailable or '
+          'beauty pre-render skipped for this clip).',
         );
       }
     }
@@ -3514,6 +3523,11 @@ ExportPlan planCoverExport({
   Map<String, String> bundledFontPaths = const {},
   Map<String, String> stickerPngPaths = const {},
   Map<String, AnimatedStickerSequenceInput> animatedStickerSequences = const {},
+
+  /// Base clips whose beauty was pre-rendered on-device into an
+  /// intermediate source (slice 18, beauty_export_prerender.dart).
+  /// Those clips do not get the saved-not-applied warning.
+  Set<String> beautyPrerenderedClipIds = const {},
 }) {
   if (!preset.isImage) {
     throw ArgumentError.value(
@@ -3542,6 +3556,7 @@ ExportPlan planCoverExport({
     bundledFontPaths: bundledFontPaths,
     stickerPngPaths: stickerPngPaths,
     animatedStickerSequences: animatedStickerSequences,
+    beautyPrerenderedClipIds: beautyPrerenderedClipIds,
   );
   if (at.isNegative || at >= plan.duration) {
     throw StateError(

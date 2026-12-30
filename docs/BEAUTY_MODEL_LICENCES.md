@@ -122,3 +122,60 @@ inference, real face and device runs remain NOT RUN.
   https://docs.opencv.org/5.x/tutorials_contrib/face/facemark_usage/facemark_usage.html
 - ML Kit Flutter plugin (mobile-only):
   https://pub.dev/packages/google_mlkit_face_detection/versions/0.12.0
+
+## Slice 18 status (2026-12-29): owner approved, model bundled + wired
+
+Owner decision recorded 2026-12-29: MediaPipe Face Landmarker
+approved for beauty; Google usage metrics acceptable to the
+owner, disable if possible; integration/device proof pending.
+
+What landed:
+
+- Model identity pinned: `face_landmarker.task` float16 v1 from
+  Google's own storage
+  (`storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`),
+  3,758,596 bytes, SHA-256 recomputed =
+  `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`
+  (matches the record above). The model file is **not committed
+  to git**: the upload path used for this repo rejects the 3.7 MB
+  blob (HTTP 500 on blob upload), so -- same pattern as the
+  pinned FFmpeg deps -- it is fetched at build time by
+  `tools/fetch_beauty_model.py` (stdlib-only, cross-platform;
+  `--check` verifies only, `--from-file` installs a local copy
+  for offline builds), which verifies exact size + SHA-256,
+  fails closed on mismatch, and is a no-op when a valid copy is
+  already present. The fetched file is git-ignored and placed at
+  `apps/tongcut/assets/mediapipe/face_landmarker.task`, where
+  Flutter bundles it into the app; every CI job that
+  analyzes/tests/builds the app runs the fetch first. Apache-2.0
+  text + model/privacy notices are committed in
+  `assets/mediapipe/licences/`; in-app notice in Settings >
+  About, metrics disclosure in Settings > Privacy. The app
+  re-verifies size + SHA-256 before first inference and fails
+  closed (labelled unavailable) on mismatch, so the pin is
+  checked twice: at fetch time and in-app. Runtime downloads
+  are disabled (`ModelStore.allowDownloads = false`, model bytes
+  passed explicitly); the app is offline at runtime -- only
+  building/testing needs the one pinned fetch.
+- Runtime: `mediapipe_vision` ^0.7.0 (Google official, Apache-2.0),
+  hooks limited to `face_landmarker` task/model. No metrics
+  opt-out API exists in the SDK (checked 0.7.0 API + NOTICE);
+  mitigations are structural: no INTERNET permission on Android,
+  no macOS network-client entitlement. Windows runtime may wait
+  for a usage-log upload on dispose (upstream README) — owner
+  accepted metrics; disclosed here and in-app.
+- Platform floors feature-gated, app floor unchanged: Android
+  API 28+, iOS 15+ (app floor 16), macOS 14+ Apple Silicon,
+  Linux/Windows x64/arm64. Known-below-floor gates in
+  `beautyPlatformEligibility`; otherwise runtime refusal is
+  caught and beauty is labelled saved-not-applied.
+- Wiring: one application path (`applyBeautyToFrame`) for clip
+  panel preview (real extracted frame), photo preview/export
+  (incl. collage cells) and video export pre-render (frame
+  sequence, 3,600-frame cap per clip labelled, no-face frames
+  unchanged and counted). Confidence recorded as the 0.5
+  detection/presence threshold floor (runtime emits no per-face
+  score). Body reshape remains not rendered (labelled).
+- NOT RUN: real model inference on a real face, topology
+  verification against live output, any device run, store
+  privacy-label submission. Synthetic-fixture tests only.

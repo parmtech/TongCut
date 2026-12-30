@@ -674,7 +674,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       title: Text(context.t('Offline, no account, no upload')),
                       subtitle: Text(
                         context.t(
-                          'Editing, beauty and export happen on this device. TongCut does not upload your photos or videos, needs no account, and adds no watermark. AI features are not included.',
+                          'Editing, beauty and export happen on this device. TongCut does not upload your photos or videos, needs no account, and adds no watermark. AI features are not included. Beauty face detection uses Google MediaPipe on-device; MediaPipe may send Google usage/performance metrics about its API (never your images) and TongCut cannot switch that off inside MediaPipe, so on Android and macOS the app ships without network permission for it.',
                         ),
                         style: TcType.caption,
                       ),

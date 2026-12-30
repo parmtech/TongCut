@@ -50,6 +50,13 @@ jobs:
       TONGCUT_REQUIRE_RELEASE_SIGNING: 'true'
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       - name: Require signing secrets
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -101,6 +108,13 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       - name: Require signing secrets
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -201,6 +215,13 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       # Bundled LGPL FFmpeg (N5a + pinned deps, same recipe as
       # flutter-ci build-macos-ios): external deps built from
       # DEPS_PIN.txt (build-deps-macos.sh), FFmpeg with the full
@@ -277,6 +298,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        shell: pwsh
+        run: python tools/fetch_beauty_model.py
       # Bundled LGPL FFmpeg (N5a, same recipe as flutter-ci
       # build-windows): MSYS2 UCRT64 build + pinned deps, staged
       # beside tongcut.exe. The build fails closed if staging was
@@ -393,6 +422,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       # Bundled LGPL FFmpeg (N5a, same recipe as flutter-ci
       # build-linux): pinned build staged into the bundle's
       # ffmpeg/ dir. The build fails closed if staging was skipped

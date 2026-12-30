@@ -13,6 +13,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model not in git; pinned build-time fetch,
+      # SHA-256 verified, fail-closed (tools/fetch_beauty_model.py).
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       - uses: nttld/setup-ndk@v1
         id: setup-ndk
         with:
@@ -100,6 +104,7 @@ jobs:
                    assets/flutter_assets/assets/fonts/NotoSansGurmukhi-Bold.ttf \
                    assets/flutter_assets/assets/fonts/BebasNeue-Regular.ttf \
                    assets/flutter_assets/assets/fonts/licenses/NotoSansGurmukhi-OFL.txt \
+                   assets/flutter_assets/assets/mediapipe/face_landmarker.task \
                    assets/ffmpeg/LICENCE_NOTICES.md \
                    assets/ffmpeg/BUILD_INFO.txt; do
             grep -q "$f" /tmp/apk-contents.txt || {

@@ -15,6 +15,7 @@ on:
       - 'packages/**'
       - 'tools/perf/**'
       - '.github/workflows/perf-gates.yml'
+      - 'tools/fetch_beauty_model.py'
   push:
     branches: [main]
     paths:
@@ -23,12 +24,20 @@ on:
       - 'packages/**'
       - 'tools/perf/**'
       - '.github/workflows/perf-gates.yml'
+      - 'tools/fetch_beauty_model.py'
 jobs:
   perf-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - run: flutter --version

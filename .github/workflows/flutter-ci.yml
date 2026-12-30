@@ -1,10 +1,10 @@
 name: flutter-ci
 on:
   pull_request:
-    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', 'native/ffmpeg/**', '.github/workflows/flutter-ci.yml']
+    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', 'native/ffmpeg/**', '.github/workflows/flutter-ci.yml', 'tools/fetch_beauty_model.py']
   push:
     branches: [main]
-    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', 'native/ffmpeg/**', '.github/workflows/flutter-ci.yml']
+    paths: ['apps/**', 'packages/tongcut_render/**', 'packages/tongcut_core/**', 'native/ffmpeg/**', '.github/workflows/flutter-ci.yml', 'tools/fetch_beauty_model.py']
 jobs:
   analyze-test:
     # Sharded across runners: the single-runner per-file loop
@@ -31,6 +31,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - run: flutter --version
@@ -192,6 +199,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       # Slice 15 (9.6): pinned-source deps, no distro codec -dev
       # packages (libva/libdrm = VAAPI driver interface exception,
       # docs/PACKAGING_CI_DEPTH.md).
@@ -270,6 +284,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       - uses: actions/setup-java@v5
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
@@ -283,6 +304,14 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        shell: pwsh
+        run: python tools/fetch_beauty_model.py
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -510,6 +539,13 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       # macOS bundled FFmpeg, UNIVERSAL (slice 15, 9.5): pinned
       # external deps built from DEPS_PIN.txt for BOTH arm64 and
       # x86_64 (build-deps-macos.sh cross-compiles the non-host
@@ -832,6 +868,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut

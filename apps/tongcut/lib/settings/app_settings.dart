@@ -335,8 +335,10 @@ class LicenceNotice {
 
 /// Notices for what actually ships in the app. Full texts: font
 /// OFL files are bundled in-app (`assets/fonts/licenses/`), the
-/// FFmpeg LGPL notices ship with the bundled FFmpeg builds, and
-/// docs/LICENCES.md is the repo record. No model is bundled.
+/// FFmpeg LGPL notices ship with the bundled FFmpeg builds, the
+/// MediaPipe model notices + Apache-2.0 text ship in
+/// `assets/mediapipe/licences/`, and docs/LICENCES.md is the
+/// repo record.
 const kLicenceNotices = <LicenceNotice>[
   LicenceNotice(
     'TongCut',
@@ -364,6 +366,18 @@ const kLicenceNotices = <LicenceNotice>[
     'SIL Open Font License 1.1',
     'Bundled display font for text/captions. Full OFL text is '
         'bundled in the app under assets/fonts/licenses/.',
+  ),
+  LicenceNotice(
+    'MediaPipe Face Landmarker + mediapipe_vision',
+    'Apache License 2.0 (code and model weights)',
+    'On-device face landmark detection for beauty (owner-approved '
+        '2026-12-29). Model: face_landmarker.task float16 v1 '
+        '(BlazeFace + Face Mesh V2 + Blendshape V2), bundled at '
+        'build time and verified by SHA-256; never downloaded at '
+        'runtime. Full Apache-2.0 text and model notices ship in '
+        'the app under assets/mediapipe/licences/. MediaPipe may '
+        'send Google API usage/performance metrics (never your '
+        'images); see Privacy above.',
   ),
   LicenceNotice(
     'Flutter / Dart',

@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  TongCut privacy manifest (K1). The app is offline-first: no
-  tracking, no data collection, no network calls in the editor.
+  TongCut privacy manifest (K1, updated slice 18). The app is
+  offline-first: no tracking, no TongCut data collection.
+  Beauty face detection uses Google MediaPipe on-device; MediaPipe
+  may send Google API usage/performance metrics (never images).
+  Before store submission this must be declared in
+  NSPrivacyCollectedDataTypes / App Store privacy labels to match
+  the release build (docs/PRIVACY.md); not yet submitted.
   Picked Photos/Files media is copied into app-private storage
   only for editing on this device; exports are saved to Photos
   only when the user exports. Bundled FFmpeg frameworks ship

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tongcut/beauty/face_landmarker_service.dart';
 import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/editor/native_media_bridge.dart';
 import 'package:tongcut/home/draft_store.dart';
@@ -440,12 +441,13 @@ void main() {
           ),
         ],
       );
-      final result = await const PhotoExporter().export(
-        session: session,
-        outputDir: Directory('${tempDir.path}/out'),
-      );
+      // Slice 18: beauty renders when a face is detected; with
+      // detection unavailable it is a labelled warning.
+      final result = await const PhotoExporter(
+        beautyDetector: FixedBeautyDetector(unavailableReason: 'test floor'),
+      ).export(session: session, outputDir: Directory('${tempDir.path}/out'));
       final warnings = result.warnings.join(' ');
-      expect(warnings, contains('Skin smooth'));
+      expect(warnings, contains('not applied'));
       // Shape sticker artwork is drawn now, not warned away.
       expect(warnings, isNot(contains('not drawn')));
       final stickerImg = await decodeRgba(result.file);

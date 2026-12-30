@@ -5,26 +5,36 @@ import 'package:tongcut_beauty/tongcut_beauty.dart';
 
 import '../design/tokens.dart';
 import 'beauty_preview.dart';
+import 'face_landmarker_service.dart';
 import '../l10n/app_locale.dart';
 
 /// Beauty editor panel (K3): presets, per-category strength sliders,
 /// makeup/hair colour swatches, before/after (hold + split), and a
 /// CPU-reference preview.
 ///
-/// Honest scope, stated in the panel itself: no face-landmark model
-/// is bundled yet, so the preview is the deterministic CPU reference
-/// on a synthetic fixture face — not the user's clip — and beauty is
-/// not applied in export yet. Settings are committed per clip via
-/// [onCommit] (undoable in the controller) so they apply unchanged
-/// once a landmark model is approved (docs/BEAUTY_MODEL_LICENCES.md).
+/// Slice 18: when [frameLoader] yields a real clip frame and a
+/// face is detected on-device (MediaPipe Face Landmarker), the
+/// preview renders beauty on that frame — the same application
+/// path export pre-render uses. No frame / no face / detector
+/// unavailable falls back to the labelled synthetic fixture and
+/// says so in the panel. Settings commit per clip via [onCommit].
 class BeautyPanel extends StatefulWidget {
   const BeautyPanel({
     super.key,
     required this.initialSettings,
     required this.onCommit,
+    this.frameLoader,
+    this.detector,
   });
 
   final BeautySettings initialSettings;
+
+  /// Loads a real frame of the selected clip for preview, or null
+  /// when none can be extracted (labelled synthetic fallback).
+  final Future<RgbaImage?> Function()? frameLoader;
+
+  /// Face detector; null uses the shared MediaPipe detector.
+  final BeautyLandmarkDetector? detector;
 
   /// Called with the full settings when a slider drag ends, a preset
   /// or colour is chosen, or reset is tapped. Dragging itself only
@@ -77,10 +87,91 @@ class _BeautyPanelState extends State<BeautyPanel> {
   BeforeAfterState _beforeAfter = const BeforeAfterState();
   late Uint8List _editedBytes = _renderer.renderEditedBytes(_settings);
 
+  // Real-frame preview state (slice 18). Null frame = synthetic
+  // fallback, labelled by [_previewNote].
+  RgbaImage? _realFrame;
+  List<FaceLandmarkSet> _realFaces = const [];
+  String _previewNote =
+      'Preview: synthetic face while your clip frame loads. '
+      'Beauty applies on-device in preview and export.';
+
+  bool get _usingRealFrame => _realFrame != null && _realFaces.isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRealFrame();
+  }
+
+  Future<void> _loadRealFrame() async {
+    final loader = widget.frameLoader;
+    if (loader == null) {
+      _previewNote =
+          'Preview: CPU reference on a synthetic face. '
+          'Beauty applies on-device in export on frames with a face.';
+      return;
+    }
+    try {
+      final frame = await loader();
+      if (!mounted) return;
+      if (frame == null) {
+        setState(
+          () => _previewNote =
+              'Could not read a frame from this clip, so the '
+              'preview shows a synthetic face. Beauty still '
+              'applies in export on frames with a face.',
+        );
+        return;
+      }
+      final detection = await (widget.detector ?? sharedBeautyDetector).detect(
+        frame,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (detection.unavailableReason != null) {
+          _previewNote =
+              'Face detection is unavailable on this device, so '
+              'the preview shows a synthetic face and beauty is '
+              'saved but not applied.';
+        } else if (detection.faces.isEmpty) {
+          _previewNote =
+              'No face detected in this clip frame, so the '
+              'preview shows a synthetic face. Beauty still '
+              'applies in export on frames with a face.';
+        } else {
+          _realFrame = frame;
+          _realFaces = detection.faces;
+          _previewNote =
+              'Preview: your clip frame with on-device face '
+              'detection. Beauty applies in preview and export; '
+              'frames with no face are left unchanged.';
+          _editedBytes = _renderEdited(_settings);
+        }
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(
+        () => _previewNote =
+            'Face detection is unavailable on this device, so '
+            'the preview shows a synthetic face and beauty is '
+            'saved but not applied.',
+      );
+    }
+  }
+
+  Uint8List _renderEdited(BeautySettings settings) {
+    if (_usingRealFrame) {
+      return encodeBmp(
+        applyBeautyToFrame(_realFrame!, settings, faces: _realFaces).image,
+      );
+    }
+    return _renderer.renderEditedBytes(settings);
+  }
+
   void _update(BeautySettings next, {bool commit = false}) {
     setState(() {
       _settings = next;
-      _editedBytes = _renderer.renderEditedBytes(next);
+      _editedBytes = _renderEdited(next);
     });
     if (commit) widget.onCommit(next);
   }
@@ -112,17 +203,18 @@ class _BeautyPanelState extends State<BeautyPanel> {
               ],
             ),
             Text(
-              context.t(
-                'Preview: CPU reference on a synthetic face. No landmark model is bundled yet, so beauty is not applied to your clip or export — settings are saved on the clip.',
-              ),
-              key: Key('beauty-honest-note'),
+              context.t(_previewNote),
+              key: const Key('beauty-honest-note'),
               style: TcType.caption,
             ),
             const SizedBox(height: TcSpacing.sm),
             _PreviewView(
-              original: _renderer.originalBytes,
+              original: _usingRealFrame
+                  ? encodeBmp(_realFrame!)
+                  : _renderer.originalBytes,
               edited: _editedBytes,
               beforeAfter: _beforeAfter,
+              synthetic: !_usingRealFrame,
             ),
             const SizedBox(height: TcSpacing.sm),
             Row(
@@ -349,11 +441,13 @@ class _PreviewView extends StatelessWidget {
     required this.original,
     required this.edited,
     required this.beforeAfter,
+    required this.synthetic,
   });
 
   final Uint8List original;
   final Uint8List edited;
   final BeforeAfterState beforeAfter;
+  final bool synthetic;
 
   @override
   Widget build(BuildContext context) {
@@ -393,9 +487,13 @@ class _PreviewView extends StatelessWidget {
             left: TcSpacing.sm,
             top: TcSpacing.sm,
             child: Text(
-              beforeAfter.mode == BeforeAfterMode.edited
-                  ? 'Edited (synthetic)'
-                  : 'Original | Edited (synthetic)',
+              synthetic
+                  ? (beforeAfter.mode == BeforeAfterMode.edited
+                        ? 'Edited (synthetic)'
+                        : 'Original | Edited (synthetic)')
+                  : (beforeAfter.mode == BeforeAfterMode.edited
+                        ? 'Edited'
+                        : 'Original | Edited'),
               key: const Key('beauty-preview-label'),
               style: TcType.caption,
             ),

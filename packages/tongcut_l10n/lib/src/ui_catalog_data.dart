@@ -3806,7 +3806,8 @@ const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
   'Share report': (pa: 'ਰਿਪੋਰਟ ਸਾਂਝੀ ਕਰੋ', hi: 'रिपोर्ट साझा करें'),
   'Delete reports': (pa: 'ਰਿਪੋਰਟਾਂ ਮਿਟਾਓ', hi: 'रिपोर्टें हटाएँ'),
   'Dismiss': (pa: 'ਬੰਦ ਕਰੋ', hi: 'बंद करें'),
-  'TongCut hit a problem last time and saved a crash report on this device. Nothing was uploaded. You can view it, share it, or delete it.': (
+  'TongCut hit a problem last time and saved a crash report on this device. Nothing was uploaded. You can view it, share it, or delete it.':
+      (
     pa: 'ਪਿਛਲੀ ਵਾਰ TongCut ਵਿੱਚ ਸਮੱਸਿਆ ਆਈ ਅਤੇ ਇਸ ਡਿਵਾਈਸ \'ਤੇ ਕ੍ਰੈਸ਼ ਰਿਪੋਰਟ ਸੰਭਾਲੀ ਗਈ। ਕੁਝ ਵੀ ਅੱਪਲੋਡ ਨਹੀਂ ਹੋਇਆ। ਤੁਸੀਂ ਇਸਨੂੰ ਵੇਖ, ਸਾਂਝਾ ਜਾਂ ਮਿਟਾ ਸਕਦੇ ਹੋ।',
     hi: 'पिछली बार TongCut में समस्या आई और इस डिवाइस पर क्रैश रिपोर्ट सहेजी गई। कुछ भी अपलोड नहीं हुआ। आप इसे देख, साझा या हटा सकते हैं।'
   ),
@@ -3814,7 +3815,8 @@ const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
     pa: 'ਇਸ ਡਿਵਾਈਸ \'ਤੇ ਕ੍ਰੈਸ਼ ਰਿਪੋਰਟਾਂ ਸੰਭਾਲੋ',
     hi: 'इस डिवाइस पर क्रैश रिपोर्ट सहेजें'
   ),
-  'Off by default. When on, TongCut saves a redacted crash log on this device only (paths and media names removed). There is no upload — a report is shared only when you tap Share report.': (
+  'Off by default. When on, TongCut saves a redacted crash log on this device only (paths and media names removed). There is no upload — a report is shared only when you tap Share report.':
+      (
     pa: 'ਮੂਲ ਰੂਪ ਵਿੱਚ ਬੰਦ। ਚਾਲੂ ਹੋਣ \'ਤੇ TongCut ਸਿਰਫ਼ ਇਸ ਡਿਵਾਈਸ \'ਤੇ ਸਾਫ਼ ਕੀਤਾ ਕ੍ਰੈਸ਼ ਲਾਗ ਸੰਭਾਲਦਾ ਹੈ (ਰਸਤੇ ਅਤੇ ਮੀਡੀਆ ਨਾਂ ਹਟਾਏ ਗਏ)। ਕੋਈ ਅੱਪਲੋਡ ਨਹੀਂ — ਰਿਪੋਰਟ ਸਿਰਫ਼ ਤਦ ਸਾਂਝੀ ਹੁੰਦੀ ਹੈ ਜਦੋਂ ਤੁਸੀਂ ਰਿਪੋਰਟ ਸਾਂਝੀ ਕਰੋ ਦਬਾਉਂਦੇ ਹੋ।',
     hi: 'डिफ़ॉल्ट रूप से बंद। चालू होने पर TongCut केवल इस डिवाइस पर साफ़ किया क्रैश लॉग सहेजता है (पथ और मीडिया नाम हटाए गए)। कोई अपलोड नहीं — रिपोर्ट केवल तब साझा होती है जब आप रिपोर्ट साझा करें दबाते हैं।'
   ),
@@ -3892,4 +3894,68 @@ const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
   'slice': (pa: 'ਸਲਾਈਸ', hi: 'स्लाइस'),
   'shape': (pa: 'ਆਕਾਰ', hi: 'आकार'),
   'zoom': (pa: 'ਜ਼ੂਮ', hi: 'ज़ूम'),
+  // Slice 18 beauty (MediaPipe on-device).
+  ' · beauty {0} effects': (
+    pa: ' · ਬਿਊਟੀ {0} ਇਫੈਕਟ',
+    hi: ' · ब्यूटी {0} इफ़ेक्ट'
+  ),
+  'Preview: synthetic face while your clip frame loads. Beauty applies on-device in preview and export.':
+      (
+    pa: 'ਪ੍ਰੀਵਿਊ: ਤੁਹਾਡੀ ਕਲਿੱਪ ਫਰੇਮ ਲੋਡ ਹੋਣ ਤੱਕ ਸਿੰਥੈਟਿਕ ਚਿਹਰਾ। ਬਿਊਟੀ ਪ੍ਰੀਵਿਊ ਅਤੇ ਐਕਸਪੋਰਟ ਵਿੱਚ ਡਿਵਾਈਸ ਉੱਤੇ ਲਾਗੂ ਹੁੰਦੀ ਹੈ।',
+    hi: 'पूर्वावलोकन: आपकी क्लिप फ़्रेम लोड होने तक सिंथेटिक चेहरा। ब्यूटी पूर्वावलोकन और एक्सपोर्ट में डिवाइस पर लागू होती है।'
+  ),
+  'Preview: CPU reference on a synthetic face. Beauty applies on-device in export on frames with a face.':
+      (
+    pa: 'ਪ੍ਰੀਵਿਊ: ਸਿੰਥੈਟਿਕ ਚਿਹਰੇ ਉੱਤੇ CPU ਰੈਫਰੈਂਸ। ਬਿਊਟੀ ਚਿਹਰੇ ਵਾਲੀਆਂ ਫਰੇਮਾਂ ਉੱਤੇ ਐਕਸਪੋਰਟ ਵਿੱਚ ਡਿਵਾਈਸ ਉੱਤੇ ਲਾਗੂ ਹੁੰਦੀ ਹੈ।',
+    hi: 'पूर्वावलोकन: सिंथेटिक चेहरे पर CPU संदर्भ। ब्यूटी चेहरे वाली फ़्रेमों पर एक्सपोर्ट में डिवाइस पर लागू होती है।'
+  ),
+  'Could not read a frame from this clip, so the preview shows a synthetic face. Beauty still applies in export on frames with a face.':
+      (
+    pa: 'ਇਸ ਕਲਿੱਪ ਤੋਂ ਫਰੇਮ ਨਹੀਂ ਪੜ੍ਹ ਸਕੇ, ਇਸ ਲਈ ਪ੍ਰੀਵਿਊ ਸਿੰਥੈਟਿਕ ਚਿਹਰਾ ਦਿਖਾਉਂਦਾ ਹੈ। ਬਿਊਟੀ ਚਿਹਰੇ ਵਾਲੀਆਂ ਫਰੇਮਾਂ ਉੱਤੇ ਐਕਸਪੋਰਟ ਵਿੱਚ ਫਿਰ ਵੀ ਲਾਗੂ ਹੁੰਦੀ ਹੈ।',
+    hi: 'इस क्लिप से फ़्रेम नहीं पढ़ सके, इसलिए पूर्वावलोकन सिंथेटिक चेहरा दिखाता है। ब्यूटी चेहरे वाली फ़्रेमों पर एक्सपोर्ट में फिर भी लागू होती है।'
+  ),
+  'Face detection is unavailable on this device, so the preview shows a synthetic face and beauty is saved but not applied.':
+      (
+    pa: 'ਇਸ ਡਿਵਾਈਸ ਉੱਤੇ ਚਿਹਰਾ ਪਛਾਣ ਉਪਲਬਧ ਨਹੀਂ, ਇਸ ਲਈ ਪ੍ਰੀਵਿਊ ਸਿੰਥੈਟਿਕ ਚਿਹਰਾ ਦਿਖਾਉਂਦਾ ਹੈ ਅਤੇ ਬਿਊਟੀ ਸੰਭਾਲੀ ਹੈ ਪਰ ਲਾਗੂ ਨਹੀਂ।',
+    hi: 'इस डिवाइस पर चेहरा पहचान उपलब्ध नहीं, इसलिए पूर्वावलोकन सिंथेटिक चेहरा दिखाता है और ब्यूटी सहेजी है पर लागू नहीं।'
+  ),
+  'No face detected in this clip frame, so the preview shows a synthetic face. Beauty still applies in export on frames with a face.':
+      (
+    pa: 'ਇਸ ਕਲਿੱਪ ਫਰੇਮ ਵਿੱਚ ਕੋਈ ਚਿਹਰਾ ਨਹੀਂ ਮਿਲਿਆ, ਇਸ ਲਈ ਪ੍ਰੀਵਿਊ ਸਿੰਥੈਟਿਕ ਚਿਹਰਾ ਦਿਖਾਉਂਦਾ ਹੈ। ਬਿਊਟੀ ਚਿਹਰੇ ਵਾਲੀਆਂ ਫਰੇਮਾਂ ਉੱਤੇ ਐਕਸਪੋਰਟ ਵਿੱਚ ਫਿਰ ਵੀ ਲਾਗੂ ਹੁੰਦੀ ਹੈ।',
+    hi: 'इस क्लिप फ़्रेम में कोई चेहरा नहीं मिला, इसलिए पूर्वावलोकन सिंथेटिक चेहरा दिखाता है। ब्यूटी चेहरे वाली फ़्रेमों पर एक्सपोर्ट में फिर भी लागू होती है।'
+  ),
+  'Preview: your clip frame with on-device face detection. Beauty applies in preview and export; frames with no face are left unchanged.':
+      (
+    pa: 'ਪ੍ਰੀਵਿਊ: ਡਿਵਾਈਸ ਉੱਤੇ ਚਿਹਰਾ ਪਛਾਣ ਨਾਲ ਤੁਹਾਡੀ ਕਲਿੱਪ ਫਰੇਮ। ਬਿਊਟੀ ਪ੍ਰੀਵਿਊ ਅਤੇ ਐਕਸਪੋਰਟ ਵਿੱਚ ਲਾਗੂ ਹੁੰਦੀ ਹੈ; ਬਿਨਾਂ ਚਿਹਰੇ ਵਾਲੀਆਂ ਫਰੇਮਾਂ ਬਦਲਦੀਆਂ ਨਹੀਂ।',
+    hi: 'पूर्वावलोकन: डिवाइस पर चेहरा पहचान के साथ आपकी क्लिप फ़्रेम। ब्यूटी पूर्वावलोकन और एक्सपोर्ट में लागू होती है; बिना चेहरे वाली फ़्रेमें नहीं बदलतीं।'
+  ),
+  'Beauty (on-device face detection)': (
+    pa: 'ਬਿਊਟੀ (ਡਿਵਾਈਸ ਉੱਤੇ ਚਿਹਰਾ ਪਛਾਣ)',
+    hi: 'ब्यूटी (डिवाइस पर चेहरा पहचान)'
+  ),
+  'Beauty preview: on-device face detection; export renders the same beauty at full resolution.':
+      (
+    pa: 'ਬਿਊਟੀ ਪ੍ਰੀਵਿਊ: ਡਿਵਾਈਸ ਉੱਤੇ ਚਿਹਰਾ ਪਛਾਣ; ਐਕਸਪੋਰਟ ਪੂਰੇ ਰੈਜ਼ੋਲਿਊਸ਼ਨ ਉੱਤੇ ਉਹੀ ਬਿਊਟੀ ਰੈਂਡਰ ਕਰਦਾ ਹੈ।',
+    hi: 'ब्यूटी पूर्वावलोकन: डिवाइस पर चेहरा पहचान; एक्सपोर्ट पूरे रेज़ोल्यूशन पर वही ब्यूटी रेंडर करता है।'
+  ),
+  'No face detected in this frame; beauty landmark passes skipped, frame unchanged by them.':
+      (
+    pa: 'ਇਸ ਫਰੇਮ ਵਿੱਚ ਕੋਈ ਚਿਹਰਾ ਨਹੀਂ ਮਿਲਿਆ; ਬਿਊਟੀ ਲੈਂਡਮਾਰਕ ਪਾਸ ਛੱਡੇ ਗਏ, ਫਰੇਮ ਉਹਨਾਂ ਨਾਲ ਨਹੀਂ ਬਦਲੀ।',
+    hi: 'इस फ़्रेम में कोई चेहरा नहीं मिला; ब्यूटी लैंडमार्क पास छोड़े गए, फ़्रेम उनसे नहीं बदली।'
+  ),
+  'Beauty saved on "{0}" ({1} effects). Applied on-device in preview and export.':
+      (
+    pa: 'ਬਿਊਟੀ "{0}" ਉੱਤੇ ਸੰਭਾਲੀ ({1} ਇਫੈਕਟ)। ਪ੍ਰੀਵਿਊ ਅਤੇ ਐਕਸਪੋਰਟ ਵਿੱਚ ਡਿਵਾਈਸ ਉੱਤੇ ਲਾਗੂ।',
+    hi: 'ब्यूटी "{0}" पर सहेजी ({1} इफ़ेक्ट)। पूर्वावलोकन और एक्सपोर्ट में डिवाइस पर लागू।'
+  ),
+  'Beauty settings on clip "{0}" are saved but not applied in export (face detection unavailable or beauty pre-render skipped for this clip).':
+      (
+    pa: 'ਕਲਿੱਪ "{0}" ਉੱਤੇ ਬਿਊਟੀ ਸੈਟਿੰਗਾਂ ਸੰਭਾਲੀਆਂ ਹਨ ਪਰ ਐਕਸਪੋਰਟ ਵਿੱਚ ਲਾਗੂ ਨਹੀਂ (ਚਿਹਰਾ ਪਛਾਣ ਉਪਲਬਧ ਨਹੀਂ ਜਾਂ ਇਸ ਕਲਿੱਪ ਲਈ ਬਿਊਟੀ ਪ੍ਰੀ-ਰੈਂਡਰ ਛੱਡਿਆ ਗਿਆ)।',
+    hi: 'क्लिप "{0}" पर ब्यूटी सेटिंग्स सहेजी हैं पर एक्सपोर्ट में लागू नहीं (चेहरा पहचान उपलब्ध नहीं या इस क्लिप के लिए ब्यूटी प्री-रेंडर छोड़ा गया)।'
+  ),
+  'Editing, beauty and export happen on this device. TongCut does not upload your photos or videos, needs no account, and adds no watermark. AI features are not included. Beauty face detection uses Google MediaPipe on-device; MediaPipe may send Google usage/performance metrics about its API (never your images) and TongCut cannot switch that off inside MediaPipe, so on Android and macOS the app ships without network permission for it.':
+      (
+    pa: 'ਐਡਿਟਿੰਗ, ਬਿਊਟੀ ਅਤੇ ਐਕਸਪੋਰਟ ਇਸ ਡਿਵਾਈਸ ਉੱਤੇ ਹੁੰਦੇ ਹਨ। TongCut ਤੁਹਾਡੀਆਂ ਫੋਟੋਆਂ ਜਾਂ ਵੀਡੀਓ ਅੱਪਲੋਡ ਨਹੀਂ ਕਰਦਾ, ਖਾਤਾ ਨਹੀਂ ਚਾਹੀਦਾ, ਵਾਟਰਮਾਰਕ ਨਹੀਂ। AI ਫੀਚਰ ਸ਼ਾਮਲ ਨਹੀਂ। ਬਿਊਟੀ ਚਿਹਰਾ ਪਛਾਣ Google MediaPipe ਡਿਵਾਈਸ ਉੱਤੇ ਵਰਤਦੀ ਹੈ; MediaPipe Google ਨੂੰ ਆਪਣੀ API ਬਾਰੇ ਵਰਤੋਂ/ਕਾਰਗੁਜ਼ਾਰੀ ਮੈਟ੍ਰਿਕਸ ਭੇਜ ਸਕਦਾ ਹੈ (ਤੁਹਾਡੀਆਂ ਤਸਵੀਰਾਂ ਕਦੇ ਨਹੀਂ) ਅਤੇ TongCut ਇਸਨੂੰ MediaPipe ਅੰਦਰ ਬੰਦ ਨਹੀਂ ਕਰ ਸਕਦਾ, ਇਸ ਲਈ Android ਅਤੇ macOS ਉੱਤੇ ਐਪ ਇਸ ਲਈ ਨੈੱਟਵਰਕ ਇਜਾਜ਼ਤ ਤੋਂ ਬਿਨਾਂ ਆਉਂਦੀ ਹੈ।',
+    hi: 'एडिटिंग, ब्यूटी और एक्सपोर्ट इस डिवाइस पर होते हैं। TongCut आपकी फ़ोटो या वीडियो अपलोड नहीं करता, खाता नहीं चाहिए, वॉटरमार्क नहीं। AI फ़ीचर शामिल नहीं। ब्यूटी चेहरा पहचान Google MediaPipe डिवाइस पर उपयोग करती है; MediaPipe Google को अपनी API के उपयोग/प्रदर्शन मेट्रिक्स भेज सकता है (आपकी तस्वीरें कभी नहीं) और TongCut इसे MediaPipe के अंदर बंद नहीं कर सकता, इसलिए Android और macOS पर ऐप इसके लिए नेटवर्क अनुमति के बिना आती है।'
+  ),
 };

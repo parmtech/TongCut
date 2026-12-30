@@ -6,6 +6,8 @@ import 'dart:ui' as ui;
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
 
+import '../beauty/beauty_preview.dart' show rgbaToUiImage, uiImageToRgba;
+import '../beauty/face_landmarker_service.dart';
 import '../editor/native_media_bridge.dart';
 import '../editor/svg_sticker.dart';
 import '../home/library_pack_paths.dart';
@@ -28,8 +30,9 @@ import '../home/draft_store.dart';
 /// Own SVG shape stickers are drawn at their recorded bounds with
 /// the same parser/painter as the photo preview. Honest limits,
 /// reported in [PhotoExportResult.warnings] rather than silently
-/// dropped: beauty strengths are recorded but not rendered (no
-/// landmark model chosen yet), filter gamma/hue are not modelled
+/// dropped: beauty is rendered on-device via MediaPipe Face
+/// Landmarker (slice 18; no face / detector unavailable is a
+/// labelled warning, never silent), filter gamma/hue are not modelled
 /// in preview or export, and an
 /// animated source exports its first frame. A chosen filter whose
 /// preset cannot be found fails closed instead of exporting
@@ -110,11 +113,15 @@ class PhotoExportResult {
 /// Renders photo sessions to PNG files. Stateless; injectable in
 /// the photo screen for tests.
 class PhotoExporter {
-  const PhotoExporter({this.maxLongEdge = 4096});
+  const PhotoExporter({this.maxLongEdge = 4096, this.beautyDetector});
 
   /// Longest output edge in pixels; larger sessions are scaled
   /// down proportionally with a warning.
   final int maxLongEdge;
+
+  /// Face detector for photo beauty (slice 18); null uses the
+  /// shared MediaPipe detector. Injectable for tests.
+  final BeautyLandmarkDetector? beautyDetector;
 
   Future<PhotoExportResult> export({
     required beauty.PhotoEditSession session,
@@ -138,13 +145,6 @@ class PhotoExporter {
           'preview or export yet.',
         );
       }
-    }
-    final activeBeauty = session.beauty.activeParameters;
-    if (activeBeauty.isNotEmpty) {
-      warnings.add(
-        'Beauty (${activeBeauty.map((p) => p.label).join(', ')}) '
-        'is recorded but not rendered yet (no landmark model).',
-      );
     }
     // Fail closed on a sticker id outside the bundled + installed
     // packs: drawing nothing while claiming success would silently
@@ -195,6 +195,7 @@ class PhotoExporter {
     final frame = await codec.getNextFrame();
     final image = frame.image;
     final collageImages = <ui.Image>[];
+    final beautifiedImages = <ui.Image>[];
     final collageCodecs = <ui.Codec>[];
     try {
       for (final ref in session.collageImageRefs) {
@@ -239,22 +240,64 @@ class PhotoExporter {
           'to export with mismatched crop coordinates.',
         );
       }
+      // Slice 18: render beauty on the real photo (and collage
+      // cells) on-device. No face / detector unavailable keeps
+      // the original pixels and adds a labelled warning.
+      var renderImage = image;
+      var renderCollage = collageImages;
+      if (!session.beauty.isIdentity) {
+        Future<ui.Image> beautify(ui.Image src) async {
+          final rgba = await uiImageToRgba(src);
+          if (rgba == null) {
+            warnings.add(
+              'Beauty could not be rendered: photo pixels could '
+              'not be read; original exported.',
+            );
+            return src;
+          }
+          final result = await detectAndApplyBeauty(
+            rgba,
+            session.beauty,
+            detector: beautyDetector,
+          );
+          for (final note in result.notes) {
+            if (!warnings.contains(note)) warnings.add(note);
+          }
+          if (result.outcome == beauty.BeautyApplyOutcome.identity) {
+            return src;
+          }
+          final out = await rgbaToUiImage(result.image);
+          beautifiedImages.add(out);
+          return out;
+        }
+
+        renderImage = await beautify(image);
+        renderCollage = [
+          for (final cell in collageImages) await beautify(cell),
+        ];
+      }
       final stickerArt = <String, SvgStickerArt>{
         for (final sticker in session.stickers)
           sticker.assetId: parseSvgSticker(
             await loadSvgSticker(sticker.assetId),
           ),
       };
-      return await _render(
-        stickerArt: stickerArt,
-        session: session,
-        image: image,
-        collageImages: collageImages,
-        preset: preset,
-        outputDir: outputDir,
-        displayName: displayName,
-        warnings: warnings,
-      );
+      try {
+        return await _render(
+          stickerArt: stickerArt,
+          session: session,
+          image: renderImage,
+          collageImages: renderCollage,
+          preset: preset,
+          outputDir: outputDir,
+          displayName: displayName,
+          warnings: warnings,
+        );
+      } finally {
+        for (final img in beautifiedImages) {
+          img.dispose();
+        }
+      }
     } finally {
       for (final extra in collageImages) {
         extra.dispose();

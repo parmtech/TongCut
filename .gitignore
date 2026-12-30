@@ -30,3 +30,9 @@ third_party/
 apps/tongcut/linux/ffmpeg-bundle/
 apps/tongcut/windows/ffmpeg-bundle/
 apps/tongcut/macos/ffmpeg-bundle/
+
+# Fetched MediaPipe beauty model -- pinned build-time download,
+# never committed (slice 18, docs/BEAUTY_MODEL_LICENCES.md;
+# fetched + SHA-256 verified by tools/fetch_beauty_model.py,
+# bundled into the app asset, never downloaded at runtime)
+apps/tongcut/assets/mediapipe/face_landmarker.task

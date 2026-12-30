@@ -29,7 +29,15 @@ service for editing. You do not need an account to edit.
 - No advertising SDKs, no ad tracking, no sale of personal data.
 
 Crash reporting is opt-in and local-only (see below); there is no
-analytics. Store data-safety/privacy labels must still be checked
+TongCut analytics. One exception must be disclosed in store
+labels: beauty face detection uses Google MediaPipe on-device,
+and MediaPipe Tasks may send Google metrics about the
+performance/utilization of its API (never your images or face
+data). MediaPipe offers no opt-out; TongCut mitigates by shipping
+without INTERNET permission on Android and without a macOS
+network-client entitlement, and by bundling the model at build
+time (never downloading it). Store data-safety/privacy labels
+must declare this third-party metrics collection and be checked
 against the release build before submission.
 
 ## Optional crash reports (opt-in, on-device only)
@@ -107,7 +115,10 @@ store developer account details].
 ## Pre-publication checklist (internal — remove before publishing)
 
 - [ ] Audit release build: all SDKs, permissions, network endpoints.
-- [ ] Confirm beauty/face processing is fully on-device in the build.
+- [x] Beauty/face processing on-device (MediaPipe, slice 18);
+      declare MediaPipe API metrics in store labels (no opt-out
+      exists; Android no INTERNET permission, macOS no network
+      client entitlement). Re-verify on release build.
 - [x] No analytics/ads SDKs; crash capture is opt-in, local-only,
       no provider (docs/CRASH_REPORTING.md). Re-verify on release build.
 - [ ] Fill date, contact email, developer legal name.

@@ -1,12 +1,11 @@
 # TongCut feature matrix — cross-platform truth record
 
-Updated 2026-12-30 (slice 17 docs truth refresh). Base: GitHub
-main `69d830e7` — tally slices 1-16 merged CI-green on their
-exact heads (PRs #127-#143; slice 15 PR #142 head `3059c89b`
-52/52, slice 16 PR #143 head `60f562f5` 46/46). Recount below
-is as of slices through 16; slice 18 (beauty MediaPipe) and
-slice 19 (CapCut-style UX workflow) are staged after this and
-not yet merged, so beauty rows remain EXCLUDED here. The current product is the
+Updated 2026-12-30 (slice 18 beauty MediaPipe landing). Base:
+GitHub main `f040c48d` — tally slices 1-17 merged (slice 15
+PR #142, slice 16 PR #143, slice 17 PR #144); this slice 18
+change lands on top of that main. Recount below is the slice-17
+recount updated only for beauty rows 4.3/4.4/8.9 moving
+EXCLUDED -> PARTIAL in this slice. The current product is the
 Flutter app in `apps/tongcut` for Android, iPhone/iPad,
 Windows, Mac and Linux, with own code and own assets only
 (CapCut-inspired UX, no CapCut code or assets). AI features
@@ -15,31 +14,36 @@ feature is claimed. Device testing comes after code
 completion, per owner order — no real-device run has happened
 on any platform, and nothing here is a readiness claim.
 
-## Recount (slice 17, 2026-12-29)
+## Recount (slice 17, 2026-12-29; updated slice 18, 2026-12-30)
 
 Every row of the 2026-12-28 blueprint tally (102 rows) was
-re-audited against the code in this tree. Result:
-**DONE-wired 78 · PARTIAL 20 · MISSING 0 · EXCLUDED 4**
-(102 total; full row table below). At the 2026-12-28 tally it
-was DONE 51 / PARTIAL 28 / MISSING 21 / IN-FLIGHT 2; slices
-1-16 plus text animation/lyrics closed the MISSING and
-IN-FLIGHT rows, and the three beauty-application rows plus
-the effected native compositor moved to EXCLUDED (owner /
-architecture gates, listed explicitly below — not silently
-dropped).
+re-audited against the code in this tree at slice 17:
+DONE-wired 78 · PARTIAL 20 · MISSING 0 · EXCLUDED 4. Slice 18
+moves only the three beauty-application rows (4.3/4.4/8.9)
+EXCLUDED -> PARTIAL (model bundled + wired, owner approval
+2026-12-29; real-face/device proof still NOT RUN). Result:
+**DONE-wired 78 · PARTIAL 23 · MISSING 0 · EXCLUDED 1**
+(102 total; full row table below; the one remaining EXCLUDED
+row is 7.4, the effected native compositor).
 
-**Code-complete percentage, with basis:** denominator =
-102 tally rows minus 4 EXCLUDED = **98 in-scope code rows**.
-PARTIAL counts as one half. (78 DONE + 20/2 PARTIAL) / 98 =
-88/98 = **89.8% ≈ 90% code-complete** on host/CI evidence.
-Strict DONE-only floor: 78/98 = **79.6%**. The 20 PARTIAL
-rows are named in the table; no in-scope row is MISSING.
+**Code-complete percentage, with basis:** same basis as
+slice 17 — denominator = 102 tally rows minus EXCLUDED rows,
+PARTIAL counts as one half. Now: 102 − 1 = **101 in-scope
+code rows**; (78 DONE + 23/2 PARTIAL) / 101 = 89.5/101 =
+**88.6% code-complete** on host/CI evidence. Strict DONE-only
+floor: 78/101 = **77.2%**. The percentage is lower than
+slice 17's 89.8% (88/98) even though beauty code landed,
+because the three beauty rows entered the denominator as
+PARTIAL (half credit) instead of sitting outside it as
+EXCLUDED; that is the honest arithmetic on the stated basis,
+not a regression. The 23 PARTIAL rows are named in the table;
+no in-scope row is MISSING.
 
 **Device/store split (separate, never blended):** real-device
 proof **0 of 9 device classes** run; signed builds, store
 submission and beta **not done** (configs/drafts/validator
 only). Device/store proof is therefore **0% proven**, and the
-~90% above must never be quoted as overall/product
+88.6% above must never be quoted as overall/product
 completion. The old ~64% figure (2026-12-27, main `19c13d52`)
 is superseded and is not re-credited; it blended layers this
 recount keeps apart. Exact evidence tallies live in
@@ -59,11 +63,11 @@ docs/STATUS.md; device evidence in docs/DEVICE_MATRIX.md.
 - **PARTIAL** — wired, with a named depth/parity/platform gap
   (see recount table).
 - **EXCLUDED** — owner/architecture gate outside the code
-  slices (AI, beauty model approval + application, device/
-  store/signing/beta proof, native-speaker review, 10,000+
-  templates, effected native compositor, Windows/Linux
-  decoder texture). Listed so nothing is silently dropped;
-  excluded from the code-complete denominator.
+  slices (AI, device/store/signing/beta proof, native-speaker
+  review, 10,000+ templates, effected native compositor,
+  Windows/Linux decoder texture; beauty real-face/device
+  proof). Listed so nothing is silently dropped; excluded
+  from the code-complete denominator.
 - **NOT RUN / not done** — not executed, not bundled, or absent.
   Nothing in this state may be claimed as working.
 
@@ -85,7 +89,7 @@ docs/STATUS.md; device evidence in docs/DEVICE_MATRIX.md.
 |---|---|---|
 | Drafts | Wired | Real `.tongcut` drafts: atomic save, rename/duplicate/delete, corrupt drafts surfaced with parse error, debounced autosave + crash-recovery banner. Mobile drafts root is app-support storage since M2 (Android filesDir/drafts, iOS Library/Application Support/drafts; no temp fallback, resolution failure is an honest error). Device persistence NOT RUN |
 | Templates | Wired | Templates screen over the own asset pack (40 templates incl. wedding/Punjabi/business/reel + worldwide travel/sport/food/education/music/nature/family/fashion/technology/celebration/portrait, category filter, bundled byte-identical, drift-tested); instantiating a template creates a real saved draft recording filter/transition/text-style ids. Media-slot flow wired (slice 7): fill/replace/trim/clear per slot from bin/file/picker, undoable, template grade+transition apply on first fill, empty slots refuse export by name — docs/TEMPLATE_SLOTS_PHOTO.md. Save-own-template + export/import file wired (#114), native share sheet Android/iOS/macOS + Windows/Linux folder fallback wired (device share NOT RUN) — docs/MUSIC_TEMPLATES.md, docs/SHARE_MUSIC_LOOP.md |
-| Photo editor | Wired | Crop/rotate/flip/filter+strength/beauty strengths/text+sticker records/collage math, session save/reload, preview. Photo export renders PNG (4096px cap, temp+rename) and publishes to gallery/Photos/desktop exports, with beauty/gamma-hue warnings. Photo beauty is recorded, not rendered; own SVG shape stickers drawn in preview + PNG export; background blur wired (blurred cover-fill behind sharp fitted photo, preview = export, slice 7 — docs/TEMPLATE_SLOTS_PHOTO.md). Real device NOT RUN |
+| Photo editor | Wired | Crop/rotate/flip/filter+strength/beauty strengths/text+sticker records/collage math, session save/reload, preview. Photo export renders PNG (4096px cap, temp+rename) and publishes to gallery/Photos/desktop exports, with beauty/gamma-hue warnings. Photo beauty renders on-device since slice 18 (no-face/unavailable labelled); own SVG shape stickers drawn in preview + PNG export; background blur wired (blurred cover-fill behind sharp fitted photo, preview = export, slice 7 — docs/TEMPLATE_SLOTS_PHOTO.md). Real device NOT RUN |
 | Settings | Wired | Real Settings screen: EN/PA/HI language, export defaults (format+tier preselected in export dialog), proxy-editing + autosave toggles (wired), storage sizes + cache clear, large-text respect, privacy, about/version/licences; persisted merged with language in one settings file. Device persistence/large-text/screen-reader NOT RUN — docs/SETTINGS.md |
 | Crash reporting (opt-in) + perf gates | Wired (host) | Crash capture OFF by default; when on, Flutter/platform/zone errors save to a redacted bounded local log (max 10, ≤32 KiB, paths/media names/emails removed), next-launch notice, view/share/delete in Settings → Privacy. NO upload endpoint — share only by explicit tap. Host perf harness: 10 synthetic workloads (500-clip split/trim/undo/serialize, preview resolve, grade bake, export planner, sticker raster, catalog, shell first-frame pump), median-of-N vs committed baseline, CI gate fails only >2x + 5ms, JSON artifact. Device crash flow, device fps/export time: NOT RUN — docs/CRASH_REPORTING.md, docs/PERF_GATES.md |
 | Localisation EN/PA/HI | Wired (full catalog) | Slice 13: 1,529 English source templates each with Punjabi (Gurmukhi) + Hindi (Devanagari) in `tongcut_l10n`, every UI literal resolves via context.t, missing entry renders an honest marker (never silent English), source-coverage scan test. Native-speaker review NOT RUN (EXCLUDED); screen-reader traversal in PA/HI NOT RUN |
@@ -101,7 +105,7 @@ docs/STATUS.md; device evidence in docs/DEVICE_MATRIX.md.
 | Stickers | Own word/symbol glyph catalogue + 36 pack word stickers (glyph-verified in bundled fonts), size/duration, media-less drawtext in export; 48 own SVG shape stickers rendered in Stickers sheet + editor/photo preview, composited into video export (in-app rasterised PNG + FFmpeg overlay) and drawn in photo PNG export; 14 own animated stickers (declarative keyframed format, live sheet previews, playhead preview, per-frame raster sequence overlay in export, loop/ping-pong/once, missing asset refuses export — docs/ANIMATED_STICKERS.md); device NOT RUN |
 | Effects | Per-clip blur/denoise + timed effect-range clips composited in export; masks (circle/rect/linear/custom polygon/brush cutout, feather), chroma key, blend modes, PiP, stabilization (`deshake`), optical-flow slow-mo (`minterpolate`), point/object motion tracking + layer attach (classic-CV NCC, no AI; overlay/text/sticker, follow scale/rotation, manual correction, low-confidence flagged) per-clip in export (N4d + slice 4, docs/TRACKING_CUTOUT.md); base mask/chroma + green despill, per-clip blur/denoise (labelled bilateral approximation) and range blur/preset/denoise apply in shader preview with measured parity (docs/PREVIEW_PARITY.md); range/adjustment grade the whole stage incl. overlay/text via whole-frame pass where Impeller runs, else base frame labelled; layer animation in/out/combo (own presets, every layer type: base/overlay via sampled motion node, text/shape via expressions, audio volume envelope, effect/adjustment strength envelope) + video (14) / body (8) / photo (8) effect libraries, stackable per clip or as timed ranges, preview=export (docs/LAYER_ANIMATION_EFFECTS.md) | Body effects are classic-CV edge/glow/trail (no segmentation model, AI skipped); blue despill / despill expand and library stacks preview as labelled FFmpeg graph still; overlay blend/PiP/stabilize/library outlined in preview, export-applied; polygon/brush masks preview via labelled FFmpeg graph still (identical geq alpha); tracking rotation not estimated by NCC (follow-rotation = corrected/point-pair tracks; drawtext follow-rotation refused); rotation presets refused on drawtext layers; real-footage tracking + device NOT RUN |
 | Captions | Manual caption clips; SRT + WebVTT import (path/picker/paste, strict line-named rejection) + SRT/WebVTT export (ids/speakers/style block kept); 7 style presets in preview + drawtext export (N4c, docs/AUDIO_DEPTH2.md) | Per-cue styling wired (slice 6: size/colour/bold/font/alignment/position + decoration per cue). Auto captions are AI: skipped (EXCLUDED) |
-| Beauty | Panel: presets, 28 sliders, swatches, before/after hold+split, per-clip settings saved undoable | Preview is a labelled synthetic CPU face, not the user's clip; export warns "saved but not applied"; no landmark model bundled (see Beauty below) |
+| Beauty | Panel: presets, 28 sliders, swatches, before/after hold+split, per-clip settings saved undoable; slice 18 MediaPipe Face Landmarker bundled, panel preview on a real clip frame, photo preview/export and video-export frame pre-render apply beauty on-device (labelled synthetic/no-face/unavailable fallbacks) | Real-face/device proof NOT RUN; body reshape not rendered; live timeline preview does not apply beauty per frame; overlay-track clip beauty not pre-rendered (see Beauty below) |
 | Canvas | Wired | Ratio incl. original/custom, crop/rotate (quarter+fine)/flip/zoom-pan, background colour/blur-fill/image, frame border (solid/double) — undoable, preview=export graph, host pixel proof; blur/image backgrounds preview live in the shader (missing image: labelled graph still); device NOT RUN — #118, docs/CANVAS.md |
 | Desktop/tablet input | Wired | Keyboard shortcuts (undo/redo, split, duplicate, delete/ripple, play/pause, seek/frame-step, markers, clip navigation, zoom, import/export/save-template, help; Ctrl+Cmd variants, one catalogue feeding shortcuts+menus+help), native macOS menu bar + in-app menu bar elsewhere (same groups/actions/enabled state), OS file drag-drop import on all 5 platforms via own `file_drop` channel (macOS/iOS/Android copy into app imports, Windows OLE IDropTarget, Linux Gtk uri-list; payload validated, 64/drop cap, refusals counted+named), media-bin drag onto timeline lanes at drop time/track (wrong-lane/locked/overlap refused, undoable), desktop media-bin panel + inspector (editable volume/opacity, clip actions), tablet tabbed Tools/Media/Inspect side panel, stylus/Pencil hover line, light-pressure fine trim, palm rejection, barrel-button clip actions — docs/DESKTOP_TABLET_INPUT.md | Real Pencil/S Pen, real OS drag-drop, hardware keyboards, macOS sandbox copy: NOT RUN (device layer); tilt read but drives no edit |
 | Project/media depth + effect plugins | Wired | Link-vs-copy import choice (per-import + remembered Settings default; Android/iOS picker imports always copies, labelled), identity (size/mtime/SHA-256) recorded additively in schema v1, bin rebuilt on draft open, missing/changed media banner with export refused naming files, relink one (validated, warnings confirmed, undoable) + relink-all from folder (hash/name+size/name, ambiguous held) + accept-changed. Declarative effect plugin API v1.0: registry, version negotiation, typed params, allowlisted graph ops, no dynamic code loading; missing plugin labelled, export refuses by name; own sample plugin (Lemon glow, Soft vignette) preview=export — docs/PROJECT_MEDIA_DEPTH.md, docs/EFFECT_PLUGIN_API.md | Real-device picker/relink NOT RUN; folder relink one level; template-slot/bundled imports keep existing reference recording |
@@ -119,26 +123,42 @@ docs/STATUS.md; device evidence in docs/DEVICE_MATRIX.md.
 
 ## Beauty
 
-Model-only + synthetic, end to end — still the single largest
-premium-feature gap. Pipeline math is proven on a synthetic
-468-point fixture; the panel UI drives a labelled synthetic CPU
-face; the MediaPipe Face Landmarker adapter is fail-closed with a
-licence record (Apache-2.0 code+weights, 478→468 conversion,
-synthetic fixture proof). **No landmark model is bundled.**
-Recommended option for owner approval: **MediaPipe Face
-Landmarker** (`face_landmarker.task` float16 v1, ~3.8 MB,
-478 points) via Google's official `mediapipe_vision` package —
-the only candidate permissive in code *and* weights, on-device,
-five-platform. Rejected: dlib / InsightFace (weights
-non-commercial), face-api.js / OpenCV LBF (unclear weights
-licence), ML Kit / Apple Vision (not five-platform), YuNet
-(5 points). Owner must still approve bundling + notices,
-478-point topology, beauty platform floors (Android API 28+,
-macOS 14+ Apple Silicon; gating vs app-floor raise) and
-store/privacy disclosure — docs/BEAUTY_MODEL_LICENCES.md.
-Beauty is not applied to real clips, photo, or export. Real
-face, GPU beauty shader compile/run, real-time fps,
-preview=export beauty parity: all NOT RUN.
+Slice 18 (owner approval 2026-12-29): MediaPipe Face
+Landmarker (`face_landmarker.task` float16 v1, 3,758,596 B,
+not in git -- fetched pinned at build time by
+`tools/fetch_beauty_model.py`, SHA-256 verified at fetch against
+the licence record and again in-app before first inference,
+bundled into the app asset, Apache-2.0 code+weights, notices
+bundled) via
+Google's `mediapipe_vision` ^0.7.0, face_landmarker task only,
+runtime downloads disabled. One application path
+(`applyBeautyToFrame`): panel preview on a real extracted clip
+frame, photo preview + PNG export incl. collage cells, and
+video-export frame pre-render per beauty clip (3,600-frame
+cap/clip labelled; no-face frames unchanged and counted;
+detector-unavailable/over-cap clips keep the labelled
+saved-not-applied warning). No frame / no face / detector
+unavailable = labelled synthetic fallback in the panel, never
+synthetic landmarks on a real frame. Body reshape is not
+rendered (no body segmentation) and is labelled; live
+timeline preview does not apply beauty per frame (panel
+still-frame preview and export do); overlay-track clip beauty
+is not pre-rendered (base track only).
+
+Metrics: `mediapipe_vision` 0.7.0 exposes no opt-out API
+(owner accepted Google usage metrics 2026-12-29; disable-if-
+possible was investigated — no SDK opt-out exists).
+Mitigations are structural: no INTERNET permission on
+Android, no macOS network-client entitlement, no runtime
+model downloads; input frames/landmarks never leave the
+device. Disclosed in Settings > Privacy, docs/PRIVACY.md and
+docs/BEAUTY_MODEL_LICENCES.md, with store-label wording.
+Rejected candidates stay rejected: dlib / InsightFace
+(weights non-commercial), face-api.js / OpenCV LBF (unclear
+weights licence), ML Kit / Apple Vision (not five-platform),
+YuNet (5 points). Real-face inference, topology verification
+against live model output, per-platform runtime/device runs,
+real-time fps and store privacy-label submission: NOT RUN.
 
 ## Assets
 
@@ -148,7 +168,7 @@ preview=export beauty parity: all NOT RUN.
 | Font pack | Wired | Bundled OFL fonts (Noto Sans/Gurmukhi/Devanagari + Bebas Neue, licences in-app) used by text/sticker/caption rendering and drawtext |
 | Larger/premium packs, user templates | Partial | Save-own-template + export/import/share file wired (#114/#116, device NOT RUN); downloadable packs wired as user-picked local `.tongcut-pack.json` import in Settings (slice 16: fail-closed validation, version rules, merged catalogues, uninstall; no store/server/account — a pack file is downloaded/copied by the user); 10,000+ template catalogue remains owner-later backlog |
 
-## Blueprint tally recount — all 102 rows (slice 17)
+## Blueprint tally recount — all 102 rows (slice 17; beauty rows updated slice 18)
 
 States: DONE-wired / PARTIAL (named gap) / MISSING (none) /
 EXCLUDED (gate outside code slices). Evidence is host/CI
@@ -198,8 +218,8 @@ only; DONE-wired never implies real-device proof.
 | 3.11 | Transitions pack depth | PARTIAL | 40 own transitions + downloadable local packs (slice 16). Gap: still starter depth vs premium library scale; 10,000+ templates EXCLUDED owner-later |
 | 4.1 | Beauty panel presets/28 sliders/before-after | DONE-wired | K3 #88 beauty/beauty_panel.dart; per-clip save undoable (UI+model) |
 | 4.2 | Beauty pipeline math | PARTIAL | Proven on synthetic 468-point fixture only (128/128; adapter 67/67 fail-closed). GPU beauty shader on a real frame NOT RUN |
-| 4.3 | Beauty applied to real clip preview+export | EXCLUDED | Landmark-model approval pending (owner gate); no model bundled, preview labelled synthetic, export warns saved-but-not-applied. Integration slice codeable only after approval |
-| 4.4 | Photo-mode beauty rendered | EXCLUDED | Same model gate as 4.3; recorded, not rendered |
+| 4.3 | Beauty applied to real clip preview+export | PARTIAL | Slice 18 (owner approval 2026-12-29): MediaPipe Face Landmarker bundled (SHA-256 verified), panel preview on real clip frame, export frame pre-render (3600-frame cap/clip labelled), no-face frames unchanged+counted, detector-unavailable labelled saved-not-applied. Gap: real-face/device proof NOT RUN, body reshape not rendered |
+| 4.4 | Photo-mode beauty rendered | PARTIAL | Slice 18: photo preview + PNG export render beauty on-device (incl. collage cells), no-face/unavailable labelled warnings. Gap: real-face/device proof NOT RUN |
 | 4.5 | Beauty on-device/no upload/real-time | PARTIAL | Architecture on-device, no upload. Real-time fps unmeasured; device proof EXCLUDED |
 | 5.1 | Overlay/PiP/blend/opacity | DONE-wired | Compositing + blend/PiP export; preview outlined, export-applied |
 | 5.2 | Masks linear/circle/rectangle + feather | DONE-wired | Base mask shader-carried |
@@ -247,7 +267,7 @@ only; DONE-wired never implies real-device proof.
 | 8.6 | Photo editor + PNG export/publish | DONE-wired | Crop/filter/text/stickers/session save, 4096px cap PNG |
 | 8.7 | Photo collage | DONE-wired | Slice 7 multi-photo collage (9 max, 4 styles) real-image export, fail-closed missing photo; rotate/flip/blur single-photo only, collage export warns |
 | 8.8 | Photo background blur | DONE-wired | Slice 7 blurred cover-fill behind sharp fitted photo, preview=export |
-| 8.9 | Photo beauty rendered | EXCLUDED | Same landmark-model gate as 4.3/4.4 |
+| 8.9 | Photo beauty rendered | PARTIAL | Slice 18, same as 4.4. Gap: real-face/device proof NOT RUN |
 | 9.1 | Settings screen | DONE-wired | #110 + slice 11 import default + slice 14 crash privacy + slice 16 library packs |
 | 9.2 | Punjabi/English/Hindi UI | DONE-wired | Slice 13 full catalog: 1,529 EN source templates each PA+HI, missing = honest marker, coverage scan test. Native-speaker review EXCLUDED |
 | 9.3 | Accessibility code | DONE-wired | Slice 13 semantics/tooltips/headings/slider formatters, 48dp targets, AA contrast, large-text 2x + focus traversal tests (docs/ACCESSIBILITY.md). Device screen-reader traversal EXCLUDED |
@@ -268,11 +288,12 @@ gate before it becomes codeable or claimable:
   background removal/cutout, auto reframe, AI generation/
   avatars, transcript editing, smart search, voice cloning,
   AI music. Hooks only (row 1.12).
-- **Beauty landmark-model approval + application** (rows
-  4.3/4.4/8.9): MediaPipe Face Landmarker bundling + notices,
-  478-point topology, platform floors/gating, store/privacy
-  wording (docs/BEAUTY_MODEL_LICENCES.md). No model bundled;
-  beauty is not applied to real clips/photo/export.
+- **Beauty real-face/device proof** (rows 4.3/4.4/8.9 now
+  PARTIAL, slice 18): model fetched-at-build + bundled + wired;
+  real-face accuracy,
+  topology verification against live output, per-platform
+  runtime/device runs and store privacy-label submission remain
+  EXCLUDED until executed (docs/BEAUTY_MODEL_LICENCES.md).
 - **Device/store/signing/beta proof**: real-device runs
   (0/9 classes), signed builds, notarization, store
   submission, beta, hardware encode/mic/share/decoder proof

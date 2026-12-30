@@ -42,6 +42,9 @@ import 'text_animation.dart';
 import 'template_slots.dart';
 import 'text_decoration.dart';
 import 'track_effects.dart';
+import '../beauty/beauty_export_prerender.dart';
+import '../beauty/beauty_preview.dart' show uiImageToRgba;
+import '../beauty/face_landmarker_service.dart';
 import '../preview/frame_source.dart';
 import '../preview/proxy_media.dart';
 import '../preview/preview_audio.dart';
@@ -79,6 +82,7 @@ class EditorController extends ChangeNotifier {
     this.mediaLibraryDir,
     this.importModeDefault = core.MediaReferenceMode.linked,
     ExportBackgroundKeeper? exportBackgroundKeeper,
+    this.beautyDetector,
   }) : exportBackgroundKeeper =
            exportBackgroundKeeper ?? PlatformExportBackgroundKeeper(),
        decoderTextureSession =
@@ -293,6 +297,10 @@ class EditorController extends ChangeNotifier {
   /// Picker/gallery bridge (Android MediaStore, iOS Photos), null
   /// on desktop.
   final NativeMediaBridge? nativeBridge;
+
+  /// Face detector for beauty preview/export (slice 18); null
+  /// uses the shared MediaPipe detector. Injectable for tests.
+  final BeautyLandmarkDetector? beautyDetector;
 
   /// Back-compat alias for [nativeBridge] (J2 name).
   NativeMediaBridge? get androidBridge => nativeBridge;
@@ -2461,10 +2469,9 @@ class EditorController extends ChangeNotifier {
 
   /// Saves beauty [settings] on the selected clip as one undoable
   /// command (identity clears them). Stored in clip properties so
-  /// they round-trip the project format. Honest scope: no landmark
-  /// model is bundled yet, so preview is a labelled synthetic CPU
-  /// reference and export does not apply beauty — the status line
-  /// and the export planner both say so.
+  /// they round-trip the project format. Slice 18: beauty renders
+  /// on-device (MediaPipe Face Landmarker) in the panel preview
+  /// and export pre-render; no-face/unavailable stays labelled.
   void setSelectedBeauty(beauty.BeautySettings settings) {
     final clip = selectedClip;
     if (clip == null) {
@@ -2509,9 +2516,39 @@ class EditorController extends ChangeNotifier {
           ? 'Beauty cleared on "${clip.label}".'
           : 'Beauty saved on "${clip.label}" '
                 '(${settings.activeParameters.length} effects). '
-                'Not applied in export yet — no landmark model bundled.',
+                'Applied on-device in preview and export.',
     );
     notifyListeners();
+  }
+
+  /// Real frame of the selected clip at the playhead (or clip
+  /// start) for the beauty panel preview (slice 18). Null when
+  /// no clip/media/frame can be read — panel then shows the
+  /// labelled synthetic fallback.
+  Future<beauty.RgbaImage?> extractSelectedBeautyFrame() async {
+    final clip = selectedClip;
+    if (clip == null || clip.mediaId == null) return null;
+    final asset = _bin[clip.mediaId];
+    if (asset == null) return null;
+    final local = _playhead - clip.start;
+    final clamped = local < Duration.zero
+        ? Duration.zero
+        : (local > clip.duration ? clip.duration : local);
+    final sourceTime =
+        clip.sourceIn +
+        Duration(microseconds: (clamped.inMicroseconds * clip.speed).round());
+    final png = await gateway.extractFrame(
+      asset.uri,
+      at: sourceTime,
+      maxWidth: 640,
+    );
+    if (png == null) return null;
+    final codec = await ui.instantiateImageCodec(png);
+    final frame = await codec.getNextFrame();
+    final rgba = await uiImageToRgba(frame.image);
+    frame.image.dispose();
+    codec.dispose();
+    return rgba;
   }
 
   // --- L1 editor tools: audio / text / stickers / effects / captions --
@@ -7334,6 +7371,7 @@ class EditorController extends ChangeNotifier {
     final job = entry.job;
     final preset = job.preset;
     String? fontWarning;
+    var beautyWarnings = const <String>[];
     final ExportPlan plan;
     try {
       // K2: install the bundled OFL font pack to a real directory
@@ -7423,20 +7461,40 @@ class EditorController extends ChangeNotifier {
           );
         }
       }
+      // Slice 18: beauty pre-render on-device before planning.
+      // Detector unavailable / over-cap clips keep the planner's
+      // saved-not-applied warning; mid-render failure throws
+      // StateError and refuses the export (caught below).
+      final beautyWork = Directory(
+        '${Directory.systemTemp.path}/tongcut-beauty-${job.id}',
+      );
+      final beautyResult = await prerenderBeautyClips(
+        project: entry.project,
+        bin: entry.bin,
+        gateway: gateway,
+        workDir: beautyWork,
+        detector: beautyDetector,
+        onStatus: (status) {
+          _setStatus(status);
+          _notifyExport();
+        },
+      );
+      beautyWarnings = beautyResult.warnings;
       plan = entry.coverAt != null
           ? planCoverExport(
-              project: entry.project,
-              bin: entry.bin,
+              project: beautyResult.project,
+              bin: beautyResult.bin,
               preset: preset,
               tempOutputPath: job.tempOutputPath,
               at: entry.coverAt!,
               bundledFontPaths: bundledFontPaths,
               stickerPngPaths: stickerPngPaths,
               animatedStickerSequences: animatedStickerSequences,
+              beautyPrerenderedClipIds: beautyResult.prerenderedClipIds,
             )
           : planExport(
-              project: entry.project,
-              bin: entry.bin,
+              project: beautyResult.project,
+              bin: beautyResult.bin,
               preset: preset,
               tempOutputPath: job.tempOutputPath,
               videoEncoder:
@@ -7446,6 +7504,7 @@ class EditorController extends ChangeNotifier {
               bundledFontPaths: bundledFontPaths,
               stickerPngPaths: stickerPngPaths,
               animatedStickerSequences: animatedStickerSequences,
+              beautyPrerenderedClipIds: beautyResult.prerenderedClipIds,
             );
     } on StateError catch (e) {
       _failQueuedExport(entry, e.message);
@@ -7466,7 +7525,7 @@ class EditorController extends ChangeNotifier {
       _notifyExport();
       return;
     }
-    _warnings = [?fontWarning, ...plan.warnings];
+    _warnings = [?fontWarning, ...beautyWarnings, ...plan.warnings];
     _setStatus(
       entry.coverAt != null
           ? 'Exporting cover (${preset.label}) to '
