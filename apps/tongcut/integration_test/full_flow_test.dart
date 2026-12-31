@@ -71,7 +71,7 @@ void main() {
       // the probe/import path must read).
       final made = await controller.gateway.runFfmpegCapture([
         '-y', '-v', 'error',
-        '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30:duration=6',
+        '-f', 'lavfi', '-i', 'color=c=red:size=320x240:rate=30:duration=6',
         '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=6',
         '-c:v', 'mjpeg', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
         '-shortest', mp4,
