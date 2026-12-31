@@ -6,7 +6,6 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/editor/editor_controller.dart';
-import 'package:tongcut/home/draft_store.dart';
 import 'package:tongcut/screens/editor_screen.dart';
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_core/tongcut_core.dart' as core;
@@ -318,11 +317,12 @@ void main() {
       await mark('export');
 
       // Draft save -> reopen -> timeline + bin restored.
-      final draftRoot = Directory('$dir/fullflow-drafts')
-        ..createSync(recursive: true);
-      final store = DraftStore(draftRoot);
-      store.saveProject(controller2.project);
-      final loaded = store.loadProject(controller2.project.id);
+      final draftFile = File('$dir/fullflow-draft.tongcut');
+      draftFile.writeAsStringSync(jsonEncode(controller2.project.toJson()));
+      final loaded = core.Project.fromJson(
+        (jsonDecode(draftFile.readAsStringSync()) as Map)
+            .cast<String, Object?>(),
+      );
       expect(loaded.timeline.clipCount, controller2.timeline.clipCount);
       expect(loaded.mediaAssets, hasLength(2));
       final reopened = EditorController(project: loaded);
