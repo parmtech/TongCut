@@ -275,10 +275,10 @@ jobs:
             echo '::notice::STEP fullflow'; adb shell screencap -p /sdcard/tc-fullflow-before.png || true
             flutter test integration_test/full_flow_test.dart -d emulator-5554 > ../../fullflow-emu.log 2>&1; echo "::notice::STEP fullflow-rc $?"; cat ../../fullflow-emu.log
             grep -c "FULLFLOW PASS" ../../fullflow-emu.log || true
-            grep "FULLFLOW" ../../fullflow-emu.log | while IFS= read -r l; do echo "::notice::$l"; done || true
+            grep "FULLFLOW" ../../fullflow-emu.log > /tmp/ff.txt || true; cat /tmp/ff.txt | while IFS= read -r l; do echo "::notice::$l"; done || true
             adb shell run-as au.parmtech.tongcut cat files/imports/fullflow-steps.txt > ../../fullflow-steps.txt || true
             cat ../../fullflow-steps.txt | while IFS= read -r l; do echo "::notice::FULLFLOW-STEP $l"; done || true
-            grep -E 'EXCEPTION|Expected|Actual|Test failed|failed:' ../../fullflow-emu.log | tail -10 | while IFS= read -r l; do echo "::notice::FULLFLOW-ERR $l"; done || true
+            grep -E 'EXCEPTION|Expected|Actual|Test failed|failed:|FULLFLOW' ../../fullflow-emu.log > /tmp/fferr.txt || true; tail -10 /tmp/fferr.txt | while IFS= read -r l; do echo "::notice::FULLFLOW-ERR $l"; done || true
             adb shell screencap -p /sdcard/tc-fullflow-after.png || true
             adb pull /sdcard/tc-fullflow-before.png ../../tc-fullflow-before.png || true
             adb pull /sdcard/tc-fullflow-after.png ../../tc-fullflow-after.png || true

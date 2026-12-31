@@ -59,7 +59,9 @@ void main() {
           : Directory.systemTemp.path;
       Directory(dir).createSync(recursive: true);
       final mp4 = '$dir/fullflow-real.mp4';
+      await mark('start import');
       final gen = await controller.gateway.generateSampleClip(mp4);
+      await mark('generated ${File(gen).lengthSync()}');
       expect(File(gen).lengthSync(), greaterThan(10000));
       expect(
         await controller.importFile(gen, sourceAlreadyCopied: true),
