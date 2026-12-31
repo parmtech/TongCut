@@ -76,6 +76,7 @@ void main() {
         '-c:v', 'libkvazaar', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
         '-shortest', mp4,
       ]);
+      if (made.exitCode != 0) { await mark('ffmpeg-fail ${made.exitCode} ${made.stderr}'); }
       expect(made.exitCode, 0, reason: made.stderr);
       final gen = mp4;
       await mark('generated ${File(gen).lengthSync()}');
