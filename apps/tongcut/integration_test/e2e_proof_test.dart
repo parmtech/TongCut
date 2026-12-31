@@ -56,11 +56,10 @@ void main() {
       print('FULLFLOW PASS e2e-start');
       // Generate + import through the platform gateway (bundled
       // FFmpeg sample clip into app-private storage on mobile).
-      expect(
-        await controller.addSampleClip(),
-        isTrue,
-        reason: controller.status,
-      );
+      final sampleOk = await controller.addSampleClip();
+      // ignore: avoid_print
+      print('FULLFLOW PASS e2e-sample $sampleOk ${controller.status}');
+      expect(sampleOk, isTrue, reason: controller.status);
       expect(controller.mediaBin, hasLength(1));
       expect(controller.videoTrack!.clips, hasLength(1));
       final original = controller.videoTrack!.clips.single;
