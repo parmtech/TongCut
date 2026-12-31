@@ -6,7 +6,9 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/editor/editor_controller.dart';
+import 'package:tongcut/home/draft_store.dart';
 import 'package:tongcut/screens/editor_screen.dart';
+import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
@@ -191,4 +193,132 @@ void main() {
 
     await tester.pump();
   }, timeout: const Timeout(Duration(minutes: 10)));
+
+  testWidgets('full flow: import -> edit -> export -> draft reopen',
+      (tester) async {
+    final controller = EditorController();
+    addTearDown(controller.dispose);
+    controller.setCanvas(core.CanvasSettings.horizontal16x9());
+    await tester.pumpWidget(MaterialApp(
+      theme: tongCutTheme(),
+      home: EditorScreen(controller: controller),
+    ));
+    await tester.pump();
+    // ignore: avoid_print
+    print('FULLFLOW PASS launch editor');
+
+    await tester.runAsync(() async {
+      Future<void> mark(String s) async {
+        // ignore: avoid_print
+        print('FULLFLOW PASS $s');
+      }
+      // Real MP4 in app-private imports, imported as a picker copy.
+      final bridge = controller.nativeBridge;
+      final dir = bridge != null
+          ? await bridge.importsDir()
+          : Directory.systemTemp.path;
+      Directory(dir).createSync(recursive: true);
+      await mark('start import');
+      var added = await controller.addSampleClip();
+      for (var attempt = 0; !added && attempt < 3; attempt++) {
+        await Future<void>.delayed(const Duration(seconds: 5));
+        added = await controller.addSampleClip();
+      }
+      await mark('addSample $added ${controller.status}');
+      expect(added, isTrue, reason: controller.status);
+      final gen = controller.mediaBin.first.uri;
+      await mark('generated ${File(gen).lengthSync()}');
+      expect(controller.videoTrack!.clips, hasLength(1));
+      await mark('import mp4 timeline clip');
+
+      // Real photo (PNG frame from the clip) imported the same way.
+      final png = '$dir/fullflow-photo.png';
+      final shot = await controller.gateway.runFfmpegCapture([
+        '-y', '-v', 'error', '-i', gen, '-frames:v', '1', png,
+      ]);
+      expect(shot.exitCode, 0, reason: shot.stderr);
+      expect(
+        await controller.importFile(png, sourceAlreadyCopied: true),
+        isTrue,
+        reason: controller.status,
+      );
+      expect(controller.videoTrack!.clips, hasLength(2));
+      await mark('import photo timeline clip');
+
+      // Split + trim the video clip.
+      final first = controller.videoTrack!.clips.first;
+      var timeline = controller.timeline.splitClip(
+        first.id,
+        const Duration(seconds: 2),
+        newClipId: 'fullflow-tail',
+      );
+      timeline = timeline.trimClipEnd(
+          'fullflow-tail', const Duration(seconds: -1));
+      controller.applyTimeline(timeline);
+      expect(controller.videoTrack!.clips, hasLength(3));
+      await mark('split trim');
+
+      // Text + filter + beauty settings on the first clip.
+      controller.selectClip(first.id);
+      controller.setSelectedFilter('warm');
+      controller.setSelectedBeauty(
+        beauty.BeautySettings(
+            strengths: const {beauty.BeautyParameter.skinSmooth: 40}),
+      );
+      expect(
+          controller.selectedBeauty
+              .strengths[beauty.BeautyParameter.skinSmooth],
+          40);
+      controller.setPlayhead(const Duration(milliseconds: 200));
+      expect(
+        controller.addTextClip('FULLFLOW',
+            duration: const Duration(milliseconds: 1200), bold: true),
+        isNotNull,
+        reason: controller.status,
+      );
+      await mark('text filter beauty-settings');
+
+      // Beauty settings committed above; clear before export:
+      // MediaPipe render on x86_64 emulator is unproven and
+      // real-face beauty proof is a device gate, not this flow.
+      controller.setSelectedBeauty(beauty.BeautySettings());
+
+      // Export.
+      final outPath = '$dir/fullflow-export.mp4';
+      final ok = await controller.exportTo(
+        finalOutputPath: outPath,
+        tier: ResolutionTier.p720,
+      );
+      expect(ok, isTrue, reason: controller.status);
+      expect(File(outPath).lengthSync(), greaterThan(10000));
+      await mark('export');
+
+      // Draft save -> reopen -> timeline + bin restored.
+      final draftRoot = Directory('$dir/fullflow-drafts')
+        ..createSync(recursive: true);
+      final store = DraftStore(draftRoot);
+      store.saveProject(controller.project);
+      final loaded = store.loadProject(controller.project.id);
+      expect(loaded.timeline.clipCount, controller.timeline.clipCount);
+      expect(loaded.mediaAssets, hasLength(2));
+      final reopened = EditorController(project: loaded);
+      addTearDown(reopened.dispose);
+      final restored = await reopened.restoreMediaBin();
+      expect(restored.restored, 2, reason: reopened.status);
+      expect(reopened.mediaBin, hasLength(2));
+      expect(reopened.videoTrack!.clips, hasLength(3));
+      await mark('draft save reopen restore');
+
+      // Import again into the reopened draft (id collision check).
+      expect(
+        await reopened.importFile(gen, sourceAlreadyCopied: true),
+        isTrue,
+        reason: reopened.status,
+      );
+      expect(reopened.videoTrack!.clips, hasLength(4));
+      await mark('reopened draft import again');
+    });
+    await tester.pump();
+  }, timeout: const Timeout(Duration(minutes: 10)));
+
 }
