@@ -228,6 +228,7 @@ void main() {
           .whereType<File>()
           .where((f) => f.path.endsWith('.mp4') && f.lengthSync() > 10000)
           .toList();
+      await mark('existing ${existing.length} dir $dir files ${Directory(dir).listSync().map((e) => e.path).join(",")}');
       String gen;
       if (existing.isNotEmpty) {
         gen = existing.first.path;
