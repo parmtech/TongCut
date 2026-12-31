@@ -242,7 +242,7 @@ void main() {
             .whereType<File>()
             .where((f) => f.path.endsWith('.mp4')),
       ].where((f) => f.existsSync() && f.lengthSync() > 10000).toList();
-      await mark('existing ${existing.length} temp ${Directory.systemTemp.path} ${Directory(Directory.systemTemp.path).listSync().map((e) => e.path).join(",")}');
+      await mark('existing ${existing.length} e2e $e2eExportPath ${e2eExportPath != null && File(e2eExportPath!).existsSync() ? File(e2eExportPath!).lengthSync() : -1} temp ${Directory.systemTemp.path} ${Directory(Directory.systemTemp.path).listSync().map((e) => e.path).join(",")}');
       String gen;
       if (existing.isNotEmpty) {
         gen = existing.first.copySync('$dir/fullflow-real.mp4').path;
