@@ -125,10 +125,11 @@ void registerPreviewParity2Suite(Harness h) {
   });
 
   h.test('grain amplitude matches measured FFmpeg noise', () {
-    // grain 50 -> alls=30 -> uniform amplitude 15/255.
-    h.expectClose(grainAmplitudeFor(50), 15 / 255, 1e-9);
+    // grain 50 -> alls=30 -> uniform amplitude 30/255
+    // (re-measured slice A; earlier alls/2 understated 2x).
+    h.expectClose(grainAmplitudeFor(50), 30 / 255, 1e-9);
     h.expectClose(grainAmplitudeFor(0), 0, 1e-9);
-    h.expectClose(grainAmplitudeFor(100), 30 / 255, 1e-9);
+    h.expectClose(grainAmplitudeFor(100), 60 / 255, 1e-9);
     // Hash noise distribution: mean ~0, std ~ amp/sqrt(3),
     // channels independent.
     var sum = 0.0;
@@ -170,8 +171,9 @@ void registerPreviewParity2Suite(Harness h) {
     final pixels = 64 * 48;
     h.expectTrue((outSum / pixels).abs() < 1.5, 'mean ${outSum / pixels}');
     final outStd = math.sqrt(outSq / pixels);
-    // Uniform +-15 std = 8.66 (FFmpeg measured 8.66 at alls=30).
-    h.expectClose(outStd, 8.66, 1.2);
+    // Uniform +-30 std = 17.32 (FFmpeg export aggregate std
+    // ~17 at alls=30, slice A re-measurement).
+    h.expectClose(outStd, 17.32, 2.4);
   });
 
   h.test('green despill formula pixels', () {
@@ -180,6 +182,34 @@ void registerPreviewParity2Suite(Harness h) {
     h.expectListEq(despillGreenRgb(0.8, 0.4, 0.2, 0.5), [0.8, 0.4, 0.2]);
     final out = despillGreenRgb(0.12, 0.78, 0.35, 0.5);
     h.expectClose(out[1], 0.235, 1e-9);
+    // Slice A exact formulas (400-colour grid vs FFmpeg
+    // despill: mean <= 0.14/255, max 1/255). Green expand:
+    // g' = min(g, mix*r + (1-mix)*(1-expand)*b).
+    final greenExpand = despillRgb(
+      0.4, 0.8, 0.4,
+      mix: 0.5, expand: 0.5, blueScreen: false,
+    );
+    h.expectClose(greenExpand[1], 0.3, 1e-9);
+    // Blue: g' = clamp(min(g, mix*r +
+    // ((2-mix)-expand*(1-mix))*g - b), 0, 1); only green lowers.
+    final blue = despillRgb(
+      0.4, 0.8, 0.9,
+      mix: 0.5, expand: 0, blueScreen: true,
+    );
+    h.expectClose(blue[1], 0.5, 1e-9);
+    h.expectEq(blue[0], 0.4);
+    h.expectEq(blue[2], 0.9);
+    final blueExpand = despillRgb(
+      0.4, 0.8, 0.9,
+      mix: 0.5, expand: 0.5, blueScreen: true,
+    );
+    h.expectClose(blueExpand[1], 0.3, 1e-9);
+    // Blue despill never raises green or touches r/b.
+    final untouched = despillRgb(
+      0.8, 0.2, 0.1,
+      mix: 0.5, expand: 0.5, blueScreen: true,
+    );
+    h.expectListEq(untouched, [0.8, 0.2, 0.1]);
     // CPU render: mixed green block despilled, subject intact,
     // pure key transparent over blue background.
     final pixels = Uint8List(64 * 48 * 4);
@@ -220,7 +250,11 @@ void registerPreviewParity2Suite(Harness h) {
 
   h.test('bilateral denoise model smooths noise, keeps edges', () {
     h.expectEq(denoiseModelFor(0).blend, 0);
-    h.expectTrue(denoiseModelFor(10).blend > denoiseModelFor(6).blend);
+    h.expectTrue(denoiseModelFor(3).blend < denoiseModelFor(6).blend);
+    h.expectEq(denoiseModelFor(6).blend, 1.0);
+    h.expectTrue(
+      denoiseModelFor(20).rangeSigma > denoiseModelFor(6).rangeSigma,
+    );
     // Noisy flat + hard edge.
     final pixels = Uint8List(64 * 48 * 4);
     var state = 12345;

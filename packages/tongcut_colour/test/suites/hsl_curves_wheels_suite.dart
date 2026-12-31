@@ -191,4 +191,44 @@ void runHslCurvesWheelsSuite(Harness h) {
     );
     h.expectEq(ColourWheels.fromJson(wheels.toJson()), wheels);
   });
+
+  h.test('hsl ffmpeg model: known huesaturation values (slice A)', () {
+    // FFmpeg 9.1 measured (RGB): red band hue slider 50
+    // (= huesaturation hue=90) on pure red -> (84,232,0).
+    final hue = HslAdjustments({
+      HueBand.red: HslBandAdjustment(hue: 50),
+    }).applyFfmpegModel(1, 0, 0);
+    h.expectClose(hue[0], 84 / 255, 1.5 / 255);
+    h.expectClose(hue[1], 232 / 255, 1.5 / 255);
+    h.expectClose(hue[2], 0, 1.5 / 255);
+    // Saturation -100 on pure red -> grey at avg (84,84,84).
+    final sat = HslAdjustments({
+      HueBand.red: HslBandAdjustment(saturation: -100),
+    }).applyFfmpegModel(1, 0, 0);
+    for (final v in sat) {
+      h.expectClose(v, 84 / 255, 1.5 / 255);
+    }
+    // Orange (hue 30) is half-weighted in the red band:
+    // saturation -100 -> halfway to grey (191,128,63).
+    final orange = HslAdjustments({
+      HueBand.red: HslBandAdjustment(saturation: -100),
+    }).applyFfmpegModel(1, 128 / 255, 0);
+    h.expectClose(orange[0], 191 / 255, 2 / 255);
+    h.expectClose(orange[1], 128 / 255, 2 / 255);
+    h.expectClose(orange[2], 63 / 255, 2 / 255);
+    // Grey is untouched by any band (chroma weight 0).
+    final grey = HslAdjustments({
+      HueBand.red: HslBandAdjustment(
+        hue: 50,
+        saturation: 100,
+        lightness: 50,
+      ),
+    }).applyFfmpegModel(128 / 255, 128 / 255, 128 / 255);
+    for (final v in grey) {
+      h.expectClose(v, 128 / 255, 1e-9);
+    }
+    // Identity returns the input exactly.
+    final identity = HslAdjustments().applyFfmpegModel(0.2, 0.5, 0.9);
+    h.expectListEq(identity, [0.2, 0.5, 0.9]);
+  });
 }

@@ -1,12 +1,15 @@
 /// Shader-preview parity measurement (parity slice): CPU reference
 /// (identical math to the GPU fragment shader) vs FFmpeg export
 /// filters, same synthetic frame, same size, for every effect the
-/// shader now carries — blur, mask shapes, chroma key + green
-/// despill, range blur/preset, grade vignette + sharpen, baked
-/// advanced grade (HSL/curves/wheels/LUT), bilateral denoise
-/// approximation, canvas blur background, whole-frame post —
-/// plus grain pattern diff measured for its amplitude label
-/// (different sample of the same distribution, not budgeted).
+/// shader now carries — blur, mask shapes, chroma key +
+/// green/blue despill incl. expand (exact point formulas,
+/// slice A), range blur/preset, grade vignette + sharpen,
+/// baked advanced grade (HSL exact huesaturation model,
+/// curves/wheels/LUT), bilateral denoise approximation,
+/// canvas blur background, whole-frame post — plus grain
+/// statistics budgeted (mean/std vs FFmpeg temporal noise)
+/// with the pattern diff recorded (different sample of the
+/// same distribution, not budgeted).
 ///
 /// Stated tolerance for shader-carried effects: mean abs diff
 /// <= 4.0/255 on the synthetic 320x240 frame below (gradient +
@@ -318,6 +321,89 @@ Future<void> main() async {
     await exportChroma(keyDespill),
     shaderCarried: true,
   );
+  // Slice A: green expand + blue despill/expand are exact
+  // point formulas in the shader (measured on a 400-colour
+  // grid vs FFmpeg despill: mean <= 0.14/255, max 1/255);
+  // here through the full chromakey+despill export chain.
+  final keyGreenExpand = colour.ChromaKey(
+    keyColor: const colour.RgbColor(0, 255, 0),
+    similarity: 0.15,
+    blend: 0.1,
+    spill: 0.5,
+    spillExpand: 0.5,
+  );
+  await record(
+    'chromaGreenDespillExpand',
+    cpuChroma(keyGreenExpand),
+    await exportChroma(keyGreenExpand),
+    shaderCarried: true,
+  );
+  // Blue-screen variant frame (blue bg, warm subject, bluish
+  // mixed block) for blue despill.
+  final bluePixels = Uint8List(width * height * 4);
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      final i = (y * width + x) * 4;
+      var rgb = [0, 0, 255];
+      if (x >= 80 && x < 240 && y >= 60 && y < 180) rgb = [200, 140, 50];
+      if (x >= 110 && x < 170 && y >= 90 && y < 150) rgb = [100, 160, 220];
+      bluePixels[i] = rgb[0];
+      bluePixels[i + 1] = rgb[1];
+      bluePixels[i + 2] = rgb[2];
+      bluePixels[i + 3] = 255;
+    }
+  }
+  final blueFile = File('${logDir.path}/chroma_blue_source.rgba');
+  await blueFile.writeAsBytes(bluePixels);
+  Future<Uint8List> exportBlue(colour.ChromaKey key) => _ffmpeg([
+        '-hide_banner',
+        '-v',
+        'error',
+        '-f',
+        'rawvideo',
+        '-pix_fmt',
+        'rgba',
+        '-s',
+        '${width}x$height',
+        '-i',
+        blueFile.path,
+        '-filter_complex',
+        '[0:v]${key.toFfmpegFilters().join(',')},format=rgba[fg];'
+            'color=c=blue:s=${width}x$height[bg];'
+            '[bg][fg]overlay=0:0,format=rgba[vout]',
+        '-map',
+        '[vout]',
+        '-frames:v',
+        '1',
+        '-f',
+        'rawvideo',
+        '-pix_fmt',
+        'rgba',
+        '-',
+      ]);
+  Uint8List cpuBlue(colour.ChromaKey key) => renderCpuReference(
+        buildGpuPreviewProgram(
+          _graph(const []),
+          effects: ShaderPreviewEffects(chromaKey: key),
+        ),
+        RgbaImage(width, height, bluePixels),
+        targetWidth: width,
+        targetHeight: height,
+      ).pixels;
+  for (final (name, expand) in [
+    ('chromaBlueDespill', 0.0),
+    ('chromaBlueDespillExpand', 0.5),
+  ]) {
+    final key = colour.ChromaKey(
+      keyColor: const colour.RgbColor(0, 0, 255),
+      similarity: 0.15,
+      blend: 0.1,
+      spill: 0.5,
+      spillExpand: expand,
+    );
+    await record(name, cpuBlue(key), await exportBlue(key),
+        shaderCarried: true);
+  }
 
   // Grade vignette + sharpen (shader-carried grade).
   final gradeGraph = _graph([
@@ -435,7 +521,52 @@ Future<void> main() async {
     grainModel,
     grainExport,
     shaderCarried: false,
-    routeLabel: 'shader grain (pattern diff, amplitude matched)',
+    routeLabel: 'shader grain (pattern diff recorded, not budgeted)',
+  );
+  // Grain statistics budget (slice A): the pattern is a
+  // different temporal sample, but its distribution must
+  // match FFmpeg noise: std of (output - source) within
+  // 1.5/255. Mean delta is recorded, not budgeted: export
+  // carries a constant ~-2/255 YUV limited-range conversion
+  // bias (measured flat-frame at alls 12/30/60) that is not
+  // grain. CPU/shader/export grain patterns are different
+  // samples (SkSL rejects integer hash; see shader note).
+  ({double mean, double std}) grainStats(Uint8List out) {
+    var sum = 0.0;
+    var sumSq = 0.0;
+    var count = 0;
+    for (var i = 0; i < out.length; i += 4) {
+      for (var c = 0; c < 3; c++) {
+        final d = (out[i + c] - sourceBytes[i + c]).toDouble();
+        sum += d;
+        sumSq += d * d;
+        count++;
+      }
+    }
+    final mean = sum / count;
+    return (mean: mean, std: math.sqrt(sumSq / count - mean * mean));
+  }
+
+  final modelStats = grainStats(grainModel);
+  final exportStats = grainStats(grainExport);
+  final meanDelta = (modelStats.mean - exportStats.mean).abs();
+  final stdDelta = (modelStats.std - exportStats.std).abs();
+  final grainStatsOk = stdDelta <= 1.5;
+  if (!grainStatsOk) failures++;
+  results['grain50Stats'] = {
+    'meanAbsDiff': double.parse(stdDelta.toStringAsFixed(3)),
+    'maxAbsDiff': double.parse(meanDelta.toStringAsFixed(3)),
+    'shaderCarried': true,
+    'route': 'shader grain stats (std delta budgeted 1.5, mean '
+        'delta recorded = YUV bias; model std '
+        '${modelStats.std.toStringAsFixed(2)}, '
+        'export std ${exportStats.std.toStringAsFixed(2)})',
+    'withinTolerance': grainStatsOk,
+  };
+  print(
+    'grain50Stats: std delta ${stdDelta.toStringAsFixed(3)}/255 '
+    'mean delta ${meanDelta.toStringAsFixed(3)}/255 '
+    '${grainStatsOk ? 'OK' : 'OVER TOLERANCE'}',
   );
 
   // Slice 9: live shader grade. Advanced point grade (exposure /
@@ -467,16 +598,109 @@ Future<void> main() async {
       ),
     ),
   ]);
-  // Extreme combined grade incl. HSL: huesaturation rotates in
-  // the YUV chroma plane, the preview HSL model in HSL space;
-  // measured and labelled, not budgeted. Component cases
-  // (exposure/temperature/curves/wheels/LUT) are in tolerance.
+  // Slice A: HSL preview is the exact FFmpeg huesaturation
+  // point model (measured on a 300-colour grid: single-band
+  // mean <= 0.05/255; extreme six-band sequential mean
+  // 0.26/255 in RGB). Residual diff here is the export
+  // chain's YUV420 conversion + 33^3 lattice interpolation.
+  final hslExtremeGraph = _graph([
+    ColourGradeNode(
+      hsl: colour.HslAdjustments({
+        colour.HueBand.red: colour.HslBandAdjustment(
+          hue: 60,
+          saturation: 80,
+          lightness: 30,
+        ),
+        colour.HueBand.yellow: colour.HslBandAdjustment(
+          hue: -50,
+          saturation: -70,
+          lightness: -20,
+        ),
+        colour.HueBand.green: colour.HslBandAdjustment(
+          hue: 45,
+          saturation: 90,
+          lightness: 25,
+        ),
+        colour.HueBand.cyan: colour.HslBandAdjustment(
+          hue: -60,
+          saturation: 60,
+          lightness: -30,
+        ),
+        colour.HueBand.blue: colour.HslBandAdjustment(
+          hue: 55,
+          saturation: -80,
+          lightness: 35,
+        ),
+        colour.HueBand.magenta: colour.HslBandAdjustment(
+          hue: -45,
+          saturation: 75,
+          lightness: -25,
+        ),
+      }),
+    ),
+  ]);
+  await record(
+    'hslExtremeSixBand',
+    cpuGraph(hslExtremeGraph),
+    await exportGraph(hslExtremeGraph),
+    shaderCarried: true,
+  );
+  // Extreme combined grade: recorded with its breakdown; the
+  // HSL-only case above isolates the HSL model, this case
+  // additionally carries exposure/temperature/highlights/
+  // shadows/fade/curves/wheels composition + YUV conversion.
+  // Breakdown of the combined case: same grade without HSL,
+  // and its HSL bands alone, so the recorded diff is
+  // attributable instead of a single unexplained number.
+  final advancedNoHslGraph = _graph([
+    ColourGradeNode(
+      adjustment: colour.ColourAdjustment(
+        exposure: 30,
+        temperature: 25,
+        highlights: -20,
+        shadows: 20,
+        fade: 15,
+      ),
+      curves: colour.CurveSet(
+        master: colour.ToneCurve([
+          colour.CurvePoint(0, 0),
+          colour.CurvePoint(0.5, 0.62),
+          colour.CurvePoint(1, 1),
+        ]),
+      ),
+      wheels: colour.ColourWheels(
+        lift: colour.ColourWheel(x: 0.4, y: -0.2),
+        gain: colour.ColourWheel(x: -0.3, y: 0.3),
+      ),
+    ),
+  ]);
+  await record(
+    'advancedGradeNoHsl',
+    cpuGraph(advancedNoHslGraph),
+    await exportGraph(advancedNoHslGraph),
+    shaderCarried: false,
+    routeLabel: 'shader (combined-grade breakdown, recorded)',
+  );
+  final hslModerateGraph = _graph([
+    ColourGradeNode(
+      hsl: colour.HslAdjustments({
+        colour.HueBand.red: colour.HslBandAdjustment(saturation: -40),
+        colour.HueBand.green: colour.HslBandAdjustment(hue: 20),
+      }),
+    ),
+  ]);
+  await record(
+    'hslModerateBands',
+    cpuGraph(hslModerateGraph),
+    await exportGraph(hslModerateGraph),
+    shaderCarried: true,
+  );
   await record(
     'advancedGradeBakedExtremeHsl',
     cpuGraph(advancedGraph),
     await exportGraph(advancedGraph),
     shaderCarried: false,
-    routeLabel: 'shader (HSL model diff measured, not budgeted)',
+    routeLabel: 'shader (combined grade recorded; HSL isolated above)',
   );
 
   // Slice 9: .cube LUT grade baked into the same lattice vs

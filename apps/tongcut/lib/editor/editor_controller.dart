@@ -46,6 +46,7 @@ import '../beauty/beauty_export_prerender.dart';
 import '../beauty/beauty_preview.dart' show uiImageToRgba;
 import '../beauty/face_landmarker_service.dart';
 import '../preview/frame_source.dart';
+import '../preview/still_cache.dart';
 import '../preview/proxy_media.dart';
 import '../preview/preview_audio.dart';
 
@@ -337,6 +338,7 @@ class EditorController extends ChangeNotifier {
     } while (timeline.clipById(id) != null);
     return id;
   }
+
   int _jobCounter = 0;
 
   Duration _playhead = Duration.zero;
@@ -376,6 +378,23 @@ class EditorController extends ChangeNotifier {
   String? _previewClipId;
   Uint8List? _previewTransitionFrame;
   int _previewGeneration = 0;
+
+  /// Recently extracted preview stills (slice A): grade-slider
+  /// edits and playhead revisits reuse the identical source /
+  /// graph still instead of re-running FFmpeg. Still-based
+  /// preview stays labelled; this only removes redundant
+  /// extraction (see preview/still_cache.dart).
+  final PreviewStillCache previewStillCache = PreviewStillCache();
+
+  Future<Uint8List?> _extractRawStill(String path, Duration at) async {
+    final key = PreviewStillCache.rawKey(path, at);
+    final cached = previewStillCache.get(key);
+    if (cached != null) return cached;
+    final frame = await gateway.extractFrame(path, at: at);
+    previewStillCache.put(key, frame);
+    return frame;
+  }
+
   int? _previewTextureId;
   String? _previewTexturePath;
   PreviewFrameSourceDecision? _previewFrameSource;
@@ -6794,13 +6813,13 @@ class EditorController extends ChangeNotifier {
       unawaited(decoderTextureSession.dispose());
     }
     // Graphs the GPU shader cannot honour within tolerance
-    // (canvas+motion, blue despill / despill expand, missing
-    // LUT/background data, text, library effects, ...) render
+    // (canvas+motion, missing LUT/background data, text,
+    // library effects, ...) render
     // the still through the identical export graph with FFmpeg
     // instead, labelled — never a faked shader approximation.
-    // Advanced grades, grain, denoise (bilateral model), green
-    // despill and canvas blur/image backgrounds are live in
-    // the shader (slice 9).
+    // Advanced grades, grain, denoise (bilateral model),
+    // green/blue despill incl. expand (exact, slice A) and
+    // canvas blur/image backgrounds are live in the shader.
     var rangeNeedsGraphStill = false;
     for (final track in project.timeline.tracks) {
       if (track.type != core.TrackType.effect || track.hidden) continue;
@@ -6984,7 +7003,13 @@ class EditorController extends ChangeNotifier {
           }
         }
         final localSeconds = local.inMicroseconds / 1e6;
-        final frame = await gateway.extractGraphFrame([
+        final graphCacheKey = PreviewStillCache.graphKey(
+          filter,
+          previewPath,
+          localSeconds,
+        );
+        var frame = previewStillCache.get(graphCacheKey);
+        frame ??= await gateway.extractGraphFrame([
           '-v',
           'error',
           '-i',
@@ -7011,6 +7036,7 @@ class EditorController extends ChangeNotifier {
           'png',
           '-',
         ]);
+        previewStillCache.put(graphCacheKey, frame);
         if (generation != _previewGeneration || _disposed) return;
         _previewFrame = frame;
         _previewImage = null;
@@ -7038,7 +7064,7 @@ class EditorController extends ChangeNotifier {
       }
     }
     _previewFrameSource = decision;
-    final frame = await gateway.extractFrame(previewPath, at: sourceTime);
+    final frame = await _extractRawStill(previewPath, sourceTime);
     if (generation != _previewGeneration || _disposed) return;
     _previewFrame = frame;
     // N4b transition blend: incoming clip's frame at the same
@@ -7057,12 +7083,12 @@ class EditorController extends ChangeNotifier {
                   microseconds:
                       (activeTransition.instance.durationSeconds * 1e6).round(),
                 ));
-        final toFrame = await gateway.extractFrame(
+        final toFrame = await _extractRawStill(
           proxyManager.previewPathFor(
             toAsset,
             proxyEnabled: _proxyEditingEnabled,
           ),
-          at: activeTransition.to.sourceIn + elapsed,
+          activeTransition.to.sourceIn + elapsed,
         );
         if (generation != _previewGeneration || _disposed) return;
         _previewTransitionFrame = toFrame;

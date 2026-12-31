@@ -1,14 +1,21 @@
 # Shader-preview parity
 
-Status (preview parity I, 2026-12-29): the live shader now
-carries the full colour grade (HSL/curves/wheels/LUT baked into
-a lattice texture), grain, green despill, bilateral denoise
-(labelled `nlmeans` approximation), canvas blur/image
-backgrounds, and — via a second whole-frame shader pass
-(Impeller `ImageFilter.shader`) — range effects and adjustment
-layers over the composited stage including overlay/text, as
-export applies them over the whole frame. Shaped xfade
-transitions preview with their measured geometry.
+Status (preview parity I, 2026-12-29; slice A partial-close,
+2027-01-01): the live shader now carries the full colour grade
+(HSL exact `huesaturation` model / curves / wheels / LUT baked
+into a lattice texture), grain (amplitude re-measured, stats
+budgeted), green/blue despill incl. expand (exact point
+formulas), bilateral denoise refit (labelled `nlmeans`
+approximation), canvas blur/image backgrounds, and — via a
+second whole-frame shader pass (Impeller
+`ImageFilter.shader`) — range effects and adjustment layers
+over the composited stage including overlay/text, as export
+applies them over the whole frame. Shaped xfade transitions
+preview with measured alpha geometry for every pack primitive
+(dissolve hash exact; slice/distance/pixelize/hblur/
+fadegrays labelled approximations). Effected preview remains
+still-based; a byte-bounded LRU still cache removes redundant
+FFmpeg extraction on slider edits/playhead revisits.
 **Real GPU/device execution NOT RUN** — headless shader compile
 + pixel renders, CPU-reference math (identical formulas) vs
 FFmpeg export, and synthetic frames are the evidence here, not
@@ -17,7 +24,7 @@ likewise NOT RUN.
 
 ## What the shaders carry
 
-Base shader (`shaders/tongcut_preview.frag`, 134 uniform
+Base shader (`shaders/tongcut_preview.frag`, 138 uniform
 floats, samplers 0 source / 1 pre grade LUT / 2 post grade LUT
 / 3 canvas background image; sampler names carry their index
 because impellerc assigns sampler indices alphabetically).
@@ -47,29 +54,51 @@ compiles:
   a `colorbalance` model fitted to FFmpeg (band weights by
   lightness, 0.698× throw, preserve-lightness restore;
   wheels case mean 9.67 → 1.26/255, temperature 25 mean
-  9.71 → 1.56/255 after fitting). HSL remains the package
-  triangular-falloff model; FFmpeg `huesaturation` rotates in
-  the YUV chroma plane, so an extreme combined HSL grade
-  measures mean 24.3/255 vs export on the saturated synthetic
-  frame — labelled close-not-identical in the sheet, measured
-  below, not budgeted.
+  9.71 → 1.56/255 after fitting). HSL is the exact FFmpeg
+  `huesaturation` point model (slice A: triangular band weight
+  × RGB chroma blending toward a grey-axis hue rotation with
+  saturation/intensity scaling, bands sequential r/y/g/c/b/m;
+  300-colour grid mean ≤0.05/255 per band, extreme six-band
+  mean 0.26/255 in RGB; parity-frame extreme six-band
+  1.575/255 budgeted). The extreme combined grade still
+  measures ~25/255, and the breakdown case proves that diff
+  is the non-HSL components (exposure/temperature/highlights/
+  shadows/fade/curves/wheels composition + YUV conversion),
+  not HSL: combined-without-HSL 25.824, HSL bands alone
+  1.398/255. Recorded, not budgeted, not claimed closed.
 - **Grain**: per-channel uniform hash noise at the measured
-  export amplitude (`noise=alls=round(grain*0.6):allf=t+u`
-  measured as independent uniform noise, amplitude alls/2 per
-  channel; grain 50 → ±15/255). Seed changes with the
-  playhead. The pattern is a different sample of the same
-  temporal distribution, never pattern-identical (pattern diff
-  mean 15.6/255 at grain 50, recorded, not budgeted).
-- **Green despill**: `g' = min(g, mix*r + (1-mix)*b)` fitted to
-  `despill=type=green:expand=0` on a colour grid. Blue-screen
-  despill and `expand > 0` do not fit a point formula within
-  tolerance (blue despill changes the green channel in
-  YUV-derived ways) and stay on the labelled FFmpeg graph
-  still.
-- **Denoise**: 7×7 bilateral approximation of `nlmeans`
-  (spatial sigma 2 texels, strength-mapped blend/range sigma),
-  labelled an approximation in the UI. Skipped while clip/range
-  blur is active (taps would be inconsistent), CPU mirrors.
+  export amplitude. Slice A re-measurement corrected the
+  amplitude: `noise=alls=30` through the export chain gives
+  aggregate std ~17/255 (per-channel 17.1/12.7/20.3, YUV-plane
+  noise converted to RGB), i.e. uniform amplitude alls/255
+  (grain 50 → ±30/255), not the earlier alls/2. Parity tool
+  budgets aggregate std delta (0.158/255 measured, budget
+  1.5); mean delta 2.474/255 is the export YUV limited-range
+  conversion bias (constant ~-2 at alls 12/30/60), recorded.
+  Pattern is a different temporal sample (diff mean
+  19.819/255 at grain 50, recorded). Integer-hash grain
+  identical to the CPU reference was tried and impellerc's
+  SkSL backend crashes/invalidates on uint/bitwise ops, so
+  the shader keeps the sin hash.
+- **Despill (green/blue, incl. expand)**: exact point formulas
+  reverse-measured vs FFmpeg 9.1 (despill only ever lowers
+  green): green `g' = min(g, mix*r + (1-mix)*(1-expand)*b)`;
+  blue `g' = clamp(min(g, mix*r + ((2-mix) -
+  expand*(1-mix))*g - b), 0, 1)`. 400-colour grid mean
+  ≤0.14/255, max 1/255; through the chromakey+despill export
+  chain on synthetic screens: green 1.223, green+expand
+  1.182, blue 1.119, blue+expand 1.097/255, all budgeted.
+  Only an unresolved spill type (key neither green- nor
+  blue-dominant under auto, or type none with spill > 0)
+  stays on the labelled graph still.
+- **Denoise**: 9×9 bilateral approximation of `nlmeans`
+  (spatial sigma 3 texels, refit blend/range-sigma mapping,
+  slice A grid search on two synthetic noisy frames; patch-NLM
+  variants measured, not better overall). Parity frame
+  s6/s10/s20: 2.097/2.222/2.979/255 (was 3.373/2.845/3.894);
+  second noisier frame ~5.2/5.6/9.3/255 — over tolerance on
+  noisier content, labelled an approximation in the UI.
+  Skipped while clip/range blur is active, CPU mirrors.
 - **Canvas backgrounds**: blur = cover fill from the source
   frame, 13×13 Gaussian, dim; image = cover sample of the
   decoded background image, dim. A missing background image
@@ -96,12 +125,25 @@ labelled graph still. Preview order is range preset then
 adjustment layers; export is strict track order — stacking
 them the other way round is a labelled approximation.
 
-Shaped transitions: the stage follows measured xfade geometry
-(circleopen/close/crop, diagonal sweeps, smoothleft/right soft
-wipe, squeezeh side bands, radial angular sweep, zoomin,
-hblur, fadeblack/white, wipe/slide primitives, spin, blur,
-fade-through). `dissolve` and `pixelize` have no clip-geometry
-equivalent and preview as opacity, labelled in the sheet.
+Shaped transitions: the stage renders a generated alpha/
+overlay mask from the measured xfade model
+(`tongcut_motion` `xfadePreviewAt`, slice A) for every pack
+primitive: cosine-window soft shapes (circle/vert/horz/
+smooth/diag/radial), exact dissolve hash
+(`fract(sin(x*12.9898+y*78.233)*43758.5453)` in float32,
+thresholds matched to ~0.004), fadeblack/white measured
+fast-out/slow-in coefficients via colour overlay (not
+half-and-half), crop-to-black phases, squeeze bands
+(squeezeh = top/bottom, measured — the old preview had side
+bands, which is squeezev), zoomin second-half, slide/wipe
+edges. `packages/tongcut_motion/tool/xfade_parity_check.dart`
+measures model vs FFmpeg xfade alpha (64×48, yuv420p,
+p=0.25/0.5/0.75, both directions): alpha-modelled primitives
+mean ≤6.286/255 (diag worst after corner-distance fit), budget 20/255. Labelled
+approximations: slice strip offsets (mean ~25–32 recorded),
+distance (colour-distance dependent, mid distance assumed),
+pixelize block sampling, hblur sigma, fadegrays
+desaturation, outgoing squeeze/zoom re-sampling.
 
 ## Measured parity
 
@@ -110,11 +152,12 @@ equivalent and preview as opacity, labelled in the sheet.
 the CPU reference — identical math to the shaders — against
 FFmpeg export filters on a synthetic 320×240 frame (gradient +
 shapes + disc, fed as raw RGB to both paths; chroma on a
-synthetic green-screen frame, denoise on a deterministically
-noised copy). **Stated tolerance for shader-carried effects:
-mean abs diff ≤ 4.0/255.** Max diff is reported, not budgeted
-(single edge pixels, mostly YUV420 chroma subsampling in the
-export pipeline, dominate it). Run 2026-12-29: RESULT PASS.
+synthetic green/blue-screen frames, denoise on a
+deterministically noised copy). **Stated tolerance for
+shader-carried effects: mean abs diff ≤ 4.0/255.** Max diff is
+reported, not budgeted (single edge pixels, mostly YUV420
+chroma subsampling in the export pipeline, dominate it).
+Run 2027-01-01 (slice A): RESULT PASS.
 
 | Case | Mean abs diff /255 | Max | Route |
 |---|---|---|---|
@@ -125,19 +168,26 @@ export pipeline, dominate it). Run 2026-12-29: RESULT PASS.
 | mask linear | 1.142 | 112 | shader |
 | chroma, no despill | 1.504 | 69 | shader |
 | chroma, green despill | 1.223 | 54 | shader |
+| chroma, green despill + expand | 1.182 | 53 | shader |
+| chroma, blue despill | 1.119 | 40 | shader |
+| chroma, blue despill + expand | 1.097 | 40 | shader |
 | vignette 50 | 1.769 | 87 | shader |
 | sharpen 50 | 1.639 | 112 | shader |
 | vignette 50 + sharpen 50 | 1.776 | 86 | shader |
 | range blur sigma 4 | 0.570 | 22 | shader |
 | range preset warm | 0.752 | 4 | shader |
 | LUT grade baked | 1.553 | 111 | shader |
-| denoise bilateral s=6 | 3.373 | 114 | shader (labelled approx) |
-| denoise bilateral s=10 | 2.845 | 102 | shader (labelled approx) |
-| denoise bilateral s=20 | 3.894 | 109 | shader (labelled approx) |
+| denoise bilateral s=6 | 2.097 | 112 | shader (labelled approx) |
+| denoise bilateral s=10 | 2.222 | 87 | shader (labelled approx) |
+| denoise bilateral s=20 | 2.979 | 80 | shader (labelled approx) |
 | canvas blur background | 1.867 | 104 | shader |
 | whole-frame range preset + adjustment (opacity 0.7) over overlay block | 1.145 | 7 | whole-frame shader |
-| grain 50 pattern diff | 15.565 | 149 | shader grain (amplitude matched, pattern differs) |
-| extreme combined grade incl. HSL | 24.294 | 113 | shader (HSL model diff, not budgeted) |
+| grain 50 pattern diff | 19.819 | 158 | shader grain (pattern differs, recorded) |
+| grain 50 stats | std delta 0.158 | mean delta 2.474 | shader grain (std budgeted 1.5; mean = YUV bias) |
+| HSL extreme six-band | 1.575 | 57 | shader (exact huesaturation model) |
+| HSL moderate bands | 1.398 | 110 | shader |
+| advanced grade without HSL | 25.824 | 114 | shader (breakdown, recorded) |
+| extreme combined grade incl. HSL | 25.015 | 114 | shader (non-HSL diff, recorded) |
 
 Stress check from the earlier slice (same blur/vignette/range
 models, testsrc2 through the full export graph, saturated text
@@ -151,8 +201,8 @@ testsrc2 numbers are the honest worst case.
 
 `EditorController` loads every grade LUT and the canvas
 background image, then builds the preview program each refresh.
-A graph the shader cannot honour (blue despill / despill
-expand, missing LUT or background image, text node,
+A graph the shader cannot honour (unresolved spill type,
+missing LUT or background image, text node,
 polygon/brush mask, canvas transform + motion, library
 effects, animated effect keyframes, post sharpness without
 Impeller, …) renders one frame through the identical export

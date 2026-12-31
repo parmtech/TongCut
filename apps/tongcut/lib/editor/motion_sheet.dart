@@ -633,7 +633,7 @@ class _MotionSheetState extends State<MotionSheet> {
         Text(context.t('Own asset pack transitions'), style: TcType.label),
         Text(
           context.t(
-            'Generated in-house; export uses the exact FFmpeg xfade primitive named by each preset. Preview follows the shaped geometry (circle, diagonal, radial, squeeze, soft wipe); dissolve/pixelize preview as a blend, not pixel-identical.',
+            'Generated in-house; export uses the exact FFmpeg xfade primitive named by each preset. Preview follows the measured xfade geometry for every pack shape, including the dissolve pattern; pixelize, slice, distance and blur previews are close approximations, not pixel-identical.',
           ),
           key: Key('pack-transition-note'),
           style: TcType.caption,

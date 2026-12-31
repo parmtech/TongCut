@@ -214,7 +214,7 @@ void main() {
     expect(joined.indexOf('geq'), lessThan(joined.indexOf('nlmeans')));
   });
 
-  test('green despill shader path; blue despill graph still', () async {
+  test('green and blue despill shader path (slice A)', () async {
     final gateway = _FakeGateway();
     final controller = EditorController(gateway: gateway);
     addTearDown(controller.dispose);
@@ -231,7 +231,8 @@ void main() {
       controller.previewFrameSource?.reason,
       isNot(contains('graph still')),
     );
-    // Blue despill does not fit the shader model: graph still.
+    // Blue despill + expand: exact shader model (slice A),
+    // no graph still.
     controller.setSelectedTrackEffects(
       ClipTrackEffects(
         chromaKey: colour.ChromaKey(
@@ -239,18 +240,17 @@ void main() {
           similarity: 0.15,
           blend: 0.1,
           spill: 0.5,
+          spillExpand: 0.5,
         ),
       ),
     );
     await Future<void>.delayed(const Duration(milliseconds: 80));
-    expect(gateway.graphFrameArgs, isNotEmpty);
-    final filter = gateway.graphFrameArgs.last.join(' ');
-    expect(filter, contains('chromakey='));
-    expect(filter, contains('despill='));
-    expect(filter, contains('overlay=0:0'));
-    expect(controller.previewFrameSource?.reason, contains('graph still'));
-    expect(controller.previewFrameSource?.reason, contains('despill'));
-    expect(controller.previewGraph, isNull);
+    expect(controller.previewGraph, isNotNull);
+    expect(
+      controller.previewFrameSource?.reason,
+      isNot(contains('graph still')),
+    );
+    expect(controller.previewShaderEffects.chromaKey?.spillExpand, 0.5);
   });
 
   test('mask-only clip stays on shader still path', () async {

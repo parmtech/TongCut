@@ -1339,7 +1339,7 @@ const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
     hi: 'गैलरी/फ़ाइलें चुनने वाला इस प्लेटफ़ॉर्म पर उपलब्ध नहीं है; नीचे पाथ दर्ज करें।'
   ),
   'Gem sticker': (pa: 'ਰਤਨ ਸਟਿੱਕਰ', hi: 'रत्न स्टिकर'),
-  'Generated in-house; export uses the exact FFmpeg xfade primitive named by each preset. Preview follows the shaped geometry (circle, diagonal, radial, squeeze, soft wipe); dissolve/pixelize preview as a blend, not pixel-identical.':
+  'Generated in-house; export uses the exact FFmpeg xfade primitive named by each preset. Preview follows the measured xfade geometry for every pack shape, including the dissolve pattern; pixelize, slice, distance and blur previews are close approximations, not pixel-identical.':
       (
     pa: 'ਅੰਦਰ ਹੀ ਬਣਾਏ ਗਏ; ਐਕਸਪੋਰਟ ਹਰ ਪ੍ਰੀਸੈੱਟ ਦੇ ਨਾਂ ਵਾਲਾ ਸਹੀ FFmpeg xfade ਪ੍ਰਿਮਿਟਿਵ ਵਰਤਦਾ ਹੈ। ਪ੍ਰੀਵਿਊ ਆਕਾਰ ਵਾਲੀ ਜਿਓਮੈਟਰੀ (ਗੋਲ, ਤਿਰਛਾ, ਰੇਡੀਅਲ, ਸਕੁਈਜ਼, ਨਰਮ ਵਾਈਪ) ਦਾ ਪਾਲਣ ਕਰਦਾ ਹੈ; ਡਿਜ਼ੌਲਵ/ਪਿਕਸਲਾਈਜ਼ ਪ੍ਰੀਵਿਊ ਵਿੱਚ ਬਲੈਂਡ ਵਜੋਂ ਦਿਖਦੇ ਹਨ, ਪਿਕਸਲ-ਬਰਾਬਰ ਨਹੀਂ।',
     hi: 'अंदर ही बनाए गए; एक्सपोर्ट हर प्रीसेट के नाम वाला सही FFmpeg xfade प्रिमिटिव इस्तेमाल करता है। प्रीव्यू आकार वाली ज्यामिति (गोल, तिरछा, रेडियल, स्क्वीज़, नरम वाइप) का पालन करता है; डिज़ॉल्व/पिक्सलाइज़ प्रीव्यू में ब्लेंड के रूप में दिखते हैं, पिक्सेल-बराबर नहीं।'

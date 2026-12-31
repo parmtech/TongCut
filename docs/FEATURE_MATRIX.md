@@ -185,7 +185,7 @@ real-time fps and store privacy-label submission: NOT RUN.
 
 | Area | State | Truth |
 |---|---|---|
-| Own asset pack 1.4.0 | Wired | 326 own/generated assets (40 templates, 40 transitions, 48 filters, 98 stickers, 24 text styles, 16 music loops, 48 SFX, 12 LUTs; 5,479,969 asset bytes) with per-asset licence manifest (SHA-256, MIT, no UNKNOWN; earlier records byte-unchanged). 326/326 bundled byte-identical into the app and drift-tested; every category applies in UI through preview=export paths. Shape SVGs render in preview + export (in-app rasterised PNG overlay); shaped-transition preview blends generically (export exact xfade) — docs/ASSET_PACK.md |
+| Own asset pack 1.4.0 | Wired | 326 own/generated assets (40 templates, 40 transitions, 48 filters, 98 stickers, 24 text styles, 16 music loops, 48 SFX, 12 LUTs; 5,479,969 asset bytes) with per-asset licence manifest (SHA-256, MIT, no UNKNOWN; earlier records byte-unchanged). 326/326 bundled byte-identical into the app and drift-tested; every category applies in UI through preview=export paths. Shape SVGs render in preview + export (in-app rasterised PNG overlay); shaped-transition preview uses measured alpha-mask geometry (export exact xfade; slice/distance/pixelize approximations labelled) — docs/ASSET_PACK.md |
 | Font pack | Wired | Bundled OFL fonts (Noto Sans/Gurmukhi/Devanagari + Bebas Neue, licences in-app) used by text/sticker/caption rendering and drawtext |
 | Larger/premium packs, user templates | Partial | Save-own-template + export/import/share file wired (#114/#116, device NOT RUN); downloadable packs wired as user-picked local `.tongcut-pack.json` import in Settings (slice 16: fail-closed validation, version rules, merged catalogues, uninstall; no store/server/account — a pack file is downloaded/copied by the user); 10,000+ template catalogue remains owner-later backlog |
 
@@ -205,7 +205,7 @@ only; DONE-wired never implies real-device proof.
 | 1.6 | Undo/redo command pattern | DONE-wired | Core commands; tool sheets write undoable commands |
 | 1.7 | FFmpeg pinned LGPL + checksums + notices | DONE-wired | native/ffmpeg/, DEPS_PIN.txt 17 deps SHA-256 pinned, in-bundle CI verify |
 | 1.8 | Encoder ladder probe-gated, no GPL | DONE-wired | Trial-encode availability; refused presets disabled with reason. Real-GPU HW encode = EXCLUDED device layer |
-| 1.9 | Preview = export, one render graph | PARTIAL | One graph/hash; shader carries grade/canvas/motion/blur/mask/chroma-green-despill/range/vignette/sharpen/grain (docs/PREVIEW_PARITY.md). Gaps: effected live-video still-based (7.4 EXCLUDED), blue despill/expand + polygon/brush + library stacks labelled graph still, extreme-HSL grade not pixel-identical |
+| 1.9 | Preview = export, one render graph | PARTIAL | One graph/hash; shader carries grade (exact HSL model)/canvas/motion/blur/mask/chroma green+blue despill incl. expand/range/vignette/sharpen/grain (docs/PREVIEW_PARITY.md, slice A). Still cache removes redundant FFmpeg extraction. Gaps: effected live-video still-based (7.4 EXCLUDED), polygon/brush + library stacks labelled graph still, combined non-HSL grade diff ~25/255 recorded |
 | 1.10 | Proxy editing, export original | DONE-wired | #111 generated hash-keyed proxies, progress/cancel, export-original guard. Low-end smoothness = EXCLUDED device |
 | 1.11 | Export queue background/progress/cancel/pause-resume | PARTIAL | Slice 1 (docs/EXPORT_QUEUE.md): queue, batch, pause/resume/cancel/retry. Gaps: queue not persisted across restarts; leaving editor cancels running encode and loses queued jobs; iOS in-process + Windows running-encoder pause refused (queued jobs holdable); one encode at a time |
 | 1.12 | AI hooks + effect plugin API | DONE-wired | AiProvider, caption track, chroma slot; slice 11 declarative effect plugin API v1.0 + own sample plugin preview=export (docs/EFFECT_PLUGIN_API.md). AI features themselves EXCLUDED |
@@ -219,7 +219,7 @@ only; DONE-wired never implies real-device proof.
 | 2.4 | Freeze frame, reverse | DONE-wired | Slice 5: chunked reverse (<=2s chunks, cap 64, no whole-clip buffer), variable-curve+reverse in playback order |
 | 2.5 | Speed 0.1x-100x + curves | DONE-wired | Slice 5: log sliders full 0.1x-100x, 5-point custom curve, segmented atempo audio sync exact at slice boundaries |
 | 2.6 | Optical-flow slow-mo | DONE-wired | minterpolate per-clip export; preview outlined/labelled, not live |
-| 2.7 | Transitions library | PARTIAL | 40 own transitions (pack 1.4.0), xfade export exact. Gap: shaped-transition preview blends generically (labelled), dissolve/pixelize geometry only |
+| 2.7 | Transitions library | PARTIAL | 40 own transitions (pack 1.4.0), xfade export exact. Slice A: measured alpha-mask preview for every primitive (dissolve hash exact, fadeblack/white coefficients, squeezeh direction fixed; xfade parity tool mean ≤6.286/255 alpha-modelled). Gap: slice/distance/pixelize/hblur/fadegrays labelled approximations, outgoing squeeze/zoom re-sampling not reproduced |
 | 2.8 | Keyframes every property + graphs | DONE-wired | Slice 5 effect-parameter keyframes (blur/denoise/brightness/contrast/saturation/effect opacity) + position/scale/rotation/opacity/volume, graph, easings; blur/denoise intermediate frames labelled blend |
 | 2.9 | Canvas ratios incl. custom | DONE-wired | #118 editor/canvas_sheet.dart |
 | 2.10 | Crop/rotate/flip/zoom-pan | DONE-wired | #118 host pixel proof |
@@ -245,7 +245,7 @@ only; DONE-wired never implies real-device proof.
 | 5.1 | Overlay/PiP/blend/opacity | DONE-wired | Compositing + blend/PiP export; preview outlined, export-applied |
 | 5.2 | Masks linear/circle/rectangle + feather | DONE-wired | Base mask shader-carried |
 | 5.3 | Custom-shape mask, manual brush cutout | DONE-wired | Slice 4 polygon mask + brush keep/erase, identical Dart/geq alpha; preview labelled graph still (docs/TRACKING_CUTOUT.md) |
-| 5.4 | Chroma green/blue + spill suppression | PARTIAL | Green despill fitted in shader (slice 9, mean 1.223/255 synthetic). Gap: blue despill + despill expand preview as labelled FFmpeg graph still, not shader |
+| 5.4 | Chroma green/blue + spill suppression | DONE-wired | Slice A exact despill point formulas in shader (green/blue × expand; 400-colour grid mean ≤0.14/255; export-chain synthetic green 1.223, green+expand 1.182, blue 1.119, blue+expand 1.097/255). Unresolved spill type only stays graph still. Real-footage/device NOT RUN |
 | 5.5 | Motion tracking + layer attach | DONE-wired | Slice 4 classic-CV NCC point/object tracking + attach, manual correction, low-confidence flagged. Caveat: rotation not estimated by NCC (follow-rotation = corrected/point-pair tracks; drawtext follow-rotation refused) |
 | 5.6 | Stabilization | DONE-wired | deshake per-clip export, pixel proof. Real-footage quality = EXCLUDED device |
 | 5.7 | Background blur/colour/image, frame/border | DONE-wired | #118 + slice 9 canvas blur/image live in shader; missing image labelled graph still |
@@ -273,8 +273,8 @@ only; DONE-wired never implies real-device proof.
 | 6.13 | Share completed export | PARTIAL | Native sheet Android/iOS/macOS + Windows WinRT share UI (slice 15). Gap: Linux has no native share sheet (no portal interface); folder+clipboard fallback stated. Real destinations NOT RUN |
 | 6.14 | Preview audio synced to playhead | DONE-wired | M1 #92 same mix rules as export |
 | 7.1 | GPU shader preview | DONE-wired | Base + whole-frame shaders, measured parity synthetic frame mean <=3.91/255 budgeted cases, tolerance 4.0 (docs/PREVIEW_PARITY.md). Device GPU NOT RUN |
-| 7.2 | Denoise/despill/grain/canvas-blur live shader | PARTIAL | Slice 9: canvas blur/image + green despill + grain amplitude in shader. Gaps: denoise is labelled bilateral approximation, grain pattern differs (labelled), blue despill/expand graph still |
-| 7.3 | Advanced grade live preview | PARTIAL | Slice 9 HSL/curves/wheels/LUT baked 33^3 lattice live in shader. Gap: close not pixel-identical; extreme HSL measured mean 24.3/255, labelled |
+| 7.2 | Denoise/despill/grain/canvas-blur live shader | PARTIAL | Slice A: green/blue despill+expand exact in shader; grain amplitude corrected 2x (std delta 0.158/255 budgeted, pattern differs labelled); denoise bilateral refit 9x9 (parity s6/s10/s20 2.097/2.222/2.979). Gaps: denoise labelled approximation (over tolerance on noisier frame ~5.2/5.6/9.3), grain pattern sample differs |
+| 7.3 | Advanced grade live preview | PARTIAL | Slice 9 curves/wheels/LUT baked 33^3 lattice; slice A HSL exact huesaturation model (extreme six-band 1.575/255 budgeted). Gap: extreme combined grade ~25/255 from non-HSL components (breakdown measured), recorded not budgeted |
 | 7.4 | Effected live-video native compositor | EXCLUDED | Slice 10 spike + tested capability/parity seam only (lib/preview/native_compositor.dart, effected=false); native GL/Metal compositor not implemented. Effected graphs use labelled still path |
 | 7.5 | Decoder texture Android (identity) | DONE-wired | #106 MediaPlayer->SurfaceProducer, labelled fallback. Device playback EXCLUDED |
 | 7.6 | Decoder texture iOS/macOS/desktop | DONE-wired | Slice 10 PR #136: iOS/macOS AVPlayerItemVideoOutput->CVPixelBuffer identity graphs. Windows/Linux decoder texture EXCLUDED (assessed, native plugin required, labelled still fallback) |
@@ -330,8 +330,9 @@ gate before it becomes codeable or claimable:
   assessed, native Media Foundation/D3D or GStreamer-VAAPI/GL
   plugin required; labelled still fallback stays.
 - **Blue despill / despill-expand shader preview** (row 5.4):
-  labelled FFmpeg graph still today; shader version is a
-  remaining PARTIAL gap, not claimed.
+  closed slice A (exact formulas, measured above); removed
+  from remaining gaps, real-footage/device proof still
+  EXCLUDED.
 
 
 ## Explicitly not claimed

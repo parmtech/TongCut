@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 import 'package:tongcut_l10n/tongcut_l10n.dart';
+import 'package:tongcut_motion/tongcut_motion.dart' as motion;
 import 'package:tongcut_text/tongcut_text.dart' as textanim;
 
 import '../beauty/beauty_panel.dart';
@@ -1259,11 +1260,10 @@ class _PreviewStage extends StatelessWidget {
                           ),
                         // Transition blend: incoming frame over the
                         // outgoing one at the xfade progress export
-                        // encodes, with the shaped xfade geometry
-                        // (circle/diagonal/radial/squeeze/soft wipe)
-                        // previewed by clip geometry; dissolve/pixelize
-                        // remain opacity approximations, labelled in
-                        // the Edit sheet.
+                        // encodes, with the measured xfade alpha
+                        // geometry for every pack primitive (slice A
+                        // mask model); pixelize/slice/distance/blur
+                        // approximations labelled in the Edit sheet.
                         if (controller.transitionAtPlayhead case final active?)
                           if (controller.previewTransitionFrame != null)
                             Positioned.fill(
@@ -2487,19 +2487,22 @@ class _SidePanel extends StatelessWidget {
 }
 
 /// Transition preview blend: incoming frame over the outgoing
-/// stage at the eased xfade progress export encodes.
-///
-/// Shaped xfade primitives (pack transitions) preview with
-/// their measured geometry: circleopen/close radius =
-/// progress * diagonal/2 with a soft edge, diagtl/diagtr
-/// diagonal sweep, smoothleft/right soft wipe, squeezeh side
-/// bands, radial angular sweep from the top, fadeblack/
-/// fadewhite through the colour, hblur blur+fade, zoomin
-/// scale+fade. Dissolve and pixelize have no clip-geometry
-/// equivalent (per-pixel threshold / block size) and preview
-/// as opacity, labelled in the Edit sheet. Softness/intensity/
-/// easing knobs are preview-only in export too (xfade warnings).
-class TransitionBlendPreview extends StatelessWidget {
+/// stage at the xfade progress export encodes, with the shaped
+/// geometry measured from FFmpeg `xfade` (slice A,
+/// tongcut_motion `xfadePreviewAt`): cosine-window soft shapes
+/// (circle/vert/horz/smooth/diag/radial), exact dissolve hash
+/// pattern, fadeblack/white fast-out/slow-in coefficients via a
+/// colour overlay, crop-to-black phases, squeeze bands (h =
+/// top/bottom, measured), zoomin second-half, slide/wipe edges,
+/// pixelize blocks and hblur. The alpha/overlay masks are
+/// generated from the model at capped resolution and cached;
+/// mean alpha diff vs FFmpeg synthetic frames is measured by
+/// packages/tongcut_motion/tool/xfade_parity_check.dart.
+/// Labelled approximations: slice strip offsets, distance
+/// (colour-distance dependent; mid distance assumed), pixelize
+/// block sampling, hblur sigma, fadegrays desaturation, and
+/// outgoing squeeze/zoom re-sampling. Device NOT RUN.
+class TransitionBlendPreview extends StatefulWidget {
   const TransitionBlendPreview({
     super.key,
     required this.frame,
@@ -2517,202 +2520,243 @@ class TransitionBlendPreview extends StatelessWidget {
   final String? xfadeOverride;
   final String fadeThrough;
 
+  /// The xfade primitive this preview models, or null for spin
+  /// (no xfade equivalent; rotate+fade approximation, labelled
+  /// in the Edit sheet).
+  String? get primitive {
+    if (xfadeOverride != null) return xfadeOverride;
+    return switch (kind) {
+      'fade' when fadeThrough == 'black' => 'fadeblack',
+      'fade' when fadeThrough == 'white' => 'fadewhite',
+      'fade' => 'fade',
+      'dissolve' => 'dissolve',
+      'slide' => 'slide$direction',
+      'wipe' => 'wipe$direction',
+      'zoom' => 'zoomin',
+      'blur' => 'hblur',
+      _ => null,
+    };
+  }
+
+  @override
+  State<TransitionBlendPreview> createState() => _TransitionBlendPreviewState();
+}
+
+class _TransitionBlendPreviewState extends State<TransitionBlendPreview> {
+  ui.Image? _mask;
+  ui.Image? _overlayMask;
+  String? _maskKey;
+
+  // Generated alpha masks, keyed by primitive|progress|size.
+  // Bounded: a scrub through one transition at 1/120 progress
+  // steps reuses entries; evicted images are disposed.
+  static final Map<String, (ui.Image, ui.Image?)> _maskCache = {};
+
+  void _ensureMask(String primitive, double p, double w, double h) {
+    final maskW = math.min(256, math.max(16, w.round()));
+    final maskH = math.max(16, (maskW * h / w).round());
+    final bucket = (p * 120).round();
+    final key = '$primitive|$bucket|${maskW}x$maskH';
+    if (key == _maskKey) return;
+    _maskKey = key;
+    final cached = _maskCache[key];
+    if (cached != null) {
+      _mask = cached.$1;
+      _overlayMask = cached.$2;
+      return;
+    }
+    final progress = bucket / 120;
+    final aspect = w / h;
+    final alphaPixels = Uint8List(maskW * maskH * 4);
+    final overlayPixels = Uint8List(maskW * maskH * 4);
+    var overlayNeeded = false;
+    var overlayRgb = 0;
+    for (var y = 0; y < maskH; y++) {
+      for (var x = 0; x < maskW; x++) {
+        final sample = motion.xfadePreviewAt(
+          primitive,
+          progress,
+          (x + 0.5) / maskW,
+          (y + 0.5) / maskH,
+          aspect: aspect,
+          // Dissolve hash is in export-frame pixels; stage mask
+          // pixels are the honest preview equivalent.
+          pixelX: x,
+          pixelY: y,
+        );
+        final i = (y * maskW + x) * 4;
+        alphaPixels[i] = 255;
+        alphaPixels[i + 1] = 255;
+        alphaPixels[i + 2] = 255;
+        alphaPixels[i + 3] = (sample.incomingAlpha * 255).round();
+        if (sample.overlayAlpha > 0) overlayNeeded = true;
+        overlayRgb = sample.overlayRgb;
+        overlayPixels[i] = (overlayRgb >> 16) & 0xFF;
+        overlayPixels[i + 1] = (overlayRgb >> 8) & 0xFF;
+        overlayPixels[i + 2] = overlayRgb & 0xFF;
+        overlayPixels[i + 3] = (sample.overlayAlpha * 255).round();
+      }
+    }
+    void decode(Uint8List pixels, void Function(ui.Image) done) {
+      ui.decodeImageFromPixels(
+        pixels,
+        maskW,
+        maskH,
+        ui.PixelFormat.rgba8888,
+        done,
+      );
+    }
+
+    decode(alphaPixels, (image) {
+      if (!mounted || _maskKey != key) return;
+      if (!overlayNeeded) {
+        _storeMask(key, image, null);
+        setState(() {
+          _mask = image;
+          _overlayMask = null;
+        });
+        return;
+      }
+      decode(overlayPixels, (overlay) {
+        if (!mounted || _maskKey != key) return;
+        _storeMask(key, image, overlay);
+        setState(() {
+          _mask = image;
+          _overlayMask = overlay;
+        });
+      });
+    });
+  }
+
+  void _storeMask(String key, ui.Image mask, ui.Image? overlay) {
+    _maskCache[key] = (mask, overlay);
+    while (_maskCache.length > 24) {
+      final evicted = _maskCache.remove(_maskCache.keys.first);
+      if (evicted != null && evicted.$1 != _mask) {
+        evicted.$1.dispose();
+        evicted.$2?.dispose();
+      }
+    }
+  }
+
+  Shader _maskShader(ui.Image? mask, Rect rect, double fallbackAlpha) {
+    if (mask == null) {
+      // Mask still generating: uniform alpha at progress, never
+      // the unblended incoming frame.
+      return LinearGradient(
+        colors: [
+          Color.fromRGBO(255, 255, 255, fallbackAlpha),
+          Color.fromRGBO(255, 255, 255, fallbackAlpha),
+        ],
+      ).createShader(rect);
+    }
+    return ImageShader(
+      mask,
+      TileMode.clamp,
+      TileMode.clamp,
+      Matrix4.diagonal3Values(
+        rect.width / mask.width,
+        rect.height / mask.height,
+        1,
+      ).storage,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final image = Image.memory(
-      Uint8List.fromList(frame),
-      fit: BoxFit.contain,
-      gaplessPlayback: true,
-    );
-    final p = progress.clamp(0.0, 1.0);
+    final p = widget.progress.clamp(0.0, 1.0);
+    final primitive = widget.primitive;
     return LayoutBuilder(
       builder: (context, constraints) {
         final w = constraints.maxWidth;
         final h = constraints.maxHeight;
-        final diag = math.sqrt(w * w + h * h);
-        // Shaped xfade primitive geometry first.
-        switch (xfadeOverride) {
-          case 'circleopen':
-            return _softCircle(image, w, h, p * diag / 2, invert: false);
-          case 'circleclose':
-            return _softCircle(image, w, h, (1 - p) * diag / 2, invert: true);
-          case 'circlecrop':
-            // Export crops to a growing circle over black.
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                const ColoredBox(color: Color(0xFF000000)),
-                ClipPath(
-                  clipper: TransitionCircleClipper(p * math.min(w, h) / 2),
-                  child: image,
-                ),
-              ],
-            );
-          case 'diagtl':
-            return ClipPath(
-              clipper: TransitionDiagonalClipper(p, fromBottomRight: true),
-              child: image,
-            );
-          case 'diagtr':
-            return ClipPath(
-              clipper: TransitionDiagonalClipper(p, fromBottomRight: false),
-              child: image,
-            );
-          case 'smoothleft':
-            return _softWipe(image, w, p, fromRight: true);
-          case 'smoothright':
-            return _softWipe(image, w, p, fromRight: false);
-          case 'squeezeh':
-            // Incoming fills side bands; outgoing squeezes centre.
-            return ClipPath(
-              clipper: TransitionSideBandsClipper(p / 2),
-              child: image,
-            );
-          case 'radial':
-            return ClipPath(clipper: TransitionRadialClipper(p), child: image);
-          case 'zoomin':
-            return Transform.scale(
-              scale: 1 + (1 - p) * 0.5,
-              child: Opacity(opacity: p, child: image),
-            );
-          case 'hblur':
-            return _blurFade(image, p);
-          case 'fadeblack':
-            return _fadeThrough(image, p, const Color(0xFF000000));
-          case 'fadewhite':
-            return _fadeThrough(image, p, const Color(0xFFFFFFFF));
-          case 'dissolve' || 'pixelize' || 'fade':
-            return Opacity(opacity: p, child: image);
-          case 'wipeleft' || 'wiperight' || 'wipeup' || 'wipedown':
-            return _wipe(image, xfadeOverride!.substring(4), p);
-          case 'slideleft' || 'slideright' || 'slideup' || 'slidedown':
-            return _slide(image, w, h, xfadeOverride!.substring(5), p);
-        }
-        return switch (kind) {
-          'slide' => _slide(image, w, h, direction, p),
-          'wipe' => _wipe(image, direction, p),
-          'zoom' => Transform.scale(
-            scale: direction == 'outward' ? 1.5 - 0.5 * p : 0.5 + 0.5 * p,
-            child: Opacity(opacity: p, child: image),
-          ),
-          'spin' => Transform.rotate(
+        Widget image = Image.memory(
+          Uint8List.fromList(widget.frame),
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+        );
+        if (primitive == null) {
+          // Spin: no xfade equivalent (not offered for pack
+          // transitions); rotate+fade approximation.
+          return Transform.rotate(
             angle:
-                (direction == 'counterClockwise' ? -1 : 1) *
+                (widget.direction == 'counterClockwise' ? -1 : 1) *
                 (1 - p) *
                 math.pi /
                 2,
             child: Opacity(opacity: p, child: image),
-          ),
-          'blur' => _blurFade(image, p),
-          'fade' when fadeThrough != 'none' => _fadeThrough(
-            image,
-            p,
-            fadeThrough == 'white'
-                ? const Color(0xFFFFFFFF)
-                : const Color(0xFF000000),
-          ),
-          _ => Opacity(opacity: p, child: image),
-        };
+          );
+        }
+        _ensureMask(primitive, p, w, h);
+        final centre = motion.xfadePreviewAt(
+          primitive,
+          p,
+          0.5,
+          0.5,
+          aspect: w / h,
+        );
+        if (centre.pixelizeBlock > 1.5) {
+          final block = centre.pixelizeBlock * w / 320;
+          image = FittedBox(
+            fit: BoxFit.fill,
+            child: SizedBox(
+              width: w / block,
+              height: h / block,
+              child: Image.memory(
+                Uint8List.fromList(widget.frame),
+                fit: BoxFit.fill,
+                filterQuality: FilterQuality.none,
+                gaplessPlayback: true,
+              ),
+            ),
+          );
+        }
+        if (centre.blurSigmaFraction > 0) {
+          image = ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(
+              sigmaX: centre.blurSigmaFraction * w,
+              sigmaY: 0,
+            ),
+            child: image,
+          );
+        }
+        if (centre.incomingScale != 1) {
+          image = Transform.scale(scale: centre.incomingScale, child: image);
+        }
+        if (centre.incomingOffsetX != 0 || centre.incomingOffsetY != 0) {
+          image = Transform.translate(
+            offset: Offset(
+              centre.incomingOffsetX * w,
+              centre.incomingOffsetY * h,
+            ),
+            child: image,
+          );
+        }
+        final masked = ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) => _maskShader(_mask, rect, p),
+          child: image,
+        );
+        if (_overlayMask == null) return masked;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (rect) => _maskShader(_overlayMask, rect, 0),
+              child: ColoredBox(color: Color(0xFF000000 | centre.overlayRgb)),
+            ),
+            masked,
+          ],
+        );
       },
-    );
-  }
-
-  Widget _slide(Widget image, double w, double h, String dir, double p) =>
-      Transform.translate(
-        offset: switch (dir) {
-          'left' => Offset(w * (1 - p), 0),
-          'right' => Offset(-w * (1 - p), 0),
-          'up' => Offset(0, h * (1 - p)),
-          _ => Offset(0, -h * (1 - p)),
-        },
-        child: image,
-      );
-
-  Widget _wipe(Widget image, String dir, double p) => ClipRect(
-    child: Align(
-      alignment: switch (dir) {
-        'left' => Alignment.centerRight,
-        'right' => Alignment.centerLeft,
-        'up' => Alignment.bottomCenter,
-        _ => Alignment.topCenter,
-      },
-      widthFactor: (dir == 'left' || dir == 'right') ? p : 1,
-      heightFactor: (dir == 'up' || dir == 'down') ? p : 1,
-      child: image,
-    ),
-  );
-
-  Widget _fadeThrough(Widget image, double p, Color colour) {
-    // First half: outgoing -> colour; second: colour -> incoming.
-    final colourOpacity = p < 0.5 ? p * 2 : (1 - p) * 2;
-    final imageOpacity = p < 0.5 ? 0.0 : (p - 0.5) * 2;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ColoredBox(color: colour.withValues(alpha: colourOpacity)),
-        Opacity(opacity: imageOpacity, child: image),
-      ],
-    );
-  }
-
-  Widget _blurFade(Widget image, double p) {
-    // hblur: blur peaks mid-transition, crossfade throughout.
-    final sigma = math.sin(p * math.pi) * 12;
-    return Opacity(
-      opacity: p,
-      child: ImageFiltered(
-        imageFilter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-        child: image,
-      ),
-    );
-  }
-
-  Widget _softCircle(
-    Widget image,
-    double w,
-    double h,
-    double radius, {
-    required bool invert,
-  }) {
-    if (radius <= 0) return invert ? image : const SizedBox.expand();
-    final diag = math.sqrt(w * w + h * h);
-    final soft = diag * 0.12;
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (rect) => RadialGradient(
-        radius: (radius + soft) / math.min(w, h),
-        colors: invert
-            ? const [Color(0x00000000), Color(0xFF000000)]
-            : const [Color(0xFF000000), Color(0x00000000)],
-        stops: [(radius / (radius + soft)).clamp(0.0, 1.0), 1.0],
-      ).createShader(rect),
-      child: image,
-    );
-  }
-
-  Widget _softWipe(
-    Widget image,
-    double w,
-    double p, {
-    required bool fromRight,
-  }) {
-    // smoothleft/right: soft-edged wipe, centre alpha = p.
-    final edge = fromRight ? 1 - p : p;
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (rect) => LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: fromRight
-            ? const [Color(0x00000000), Color(0xFF000000)]
-            : const [Color(0xFF000000), Color(0x00000000)],
-        stops: [(edge - 0.15).clamp(0.0, 1.0), (edge + 0.15).clamp(0.0, 1.0)],
-      ).createShader(rect),
-      child: image,
     );
   }
 }
 
+/// Legacy clip-geometry transition clippers, superseded by the
+/// measured alpha-mask model above (kept for existing tests;
+/// squeeze side bands here are squeezev geometry, not squeezeh).
 class TransitionCircleClipper extends CustomClipper<Path> {
   const TransitionCircleClipper(this.radius);
   final double radius;
