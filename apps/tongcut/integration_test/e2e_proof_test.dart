@@ -219,14 +219,29 @@ void main() {
           : Directory.systemTemp.path;
       Directory(dir).createSync(recursive: true);
       await mark('start import');
-      var added = await controller.addSampleClip();
-      for (var attempt = 0; !added && attempt < 3; attempt++) {
-        await Future<void>.delayed(const Duration(seconds: 5));
-        added = await controller.addSampleClip();
+      // Reuse the real MP4 the e2e proof generated in this
+      // same app run (a second MediaCodec sample generation
+      // segfaults in this emulator); import it through the
+      // picker-copy path. Fall back to generating if absent.
+      final existing = Directory(dir)
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.mp4') && f.lengthSync() > 10000)
+          .toList();
+      String gen;
+      if (existing.isNotEmpty) {
+        gen = existing.first.path;
+        expect(
+          await controller.importFile(gen, sourceAlreadyCopied: true),
+          isTrue,
+          reason: controller.status,
+        );
+      } else {
+        expect(await controller.addSampleClip(), isTrue,
+            reason: controller.status);
+        gen = controller.mediaBin.first.uri;
       }
-      await mark('addSample $added ${controller.status}');
-      expect(added, isTrue, reason: controller.status);
-      final gen = controller.mediaBin.first.uri;
+      await mark('addSample true ${controller.status}');
       await mark('generated ${File(gen).lengthSync()}');
       expect(controller.videoTrack!.clips, hasLength(1));
       await mark('import mp4 timeline clip');
