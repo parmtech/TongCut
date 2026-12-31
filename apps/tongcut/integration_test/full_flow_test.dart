@@ -73,7 +73,7 @@ void main() {
         '-y', '-v', 'error',
         '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30:duration=6',
         '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=6',
-        '-c:v', 'mpeg4', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+        '-c:v', 'libkvazaar', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
         '-shortest', mp4,
       ]);
       expect(made.exitCode, 0, reason: made.stderr);
