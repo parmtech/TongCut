@@ -61,11 +61,10 @@ void main() {
       String gen;
       if (existing.isNotEmpty) {
         gen = existing.first.path;
-        expect(
-          await controller.importFile(gen, sourceAlreadyCopied: true),
-          isTrue,
-          reason: controller.status,
-        );
+        final imported =
+            await controller.importFile(gen, sourceAlreadyCopied: true);
+        await mark('importExisting $imported ${controller.status} $gen');
+        expect(imported, isTrue, reason: controller.status);
       } else {
         expect(await controller.addSampleClip(), isTrue,
             reason: controller.status);
