@@ -150,8 +150,6 @@ android {
             // packaging they would stay inside the APK and could not
             // be launched as processes.
             useLegacyPackaging = true
-            // Staged libs already stripped + SHA-recorded; AGP
-            // re-stripping rewrote libavcodec/libvpx in shipped APK.
         }
     }
 

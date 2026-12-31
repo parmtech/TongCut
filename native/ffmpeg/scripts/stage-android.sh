@@ -119,13 +119,7 @@ for f in "$DEST"/*.so; do
       | sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p')
   done
   # No RUNPATH into the CI build tree may survive into the APK.
-  # Point RUNPATH at $ORIGIN instead of removing it: the bundled
-  # executables/libraries sit side by side in nativeLibraryDir, and
-  # some devices/Android versions ignore LD_LIBRARY_PATH for the
-  # exec'd child, which made libffprobe.so fail to load its bundled
-  # libraries on a real device (import failed) while the emulator
-  # passed. $ORIGIN resolves next to each file itself.
-  patchelf --remove-rpath "$f"
+  patchelf --remove-rpath "$f" 2>/dev/null || true
   if [[ -n "${TC_STRIP:-}" ]]; then
     "$TC_STRIP" --strip-unneeded "$f"
   fi
