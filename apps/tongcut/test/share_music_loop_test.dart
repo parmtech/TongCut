@@ -733,10 +733,7 @@ void main() {
       }))!;
       final controller = EditorController(
         gateway: _FakeGateway(),
-        project: _project().copyWith(
-          timeline: core.Timeline.empty(),
-          mediaAssets: const [],
-        ),
+        project: _project(),
       );
       addTearDown(controller.dispose);
       tester.view.physicalSize = const Size(800, 1400);
