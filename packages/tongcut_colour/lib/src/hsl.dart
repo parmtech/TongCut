@@ -1,11 +1,19 @@
 /// S12 HSL per-hue adjustment -> FFmpeg `huesaturation` filters.
 ///
 /// Six hue bands (red/yellow/green/cyan/blue/magenta), each with
-/// hue/saturation/lightness sliders in -100..100. FFmpeg mapping is an
-/// approximation: `huesaturation` has fixed band boundaries/weights, so
-/// its result will differ in detail from a GPU shader with triangular
-/// falloff (the pure-Dart [HslAdjustments.applyToRgb] reference below).
-/// Preview parity is NOT RUN (needs a device).
+/// hue/saturation/lightness sliders in -100..100, exported as one
+/// sequential `huesaturation` filter per band. Preview parity slice A
+/// reverse-measured that filter's exact point model
+/// ([HslAdjustments.applyFfmpegModel]): triangular band weight over
+/// HSL hue, scaled by RGB chroma (max-min), blending the pixel toward
+/// a grey-axis hue rotation with saturation/intensity scaling. On a
+/// 300-colour random grid vs FFmpeg 9.1 `huesaturation` (RGB) the
+/// model measured mean abs diff <= 0.05/255, max 1/255 per band, and
+/// mean 0.26/255, max 3/255 for an extreme six-band sequential grade.
+/// The older triangular-HSL [HslAdjustments.applyToRgb] reference is
+/// kept for comparison; preview uses the FFmpeg model. Residual
+/// preview-vs-export diff is the export pipeline's YUV420 conversion
+/// (chroma subsampling), not the HSL math. Device GPU NOT RUN.
 library;
 
 import 'dart:math' as math;
@@ -129,6 +137,94 @@ class HslAdjustments {
       );
     }
     return filters;
+  }
+
+  /// Exact FFmpeg `huesaturation` point model for the sequential
+  /// per-band filters [toFfmpegFilters] emits, on RGB in 0..1.
+  ///
+  /// Per band, in band order (matching export filter order):
+  /// weight `w = bandWeight * chroma`, where `bandWeight` is the
+  /// triangular falloff `max(0, 1 - hueDistance/60)` from the band
+  /// centre over HSL hue and `chroma = max(r,g,b) - min(r,g,b)`;
+  /// the transformed pixel is
+  /// `(1+intensity) * (avg + (1+saturation) * R(v))` with
+  /// `avg = 0.333r + 0.334g + 0.333b` (the filter's default
+  /// rw/gw/bw), `v = rgb - avg`, and `R` the rotation of `v` about
+  /// the grey axis (1,1,1) by the hue angle (Rodrigues form, cross
+  /// term divided by sqrt(3)); output is `mix(rgb, transformed, w)`,
+  /// clamped. Grey pixels have chroma 0 and are unchanged, exactly
+  /// as in FFmpeg. Measured against FFmpeg 9.1 on synthetic grids
+  /// (see file header); the parity tool re-measures the extreme
+  /// combined grade through the export graph.
+  List<double> applyFfmpegModel(double r, double g, double b) {
+    var rgb = [r, g, b];
+    for (final band in HueBand.values) {
+      final value = this[band];
+      if (value.isIdentity) continue;
+      rgb = _huesaturationBand(
+        rgb[0],
+        rgb[1],
+        rgb[2],
+        band.centreDegrees,
+        value.hue * 1.8,
+        value.saturation / 100,
+        value.lightness / 100,
+      );
+    }
+    return rgb;
+  }
+
+  static List<double> _huesaturationBand(
+    double r,
+    double g,
+    double b,
+    double centreDegrees,
+    double hueDegrees,
+    double saturation,
+    double intensity,
+  ) {
+    double clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
+    final maxChannel = math.max(r, math.max(g, b));
+    final minChannel = math.min(r, math.min(g, b));
+    final chroma = maxChannel - minChannel;
+    if (chroma <= 0) return [r, g, b];
+    double hue;
+    if (maxChannel == r) {
+      hue = 60 * (((g - b) / chroma) % 6);
+    } else if (maxChannel == g) {
+      hue = 60 * ((b - r) / chroma + 2);
+    } else {
+      hue = 60 * ((r - g) / chroma + 4);
+    }
+    hue %= 360;
+    var distance = (hue - centreDegrees).abs() % 360;
+    if (distance > 180) distance = 360 - distance;
+    final bandWeight = math.max(0.0, 1 - distance / 60);
+    final w = (bandWeight * chroma).clamp(0.0, 1.0).toDouble();
+    if (w <= 0) return [r, g, b];
+    final avg = 0.333 * r + 0.334 * g + 0.333 * b;
+    final v = [r - avg, g - avg, b - avg];
+    final theta = hueDegrees * math.pi / 180;
+    final cosT = math.cos(theta);
+    final sinT = math.sin(theta);
+    final cross = [
+      (v[2] - v[1]) / math.sqrt(3),
+      (v[0] - v[2]) / math.sqrt(3),
+      (v[1] - v[0]) / math.sqrt(3),
+    ];
+    final input = [r, g, b];
+    return [
+      for (var c = 0; c < 3; c++)
+        clamp01(
+          input[c] +
+              w *
+                  ((1 + intensity) *
+                          (avg +
+                              (1 + saturation) *
+                                  (v[c] * cosT + cross[c] * sinT)) -
+                      input[c]),
+        ),
+    ];
   }
 
   /// Pure-Dart reference application (triangular falloff over +-60

@@ -82,7 +82,7 @@ void registerPreviewParitySuite(Harness h) {
       textureHeight: 48,
     );
     h.expectEq(floats.length, gpuUniformFloatCount);
-    h.expectEq(gpuUniformFloatCount, 134);
+    h.expectEq(gpuUniformFloatCount, 138);
     // uSpatial.x (after 26 + 8 stages x 8 = 90) is blur sigma in
     // texture pixels: 3 * 64/64 = 3.
     h.expectClose(floats[90], 3, 1e-9);
@@ -187,7 +187,7 @@ void registerPreviewParitySuite(Harness h) {
     h.expectEq(red.pixelAt(8, 8).sublist(0, 3).join(','), '255,0,0');
   });
 
-  h.test('green despill / denoise / grain / range denoise carried', () {
+  h.test('green/blue despill+expand / denoise / grain carried', () {
     final despill = buildGpuPreviewProgram(
       _graph(const []),
       effects: ShaderPreviewEffects(
@@ -198,7 +198,7 @@ void registerPreviewParitySuite(Harness h) {
       ),
     );
     h.expectTrue(despill.supported, '${despill.unsupportedReasons}');
-    // Blue despill and expand>0 stay on the graph still.
+    // Blue despill and expand>0: exact shader model (slice A).
     final blueDespill = buildGpuPreviewProgram(
       _graph(const []),
       effects: ShaderPreviewEffects(
@@ -208,7 +208,7 @@ void registerPreviewParitySuite(Harness h) {
         ),
       ),
     );
-    h.expectFalse(blueDespill.supported);
+    h.expectTrue(blueDespill.supported, '${blueDespill.unsupportedReasons}');
     final expandDespill = buildGpuPreviewProgram(
       _graph(const []),
       effects: ShaderPreviewEffects(
@@ -219,7 +219,7 @@ void registerPreviewParitySuite(Harness h) {
         ),
       ),
     );
-    h.expectFalse(expandDespill.supported);
+    h.expectTrue(expandDespill.supported, '${expandDespill.unsupportedReasons}');
 
     final denoise = buildGpuPreviewProgram(
       _graph(const [DenoiseNode(strength: 2)]),

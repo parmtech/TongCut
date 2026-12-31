@@ -28,7 +28,7 @@ identity-graph decoder texture is now implemented natively
 (below). The native-compositor spike concluded a true effected
 compositor is **not honestly achievable/verifiable in one slice
 without a device**: it must re-implement the whole preview
-shader (134 uniforms, baked grade LUTs, blur/mask/chroma/range
+shader (138 uniforms, baked grade LUTs, blur/mask/chroma/range
 passes — docs/PREVIEW_PARITY.md) in GLSL-ES external-OES
 (Android) and MSL over a CVMetalTexture (iOS/macOS), plumb
 resolved uniforms + LUT textures from Dart per frame, render

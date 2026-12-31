@@ -59,13 +59,13 @@ vec3 bilateralInput(vec2 uv, vec3 centre) {
   vec2 stepUv = 1.0 / uSize;
   vec3 sum = vec3(0.0);
   float weightSum = 0.0;
-  for (int j = -3; j <= 3; j++) {
-    for (int i = -3; i <= 3; i++) {
+  for (int j = -4; j <= 4; j++) {
+    for (int i = -4; i <= 4; i++) {
       vec2 tapUv = clamp(
           uv + vec2(float(i), float(j)) * stepUv, 0.0, 1.0);
       vec3 tap = texture(uTex0Stage, tapUv).rgb;
       vec3 d = tap - centre;
-      float w = exp(-float(i * i + j * j) / 8.0) *
+      float w = exp(-float(i * i + j * j) / 18.0) *
           exp(-dot(d, d) / (6.0 * uDenoise.y * uDenoise.y));
       sum += w * tap;
       weightSum += w;
@@ -100,6 +100,8 @@ vec3 applyVignette(vec3 rgb, float f) {
       0.0, 1.0);
 }
 
+// Sin-hash grain at the measured FFmpeg noise amplitude
+// (see base shader note: SkSL backend rejects integer hash).
 vec3 grainNoise(vec2 pixel, float seed) {
   float base = dot(pixel, vec2(127.1, 311.7)) + seed * 17.13;
   return vec3(

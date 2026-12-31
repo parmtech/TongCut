@@ -164,7 +164,7 @@ void main() {
     expect(find.byKey(const Key('gpu-preview-unsupported')), findsNothing);
   });
 
-  testWidgets('green despill paints shader; blue despill unsupported', (
+  testWidgets('green and blue despill paint shader (slice A)', (
     tester,
   ) async {
     final image = await _solidImage(100, 200, 100);
@@ -189,19 +189,21 @@ void main() {
       _host(
         TongCutGpuPreview(
           graph: _graph(const []),
-          cpuFrame: RgbaImage.solid(64, 64, 0, 0, 255),
+          sourceImage: image,
           effects: ShaderPreviewEffects(
             chromaKey: colour.ChromaKey(
               keyColor: const colour.RgbColor(0, 0, 255),
               spill: 0.5,
+              spillExpand: 0.5,
             ),
           ),
         ),
       ),
     );
     await tester.pump();
-    expect(find.byKey(const Key('gpu-preview-unsupported')), findsOneWidget);
-    expect(find.textContaining('despill'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('gpu-preview-shader')), findsOneWidget);
+    expect(find.byKey(const Key('gpu-preview-unsupported')), findsNothing);
   });
 
   testWidgets('text graph shows unsupported with graph-still reason', (

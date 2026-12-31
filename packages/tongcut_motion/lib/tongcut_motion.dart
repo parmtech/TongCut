@@ -10,3 +10,4 @@ export 'src/keyframes.dart';
 export 'src/speed_curve.dart';
 export 'src/transform.dart';
 export 'src/transition.dart';
+export 'src/xfade_preview.dart';

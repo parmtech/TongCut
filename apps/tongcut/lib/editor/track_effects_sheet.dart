@@ -191,8 +191,7 @@ class TrackEffectsSection extends StatelessWidget {
         const _FxNote(
           'Applied in export (geq mask, chromakey+despill, blend, '
           'deshake, minterpolate). Base-clip mask/chroma preview '
-          'in the shader (green despill live; blue despill / '
-          'expand: labelled FFmpeg graph still); '
+          'in the shader (green/blue despill incl. expand live); '
           'overlay blend/PiP/stabilize are outlined in preview.',
         ),
         _maskControls(context, fx),

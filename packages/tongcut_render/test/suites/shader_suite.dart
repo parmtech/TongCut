@@ -108,7 +108,7 @@ void registerShaderSuite(Harness h) {
       textureHeight: 64,
     );
     h.expectEq(floats.length, gpuUniformFloatCount);
-    h.expectEq(gpuUniformFloatCount, 134);
+    h.expectEq(gpuUniformFloatCount, 138);
     // uSize, uTextureSize
     h.expectListEq(floats.sublist(0, 4), [100.0, 100.0, 64.0, 64.0]);
     // uBackground rgb from 0x102030

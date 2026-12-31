@@ -67,7 +67,8 @@
 /// uniform hash noise at the measured FFmpeg `noise` amplitude;
 /// the pattern is a different sample of the same temporal
 /// distribution, stated in warnings). Canvas blur/image
-/// backgrounds, green-screen despill (fitted point formula),
+/// backgrounds, green/blue despill incl. expand (exact point
+/// formulas, slice A),
 /// and bilateral denoise (labelled `nlmeans` approximation,
 /// measured) are shader-carried. Range effects and adjustment
 /// layers additionally run through a whole-frame post pass
@@ -78,8 +79,6 @@
 ///
 /// Honest limits (unsupported -> labelled FFmpeg graph-still
 /// fallback in the app, never silently dropped or faked):
-/// - Blue-screen despill and despill expand > 0 (no point
-///   formula fits FFmpeg within tolerance; measured).
 /// - A grade LUT whose parsed `.cube` data was not supplied,
 ///   or a canvas image background whose image was not supplied:
 ///   preview refuses rather than showing the ungraded frame.
@@ -154,6 +153,7 @@ uniform vec4 uMaskB;
 uniform vec4 uMaskC;
 uniform vec4 uChromaA;
 uniform vec4 uChromaB;
+uniform vec4 uChromaC;
 uniform vec4 uGrade;
 uniform vec4 uGradeB;
 uniform vec4 uDenoise;
@@ -272,10 +272,15 @@ vec3 samplePostLut(vec3 rgb) {
 
 // Per-channel uniform hash grain. Export grain is temporal
 // FFmpeg noise (alls=round(grain*0.6):allf=t+u), measured as
-// independent uniform noise of amplitude alls/2 per channel;
-// the amplitude here matches that measurement, the pattern is
-// a different sample of the same distribution (it changes with
-// the playhead seed, as export's changes every frame).
+// independent uniform noise of amplitude alls per channel
+// (slice A re-measurement; parity tool grain50Stats budgets
+// the aggregate std). Pattern is a different sample of the
+// same distribution (changes with playhead seed, as export's
+// changes every frame). Integer-hash grain identical to the
+// CPU reference was tried slice A and impellerc's SkSL
+// backend crashes/invalidates on uint/bitwise ops, so the
+// shader keeps the sin hash; CPU pattern differs, amplitude
+// and distribution match.
 vec3 grainNoise(vec2 pixel, float seed) {
   float base = dot(pixel, vec2(127.1, 311.7)) + seed * 17.13;
   return vec3(
@@ -284,13 +289,25 @@ vec3 grainNoise(vec2 pixel, float seed) {
       fract(sin(base + 149.4) * 43758.5453) * 2.0 - 1.0);
 }
 
-// Green-screen despill fitted to FFmpeg despill=type=green on a
-// colour grid: g' = min(g, mix*r + (1-mix)*b). Blue-screen
-// despill and expand>0 do not fit a point formula within
-// tolerance and stay on the labelled graph still (Dart side).
-vec3 despillGreen(vec3 rgb, float mixAmount) {
-  float limit = mixAmount * rgb.r + (1.0 - mixAmount) * rgb.b;
-  return vec3(rgb.r, min(rgb.g, limit), rgb.b);
+// FFmpeg despill exact point model (slice A, measured on a
+// 400-colour grid vs FFmpeg 9.1: mean abs diff <= 0.14/255,
+// max 1/255 for green/blue x mix/expand). Despill only ever
+// lowers the green channel. uChromaC = (type, expand, 0, 0),
+// type 0 = green screen, 1 = blue screen:
+//   green: g' = min(g, mix*r + (1-mix)*(1-expand)*b)
+//   blue:  g' = clamp(min(g, mix*r +
+//              ((2-mix) - expand*(1-mix))*g - b), 0, 1)
+vec3 despill(vec3 rgb, float mixAmount) {
+  float limit;
+  if (uChromaC.x < 0.5) {
+    limit = mixAmount * rgb.r +
+        (1.0 - mixAmount) * (1.0 - uChromaC.y) * rgb.b;
+  } else {
+    limit = mixAmount * rgb.r +
+        ((2.0 - mixAmount) - uChromaC.y * (1.0 - mixAmount)) * rgb.g -
+        rgb.b;
+  }
+  return vec3(rgb.r, clamp(min(rgb.g, limit), 0.0, 1.0), rgb.b);
 }
 
 // Staged clip colour at a texture coordinate: pre-transform
@@ -305,11 +322,11 @@ vec3 stagedColour(vec2 sampleUv, float preStages) {
   return rgb;
 }
 
-// Bilateral denoise approximation of export nlmeans: 7x7 taps
-// at one-texel steps, spatial sigma 2 texels, range sigma
-// uDenoise.y, blended by uDenoise.x. Strength mapping and
-// measured diff vs nlmeans are in docs/PREVIEW_PARITY.md; this
-// is a labelled approximation, not nlmeans itself.
+// Bilateral denoise approximation of export nlmeans: 9x9 taps
+// at one-texel steps, spatial sigma 3 texels, range sigma
+// uDenoise.y, blended by uDenoise.x (refit slice A). Strength
+// mapping and measured diff vs nlmeans are in
+// docs/PREVIEW_PARITY.md; labelled approximation, not nlmeans.
 vec3 bilateralStaged(vec2 sampleUv, float preStages, vec3 centre) {
   vec2 stepUv = 1.0 / uTextureSize;
   vec2 inset = 0.5 / uTextureSize;
@@ -317,13 +334,13 @@ vec3 bilateralStaged(vec2 sampleUv, float preStages, vec3 centre) {
   vec2 hi = uCrop.xy + uCrop.zw - inset;
   vec3 sum = vec3(0.0);
   float weightSum = 0.0;
-  for (int j = -3; j <= 3; j++) {
-    for (int i = -3; i <= 3; i++) {
+  for (int j = -4; j <= 4; j++) {
+    for (int i = -4; i <= 4; i++) {
       vec2 tapUv = clamp(
           sampleUv + vec2(float(i), float(j)) * stepUv, lo, hi);
       vec3 tap = stagedColour(tapUv, preStages);
       vec3 d = tap - centre;
-      float w = exp(-float(i * i + j * j) / 8.0) *
+      float w = exp(-float(i * i + j * j) / 18.0) *
           exp(-dot(d, d) / (6.0 * uDenoise.y * uDenoise.y));
       sum += w * tap;
       weightSum += w;
@@ -571,7 +588,7 @@ void main() {
     }
     float keyAlpha = chromaAlpha(fg);
     if (uChromaB.w > 0.5) {
-      fg = despillGreen(fg, uChromaB.z);
+      fg = despill(fg, uChromaB.z);
     }
     float alpha = clamp(
         texel.a * opacity * maskAlpha(uv) * keyAlpha, 0.0, 1.0);
@@ -700,13 +717,13 @@ vec3 bilateralInput(vec2 uv, vec3 centre) {
   vec2 stepUv = 1.0 / uSize;
   vec3 sum = vec3(0.0);
   float weightSum = 0.0;
-  for (int j = -3; j <= 3; j++) {
-    for (int i = -3; i <= 3; i++) {
+  for (int j = -4; j <= 4; j++) {
+    for (int i = -4; i <= 4; i++) {
       vec2 tapUv = clamp(
           uv + vec2(float(i), float(j)) * stepUv, 0.0, 1.0);
       vec3 tap = texture(uTex0Stage, tapUv).rgb;
       vec3 d = tap - centre;
-      float w = exp(-float(i * i + j * j) / 8.0) *
+      float w = exp(-float(i * i + j * j) / 18.0) *
           exp(-dot(d, d) / (6.0 * uDenoise.y * uDenoise.y));
       sum += w * tap;
       weightSum += w;
@@ -741,6 +758,8 @@ vec3 applyVignette(vec3 rgb, float f) {
       0.0, 1.0);
 }
 
+// Sin-hash grain at the measured FFmpeg noise amplitude
+// (see base shader note: SkSL backend rejects integer hash).
 vec3 grainNoise(vec2 pixel, float seed) {
   float base = dot(pixel, vec2(127.1, 311.7)) + seed * 17.13;
   return vec3(
@@ -853,7 +872,7 @@ class GpuColourStage {
 /// over the whole frame). The app passes the identical stored
 /// state export reads, so preview and export cannot drift; the
 /// shader applies mask in canvas coordinates (export geometry),
-/// chroma (+ green despill) per pixel, and the range/adjustment
+/// chroma (+ despill) per pixel, and the range/adjustment
 /// post group either over the base composite or, when the app
 /// enables the whole-frame pass, over the composited stage
 /// including overlay/text layers exactly as export does.
@@ -1133,8 +1152,10 @@ class GpuPreviewProgram {
   /// Layout: uSize(2) uTextureSize(2) uBackground(4) uCrop(4)
   /// uGeometry(4) uControl(4) uOffset(2) uFrame(4), 8 stages
   /// x (A:4 + B:4), then uSpatial(4) uMaskA(4) uMaskB(4)
-  /// uMaskC(4) uChromaA(4) uChromaB(4) uGrade(4) uGradeB(4)
-  /// uDenoise(4) uCanvasBg(4) uCanvasBgB(4) = 134 floats.
+  /// uMaskC(4) uChromaA(4) uChromaB(4) uChromaC(4) uGrade(4)
+  /// uGradeB(4) uDenoise(4) uCanvasBg(4) uCanvasBgB(4) = 138
+  /// floats. uChromaC = (despill type 0 green / 1 blue,
+  /// despill expand, 0, 0).
   /// Samplers: 0 source, 1 pre grade LUT, 2 post grade LUT,
   /// 3 canvas background image (names carry the index:
   /// impellerc assigns sampler indices alphabetically).
@@ -1303,11 +1324,9 @@ class GpuPreviewProgram {
     // Chroma uniforms (see chromaAlpha in the shader).
     final chroma = chromaKey;
     if (chroma == null) {
-      floats.addAll(List<double>.filled(8, 0));
+      floats.addAll(List<double>.filled(12, 0));
     } else {
-      final despillOn = chroma.spill > 0 &&
-          chroma.resolvedSpillType == colour.SpillType.green &&
-          chroma.spillExpand == 0;
+      final despillOn = chroma.spill > 0 && chroma.resolvedSpillType != null;
       floats.addAll([
         chroma.keyColor.r / 255.0,
         chroma.keyColor.g / 255.0,
@@ -1317,6 +1336,10 @@ class GpuPreviewProgram {
         1.0,
         despillOn ? chroma.spill : 0.0,
         despillOn ? 1.0 : 0.0,
+        chroma.resolvedSpillType == colour.SpillType.blue ? 1.0 : 0.0,
+        chroma.spillExpand,
+        0.0,
+        0.0,
       ]);
     }
     // Grade LUT / grain / post spatial uniforms. The post
@@ -1405,7 +1428,7 @@ class GpuPreviewProgram {
 }
 
 /// Total float uniforms the shader declares (see layout above).
-const int gpuUniformFloatCount = 26 + maxGpuColourStages * 8 + 44;
+const int gpuUniformFloatCount = 26 + maxGpuColourStages * 8 + 48;
 
 /// Resolves [graph] for GPU preview.
 ///
@@ -1687,17 +1710,9 @@ GpuPreviewProgram buildGpuPreviewProgram(
         'resolves for the key colour; export refuses this '
         'graph, preview cannot show it as applied',
       );
-    } else if (chroma.resolvedSpillType != colour.SpillType.green ||
-        chroma.spillExpand > 0) {
-      unsupported.add(
-        'chroma key despill (${chroma.resolvedSpillType!.name}, '
-        'mix=${chroma.spill}, expand=${chroma.spillExpand}) has '
-        'no shader point formula within tolerance (measured); '
-        'the FFmpeg graph still renders chromakey+despill '
-        'exactly instead. Green despill with expand 0 previews '
-        'live in the shader',
-      );
     }
+    // Green/blue despill incl. expand > 0 is shader-carried with
+    // the exact FFmpeg point model (slice A; see despillRgb).
   }
   if (postSharpnessAmount != 0 && !wholeFramePost) {
     unsupported.add(
@@ -1797,14 +1812,12 @@ GpuPreviewProgram buildGpuPreviewProgram(
       'labelled in the UI',
     );
   }
-  if (chroma != null &&
-      chroma.spill > 0 &&
-      chroma.resolvedSpillType == colour.SpillType.green &&
-      chroma.spillExpand == 0) {
+  if (chroma != null && chroma.spill > 0 && chroma.resolvedSpillType != null) {
     warnings.add(
-      'green despill previews with the point formula fitted to '
-      'FFmpeg despill (measured); edge alpha is the fitted '
-      'chromakey model',
+      '${chroma.resolvedSpillType!.name} despill '
+      '(expand=${chroma.spillExpand}) previews with the exact '
+      'FFmpeg despill point model (measured); edge alpha is the '
+      'fitted chromakey model',
     );
   }
   final postActive = postStages.isNotEmpty ||
@@ -2149,15 +2162,23 @@ BakedGradeLut bakeGradeLut(
 BakedGradeLut get identityGradeLut => bakeGradeLut((r, g, b) => [r, g, b]);
 
 /// Uniform-noise amplitude (0..1) for a grain slider value:
-/// export `noise=alls=round(grain*0.6):allf=t+u` measured as
-/// independent per-channel uniform noise of amplitude alls/2
-/// (flat-frame std 8.66/255 at alls=30, range +-15).
+/// export `noise=alls=round(grain*0.6):allf=t+u` re-measured
+/// slice A on a flat frame through the export chain: alls=30
+/// gives per-channel std 17.1/12.7/20.3 (YUV-plane noise
+/// converted to RGB), aggregate std ~17/255, i.e. uniform
+/// amplitude alls/255 — the earlier alls/2 model understated
+/// export grain by 2x (parity tool grain50Stats budgets the
+/// aggregate std/mean delta).
 double grainAmplitudeFor(double grain) =>
-    grain <= 0 ? 0 : (grain * 0.6).round() / 2 / 255;
+    grain <= 0 ? 0 : (grain * 0.6).round() / 255;
 
-/// Deterministic per-channel uniform hash noise in -1..1,
-/// identical distribution to the shader grain (different hash,
-/// same amplitude; pattern parity is not claimed).
+/// Deterministic per-channel uniform hash noise in -1..1
+/// (CPU reference). Shader grain is a sin hash of the same
+/// distribution/amplitude — impellerc's SkSL backend rejects
+/// the integer hash (slice A, measured crash/invalid SkSL),
+/// so CPU/shader/export patterns are different samples;
+/// amplitude and aggregate std are budgeted in the parity
+/// tool (grain50Stats).
 double grainHashNoise(int x, int y, int channel, double seed) {
   var hash = (x * 374761393 +
           y * 668265263 +
@@ -2169,29 +2190,60 @@ double grainHashNoise(int x, int y, int channel, double seed) {
 }
 
 /// Bilateral denoise model parameters for an `nlmeans`
-/// [strength]: blend factor and range sigma (0..1). Fitted
-/// against FFmpeg `nlmeans` on a synthetic noisy frame
-/// (docs/PREVIEW_PARITY.md): nlmeans is near-identity below
-/// s~5 on a still, then strengthens; the bilateral radius-3
-/// model tracks it within the stated tolerance for s in
-/// 6..20 and is a labelled approximation, not nlmeans.
+/// [strength]: blend factor and range sigma (0..1), radius-4
+/// (9x9) taps at spatial sigma 3 texels in shader + CPU.
+/// Refit slice A by grid search against FFmpeg `nlmeans`
+/// (format=yuv420p chain) on two synthetic noisy frames
+/// (parity 320x240 uniform +-20; second 160x120 Gaussian
+/// sigma 18): parity-frame mean abs diff s6/s10/s20
+/// 3.38/2.85/3.90 -> ~2.1/2.3/3.0, second frame
+/// 6.58/6.93/12.68 -> ~5.2/5.6/9.3. Patch-NLM variants were
+/// measured and were not better overall. Still a labelled
+/// approximation, not nlmeans: on noisier content the diff
+/// exceeds the 4.0/255 shader tolerance (recorded in
+/// docs/PREVIEW_PARITY.md).
 ({double blend, double rangeSigma}) denoiseModelFor(double strength) {
   if (strength <= 0) return (blend: 0, rangeSigma: 0.1);
-  final blend = (strength / 7).clamp(0.3, 1.0).toDouble();
-  final rangeSigma = (0.05 + strength * 0.006).clamp(0.05, 0.17).toDouble();
+  final blend = (strength / 6).clamp(0.25, 1.0).toDouble();
+  final rangeSigma = (strength <= 10
+          ? 0.06 + 0.016 * strength
+          : 0.22 + 0.006 * (strength - 10))
+      .clamp(0.06, 0.30)
+      .toDouble();
   return (blend: blend, rangeSigma: rangeSigma);
 }
 
-/// Green-screen despill point formula fitted to FFmpeg
-/// `despill=type=green:expand=0` on a colour grid:
-/// g' = min(g, mix*r + (1-mix)*b). Identical math in the
-/// shader. Blue-screen despill / expand > 0 have no such fit
-/// and stay on the labelled graph still.
-List<double> despillGreenRgb(double r, double g, double b, double mix) => [
-      r,
-      math.min(g, mix * r + (1 - mix) * b),
-      b,
-    ];
+/// Exact FFmpeg `despill` point model (slice A). Despill only
+/// ever lowers the green channel, for both screen types:
+///
+/// - green: `g' = min(g, mix*r + (1-mix)*(1-expand)*b)`
+/// - blue: `g' = clamp(min(g, mix*r +
+///   ((2-mix) - expand*(1-mix))*g - b), 0, 1)`
+///
+/// Reverse-measured against FFmpeg 9.1 on a 400-colour random
+/// grid (green/blue x mix/expand in {0,0.2,0.5,0.9,1}x
+/// {0,0.1,0.3,0.5,0.7,1}): mean abs diff <= 0.14/255, max
+/// 1/255. Identical math in the shader (`despill`); the parity
+/// tool re-measures it through the export chromakey+despill
+/// chain (YUV420 conversion included) on synthetic screens.
+List<double> despillRgb(
+  double r,
+  double g,
+  double b, {
+  required double mix,
+  required double expand,
+  required bool blueScreen,
+}) {
+  final limit = blueScreen
+      ? mix * r + ((2 - mix) - expand * (1 - mix)) * g - b
+      : mix * r + (1 - mix) * (1 - expand) * b;
+  return [r, math.min(g, limit).clamp(0.0, 1.0).toDouble(), b];
+}
+
+/// Green-screen despill at expand 0 (kept for existing callers;
+/// identical to [despillRgb] with `blueScreen: false, expand: 0`).
+List<double> despillGreenRgb(double r, double g, double b, double mix) =>
+    despillRgb(r, g, b, mix: mix, expand: 0, blueScreen: false);
 
 /// Whole-frame post pass program: range/adjustment effects
 /// over the composited stage (base + transition + overlay/text)
@@ -2643,16 +2695,17 @@ List<double> applyColourGradeRgb(
         clamp01(rgb[c] + grainHashNoise(pixelX, pixelY, c, 0) * amp),
     ];
   }
-  // HSL per-hue: package reference model.
+  // HSL per-hue: exact FFmpeg huesaturation point model (slice
+  // A; sequential per-band filters, measured max 1/255 vs
+  // FFmpeg in RGB). This is the math baked into the grade LUT,
+  // so shader preview and export HSL agree up to lattice
+  // interpolation + the export YUV420 conversion.
   if (!grade.hsl.isIdentity) {
-    final out = grade.hsl.applyToRgb(
-      colour.RgbColor(
-        (clamp01(rgb[0]) * 255).round(),
-        (clamp01(rgb[1]) * 255).round(),
-        (clamp01(rgb[2]) * 255).round(),
-      ),
+    rgb = grade.hsl.applyFfmpegModel(
+      clamp01(rgb[0]),
+      clamp01(rgb[1]),
+      clamp01(rgb[2]),
     );
-    rgb = [out.r / 255, out.g / 255, out.b / 255];
   }
   // Tone curves: master, then per-channel (FFmpeg curves applies
   // master and channel curves in one filter; order here matches
@@ -3005,10 +3058,15 @@ RgbaImage renderCpuReference(
         if (program.chromaKey != null) {
           alpha *= chromaKeyAlpha(fg[0], fg[1], fg[2], program.chromaKey!);
           final key = program.chromaKey!;
-          if (key.spill > 0 &&
-              key.resolvedSpillType?.name == 'green' &&
-              key.spillExpand == 0) {
-            fg = despillGreenRgb(fg[0], fg[1], fg[2], key.spill);
+          if (key.spill > 0 && key.resolvedSpillType != null) {
+            fg = despillRgb(
+              fg[0],
+              fg[1],
+              fg[2],
+              mix: key.spill,
+              expand: key.spillExpand,
+              blueScreen: key.resolvedSpillType?.name == 'blue',
+            );
           }
         }
         alpha = alpha.clamp(0.0, 1.0);
@@ -3248,8 +3306,8 @@ List<double> bilateralStaged(
   final stepV = 1.0 / source.height;
   final sum = [0.0, 0.0, 0.0];
   var weightSum = 0.0;
-  for (var j = -3; j <= 3; j++) {
-    for (var i = -3; i <= 3; i++) {
+  for (var j = -4; j <= 4; j++) {
+    for (var i = -4; i <= 4; i++) {
       final tap = stagedAt(
         sampleU + i * stepU,
         sampleV + j * stepV,
@@ -3263,7 +3321,7 @@ List<double> bilateralStaged(
         final d = tap[c] - centre[c];
         distSq += d * d;
       }
-      final w = math.exp(-(i * i + j * j) / 8.0) *
+      final w = math.exp(-(i * i + j * j) / 18.0) *
           math.exp(-distSq / (6 * model.rangeSigma * model.rangeSigma));
       for (var c = 0; c < 3; c++) {
         sum[c] += w * tap[c];
@@ -3333,15 +3391,15 @@ RgbaImage renderWholeFrameCpuReference(
         final centre = colour;
         final sum = [0.0, 0.0, 0.0];
         var weightSum = 0.0;
-        for (var j = -3; j <= 3; j++) {
-          for (var i = -3; i <= 3; i++) {
+        for (var j = -4; j <= 4; j++) {
+          for (var i = -4; i <= 4; i++) {
             final tap = texelAt(x + i, y + j);
             var distSq = 0.0;
             for (var c = 0; c < 3; c++) {
               final d = tap[c] - centre[c];
               distSq += d * d;
             }
-            final w = math.exp(-(i * i + j * j) / 8.0) *
+            final w = math.exp(-(i * i + j * j) / 18.0) *
                 math.exp(
                   -distSq / (6 * denoise.rangeSigma * denoise.rangeSigma),
                 );
@@ -3440,6 +3498,7 @@ List<String> validateShaderSource(String source) {
     'uniform vec4 uMaskC;',
     'uniform vec4 uChromaA;',
     'uniform vec4 uChromaB;',
+    'uniform vec4 uChromaC;',
     'uniform vec4 uGrade;',
     'uniform vec4 uGradeB;',
     'uniform vec4 uDenoise;',

@@ -5,7 +5,7 @@
 /// (Android SurfaceTexture / iOS-macOS CVPixelBuffer) cannot feed
 /// the existing shader. The spike conclusion (full findings in
 /// docs/DECODER_TEXTURE_PREVIEW.md): a true compositor must
-/// re-implement the whole preview shader math (134 uniforms, baked
+/// re-implement the whole preview shader math (138 uniforms, baked
 /// grade LUTs, blur/mask/chroma/range passes) in GLSL-ES external-
 /// OES (Android) or MSL over a CVMetalTexture (iOS/macOS), plumb
 /// the resolved uniforms/LUT textures from Dart per frame, render

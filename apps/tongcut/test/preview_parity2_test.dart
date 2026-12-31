@@ -213,8 +213,8 @@ void main() {
     final mean = sum / 4096;
     final std = (sumSq / 4096 - mean * mean);
     expect(mean.abs(), lessThan(2), reason: 'grain mean $mean');
-    // Uniform +-15: variance 75, std 8.66.
-    expect(std, inInclusiveRange(35, 140), reason: 'grain variance $std');
+    // Uniform +-30: variance 300, std 17.32 (slice A).
+    expect(std, inInclusiveRange(140, 560), reason: 'grain variance $std');
   });
 
   testWidgets('advanced grade widget paints shader, not CPU still', (

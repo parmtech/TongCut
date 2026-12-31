@@ -31,6 +31,7 @@ uniform vec4 uMaskB;
 uniform vec4 uMaskC;
 uniform vec4 uChromaA;
 uniform vec4 uChromaB;
+uniform vec4 uChromaC;
 uniform vec4 uGrade;
 uniform vec4 uGradeB;
 uniform vec4 uDenoise;
@@ -149,10 +150,15 @@ vec3 samplePostLut(vec3 rgb) {
 
 // Per-channel uniform hash grain. Export grain is temporal
 // FFmpeg noise (alls=round(grain*0.6):allf=t+u), measured as
-// independent uniform noise of amplitude alls/2 per channel;
-// the amplitude here matches that measurement, the pattern is
-// a different sample of the same distribution (it changes with
-// the playhead seed, as export's changes every frame).
+// independent uniform noise of amplitude alls per channel
+// (slice A re-measurement; parity tool grain50Stats budgets
+// the aggregate std). Pattern is a different sample of the
+// same distribution (changes with playhead seed, as export's
+// changes every frame). Integer-hash grain identical to the
+// CPU reference was tried slice A and impellerc's SkSL
+// backend crashes/invalidates on uint/bitwise ops, so the
+// shader keeps the sin hash; CPU pattern differs, amplitude
+// and distribution match.
 vec3 grainNoise(vec2 pixel, float seed) {
   float base = dot(pixel, vec2(127.1, 311.7)) + seed * 17.13;
   return vec3(
@@ -161,13 +167,25 @@ vec3 grainNoise(vec2 pixel, float seed) {
       fract(sin(base + 149.4) * 43758.5453) * 2.0 - 1.0);
 }
 
-// Green-screen despill fitted to FFmpeg despill=type=green on a
-// colour grid: g' = min(g, mix*r + (1-mix)*b). Blue-screen
-// despill and expand>0 do not fit a point formula within
-// tolerance and stay on the labelled graph still (Dart side).
-vec3 despillGreen(vec3 rgb, float mixAmount) {
-  float limit = mixAmount * rgb.r + (1.0 - mixAmount) * rgb.b;
-  return vec3(rgb.r, min(rgb.g, limit), rgb.b);
+// FFmpeg despill exact point model (slice A, measured on a
+// 400-colour grid vs FFmpeg 9.1: mean abs diff <= 0.14/255,
+// max 1/255 for green/blue x mix/expand). Despill only ever
+// lowers the green channel. uChromaC = (type, expand, 0, 0),
+// type 0 = green screen, 1 = blue screen:
+//   green: g' = min(g, mix*r + (1-mix)*(1-expand)*b)
+//   blue:  g' = clamp(min(g, mix*r +
+//              ((2-mix) - expand*(1-mix))*g - b), 0, 1)
+vec3 despill(vec3 rgb, float mixAmount) {
+  float limit;
+  if (uChromaC.x < 0.5) {
+    limit = mixAmount * rgb.r +
+        (1.0 - mixAmount) * (1.0 - uChromaC.y) * rgb.b;
+  } else {
+    limit = mixAmount * rgb.r +
+        ((2.0 - mixAmount) - uChromaC.y * (1.0 - mixAmount)) * rgb.g -
+        rgb.b;
+  }
+  return vec3(rgb.r, clamp(min(rgb.g, limit), 0.0, 1.0), rgb.b);
 }
 
 // Staged clip colour at a texture coordinate: pre-transform
@@ -182,11 +200,11 @@ vec3 stagedColour(vec2 sampleUv, float preStages) {
   return rgb;
 }
 
-// Bilateral denoise approximation of export nlmeans: 7x7 taps
-// at one-texel steps, spatial sigma 2 texels, range sigma
-// uDenoise.y, blended by uDenoise.x. Strength mapping and
-// measured diff vs nlmeans are in docs/PREVIEW_PARITY.md; this
-// is a labelled approximation, not nlmeans itself.
+// Bilateral denoise approximation of export nlmeans: 9x9 taps
+// at one-texel steps, spatial sigma 3 texels, range sigma
+// uDenoise.y, blended by uDenoise.x (refit slice A). Strength
+// mapping and measured diff vs nlmeans are in
+// docs/PREVIEW_PARITY.md; labelled approximation, not nlmeans.
 vec3 bilateralStaged(vec2 sampleUv, float preStages, vec3 centre) {
   vec2 stepUv = 1.0 / uTextureSize;
   vec2 inset = 0.5 / uTextureSize;
@@ -194,13 +212,13 @@ vec3 bilateralStaged(vec2 sampleUv, float preStages, vec3 centre) {
   vec2 hi = uCrop.xy + uCrop.zw - inset;
   vec3 sum = vec3(0.0);
   float weightSum = 0.0;
-  for (int j = -3; j <= 3; j++) {
-    for (int i = -3; i <= 3; i++) {
+  for (int j = -4; j <= 4; j++) {
+    for (int i = -4; i <= 4; i++) {
       vec2 tapUv = clamp(
           sampleUv + vec2(float(i), float(j)) * stepUv, lo, hi);
       vec3 tap = stagedColour(tapUv, preStages);
       vec3 d = tap - centre;
-      float w = exp(-float(i * i + j * j) / 8.0) *
+      float w = exp(-float(i * i + j * j) / 18.0) *
           exp(-dot(d, d) / (6.0 * uDenoise.y * uDenoise.y));
       sum += w * tap;
       weightSum += w;
@@ -448,7 +466,7 @@ void main() {
     }
     float keyAlpha = chromaAlpha(fg);
     if (uChromaB.w > 0.5) {
-      fg = despillGreen(fg, uChromaB.z);
+      fg = despill(fg, uChromaB.z);
     }
     float alpha = clamp(
         texel.a * opacity * maskAlpha(uv) * keyAlpha, 0.0, 1.0);
