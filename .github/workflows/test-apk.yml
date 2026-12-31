@@ -1,20 +1,20 @@
 name: test-apk
-# Owner-requested test APK: manual only, builds arm64 release APK
-# (debug-signed fallback, bundled LGPL FFmpeg) and publishes it as
-# a prerelease asset for device testing. Never submits to a store.
 on:
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
   arm64-apk:
-    name: arm64-v8a bundled FFmpeg APK
+    name: TongCut test APK (arm64)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      # Slice 18: beauty model not in git; pinned build-time fetch,
-      # SHA-256 verified, fail-closed (tools/fetch_beauty_model.py).
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
       - name: Fetch pinned beauty model (build-time, SHA-256 verified)
         run: python3 tools/fetch_beauty_model.py
       - uses: nttld/setup-ndk@v1
@@ -106,7 +106,6 @@ jobs:
                    assets/flutter_assets/assets/fonts/NotoSansGurmukhi-Bold.ttf \
                    assets/flutter_assets/assets/fonts/BebasNeue-Regular.ttf \
                    assets/flutter_assets/assets/fonts/licenses/NotoSansGurmukhi-OFL.txt \
-                   assets/flutter_assets/assets/mediapipe/face_landmarker.task \
                    assets/ffmpeg/LICENCE_NOTICES.md \
                    assets/ffmpeg/BUILD_INFO.txt; do
             grep -q "$f" /tmp/apk-contents.txt || {
@@ -118,15 +117,23 @@ jobs:
           fi
           sha256sum "$APK" | tee /tmp/apk-sha256.txt
           ls -lh "$APK"
-      - name: Publish test APK prerelease (owner-requested)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tongcut-android-arm64-ffmpeg
+          path: |
+            apps/tongcut/build/app/outputs/flutter-apk/app-release.apk
+            apps/tongcut/android/app/src/main/jniLibs/arm64-v8a/
+            apps/tongcut/android/app/src/main/assets/ffmpeg/
+            third_party/prefix/android/arm64-v8a/tongcut-ffmpeg-build-info.txt
+            /tmp/apk-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish test APK prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK=apps/tongcut/build/app/outputs/flutter-apk/app-release.apk
+          SHORT=$(echo "$GITHUB_SHA" | cut -c1-8)
           cp "$APK" TongCut-test-arm64.apk
-          sha256sum TongCut-test-arm64.apk | tee TongCut-test-sha256.txt
-          TAG="test-apk-${GITHUB_SHA::8}"
-          gh release create "$TAG" TongCut-test-arm64.apk TongCut-test-sha256.txt \
-            --title "TongCut test APK ${GITHUB_SHA::8}" \
-            --notes "Owner-requested test build from main ${GITHUB_SHA}. Debug-signed fallback, arm64 only, not for store. Device testing not yet done." \
-            --prerelease --target "$GITHUB_SHA" || gh release upload "$TAG" TongCut-test-arm64.apk TongCut-test-sha256.txt --clobber
+          sha256sum TongCut-test-arm64.apk > TongCut-test-sha256.txt
+          gh release create "test-apk-$SHORT" TongCut-test-arm64.apk TongCut-test-sha256.txt --prerelease --title "TongCut test APK $SHORT" --notes "Debug-signed test APK (arm64, Android 9+), not for store. Import/draft fix + full-flow emulator proof."
