@@ -58,7 +58,6 @@ void main() {
           ? await bridge.importsDir()
           : Directory.systemTemp.path;
       Directory(dir).createSync(recursive: true);
-      final mp4 = '$dir/fullflow-real.mp4';
       await mark('start import');
       expect(await controller.addSampleClip(), isTrue,
           reason: controller.status);
