@@ -65,22 +65,19 @@ void main() {
       // second encoder session); otherwise generate, retrying
       // once. Either way the imported file is a real MP4 in
       // app-private imports.
-      String gen;
-      final existing = Directory(dir)
-          .listSync()
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.mp4') && f.lengthSync() > 10000)
-          .toList();
-      if (existing.isNotEmpty) {
-        gen = existing.first.copySync(mp4).path;
-      } else {
-        try {
-          gen = await controller.gateway.generateSampleClip(mp4);
-        } on Exception {
-          await Future<void>.delayed(const Duration(seconds: 3));
-          gen = await controller.gateway.generateSampleClip(mp4);
-        }
-      }
+      // Generate a real MP4 with the bundled FFmpeg mpeg4
+      // encoder (MediaCodec refuses a second session in this
+      // emulator after the e2e proof; mpeg4 is a real codec
+      // the probe/import path must read).
+      final made = await controller.gateway.runFfmpegCapture([
+        '-y', '-v', 'error',
+        '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30:duration=6',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=6',
+        '-c:v', 'mpeg4', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+        '-shortest', mp4,
+      ]);
+      expect(made.exitCode, 0, reason: made.stderr);
+      final gen = mp4;
       await mark('generated ${File(gen).lengthSync()}');
       expect(File(gen).lengthSync(), greaterThan(10000));
       expect(
