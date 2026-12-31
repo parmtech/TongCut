@@ -2,7 +2,9 @@
 
 #include "share_linux.h"
 
+#include <gio/gfiledescriptorbased.h>
 #include <gio/gio.h>
+#include <gio/gunixfdlist.h>
 
 #include <cstring>
 
