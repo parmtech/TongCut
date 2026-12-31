@@ -161,6 +161,8 @@ void main() {
       // Export through the platform gateway and ffprobe the MP4.
       final outPath = '${Directory.systemTemp.path}/tongcut-n6-e2e-export.mp4';
       e2eExportPath = outPath;
+      // ignore: avoid_print
+      print('FULLFLOW PASS e2e-export $outPath');
       final ok = await controller.exportTo(
         finalOutputPath: outPath,
         tier: ResolutionTier.p720,
