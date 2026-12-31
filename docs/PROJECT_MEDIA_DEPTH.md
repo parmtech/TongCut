@@ -16,9 +16,21 @@ only); no landmark/beauty model is bundled by this slice.
   user data — Settings cache-clear never touches it) and the
   project references the copy; `originalUri` records where the
   user picked it from.
-- Gallery/Files picker imports on Android/iOS are always
-  copies: the system picker hands TongCut a copy and no
-  original path exists to link. The dialog says so.
+- Mobile picker imports honour the same choice (slice B):
+  the media-picker grid and import dialog carry Link/Copy.
+  Android linked = document picker with a **persistable
+  `content://` read grant**; the project references the
+  original URI and a cache working copy is staged/refreshed
+  only because FFmpeg needs a path (deleting the cache never
+  breaks the link). iOS linked = Files document picker
+  (`asCopy: false`) + **security-scoped bookmark** stored in
+  the project (`linkBookmark`, additive schema v1); Photos
+  cannot hand out a durable file link, so linked+gallery
+  opens the Files picker and says so. If a provider refuses
+  persistence/bookmarking, the import falls back to a copy
+  and reports copied — never a fake link. On draft open,
+  linked media re-resolve through the bridge; a broken link
+  is missing media for relink.
 - Every import records identity in the project: byte size,
   modification time and content hash (`sha256:` full-file up
   to 32 MiB, `sha256-sampled:` head/middle/tail windows
@@ -58,11 +70,15 @@ only; the own sample plugin (`app.tongcut.sample`, Lemon glow
 
 ## Honest limits
 
-- Real-device import/relink (picker copies, security-scoped
-  paths, external storage) NOT RUN — host tests with real
-  temp files + fake probe only, plus planner fragment asserts.
-- Folder relink scans one folder level (not recursive), cap
-  2000 files.
+- Real-device import/relink (persistable grants, bookmarks,
+  security-scoped paths, external storage) NOT RUN — host
+  tests with real temp files + fake bridge/probe only, plus
+  planner fragment asserts. Native Android/iOS code is
+  CI-compile evidence only until a device run.
+- Folder relink scans **recursively** (slice B, breadth-first,
+  depth cap 12, file cap 2000, symlinked dirs not followed,
+  cycles de-duplicated); hitting a cap is stated in the
+  relink status with counts, never silent.
 - Template-slot fill and bundled music/SFX/voiceover imports
   keep their existing reference recording (installed/bundled
   files); the link/copy choice applies to media import,

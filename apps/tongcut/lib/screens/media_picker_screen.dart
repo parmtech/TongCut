@@ -4,7 +4,11 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../design/tokens.dart';
+
+import 'package:tongcut_core/tongcut_core.dart' as core;
+
 import '../editor/editor_controller.dart';
+import '../editor/native_media_bridge.dart';
 import '../l10n/app_locale.dart';
 
 /// One staged item in the picker grid: a freshly picked file
@@ -13,11 +17,18 @@ import '../l10n/app_locale.dart';
 class _PickItem {
   _PickItem.path(String path)
     : path = path,
+      picked = null,
       binId = null,
       label = path.split('/').last;
-  _PickItem.bin(this.binId, this.label) : path = null;
+  _PickItem.picked(PickedMedia item)
+    : path = item.path,
+      picked = item,
+      binId = null,
+      label = item.displayName ?? item.path.split('/').last;
+  _PickItem.bin(this.binId, this.label) : path = null, picked = null;
 
   final String? path;
+  final PickedMedia? picked;
   final String? binId;
   final String label;
 
@@ -74,6 +85,10 @@ class _MediaPickerScreenState extends State<MediaPickerScreen> {
   final _pathController = TextEditingController();
   bool _busy = false;
 
+  /// Link/copy choice for the next pick (slice B), starting
+  /// from the remembered Settings default.
+  late core.MediaReferenceMode _mode = _controller.importModeDefault;
+
   EditorController get _controller => widget.controller;
 
   @override
@@ -93,17 +108,27 @@ class _MediaPickerScreenState extends State<MediaPickerScreen> {
   Future<void> _pick({required bool gallery}) async {
     if (_busy) return;
     setState(() => _busy = true);
-    final paths = await _controller.pickMediaPaths(gallery: gallery);
+    final picked = await _controller.pickMediaDetailed(
+      gallery: gallery,
+      mode: _mode,
+    );
     if (!mounted) return;
     setState(() {
       _busy = false;
-      for (final path in paths) {
-        if (_items.any((i) => i.path == path)) continue;
-        final item = _PickItem.path(path);
+      for (final media in picked) {
+        if (_items.any((i) => i.path == media.path)) continue;
+        final item = _PickItem.picked(media);
         _items.add(item);
         // Fresh picks start selected, in pick order — the common
         // case is "add everything I just chose".
         _order.add(item.id);
+      }
+      if (picked.isNotEmpty &&
+          _mode == core.MediaReferenceMode.linked &&
+          picked.every((m) => !m.isLinked)) {
+        _notice =
+            'This picker could not link the original, so the '
+            'media was copied into TongCut instead.';
       }
     });
   }
@@ -147,10 +172,9 @@ class _MediaPickerScreenState extends State<MediaPickerScreen> {
         if (item.binId != null) {
           _controller.addBinAssetToTimeline(item.binId!);
           added++;
-        } else if (await _controller.importFile(
-          item.path!,
-          sourceAlreadyCopied: true,
-        )) {
+        } else if (item.picked != null
+            ? await _controller.importPickedMedia(item.picked!)
+            : await _controller.importFile(item.path!, mode: _mode)) {
           added++;
         }
       }
@@ -168,8 +192,7 @@ class _MediaPickerScreenState extends State<MediaPickerScreen> {
     }
     if (added < total) {
       setState(
-        () => _notice =
-            'Imported $added of $total. ${_controller.status}',
+        () => _notice = 'Imported $added of $total. ${_controller.status}',
       );
       return;
     }
@@ -239,6 +262,57 @@ class _MediaPickerScreenState extends State<MediaPickerScreen> {
                       if (mounted) navigator.pop(ok);
                     },
                   ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              TcSpacing.md,
+              0,
+              TcSpacing.md,
+              TcSpacing.sm,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: TcSpacing.xs,
+                  children: [
+                    ChoiceChip(
+                      key: const Key('picker-mode-linked'),
+                      label: Text(context.t('Link original')),
+                      selected: _mode == core.MediaReferenceMode.linked,
+                      onSelected: _busy
+                          ? null
+                          : (_) => setState(
+                              () => _mode = core.MediaReferenceMode.linked,
+                            ),
+                    ),
+                    ChoiceChip(
+                      key: const Key('picker-mode-copied'),
+                      label: Text(context.t('Copy into project')),
+                      selected: _mode == core.MediaReferenceMode.copied,
+                      onSelected: _busy
+                          ? null
+                          : (_) => setState(
+                              () => _mode = core.MediaReferenceMode.copied,
+                            ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: TcSpacing.xs),
+                Text(
+                  _mode == core.MediaReferenceMode.linked
+                      ? 'The project references the original file; '
+                            'moving or deleting it will need a relink. '
+                            'On iPhone/iPad, linking uses the Files '
+                            'picker (Photos cannot link).'
+                      : 'Media is copied into TongCut project '
+                            'storage; moving the original will not '
+                            'break the project.',
+                  key: const Key('picker-mode-note'),
+                  style: TcType.caption,
                 ),
               ],
             ),

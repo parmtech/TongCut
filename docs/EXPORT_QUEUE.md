@@ -100,6 +100,30 @@ cover/thumbnail export. This slice wires all three into the app.
   export sheet, batch+cover sections, queue panel
   (`design_screenshots_test.dart`, opt-in capture).
 
+## Slice B: persisted queue + pause on every platform
+
+- The queue is **persisted** (`export-queue.json` beside the
+  drafts, atomic temp+rename on every mutation): job, preset,
+  project + media-bin snapshots, cover time, state/attempts.
+  Queued jobs auto-resume after an app restart; held jobs stay
+  held; a job running when the app died (or when the editor is
+  left) restores **held/interrupted** — partial deleted,
+  resume re-encodes from the start, panel says so. Failed
+  retryable jobs restore; completed/cancelled are not stored.
+  A corrupt manifest is quarantined (`.corrupt-<ts>`) and
+  reported, never silently dropped.
+- **Windows running-pause is real**: the runner suspends every
+  thread of the FFmpeg child (Toolhelp + SuspendThread,
+  tracked per pid so counts cannot drift) and resumes them;
+  resume continues the same encode.
+- **iOS running-pause is checkpoint-restart, labelled**: the
+  in-process encoder cannot be suspended in place without
+  freezing the app (and its scheduler threads would keep
+  encoding behind a blocked report loop), so pause stops the
+  encode cleanly, deletes the partial and holds the persisted
+  job; resume re-encodes from the start. The panel/status say
+  exactly that — progress is never claimed to continue.
+
 ## NOT RUN / honest limits
 
 - Real-device background behaviour (Android foreground service
@@ -107,11 +131,10 @@ cover/thumbnail export. This slice wires all three into the app.
   denial, OEM battery killers) — **NOT RUN**, device layer
   baad vich. The keeper is best-effort: if the OS refuses it,
   the export still runs in-app and is never failed by it.
-- Leaving the editor screen disposes its controller and cancels
-  the running encode (queued jobs in that editor are lost);
-  background means *while editing / app backgrounded*, not a
-  persistent cross-project export service. Queue state is not
-  persisted across app restarts.
+- Leaving the editor / closing the app stops the encoder;
+  the persisted queue survives and resumes as above (running
+  job checkpoint-held). It is still not a cross-project
+  background service that encodes while the app is closed.
 - One encode at a time by design (no parallel batch encodes).
 - Cover time is export time: with transitions, export time is
   shorter than timeline time by the transition overlaps (same

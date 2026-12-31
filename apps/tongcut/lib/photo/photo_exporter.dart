@@ -13,6 +13,7 @@ import '../editor/svg_sticker.dart';
 import '../home/library_pack_paths.dart';
 import '../home/template_catalog.dart' show kStarterStickerIds;
 import '../home/draft_store.dart';
+import 'photo_effects.dart';
 
 /// Photo export rendering (M2): renders a [beauty.PhotoEditSession]
 /// to a real PNG file with `dart:ui` — crop, quarter-turn rotation,
@@ -79,6 +80,26 @@ List<double> photoFilterColorMatrix(
   ];
 }
 
+/// 4x5 colour-matrix composition: [outer] after [inner].
+List<double> _multiplyColorMatrices(List<double> outer, List<double> inner) {
+  final out = List<double>.filled(20, 0);
+  for (var row = 0; row < 4; row++) {
+    for (var col = 0; col < 4; col++) {
+      var sum = 0.0;
+      for (var k = 0; k < 4; k++) {
+        sum += outer[row * 5 + k] * inner[k * 5 + col];
+      }
+      out[row * 5 + col] = sum;
+    }
+    var offset = outer[row * 5 + 4];
+    for (var k = 0; k < 4; k++) {
+      offset += outer[row * 5 + k] * inner[k * 5 + 4];
+    }
+    out[row * 5 + 4] = offset;
+  }
+  return out;
+}
+
 /// Photo export could not be rendered/written. [message] is shown
 /// to the user as-is.
 class PhotoExportException implements Exception {
@@ -143,6 +164,25 @@ class PhotoExporter {
         warnings.add(
           'Filter "${preset.name}" gamma/hue are not modelled in '
           'preview or export yet.',
+        );
+      }
+    }
+    // Photo effects (slice B): unknown ids fail closed, and
+    // dart:ui approximations of the FFmpeg fragments are
+    // warned, never silent.
+    for (final effect in session.effects) {
+      if (!isPhotoModeEffect(effect.effectId)) {
+        throw PhotoExportException(
+          'Photo effect "${effect.effectId}" is not in the own '
+          'photo-effect library, so the photo was not exported '
+          'without it.',
+        );
+      }
+      if (photoEffectIsApproximation(effect.effectId)) {
+        warnings.add(
+          'Photo effect "${effect.effectId}" renders as a '
+          'labelled approximation of the timeline effect in '
+          'photo mode (same in preview and export).',
         );
       }
     }
@@ -350,10 +390,25 @@ class PhotoExporter {
       ..filterQuality = ui.FilterQuality.high
       ..isAntiAlias = true;
     final choice = session.filter;
+    // Filter matrix, then photo-effect matrices composed in
+    // stack order (4x5 matrix multiplication), so preview —
+    // which stacks ColorFiltered in the same order — matches.
+    List<double>? composed;
     if (choice != null && choice.strength > 0 && preset != null) {
-      paint.colorFilter = ui.ColorFilter.matrix(
-        photoFilterColorMatrix(preset, choice.normalisedStrength),
+      composed = photoFilterColorMatrix(preset, choice.normalisedStrength);
+    }
+    for (final effect in session.effects) {
+      final matrix = photoEffectColorMatrix(
+        effect.effectId,
+        effect.normalisedStrength,
       );
+      if (matrix == null) continue;
+      composed = composed == null
+          ? matrix
+          : _multiplyColorMatrices(matrix, composed);
+    }
+    if (composed != null) {
+      paint.colorFilter = ui.ColorFilter.matrix(composed);
     }
     final cropRect = ui.Rect.fromLTWH(
       session.crop.left * image.width,
@@ -491,6 +546,72 @@ class PhotoExporter {
         paint,
       );
       canvas.restore();
+    }
+
+    // Photo-effect overlays (instant border / halftone dots /
+    // soft glow), in stack order, under stickers and text —
+    // the same composition the preview stacks.
+    for (final effect in session.effects) {
+      final s = effect.normalisedStrength;
+      if (s <= 0) continue;
+      switch (photoEffectRenderKind(effect.effectId)) {
+        case PhotoEffectRender.instantBorder:
+          final border = photoInstantBorder(s);
+          final borderPaint = ui.Paint()..color = const ui.Color(0xFFFFFFFF);
+          final side = border.side * outWidth;
+          canvas.drawRect(
+            ui.Rect.fromLTWH(0, 0, side, outHeight.toDouble()),
+            borderPaint,
+          );
+          canvas.drawRect(
+            ui.Rect.fromLTWH(outWidth - side, 0, side, outHeight.toDouble()),
+            borderPaint,
+          );
+          canvas.drawRect(
+            ui.Rect.fromLTWH(0, 0, outWidth.toDouble(), border.top * outHeight),
+            borderPaint,
+          );
+          canvas.drawRect(
+            ui.Rect.fromLTWH(
+              0,
+              outHeight - border.bottom * outHeight,
+              outWidth.toDouble(),
+              border.bottom * outHeight,
+            ),
+            borderPaint,
+          );
+        case PhotoEffectRender.halftoneDots:
+          final spacing = photoHalftoneSpacing(s, outWidth.toDouble());
+          final dotPaint = ui.Paint()
+            ..color = ui.Color.fromARGB((90 * s).round(), 0, 0, 0);
+          for (var y = spacing / 2; y < outHeight; y += spacing) {
+            for (var x = spacing / 2; x < outWidth; x += spacing) {
+              canvas.drawCircle(ui.Offset(x, y), spacing * 0.22, dotPaint);
+            }
+          }
+        case PhotoEffectRender.softGlow:
+          // Blurred screen-blend copy of the photo over itself.
+          // Single-photo render only; over a collage the lift
+          // matrix above still applies and this is warned in
+          // export() via the approximation list only for the
+          // named ids — collage glow is stated here.
+          if (!session.isCollage) {
+            canvas.saveLayer(
+              outRect,
+              ui.Paint()
+                ..blendMode = ui.BlendMode.screen
+                ..color = ui.Color.fromARGB((140 * s).round(), 255, 255, 255)
+                ..imageFilter = ui.ImageFilter.blur(
+                  sigmaX: 3 + 12 * s,
+                  sigmaY: 3 + 12 * s,
+                ),
+            );
+            canvas.drawImageRect(image, cropRect, outRect, ui.Paint());
+            canvas.restore();
+          }
+        case PhotoEffectRender.matrix:
+          break;
+      }
     }
 
     for (final sticker in session.stickers) {

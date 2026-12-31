@@ -220,6 +220,36 @@ void runJobQueueSuite(Harness h) {
     h.expectEq(q.jobs.single.id, 'd');
   });
 
+  h.test('restored job + checkpoint requeue (slice B)', () {
+    final restored = ExportJob.restored(
+      id: 'r',
+      preset: ExportPreset(id: 'p_r', label: 'preset r'),
+      inputPath: 'in_r.mp4',
+      finalOutputPath: '/gallery/out_r.mp4',
+      state: ExportJobState.paused,
+      attempts: 1,
+      progress: 0.4,
+    );
+    final q = ExportQueue()..enqueue(restored);
+    h.expectEq(restored.state, ExportJobState.paused);
+    h.expectEq(restored.attempts, 1);
+    q.requeuePaused('r', reason: 'checkpoint-resume');
+    h.expectEq(restored.state, ExportJobState.queued);
+    h.expectEq(restored.progress, 0);
+    h.expectEq(restored.pendingFileAction, PendingFileAction.deletePartial);
+    q.startNext();
+    h.expectEq(restored.attempts, 2);
+    h.expectThrows<ArgumentError>(() => ExportJob.restored(
+          id: 'x',
+          preset: ExportPreset(id: 'p_x', label: 'preset x'),
+          inputPath: 'in_x.mp4',
+          finalOutputPath: '/gallery/out_x.mp4',
+          state: ExportJobState.running,
+          attempts: 1,
+          progress: 0,
+        ));
+  });
+
   h.test('unknown job id throws', () {
     final q = ExportQueue();
     h.expectThrows<ArgumentError>(() => q.pause('nope'));

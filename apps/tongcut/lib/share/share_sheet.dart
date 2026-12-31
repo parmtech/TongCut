@@ -19,14 +19,18 @@ import 'package:flutter/services.dart';
 ///   share UI cannot be shown (old Windows, interop failure), the
 ///   honest fallback below runs and the message says the sheet
 ///   did not open — it never claims a share sheet appeared.
-/// - **Linux**: there is no native share sheet to wire.
-///   xdg-desktop-portal has no share interface (checked slice 15:
-///   the portal set has Email, OpenURI and FileTransfer, none of
-///   which is a share sheet — Email would mislabel a mail compose
-///   as sharing, OpenURI opens the file in an app, FileTransfer
-///   moves files between sandboxed apps). So the fallback is
-///   stated plainly: the file manager is opened at the file's
-///   folder and the file path is copied to the clipboard.
+/// - **Linux** (slice B): there is still no OS share sheet and
+///   xdg-desktop-portal has no share interface (Email would
+///   mislabel a mail compose as sharing; FileTransfer moves
+///   files between sandboxed apps). What the desktop does
+///   offer is wired natively (linux/runner/share_linux.cc),
+///   in order: `org.freedesktop.FileManager1.ShowItems`
+///   (file manager opens with the export SELECTED, ready to
+///   share from there), then portal `OpenURI.OpenFile` with
+///   `ask=true` (the system app chooser). Only when neither
+///   answers does the stated fallback run: folder opened +
+///   path copied. The result message always says which
+///   actually happened — never "share sheet opened".
 ///
 /// The native calls return once the sheet is *presented*; whether
 /// the user then sent the file anywhere is the system's business
@@ -67,6 +71,14 @@ extension SharePlatformLabel on SharePlatform {
 enum ShareOutcome {
   /// The OS share sheet was presented (user may still cancel).
   nativeSheetShown,
+
+  /// Linux: file manager opened with the file selected
+  /// (FileManager1.ShowItems). Not a share sheet.
+  fileManagerShown,
+
+  /// Linux: xdg-desktop-portal app chooser opened
+  /// (OpenURI.OpenFile ask=true). Not a share sheet.
+  portalOpenWithShown,
 
   /// No native sheet on this platform: folder opened + path copied.
   fallbackFolderOpened,
@@ -212,6 +224,16 @@ class PlatformShareService implements ShareService {
             'Finish the export first.',
       );
     }
+    if (platform == SharePlatform.linux) {
+      final linux = await _linuxShare(path, subject: subject, text: text);
+      if (linux != null) return linux;
+      return _fallback(
+        path,
+        reason:
+            'Linux has no share sheet and neither the file '
+            'manager nor the xdg-desktop-portal answered',
+      );
+    }
     if (hasNativeShareSheet) {
       String? nativeFailure;
       try {
@@ -253,8 +275,60 @@ class PlatformShareService implements ShareService {
     }
     return _fallback(
       path,
-      reason: 'TongCut has no native share sheet on ${platform.label} yet',
+      reason: 'TongCut has no native share sheet on ${platform.label}',
     );
+  }
+
+  /// Linux native reveal/chooser via the runner channel.
+  /// Returns null when the channel is absent or reports
+  /// failure, so the caller runs the stated fallback.
+  Future<ShareResult?> _linuxShare(
+    String path, {
+    String? subject,
+    String? text,
+  }) async {
+    final name = path.split(RegExp(r'[/\\]')).last;
+    try {
+      final raw = await _channel.invokeMapMethod<String, Object?>('shareFile', {
+        'path': path,
+        'mimeType': mimeTypeForSharePath(path),
+        'subject': subject,
+        'text': text,
+      });
+      switch (raw?['outcome']) {
+        case 'fileManager':
+          var copied = false;
+          try {
+            await _clipboardWriter(path);
+            copied = true;
+          } on Exception {
+            copied = false;
+          }
+          return ShareResult(
+            outcome: ShareOutcome.fileManagerShown,
+            path: path,
+            message:
+                'Linux has no share sheet — opened your file '
+                'manager with $name selected'
+                '${copied ? ' and copied its path' : ''} so you '
+                'can send it from there: $path',
+          );
+        case 'portalOpenWith':
+          return ShareResult(
+            outcome: ShareOutcome.portalOpenWithShown,
+            path: path,
+            message:
+                'Linux has no share sheet — opened the system '
+                'app chooser (xdg-desktop-portal) for $name.',
+          );
+        default:
+          return null;
+      }
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
   }
 
   /// Folder+clipboard fallback, stated as what it is. [reason]

@@ -291,6 +291,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('photo-filter-strength')), findsOneWidget);
 
+      // Slice B: photo effects library in photo mode.
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('photo-effect-photo-sepia')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byKey(const Key('photo-effect-photo-sepia')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('photo-effect-strength-photo-sepia')),
+        findsOneWidget,
+      );
+
       await tester.scrollUntilVisible(
         find.byKey(const Key('photo-save-session')),
         200,
@@ -301,6 +314,7 @@ void main() {
       expect(store.listPhotoSessions(), ['photo-pic']);
       final saved = store.loadPhotoSession('photo-pic');
       expect(saved.filter?.filterId, 'matte-lemon');
+      expect(saved.effects.map((e) => e.effectId), ['photo-sepia']);
       expect(saved.aspect.name, 'square');
     });
 

@@ -18,6 +18,7 @@ import '../home/template_catalog.dart';
 import '../beauty/beauty_export_prerender.dart' show downscaleForDetection;
 import '../beauty/beauty_preview.dart' show encodeBmp, uiImageToRgba;
 import '../beauty/face_landmarker_service.dart';
+import '../photo/photo_effects.dart';
 import '../photo/photo_exporter.dart';
 import '../l10n/app_locale.dart';
 
@@ -230,6 +231,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
     List<String>? collageImageRefs,
     beauty.CollageStyle? collageStyle,
     double? backgroundBlurSigma,
+    List<beauty.PhotoEffectChoice>? effects,
   }) {
     return beauty.PhotoEditSession(
       imageRef: s.imageRef,
@@ -248,6 +250,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
       collageImageRefs: collageImageRefs ?? s.collageImageRefs,
       collageStyle: collageStyle ?? s.collageStyle,
       backgroundBlurSigma: backgroundBlurSigma ?? s.backgroundBlurSigma,
+      effects: effects ?? s.effects,
     );
   }
 
@@ -669,6 +672,85 @@ class _PhotoScreenState extends State<PhotoScreen> {
               ),
             ],
             const SizedBox(height: TcSpacing.md),
+            _sectionTitle('Photo effects (own library)'),
+            Wrap(
+              spacing: TcSpacing.sm,
+              runSpacing: TcSpacing.sm,
+              children: [
+                for (final preset in photoModeEffects)
+                  FilterChip(
+                    key: Key('photo-effect-${preset.id}'),
+                    label: Text(context.tKnown(preset.label)),
+                    selected: session.effects.any(
+                      (e) => e.effectId == preset.id,
+                    ),
+                    onSelected: (selected) {
+                      final next = [
+                        for (final e in session.effects)
+                          if (e.effectId != preset.id) e,
+                        if (selected)
+                          beauty.PhotoEffectChoice(
+                            effectId: preset.id,
+                            strength: 70,
+                          ),
+                      ];
+                      _update(_copy(session, effects: next));
+                    },
+                  ),
+              ],
+            ),
+            for (final effect in session.effects)
+              Row(
+                children: [
+                  SizedBox(
+                    width: 130,
+                    child: Text(
+                      context.tKnown(
+                        photoModeEffects
+                            .firstWhere(
+                              (preset) => preset.id == effect.effectId,
+                              orElse: () => photoModeEffects.first,
+                            )
+                            .label,
+                      ),
+                      style: TcType.caption,
+                    ),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      key: Key('photo-effect-strength-${effect.effectId}'),
+                      value: effect.strength.toDouble(),
+                      min: 0,
+                      max: 100,
+                      divisions: 100,
+                      label: '${effect.strength}',
+                      onChanged: (v) => _update(
+                        _copy(
+                          session,
+                          effects: [
+                            for (final e in session.effects)
+                              e.effectId == effect.effectId
+                                  ? beauty.PhotoEffectChoice(
+                                      effectId: e.effectId,
+                                      strength: v.round(),
+                                    )
+                                  : e,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Text('${effect.strength}', style: TcType.caption),
+                ],
+              ),
+            if (session.effects.isNotEmpty)
+              Text(
+                context.t(
+                  'Effects render the same in preview and photo export. Faded film, halftone and cross process are labelled approximations of the timeline effects.',
+                ),
+                style: TcType.caption,
+              ),
+            const SizedBox(height: TcSpacing.md),
             _sectionTitle('Beauty (on-device face detection)'),
             for (final param in _beautyParams)
               Row(
@@ -950,6 +1032,21 @@ class _PhotoScreenState extends State<PhotoScreen> {
     if (filter != null) {
       image = ColorFiltered(colorFilter: filter, child: image);
     }
+    // Photo-effect matrices stacked in session order — the
+    // same matrices photo export composes (photo_effects.dart).
+    for (final effect in session.effects) {
+      final matrix = photoEffectColorMatrix(
+        effect.effectId,
+        effect.normalisedStrength,
+      );
+      if (matrix != null) {
+        image = ColorFiltered(
+          key: Key('photo-effect-preview-${effect.effectId}'),
+          colorFilter: ColorFilter.matrix(matrix),
+          child: image,
+        );
+      }
+    }
     if (session.flipHorizontal) {
       image = Transform.flip(flipX: true, child: image);
     }
@@ -1076,6 +1173,33 @@ class _PhotoScreenState extends State<PhotoScreen> {
                     ),
                   ] else
                     image,
+                  // Photo-effect overlays (instant border /
+                  // halftone dots), same geometry as export.
+                  for (final effect in session.effects)
+                    if (photoEffectRenderKind(effect.effectId) ==
+                        PhotoEffectRender.instantBorder)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            key: const Key('photo-instant-preview'),
+                            painter: _InstantBorderPainter(
+                              photoInstantBorder(effect.normalisedStrength),
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (photoEffectRenderKind(effect.effectId) ==
+                        PhotoEffectRender.halftoneDots)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            key: const Key('photo-halftone-preview'),
+                            painter: _HalftonePainter(
+                              effect.normalisedStrength,
+                            ),
+                          ),
+                        ),
+                      ),
                   // Own SVG shape stickers at their recorded
                   // bounds — the same artwork/geometry photo
                   // export draws.
@@ -1122,6 +1246,58 @@ class _PhotoScreenState extends State<PhotoScreen> {
       ),
     );
   }
+}
+
+class _InstantBorderPainter extends CustomPainter {
+  const _InstantBorderPainter(this.border);
+  final ({double side, double top, double bottom}) border;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = const Color(0xFFFFFFFF);
+    final side = border.side * size.width;
+    canvas.drawRect(Rect.fromLTWH(0, 0, side, size.height), paint);
+    canvas.drawRect(
+      Rect.fromLTWH(size.width - side, 0, side, size.height),
+      paint,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.width, border.top * size.height),
+      paint,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(
+        0,
+        size.height - border.bottom * size.height,
+        size.width,
+        border.bottom * size.height,
+      ),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_InstantBorderPainter old) => old.border != border;
+}
+
+class _HalftonePainter extends CustomPainter {
+  const _HalftonePainter(this.strength);
+  final double strength;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final spacing = photoHalftoneSpacing(strength, size.width);
+    final paint = Paint()
+      ..color = Color.fromARGB((90 * strength).round(), 0, 0, 0);
+    for (var y = spacing / 2; y < size.height; y += spacing) {
+      for (var x = spacing / 2; x < size.width; x += spacing) {
+        canvas.drawCircle(Offset(x, y), spacing * 0.22, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_HalftonePainter old) => old.strength != strength;
 }
 
 class _PhotoEmptyState extends StatelessWidget {

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "process_control_windows.h"
 #include "share_windows.h"
 #include "voice_recorder_windows.h"
 
@@ -148,6 +149,10 @@ bool FlutterWindow::OnCreate() {
   // DataTransferManager interop anchored to this window.
   RegisterShareChannel(flutter_controller_->engine()->messenger(),
                        GetHandle());
+  // Slice B running-export pause/resume (thread suspension of
+  // the FFmpeg child; Windows has no SIGSTOP).
+  RegisterProcessControlChannel(
+      flutter_controller_->engine()->messenger());
   // Slice 8 file drag-drop: OLE drop target on the Flutter view.
   file_drop_channel_ = std::make_shared<flutter::MethodChannel<>>(
       flutter_controller_->engine()->messenger(),

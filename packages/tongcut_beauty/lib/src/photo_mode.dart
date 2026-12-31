@@ -147,6 +147,44 @@ class PhotoFilterChoice {
   int get hashCode => Object.hash(filterId, strength);
 }
 
+/// One applied photo-library effect (slice B, blueprint
+/// 3.9): own preset id (see effect library photo category)
+/// plus strength 0..100. A session carries an ordered stack,
+/// applied in order after the filter, before stickers/text.
+/// Additive JSON: old sessions without `effects` load with an
+/// empty stack.
+class PhotoEffectChoice {
+  PhotoEffectChoice({required this.effectId, this.strength = 70}) {
+    if (effectId.trim().isEmpty) {
+      throw ArgumentError.value(effectId, 'effectId', 'must not be empty');
+    }
+    BeautySettings.checkStrength(BeautyParameter.skinSmooth, strength);
+  }
+
+  factory PhotoEffectChoice.fromJson(Map<String, Object?> json) =>
+      PhotoEffectChoice(
+        effectId: json['effectId']! as String,
+        strength: ((json['strength'] as num?) ?? 70).toInt(),
+      );
+
+  final String effectId;
+  final int strength;
+
+  double get normalisedStrength => strength / 100.0;
+
+  Map<String, Object?> toJson() =>
+      <String, Object?>{'effectId': effectId, 'strength': strength};
+
+  @override
+  bool operator ==(Object other) =>
+      other is PhotoEffectChoice &&
+      effectId == other.effectId &&
+      strength == other.strength;
+
+  @override
+  int get hashCode => Object.hash(effectId, strength);
+}
+
 /// Text overlay on a photo.
 class PhotoTextOverlay {
   const PhotoTextOverlay({
@@ -249,10 +287,12 @@ class PhotoEditSession {
     List<String> collageImageRefs = const <String>[],
     this.collageStyle = CollageStyle.grid,
     this.backgroundBlurSigma = 0,
+    List<PhotoEffectChoice> effects = const <PhotoEffectChoice>[],
   })  : beauty = beauty ?? BeautySettings.identity,
         texts = List<PhotoTextOverlay>.unmodifiable(texts),
         stickers = List<PhotoSticker>.unmodifiable(stickers),
-        collageImageRefs = List<String>.unmodifiable(collageImageRefs) {
+        collageImageRefs = List<String>.unmodifiable(collageImageRefs),
+        effects = List<PhotoEffectChoice>.unmodifiable(effects) {
     if (imageWidth <= 0 || imageHeight <= 0) {
       throw ArgumentError('image dimensions must be positive');
     }
@@ -319,6 +359,9 @@ class PhotoEditSession {
         ),
         backgroundBlurSigma:
             ((json['backgroundBlurSigma'] as num?) ?? 0).toDouble(),
+        effects: ((json['effects'] as List<Object?>?) ?? const [])
+            .map((e) => PhotoEffectChoice.fromJson(e! as Map<String, Object?>))
+            .toList(),
       );
 
   /// Opaque reference to the source image (path/asset id), owned by the
@@ -345,6 +388,9 @@ class PhotoEditSession {
   /// Background-blur strength (Gaussian sigma in output pixels);
   /// 0 = off. See the class doc for the exact rendering.
   final double backgroundBlurSigma;
+
+  /// Ordered photo-effect stack (slice B); empty = none.
+  final List<PhotoEffectChoice> effects;
 
   /// Total photos in the collage (main + extras); 1 = no collage.
   int get collageCount => 1 + collageImageRefs.length;
@@ -413,6 +459,7 @@ class PhotoEditSession {
         collageImageRefs: collageImageRefs,
         collageStyle: collageStyle,
         backgroundBlurSigma: backgroundBlurSigma,
+        effects: effects,
       );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -430,6 +477,8 @@ class PhotoEditSession {
         'collageImageRefs': collageImageRefs,
         'collageStyle': collageStyle.name,
         'backgroundBlurSigma': backgroundBlurSigma,
+        if (effects.isNotEmpty)
+          'effects': effects.map((e) => e.toJson()).toList(),
       };
 }
 

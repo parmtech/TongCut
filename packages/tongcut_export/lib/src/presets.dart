@@ -341,6 +341,9 @@ class ExportPreset {
     );
   }
 
+  /// JSON shape used by the persisted export queue (slice B):
+  /// every field round-trips exactly, including explicit
+  /// bitrate and dimension overrides.
   Map<String, Object?> toJson() => {
         'id': id,
         'label': label,

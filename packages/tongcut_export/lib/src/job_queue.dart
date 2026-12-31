@@ -90,6 +90,55 @@ class ExportJob {
   /// "paused", "failed: ...", "completed", ...).
   List<String> get history => List.unmodifiable(_history);
 
+  /// Rebuilds a job from persisted queue state (slice B).
+  /// [state] must be queued/paused/failed: a job that was
+  /// running when the app died is restored by the caller as
+  /// paused (held, partial deleted, resume re-encodes), never
+  /// as running — no encoder survived the restart.
+  factory ExportJob.restored({
+    required String id,
+    required ExportPreset preset,
+    required String inputPath,
+    required String finalOutputPath,
+    required ExportJobState state,
+    required int attempts,
+    required double progress,
+    String? failureReason,
+    int priority = 0,
+    int maxAttempts = 3,
+    List<String> history = const [],
+  }) {
+    if (state == ExportJobState.running ||
+        state == ExportJobState.completed ||
+        state == ExportJobState.cancelled) {
+      throw ArgumentError.value(
+        state,
+        'state',
+        'restored jobs are queued/paused/failed only',
+      );
+    }
+    if (attempts < 0 || progress.isNaN || progress < 0 || progress > 1) {
+      throw ArgumentError('restored attempts/progress out of range');
+    }
+    final job = ExportJob(
+      id: id,
+      preset: preset,
+      inputPath: inputPath,
+      finalOutputPath: finalOutputPath,
+      priority: priority,
+      maxAttempts: maxAttempts,
+    );
+    job._state = state;
+    job._attempts = attempts;
+    job._progress = state == ExportJobState.failed ? 0 : progress;
+    job._failureReason = failureReason;
+    job._history
+      ..clear()
+      ..addAll(history.isEmpty ? ['restored-${state.name}'] : history)
+      ..add('restored-${state.name}');
+    return job;
+  }
+
   bool get isTerminal =>
       _state == ExportJobState.completed ||
       _state == ExportJobState.cancelled ||
@@ -230,6 +279,21 @@ class ExportQueue {
       job._state = ExportJobState.queued;
       job._history.add('resumed-queued');
     }
+  }
+
+  /// Re-queue a paused job whose encoder no longer exists
+  /// (checkpoint pause on iOS, or a job interrupted by app
+  /// restart): progress resets because resume re-encodes from
+  /// the start, and [startNext] owns the next attempt count.
+  /// Distinct from [resume], which continues a live suspended
+  /// encoder and keeps progress.
+  void requeuePaused(String id, {String reason = 'checkpoint'}) {
+    final job = jobById(id);
+    _require(job, {ExportJobState.paused}, 'requeue');
+    job._state = ExportJobState.queued;
+    job._progress = 0;
+    job._pendingFileAction = PendingFileAction.deletePartial;
+    job._history.add('requeued-$reason');
   }
 
   /// Cancel a queued/running/paused job. The partial must be deleted and

@@ -688,7 +688,7 @@ void main() {
       expect(result.outcome, ShareOutcome.fallbackFolderOpened);
       expect(commands.single.$1, 'xdg-open');
       expect(commands.single.$2, [dir.path]);
-      expect(result.message, contains('no native share sheet on Linux'));
+      expect(result.message, contains('Linux has no share sheet'));
 
       final broken = PlatformShareService(
         platform: SharePlatform.linux,
@@ -852,7 +852,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await tester.pumpAndSettle();
-      expect(controller.lastExportedFilePath, '${dir.path}/out.mp4', reason: controller.status);
+      expect(
+        controller.lastExportedFilePath,
+        '${dir.path}/out.mp4',
+        reason: controller.status,
+      );
       await tester.tap(find.byKey(const Key('share-export-button')));
       await tester.pumpAndSettle();
       expect(share.shared, ['${dir.path}/out.mp4']);

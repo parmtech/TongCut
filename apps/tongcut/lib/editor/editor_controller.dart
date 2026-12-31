@@ -28,6 +28,7 @@ import 'ios_media.dart';
 import 'native_media_bridge.dart';
 import 'voice_recorder.dart';
 import 'export_background.dart';
+import 'export_queue_store.dart';
 import 'export_planner.dart';
 import 'font_pack.dart';
 import 'media_gateway.dart';
@@ -84,6 +85,7 @@ class EditorController extends ChangeNotifier {
     this.importModeDefault = core.MediaReferenceMode.linked,
     ExportBackgroundKeeper? exportBackgroundKeeper,
     this.beautyDetector,
+    this.exportQueueStore,
   }) : exportBackgroundKeeper =
            exportBackgroundKeeper ?? PlatformExportBackgroundKeeper(),
        decoderTextureSession =
@@ -109,7 +111,124 @@ class EditorController extends ChangeNotifier {
        _clock = clock ?? DateTime.now,
        _session = core.EditorSession(project ?? _newProject(clock)) {
     _refreshPreview();
+    _restorePersistedExports();
   }
+
+  /// Persisted export-queue manifest (slice B), provided by
+  /// the shell beside the drafts. Null in tests / bare editor:
+  /// the queue then lives in memory only, as before.
+  final ExportQueueStore? exportQueueStore;
+
+  String? _exportQueueRestoreError;
+
+  /// Honest restore problem (corrupt manifest, unrestorable
+  /// entries), surfaced in the queue panel/status. Null when
+  /// the persisted queue restored cleanly (or none existed).
+  String? get exportQueueRestoreError => _exportQueueRestoreError;
+
+  /// Restores persisted jobs (see export_queue_store.dart for
+  /// semantics). Queued jobs auto-resume; held/interrupted
+  /// jobs wait for an explicit resume. Runs synchronously in
+  /// the constructor like draft loading, so the first frame
+  /// already shows the real queue.
+  void _restorePersistedExports() {
+    final store = exportQueueStore;
+    if (store == null) return;
+    final result = store.load();
+    _exportQueueRestoreError = result.error;
+    var restoredQueued = 0;
+    var restoredHeld = 0;
+    for (final entry in result.entries) {
+      try {
+        exportQueue.enqueue(entry.job);
+      } on ArgumentError catch (e) {
+        _exportQueueRestoreError =
+            '${_exportQueueRestoreError ?? ''} '
+            'Queued export ${entry.job.id} was not restored: '
+            '${e.message}';
+        continue;
+      }
+      _queuedExports[entry.job.id] = _QueuedExport(
+        job: entry.job,
+        project: entry.project,
+        bin: entry.bin,
+        coverAt: entry.coverAt,
+        interrupted: entry.interrupted,
+      );
+      // A partial from a dead encoder must never be promoted
+      // or mistaken for output; resume re-encodes from zero.
+      if (entry.interrupted) {
+        unawaited(_deleteQuietly(entry.job.tempOutputPath));
+      }
+      if (entry.job.state == ExportJobState.queued) restoredQueued++;
+      if (entry.job.state == ExportJobState.paused) restoredHeld++;
+      // Job ids must not collide with restored ones.
+      final suffix = int.tryParse(entry.job.id.split('-').last);
+      if (suffix != null && suffix > _jobCounter) _jobCounter = suffix;
+    }
+    if (result.entries.isNotEmpty) {
+      _setStatus(
+        'Export queue restored: $restoredQueued queued'
+        '${restoredHeld > 0 ? ', $restoredHeld held/paused (resume from the export queue)' : ''}'
+        '${_exportQueueRestoreError != null ? '. $_exportQueueRestoreError' : ''}',
+      );
+    } else if (_exportQueueRestoreError != null) {
+      _setStatus(_exportQueueRestoreError!);
+    }
+    if (restoredQueued > 0) {
+      unawaited(exportBackgroundKeeper.start('Exporting video'));
+      unawaited(_pumpExportQueue());
+    }
+    // Persist the normalised state (running->held etc.) so a
+    // second crash does not re-report the same interruption.
+    _persistExportQueue();
+  }
+
+  /// Writes the current non-terminal queue to the manifest.
+  /// Called on every queue mutation; progress persists at
+  /// coarse steps only (see _runQueuedExport) to bound IO.
+  /// A write failure is surfaced once in status and never
+  /// fails the export itself.
+  void _persistExportQueue() {
+    final store = exportQueueStore;
+    if (store == null) return;
+    try {
+      store.save([
+        for (final job in exportQueue.jobs)
+          if (!job.isTerminal && _queuedExports[job.id] != null)
+            PersistedExport(
+              job: job,
+              project: _queuedExports[job.id]!.project,
+              bin: _queuedExports[job.id]!.bin,
+              coverAt: _queuedExports[job.id]!.coverAt,
+              interrupted: _queuedExports[job.id]!.interrupted,
+            ),
+      ]);
+    } on Object catch (e) {
+      _exportQueueRestoreError =
+          'Export queue could not be saved for restart: $e';
+    }
+  }
+
+  /// True when [jobId] resume re-encodes from the start
+  /// (checkpoint pause / interrupted by restart), so the
+  /// panel labels it instead of implying continuation.
+  bool exportJobRestartsOnResume(String jobId) =>
+      _queuedExports[jobId]?.interrupted ?? false;
+
+  /// Pause mechanism label for the queue panel.
+  String get exportPauseModeLabel => switch (gateway.exportPauseMode) {
+    ExportPauseMode.suspendProcess =>
+      'Pause suspends the encoder; resume continues it.',
+    ExportPauseMode.suspendThreads =>
+      'Pause suspends the encoder threads; resume continues it.',
+    ExportPauseMode.checkpointRestart =>
+      'Pause stops the encode and holds the job; resume '
+          're-encodes from the start (iOS encoder runs in-process).',
+    ExportPauseMode.unsupported =>
+      'Running export cannot be paused on this platform; '
+          'queued jobs can be held.',
+  };
 
   final MediaGateway gateway;
 
@@ -590,6 +709,14 @@ class EditorController extends ChangeNotifier {
     /// copying again, whatever [mode] asked — the picker gives
     /// TongCut a copy and no original path to link.
     bool sourceAlreadyCopied = false,
+
+    /// Mobile linked import (slice B): [path] is the usable
+    /// path now (resolved original / staged working copy),
+    /// [linkUri] is the durable original reference recorded
+    /// as the asset uri, [linkBookmark] the iOS bookmark.
+    String? linkUri,
+    String? linkBookmark,
+    String? displayName,
   }) async {
     final trimmed = path.trim();
     if (trimmed.isEmpty) {
@@ -618,7 +745,9 @@ class EditorController extends ChangeNotifier {
         );
         return false;
       }
-      final effectiveMode = sourceAlreadyCopied
+      final effectiveMode = linkUri != null
+          ? core.MediaReferenceMode.linked
+          : sourceAlreadyCopied
           ? core.MediaReferenceMode.copied
           : (mode ?? importModeDefault);
       var binAsset = asset;
@@ -644,14 +773,18 @@ class EditorController extends ChangeNotifier {
       final observed = await observeMediaFile(binAsset.uri);
       final coreAsset = core.MediaAsset(
         id: binAsset.id,
-        uri: binAsset.uri,
+        // Linked mobile media: the project references the
+        // original (content:// URI / bookmarked file), while
+        // the bin holds the usable path for probe/export.
+        uri: linkUri ?? binAsset.uri,
         kind: core.MediaKind.values.byName(binAsset.kind.name),
         mode: effectiveMode,
         duration: binAsset.duration,
         width: binAsset.probe.displayWidth,
         height: binAsset.probe.displayHeight,
-        displayName: binAsset.displayName,
-        originalUri: originalUri,
+        displayName: displayName ?? binAsset.displayName,
+        originalUri: originalUri ?? linkUri,
+        linkBookmark: linkBookmark,
         fileSizeBytes: observed.fileSizeBytes,
         fileModifiedAt: observed.fileModifiedAt,
         contentHash: observed.contentHash,
@@ -667,7 +800,7 @@ class EditorController extends ChangeNotifier {
       _setStatus(
         'Imported ${binAsset.displayName} '
         '(${binAsset.kind.name}, ${_formatDuration(binAsset.duration)}, '
-        '${effectiveMode == core.MediaReferenceMode.copied ? 'copied into project storage' : 'linked to the original file'}) '
+        '${effectiveMode == core.MediaReferenceMode.copied ? 'copied into project storage' : 'linked to the original file — moving or deleting it will need a relink'}) '
         'and added it to the timeline.',
       );
       return true;
@@ -703,7 +836,10 @@ class EditorController extends ChangeNotifier {
   /// goes through the exact same probe/validate/import path as a
   /// typed path. Returns how many files were imported (0 = the user
   /// cancelled, or every pick was rejected — [status] says which).
-  Future<int> importFromPicker({required bool gallery}) async {
+  Future<int> importFromPicker({
+    required bool gallery,
+    core.MediaReferenceMode? mode,
+  }) async {
     final bridge = nativeBridge;
     if (bridge == null) {
       _setStatus(
@@ -713,32 +849,75 @@ class EditorController extends ChangeNotifier {
       notifyListeners();
       return 0;
     }
-    final List<String> paths;
+    final List<PickedMedia> picked;
     try {
-      paths = await bridge.pickMedia(gallery: gallery);
+      picked = await bridge.pickMediaDetailed(
+        gallery: gallery,
+        mode: mode ?? importModeDefault,
+      );
     } on Exception catch (e) {
       _setStatus('Import failed: $e');
       notifyListeners();
       return 0;
     }
-    if (paths.isEmpty) {
+    if (picked.isEmpty) {
       _setStatus('Import cancelled.');
       notifyListeners();
       return 0;
     }
     var imported = 0;
-    for (final path in paths) {
-      // Picker paths are app-private copies already.
-      if (await importFile(path, sourceAlreadyCopied: true)) imported++;
+    for (final item in picked) {
+      if (await importPickedMedia(item)) imported++;
     }
-    if (paths.length > 1) {
+    if (picked.length > 1) {
       _setStatus(
-        'Imported $imported of ${paths.length} picked file(s) '
+        'Imported $imported of ${picked.length} picked file(s) '
         'to the timeline.',
       );
       notifyListeners();
     }
     return imported;
+  }
+
+  /// Imports one picker item honouring its link/copy outcome.
+  Future<bool> importPickedMedia(PickedMedia item) {
+    if (item.isLinked && item.linkUri != null) {
+      return importFile(
+        item.path,
+        mode: core.MediaReferenceMode.linked,
+        linkUri: item.linkUri,
+        linkBookmark: item.linkBookmark,
+        displayName: item.displayName,
+      );
+    }
+    return importFile(item.path, sourceAlreadyCopied: true);
+  }
+
+  /// Detailed picker for the media-picker grid (link/copy
+  /// choice staged with the selection).
+  Future<List<PickedMedia>> pickMediaDetailed({
+    required bool gallery,
+    core.MediaReferenceMode? mode,
+  }) async {
+    final bridge = nativeBridge;
+    if (bridge == null) {
+      _setStatus(
+        'The system picker is not available on this platform; '
+        'enter a media file path instead.',
+      );
+      notifyListeners();
+      return const [];
+    }
+    try {
+      return await bridge.pickMediaDetailed(
+        gallery: gallery,
+        mode: mode ?? importModeDefault,
+      );
+    } on Exception catch (e) {
+      _setStatus('Import failed: $e');
+      notifyListeners();
+      return const [];
+    }
   }
 
   /// Opens the system picker (slice 19 picker-first flow) and
@@ -1365,12 +1544,23 @@ class EditorController extends ChangeNotifier {
   /// hash-verified on restore/relink). Missing counts only
   /// when identity was recorded or a restore pass verified it,
   /// so a just-probed import is never reported missing.
-  List<core.MediaHealth> get mediaHealth => core.projectMediaHealth(
-    project,
-    (asset) => _bin.containsKey(asset.id) && !asset.hasIdentity
-        ? const core.MediaFileObservation(exists: true)
-        : observeMediaFileSync(asset.uri),
-  );
+  List<core.MediaHealth> get mediaHealth =>
+      core.projectMediaHealth(project, (asset) {
+        // Mobile linked media: asset.uri is the durable
+        // original reference (content:// / bookmarked file);
+        // health observes the resolved usable path in the bin.
+        // No bin entry = not resolved (missing until restore
+        // resolves it or the user relinks).
+        final binAsset = _bin[asset.id];
+        if (asset.uri.startsWith('content://') || asset.linkBookmark != null) {
+          return binAsset == null
+              ? const core.MediaFileObservation.missing()
+              : observeMediaFileSync(binAsset.uri);
+        }
+        return binAsset != null && !asset.hasIdentity
+            ? const core.MediaFileObservation(exists: true)
+            : observeMediaFileSync(asset.uri);
+      });
 
   /// Missing media the user must relink (honest list for UI).
   List<core.MediaHealth> get missingMedia => [
@@ -1401,7 +1591,25 @@ class EditorController extends ChangeNotifier {
     var changed = 0;
     for (final asset in project.mediaAssets) {
       if (_bin.containsKey(asset.id)) continue;
-      final observed = await observeMediaFile(asset.uri);
+      // Mobile linked media (slice B): resolve the original
+      // through the bridge first (Android persistable URI ->
+      // refreshed working copy; iOS bookmark -> scoped path).
+      // A broken link is missing media, surfaced for relink.
+      var usablePath = asset.uri;
+      if (asset.mode == core.MediaReferenceMode.linked &&
+          (asset.uri.startsWith('content://') || asset.linkBookmark != null)) {
+        final resolved = await nativeBridge?.resolveLinkedMedia(
+          linkUri: asset.uri,
+          linkBookmark: asset.linkBookmark,
+        );
+        if (resolved == null) {
+          _verifiedMissingIds.add(asset.id);
+          missing++;
+          continue;
+        }
+        usablePath = resolved;
+      }
+      final observed = await observeMediaFile(usablePath);
       final health = core.evaluateMediaHealth(asset, observed);
       if (health.isMissing) {
         _verifiedMissingIds.add(asset.id);
@@ -1412,11 +1620,11 @@ class EditorController extends ChangeNotifier {
         changed++;
       }
       try {
-        final json = await gateway.probeJson(asset.uri);
+        final json = await gateway.probeJson(usablePath);
         final probed = media.FfprobeParser.parseAsset(
           json,
           id: asset.id,
-          uri: asset.uri,
+          uri: usablePath,
           importedAt: _clock().toUtc(),
         );
         if (probed.kind.name != asset.kind.name) {
@@ -1611,9 +1819,9 @@ class EditorController extends ChangeNotifier {
       notifyListeners();
       return (relinked: 0, unmatched: 0, ambiguous: 0, refused: 0);
     }
-    final List<core.RelinkCandidate> scanned;
+    final RelinkFolderScan scan;
     try {
-      scanned = await scanRelinkFolder(folderPath.trim());
+      scan = await scanRelinkFolderDetailed(folderPath.trim());
     } on FileSystemException catch (e) {
       _setStatus('Relink-all failed: ${e.message} (${e.path}).');
       notifyListeners();
@@ -1624,7 +1832,7 @@ class EditorController extends ChangeNotifier {
         refused: 0,
       );
     }
-    final plan = core.planFolderRelink(missingAssets, scanned);
+    final plan = core.planFolderRelink(missingAssets, scan.candidates);
     final replacements = <core.MediaAsset>[];
     final notes = <String>[];
     var refused = 0;
@@ -1680,6 +1888,7 @@ class EditorController extends ChangeNotifier {
       '${plan.unmatched.length} not found, '
       '${plan.ambiguous.length} ambiguous (relink those by hand), '
       '$refused refused.'
+      '${scan.truncated ? ' Folder scan hit its cap (${scan.candidates.length} files, ${scan.foldersVisited} folders, recursive) — a match may be beyond it; relink from a narrower folder.' : ' Scanned ${scan.candidates.length} files in ${scan.foldersVisited} folders (recursive).'}'
       '${notes.isEmpty ? '' : ' ${notes.join(' ')}'}',
     );
     notifyListeners();
@@ -7341,6 +7550,7 @@ class EditorController extends ChangeNotifier {
               : 'Exporting ${jobs.length} files',
         ),
       );
+      _persistExportQueue();
       unawaited(_pumpExportQueue());
     } else if (refusals.isNotEmpty) {
       _setStatus('Export refused: ${refusals.join(' ')}');
@@ -7644,7 +7854,14 @@ class EditorController extends ChangeNotifier {
         // A cover still reports against the timeline it seeks
         // through, so progress is real decode progress.
         if (job.state == ExportJobState.running && progress > job.progress) {
+          final previousBucket = (job.progress * 20).floor();
           exportQueue.updateProgress(job.id, progress);
+          // Persist progress at 5% steps so a restart shows
+          // roughly where the interrupted job had reached,
+          // without an IO write per progress tick.
+          if ((job.progress * 20).floor() != previousBucket) {
+            _persistExportQueue();
+          }
           final percent = (exportOverallProgress * 100).round();
           if (percent != _lastKeeperPercent) {
             _lastKeeperPercent = percent;
@@ -7660,9 +7877,17 @@ class EditorController extends ChangeNotifier {
       },
     );
     _activeRun = run;
+    if (job.state == ExportJobState.paused &&
+        gateway.exportPauseMode == ExportPauseMode.checkpointRestart) {
+      entry.checkpointPauseRequested = true;
+      entry.interrupted = true;
+      run.cancel();
+    }
     // Paused during planning (before the encoder existed): apply
     // the suspension now that there is a process to suspend.
-    if (job.state == ExportJobState.paused && !run.pause()) {
+    if (job.state == ExportJobState.paused &&
+        gateway.exportPauseMode != ExportPauseMode.checkpointRestart &&
+        !await run.pauseAsync()) {
       _setStatus(
         'Pause is not supported for the running export on this '
         'platform; it continues. Queued exports can still be held.',
@@ -7672,6 +7897,16 @@ class EditorController extends ChangeNotifier {
     }
     try {
       final code = await run.done;
+      if (entry.checkpointPauseRequested) {
+        // Checkpoint pause (iOS): encoder stopped on purpose.
+        // Partial deleted, job stays paused/held, completion
+        // signal stays pending until resume re-encodes.
+        entry.checkpointPauseRequested = false;
+        await _deleteQuietly(job.tempOutputPath);
+        _persistExportQueue();
+        _notifyExport();
+        return;
+      }
       if (job.state == ExportJobState.cancelled) {
         // Cancelled while encoding: never promote the partial.
         await _deleteQuietly(job.tempOutputPath);
@@ -7738,8 +7973,16 @@ class EditorController extends ChangeNotifier {
         }
       }
       entry.finish(true);
+      _persistExportQueue();
       _notifyExport();
     } on MediaGatewayException catch (e) {
+      if (entry.checkpointPauseRequested) {
+        entry.checkpointPauseRequested = false;
+        await _deleteQuietly(job.tempOutputPath);
+        _persistExportQueue();
+        _notifyExport();
+        return;
+      }
       if (job.state == ExportJobState.cancelled) {
         await _deleteQuietly(job.tempOutputPath);
         entry.finish(false);
@@ -7760,6 +8003,7 @@ class EditorController extends ChangeNotifier {
     }
     _setStatus(message);
     entry.finish(false);
+    _persistExportQueue();
     _notifyExport();
   }
 
@@ -7776,11 +8020,13 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Pauses one job: a queued job is held before it starts
-  /// (every platform); the running job's encoder process is
-  /// really suspended where the platform supports it, and the
-  /// request is refused honestly where it does not (iOS
-  /// in-process / Windows). Returns true when paused.
-  bool pauseExportJob(String jobId) {
+  /// (every platform); the running job pauses by the
+  /// platform mechanism ([ExportPauseMode]): encoder really
+  /// suspended (POSIX/Android SIGSTOP, Windows thread
+  /// suspension — resume continues), or checkpoint stop on
+  /// iOS (resume re-encodes from the start, labelled).
+  /// Returns true when paused/held.
+  Future<bool> pauseExportJob(String jobId) async {
     final job = exportQueue.jobs.where((j) => j.id == jobId).firstOrNull;
     if (job == null) return false;
     if (job.state == ExportJobState.queued) {
@@ -7788,6 +8034,7 @@ class EditorController extends ChangeNotifier {
       _setStatus(
         'Export held: ${job.preset.label} will not start until resumed.',
       );
+      _persistExportQueue();
       _notifyExport();
       return true;
     }
@@ -7802,8 +8049,25 @@ class EditorController extends ChangeNotifier {
       _notifyExport();
       return false;
     }
+    final entry = _queuedExports[jobId];
+    if (gateway.exportPauseMode == ExportPauseMode.checkpointRestart) {
+      if (entry == null) return false;
+      entry.checkpointPauseRequested = true;
+      entry.interrupted = true;
+      exportQueue.pause(jobId);
+      _activeRun?.cancel();
+      _setStatus(
+        'Export paused at ${(job.progress * 100).round()}%: '
+        '${job.preset.label}. Resume re-encodes from the start '
+        '(the iOS encoder runs in-process and cannot be '
+        'suspended in place).',
+      );
+      _persistExportQueue();
+      _notifyExport();
+      return true;
+    }
     final run = _activeRun;
-    if (run != null && !run.pause()) {
+    if (run != null && !await run.pauseAsync()) {
       _setStatus('Export pause was refused by the encoder process.');
       _notifyExport();
       return false;
@@ -7813,18 +8077,36 @@ class EditorController extends ChangeNotifier {
       'Export paused at ${(job.progress * 100).round()}%: '
       '${job.preset.label}. Resume continues the same encode.',
     );
+    _persistExportQueue();
     _notifyExport();
     return true;
   }
 
-  /// Resumes a paused/held job. A held queued job re-enters the
-  /// queue; a suspended running job's encoder is continued.
-  bool resumeExportJob(String jobId) {
+  /// Resumes a paused/held job. A held queued job re-enters
+  /// the queue; a suspended running job's encoder is
+  /// continued; a checkpoint/interrupted job re-queues and
+  /// re-encodes from the start.
+  Future<bool> resumeExportJob(String jobId) async {
     final job = exportQueue.jobs.where((j) => j.id == jobId).firstOrNull;
     if (job == null || job.state != ExportJobState.paused) return false;
+    final entry = _queuedExports[jobId];
+    if (entry != null && entry.interrupted) {
+      entry.interrupted = false;
+      exportQueue.requeuePaused(jobId, reason: 'checkpoint-resume');
+      exportQueue.acknowledgeFileAction(jobId);
+      _setStatus(
+        'Export resumed: ${job.preset.label} re-encodes from '
+        'the start.',
+      );
+      unawaited(exportBackgroundKeeper.start('Exporting video'));
+      _persistExportQueue();
+      unawaited(_pumpExportQueue());
+      _notifyExport();
+      return true;
+    }
     if (_activeExport?.job.id == jobId) {
       final run = _activeRun;
-      if (run != null && !run.resume()) {
+      if (run != null && !await run.resumeAsync()) {
         _setStatus('Export resume was refused by the encoder process.');
         _notifyExport();
         return false;
@@ -7834,8 +8116,10 @@ class EditorController extends ChangeNotifier {
     } else {
       exportQueue.resume(jobId);
       _setStatus('Export released: ${job.preset.label} is queued again.');
+      unawaited(exportBackgroundKeeper.start('Exporting video'));
       unawaited(_pumpExportQueue());
     }
+    _persistExportQueue();
     _notifyExport();
     return true;
   }
@@ -7862,6 +8146,7 @@ class EditorController extends ChangeNotifier {
       unawaited(_deleteQuietly(job.tempOutputPath));
     }
     _setStatus('Export cancelled: ${job.preset.label}; partial file deleted.');
+    _persistExportQueue();
     _notifyExport();
     return true;
   }
@@ -7876,6 +8161,7 @@ class EditorController extends ChangeNotifier {
     entry.resetDone();
     _setStatus('Export re-queued: ${job.preset.label}.');
     unawaited(exportBackgroundKeeper.start('Exporting video'));
+    _persistExportQueue();
     unawaited(_pumpExportQueue());
     _notifyExport();
     return true;
@@ -7900,6 +8186,7 @@ class EditorController extends ChangeNotifier {
     if (_activeJob != null && terminalIds.contains(_activeJob!.id)) {
       _activeJob = exportQueue.jobs.lastOrNull;
     }
+    _persistExportQueue();
     _notifyExport();
     return removed;
   }
@@ -7937,6 +8224,22 @@ class EditorController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    // Leaving the editor / closing the app must not lose the
+    // queue (slice B): a running job is checkpoint-held in
+    // the persisted manifest (resume re-encodes), queued and
+    // held jobs persist as they are. The encoder itself is
+    // stopped — it cannot outlive the controller honestly.
+    final active = _activeExport;
+    if (active != null &&
+        (active.job.state == ExportJobState.running ||
+            active.job.state == ExportJobState.paused)) {
+      active.interrupted = true;
+      active.checkpointPauseRequested = true;
+      if (active.job.state == ExportJobState.running) {
+        exportQueue.pause(active.job.id);
+      }
+      _persistExportQueue();
+    }
     _activeRun?.cancel();
     unawaited(exportBackgroundKeeper.stop());
     _proxyManager?.dispose();
@@ -7998,12 +8301,22 @@ class _QueuedExport {
     required this.project,
     required this.bin,
     required this.coverAt,
+    this.interrupted = false,
   });
 
   final ExportJob job;
   final core.Project project;
   final Map<String, media.ProbedMediaAsset> bin;
   final Duration? coverAt;
+
+  /// Resume re-encodes from the start (checkpoint pause or
+  /// app-restart interruption). Persisted with the job.
+  bool interrupted;
+
+  /// Checkpoint pause requested while encoding: the run is
+  /// being stopped on purpose; its exit must hold the job,
+  /// not fail it.
+  bool checkpointPauseRequested = false;
   Completer<bool> done = Completer<bool>();
 
   void finish(bool ok) {

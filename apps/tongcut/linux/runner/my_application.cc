@@ -3,6 +3,7 @@
 #include <flutter_linux/flutter_linux.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "share_linux.h"
 #include "voice_recorder_linux.h"
 
 // Slice 8 OS file drag-drop (au.parmtech.tongcut/file_drop):
@@ -124,6 +125,13 @@ static void my_application_activate(GApplication* application) {
       voice_recorder_linux_register(
           fl_engine_get_binary_messenger(fl_view_get_engine(view)));
   (void)voice_recorder_channel;
+
+  // Slice B Linux share/reveal (FileManager1 ShowItems, then
+  // xdg-desktop-portal OpenURI ask-chooser; Dart fallback
+  // covers total failure and labels it).
+  static FlMethodChannel* share_channel = share_linux_register(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)));
+  (void)share_channel;
 
   // Slice 8 file drag-drop receiver on the Flutter view.
   {

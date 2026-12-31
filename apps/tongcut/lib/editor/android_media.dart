@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 
 import 'media_gateway.dart';
@@ -25,7 +26,7 @@ import 'native_media_bridge.dart';
 ///  * `publishPhoto` {path, displayName} (M2) is the image twin:
 ///    MediaStore Images under Pictures/TongCut (app-specific
 ///    Pictures folder on API < 29).
-class AndroidNativeBridge implements NativeMediaBridge {
+class AndroidNativeBridge extends NativeMediaBridge {
   AndroidNativeBridge([MethodChannel? channel])
     : _channel = channel ?? const MethodChannel(channelName);
 
@@ -53,6 +54,62 @@ class AndroidNativeBridge implements NativeMediaBridge {
       'gallery': gallery,
     });
     return raw ?? const [];
+  }
+
+  /// Link/copy picker (slice B). Linked mode uses
+  /// ACTION_OPEN_DOCUMENT with persistable read permission —
+  /// the project references the original `content://` URI;
+  /// the returned path is a staged working copy in cache for
+  /// FFmpeg. Copy mode is the existing app-private copy.
+  @override
+  Future<List<PickedMedia>> pickMediaDetailed({
+    required bool gallery,
+    required core.MediaReferenceMode mode,
+  }) async {
+    final List<Object?>? raw;
+    try {
+      raw = await _channel.invokeListMethod<Object?>('pickMediaDetailed', {
+        'gallery': gallery,
+        'mode': mode.name,
+      });
+    } on MissingPluginException {
+      // Older native build without link mode: honest copies
+      // via the legacy picker, reported as copied.
+      final paths = await pickMedia(gallery: gallery);
+      return [
+        for (final path in paths)
+          PickedMedia(path: path, mode: core.MediaReferenceMode.copied),
+      ];
+    }
+    return [
+      for (final entry in raw ?? const [])
+        if (entry is Map)
+          PickedMedia(
+            path: entry['path'] as String? ?? '',
+            mode: entry['mode'] == 'linked'
+                ? core.MediaReferenceMode.linked
+                : core.MediaReferenceMode.copied,
+            linkUri: entry['linkUri'] as String?,
+            displayName: entry['displayName'] as String?,
+          ),
+    ].where((item) => item.path.isNotEmpty).toList();
+  }
+
+  @override
+  Future<String?> resolveLinkedMedia({
+    String? linkUri,
+    String? linkBookmark,
+  }) async {
+    if (linkUri == null || !linkUri.startsWith('content://')) return null;
+    try {
+      return await _channel.invokeMethod<String>('resolveLinkedMedia', {
+        'linkUri': linkUri,
+      });
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
   }
 
   @override
@@ -228,8 +285,10 @@ class AndroidMediaGateway extends MediaGateway {
       // Android's own metadata retriever so a valid picker copy
       // still imports to the timeline; export still needs the
       // bundled FFmpeg and will fail honestly if that cannot run.
-      final raw = await _bridge._channel
-          .invokeMapMethod<String, Object?>('probeMedia', {'path': path});
+      final raw = await _bridge._channel.invokeMapMethod<String, Object?>(
+        'probeMedia',
+        {'path': path},
+      );
       if (raw == null) rethrow;
       final width = (raw['width'] as num?)?.toInt();
       final height = (raw['height'] as num?)?.toInt();
@@ -278,12 +337,8 @@ class AndroidMediaGateway extends MediaGateway {
             {'index': 1, 'codec_type': 'audio', 'codec_name': 'aac'},
         ],
         'format': {
-          'format_name': isImage
-              ? 'image2'
-              : 'android-native-probe',
-          'duration': isImage
-              ? null
-              : ((durationMs ?? 0) / 1000).toString(),
+          'format_name': isImage ? 'image2' : 'android-native-probe',
+          'duration': isImage ? null : ((durationMs ?? 0) / 1000).toString(),
           'size': raw['sizeBytes']?.toString(),
         },
       });

@@ -179,6 +179,85 @@ class AndroidMediaBridge(private val context: Context) {
         return target
     }
 
+    /** Display name for a content [uri], or null. */
+    fun displayNameFor(uri: Uri): String? {
+        var displayName: String? = null
+        try {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null, null, null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx =
+                        cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) displayName = cursor.getString(idx)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return displayName
+    }
+
+    /**
+     * Stages (or refreshes) the working copy of a LINKED
+     * original (slice B). The project references the original
+     * persistable `content://` URI; FFmpeg needs a real path,
+     * so a cache copy is staged under cacheDir/linked keyed by
+     * the URI hash. It is refreshed when the original's size
+     * differs, and deleting it (cache clear) never breaks the
+     * link — the next resolve re-stages it. Throws when the
+     * original is gone / permission was revoked, so Dart can
+     * surface missing-media + relink honestly.
+     */
+    fun stageLinkedWorkingCopy(uri: Uri): File {
+        val resolver = context.contentResolver
+        var size: Long? = null
+        resolver.query(
+            uri,
+            arrayOf(OpenableColumns.SIZE),
+            null, null, null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (idx >= 0 && !cursor.isNull(idx)) size = cursor.getLong(idx)
+            }
+        }
+        val safeName = AndroidMediaFiles.sanitizeDisplayName(
+            displayNameFor(uri), resolver.getType(uri),
+        )
+        val key = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(uri.toString().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(24)
+        val dir = File(context.cacheDir, "linked").apply { mkdirs() }
+        val target = File(dir, "$key-$safeName")
+        if (target.isFile && target.length() > 0 &&
+            (size == null || target.length() == size)) {
+            return target
+        }
+        val input = resolver.openInputStream(uri)
+            ?: throw IOException("Linked media is no longer readable: $uri")
+        val temp = File(dir, "$key.tmp-${System.currentTimeMillis()}")
+        try {
+            input.use { stream ->
+                temp.outputStream().use { out -> stream.copyTo(out) }
+            }
+            if (temp.length() == 0L) {
+                throw IOException("Linked media was empty: $safeName")
+            }
+            if (target.exists()) target.delete()
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+            }
+        } catch (e: Exception) {
+            temp.delete()
+            throw e
+        }
+        return target
+    }
+
     /**
      * Publishes a finished video export file to the gallery.
      * Returns the MediaStore content URI (API 29+) or the file

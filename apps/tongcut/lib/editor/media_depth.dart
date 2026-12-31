@@ -135,38 +135,104 @@ Future<String> copyMediaIntoProject({
   return target.path;
 }
 
-/// Files directly inside [folderPath] (non-recursive), as
-/// relink candidates with size/mtime/hash observed. Probing
-/// (kind/duration) is the caller's job — candidates here carry
-/// [core.MediaKind.other] until probed; matching by
+/// Result of a relink folder scan: candidates plus whether
+/// the file cap truncated the walk (stated to the user, never
+/// silent — a missing match may simply be beyond the cap).
+class RelinkFolderScan {
+  const RelinkFolderScan({
+    required this.candidates,
+    required this.truncated,
+    required this.foldersVisited,
+  });
+  final List<core.RelinkCandidate> candidates;
+  final bool truncated;
+  final int foldersVisited;
+}
+
+/// Files under [folderPath], RECURSIVELY (slice B: relink
+/// folders are usually a moved project/media tree, not one
+/// flat folder), as relink candidates with size/mtime/hash
+/// observed. Breadth-first so shallow files win the cap;
+/// symlinked directories are not followed and visited
+/// canonical paths are de-duplicated, so link cycles cannot
+/// loop the walk. Depth is capped at [maxDepth] and files at
+/// [maxFiles]; hitting either sets [RelinkFolderScan.truncated].
+/// Probing (kind/duration) is the caller's job — candidates
+/// carry [core.MediaKind.other] until probed; matching by
 /// hash/name+size/name does not need the probe.
-Future<List<core.RelinkCandidate>> scanRelinkFolder(
+Future<RelinkFolderScan> scanRelinkFolderDetailed(
   String folderPath, {
   int maxFiles = 2000,
+  int maxDepth = 12,
 }) async {
-  final dir = Directory(folderPath);
-  if (!dir.existsSync()) {
+  final rootDir = Directory(folderPath);
+  if (!rootDir.existsSync()) {
     throw FileSystemException('Folder not found', folderPath);
   }
   final candidates = <core.RelinkCandidate>[];
-  for (final entity in dir.listSync(followLinks: false)) {
-    if (entity is! File) continue;
-    if (candidates.length >= maxFiles) break;
-    final observed = await observeMediaFile(entity.path);
-    if (!observed.exists) continue;
-    candidates.add(
-      core.RelinkCandidate(
-        uri: entity.path,
-        kind: core.MediaKind.other,
-        fileSizeBytes: observed.fileSizeBytes,
-        fileModifiedAt: observed.fileModifiedAt,
-        contentHash: observed.contentHash,
-      ),
-    );
+  var truncated = false;
+  var foldersVisited = 0;
+  final visited = <String>{};
+  // Breadth-first queue of (directory, depth).
+  final queue = <(Directory, int)>[(rootDir, 0)];
+  while (queue.isNotEmpty) {
+    final (dir, depth) = queue.removeAt(0);
+    String canonical;
+    try {
+      canonical = dir.resolveSymbolicLinksSync();
+    } on FileSystemException {
+      continue;
+    }
+    if (!visited.add(canonical)) continue;
+    foldersVisited++;
+    final List<FileSystemEntity> entities;
+    try {
+      entities = dir.listSync(followLinks: false)
+        ..sort((a, b) => a.path.compareTo(b.path));
+    } on FileSystemException {
+      continue; // unreadable subfolder: skip, keep scanning
+    }
+    for (final entity in entities) {
+      if (entity is Directory) {
+        if (depth < maxDepth) {
+          queue.add((entity, depth + 1));
+        } else {
+          truncated = true;
+        }
+        continue;
+      }
+      if (entity is! File) continue;
+      if (candidates.length >= maxFiles) {
+        truncated = true;
+        continue;
+      }
+      final observed = await observeMediaFile(entity.path);
+      if (!observed.exists) continue;
+      candidates.add(
+        core.RelinkCandidate(
+          uri: entity.path,
+          kind: core.MediaKind.other,
+          fileSizeBytes: observed.fileSizeBytes,
+          fileModifiedAt: observed.fileModifiedAt,
+          contentHash: observed.contentHash,
+        ),
+      );
+    }
   }
   candidates.sort((a, b) => a.uri.compareTo(b.uri));
-  return candidates;
+  return RelinkFolderScan(
+    candidates: candidates,
+    truncated: truncated,
+    foldersVisited: foldersVisited,
+  );
 }
+
+/// Back-compat wrapper returning only the candidates.
+Future<List<core.RelinkCandidate>> scanRelinkFolder(
+  String folderPath, {
+  int maxFiles = 2000,
+}) async =>
+    (await scanRelinkFolderDetailed(folderPath, maxFiles: maxFiles)).candidates;
 
 /// Minimal streaming SHA-256 (FIPS 180-4), dependency-free.
 class Sha256 {

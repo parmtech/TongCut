@@ -19,7 +19,9 @@ class ExportQueuePanel extends StatelessWidget {
     ExportJobState.queued => 'Queued',
     ExportJobState.running => 'Exporting ${(job.progress * 100).round()}%',
     ExportJobState.paused =>
-      job.attempts == 0
+      controller.exportJobRestartsOnResume(job.id)
+          ? 'Paused — resume re-encodes from the start'
+          : job.attempts == 0
           ? 'Held (will not start until resumed)'
           : 'Paused at ${(job.progress * 100).round()}%',
     ExportJobState.completed => 'Complete',
@@ -79,6 +81,17 @@ class ExportQueuePanel extends StatelessWidget {
                   ),
                   style: TcType.caption,
                 ),
+                Text(
+                  controller.exportPauseModeLabel,
+                  key: const Key('export-queue-pause-note'),
+                  style: TcType.caption,
+                ),
+                if (controller.exportQueueRestoreError != null)
+                  Text(
+                    controller.exportQueueRestoreError!,
+                    key: const Key('export-queue-restore-error'),
+                    style: TcType.caption,
+                  ),
                 const SizedBox(height: TcSpacing.sm),
                 if (jobs.isEmpty)
                   Text(

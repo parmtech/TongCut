@@ -20,7 +20,7 @@ user then sent the file anywhere is not claimed.
 | iOS/iPad | `UIActivityViewController` with the file URL (+ text, subject), popover-anchored on iPad |
 | macOS | `NSSharingServicePicker` anchored to the window content view |
 | Windows | Real share UI via WinRT `DataTransferManager` interop for unpackaged desktop apps (slice 15, `windows/runner/share_windows.cpp`); if it cannot be shown, fallback opens Explorer with the file selected and copies the path, and the result message says the sheet did not open |
-| Linux | **No standard share sheet exists to wire** (xdg-desktop-portal has no share interface — checked slice 15; Email/OpenURI/FileTransfer are not share sheets): fallback opens the containing folder (`xdg-open`) and copies the path; stated plainly |
+| Linux | **No standard share sheet exists to wire** (xdg-desktop-portal has no share interface — checked slice 15; Email/OpenURI/FileTransfer are not share sheets): slice B: FileManager1.ShowItems (file selected) then portal OpenURI ask-chooser; folder+clipboard fallback only when neither answers, stated plainly |
 
 Wired in two places:
 
