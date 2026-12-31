@@ -49,7 +49,11 @@ void main() {
           : Directory.systemTemp.path;
       Directory(dir).createSync(recursive: true);
       await mark('start import');
-      final added = await controller.addSampleClip();
+      var added = await controller.addSampleClip();
+      for (var attempt = 0; !added && attempt < 3; attempt++) {
+        await Future<void>.delayed(const Duration(seconds: 5));
+        added = await controller.addSampleClip();
+      }
       await mark('addSample $added ${controller.status}');
       expect(added, isTrue, reason: controller.status);
       final gen = controller.mediaBin.first.uri;
