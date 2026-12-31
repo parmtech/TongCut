@@ -845,6 +845,9 @@ void main() {
         await controller.importFile(src.path);
         await controller.exportTo(finalOutputPath: '${dir.path}/out.mp4');
       });
+      for (var i = 0; i < 50 && controller.lastExportedFilePath == null; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
       await tester.pumpAndSettle();
       expect(controller.lastExportedFilePath, '${dir.path}/out.mp4');
       await tester.tap(find.byKey(const Key('share-export-button')));
