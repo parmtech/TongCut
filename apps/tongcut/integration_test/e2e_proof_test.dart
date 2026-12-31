@@ -223,15 +223,17 @@ void main() {
       // same app run (a second MediaCodec sample generation
       // segfaults in this emulator); import it through the
       // picker-copy path. Fall back to generating if absent.
-      final existing = Directory(dir)
-          .listSync()
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.mp4') && f.lengthSync() > 10000)
-          .toList();
+      final existing = [
+        File('${Directory.systemTemp.path}/tongcut-n6-e2e-export.mp4'),
+        ...Directory(dir)
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.mp4')),
+      ].where((f) => f.existsSync() && f.lengthSync() > 10000).toList();
       await mark('existing ${existing.length} dir $dir files ${Directory(dir).listSync().map((e) => e.path).join(",")}');
       String gen;
       if (existing.isNotEmpty) {
-        gen = existing.first.path;
+        gen = existing.first.copySync('$dir/fullflow-real.mp4').path;
         final imported =
             await controller.importFile(gen, sourceAlreadyCopied: true);
         await mark('importExisting $imported ${controller.status} $gen');
