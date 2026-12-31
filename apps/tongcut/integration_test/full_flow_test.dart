@@ -38,6 +38,20 @@ void main() {
     print('FULLFLOW PASS launch editor');
 
     await tester.runAsync(() async {
+      final steps = <String>[];
+      Future<void> mark(String s) async {
+        steps.add(s);
+        // ignore: avoid_print
+        print('FULLFLOW PASS $s');
+        try {
+          final b = controller.nativeBridge;
+          if (b != null) {
+            final d = await b.importsDir();
+            File('$d/fullflow-steps.txt')
+                .writeAsStringSync(steps.join('\n'));
+          }
+        } catch (_) {}
+      }
       // Real MP4 in app-private imports, imported as a picker copy.
       final bridge = controller.nativeBridge;
       final dir = bridge != null
@@ -53,8 +67,7 @@ void main() {
         reason: controller.status,
       );
       expect(controller.videoTrack!.clips, hasLength(1));
-      // ignore: avoid_print
-      print('FULLFLOW PASS import mp4 timeline clip');
+      await mark('import mp4 timeline clip');
 
       // Real photo (PNG frame from the clip) imported the same way.
       final png = '$dir/fullflow-photo.png';
@@ -68,8 +81,7 @@ void main() {
         reason: controller.status,
       );
       expect(controller.videoTrack!.clips, hasLength(2));
-      // ignore: avoid_print
-      print('FULLFLOW PASS import photo timeline clip');
+      await mark('import photo timeline clip');
 
       // Split + trim the video clip.
       final first = controller.videoTrack!.clips.first;
@@ -82,8 +94,7 @@ void main() {
           'fullflow-tail', const Duration(seconds: -1));
       controller.applyTimeline(timeline);
       expect(controller.videoTrack!.clips, hasLength(3));
-      // ignore: avoid_print
-      print('FULLFLOW PASS split trim');
+      await mark('split trim');
 
       // Text + filter + beauty settings on the first clip.
       controller.selectClip(first.id);
@@ -99,8 +110,7 @@ void main() {
         isNotNull,
         reason: controller.status,
       );
-      // ignore: avoid_print
-      print('FULLFLOW PASS text filter beauty-settings');
+      await mark('text filter beauty-settings');
 
       // Beauty settings committed above; clear before export:
       // MediaPipe render on x86_64 emulator is unproven and
@@ -115,8 +125,7 @@ void main() {
       );
       expect(ok, isTrue, reason: controller.status);
       expect(File(outPath).lengthSync(), greaterThan(10000));
-      // ignore: avoid_print
-      print('FULLFLOW PASS export');
+      await mark('export');
 
       // Draft save -> reopen -> timeline + bin restored.
       final draftRoot = Directory('$dir/fullflow-drafts')
@@ -132,8 +141,7 @@ void main() {
       expect(restored.restored, 2, reason: reopened.status);
       expect(reopened.mediaBin, hasLength(2));
       expect(reopened.videoTrack!.clips, hasLength(3));
-      // ignore: avoid_print
-      print('FULLFLOW PASS draft save reopen restore');
+      await mark('draft save reopen restore');
 
       // Import again into the reopened draft (id collision check).
       expect(
@@ -142,8 +150,7 @@ void main() {
         reason: reopened.status,
       );
       expect(reopened.videoTrack!.clips, hasLength(4));
-      // ignore: avoid_print
-      print('FULLFLOW PASS reopened draft import again');
+      await mark('reopened draft import again');
     });
     await tester.pump();
   }, timeout: const Timeout(Duration(minutes: 10)));
