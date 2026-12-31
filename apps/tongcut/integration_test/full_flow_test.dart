@@ -59,8 +59,9 @@ void main() {
           : Directory.systemTemp.path;
       Directory(dir).createSync(recursive: true);
       await mark('start import');
-      expect(await controller.addSampleClip(), isTrue,
-          reason: controller.status);
+      final added = await controller.addSampleClip();
+      await mark('addSample $added ${controller.status}');
+      expect(added, isTrue, reason: controller.status);
       final gen = controller.mediaBin.first.uri;
       await mark('generated ${File(gen).lengthSync()}');
       expect(controller.videoTrack!.clips, hasLength(1));
