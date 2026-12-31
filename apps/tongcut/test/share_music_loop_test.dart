@@ -733,7 +733,10 @@ void main() {
       }))!;
       final controller = EditorController(
         gateway: _FakeGateway(),
-        project: _project(),
+        project: _project().copyWith(
+          timeline: core.Timeline.empty(),
+          mediaAssets: const [],
+        ),
       );
       addTearDown(controller.dispose);
       tester.view.physicalSize = const Size(800, 1400);
@@ -821,7 +824,10 @@ void main() {
       final share = _RecordingShareService(SharePlatform.android);
       final controller = EditorController(
         gateway: _FakeGateway(),
-        project: _project(),
+        project: _project().copyWith(
+          timeline: core.Timeline.empty(),
+          mediaAssets: const [],
+        ),
       );
       addTearDown(controller.dispose);
       tester.view.physicalSize = const Size(1200, 900);
@@ -849,7 +855,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await tester.pumpAndSettle();
-      expect(controller.lastExportedFilePath, '${dir.path}/out.mp4');
+      expect(controller.lastExportedFilePath, '${dir.path}/out.mp4', reason: controller.status);
       await tester.tap(find.byKey(const Key('share-export-button')));
       await tester.pumpAndSettle();
       expect(share.shared, ['${dir.path}/out.mp4']);
