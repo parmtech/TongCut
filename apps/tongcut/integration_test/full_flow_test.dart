@@ -38,19 +38,9 @@ void main() {
     print('FULLFLOW PASS launch editor');
 
     await tester.runAsync(() async {
-      final steps = <String>[];
       Future<void> mark(String s) async {
-        steps.add(s);
         // ignore: avoid_print
         print('FULLFLOW PASS $s');
-        try {
-          final b = controller.nativeBridge;
-          if (b != null) {
-            final d = await b.importsDir();
-            File('$d/fullflow-steps.txt')
-                .writeAsStringSync(steps.join('\n'));
-          }
-        } catch (_) {}
       }
       // Real MP4 in app-private imports, imported as a picker copy.
       final bridge = controller.nativeBridge;
@@ -98,9 +88,13 @@ void main() {
       controller.selectClip(first.id);
       controller.setSelectedFilter('warm');
       controller.setSelectedBeauty(
-        beauty.BeautySettings(strengths: const {beauty.BeautyParameter.skinSmooth: 40}),
+        beauty.BeautySettings(
+            strengths: const {beauty.BeautyParameter.skinSmooth: 40}),
       );
-      expect(controller.selectedBeauty.strengths[beauty.BeautyParameter.skinSmooth], 40);
+      expect(
+          controller.selectedBeauty
+              .strengths[beauty.BeautyParameter.skinSmooth],
+          40);
       controller.setPlayhead(const Duration(milliseconds: 200));
       expect(
         controller.addTextClip('FULLFLOW',
