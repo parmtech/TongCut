@@ -213,7 +213,7 @@ void main() {
     controller2.setCanvas(core.CanvasSettings.horizontal16x9());
     await tester.pumpWidget(MaterialApp(
       theme: tongCutTheme(),
-      home: EditorScreen(controller2: controller2),
+      home: EditorScreen(controller: controller2),
     ));
     await tester.pump();
     // ignore: avoid_print
