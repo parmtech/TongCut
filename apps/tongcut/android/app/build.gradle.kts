@@ -152,7 +152,6 @@ android {
             useLegacyPackaging = true
             // Staged libs already stripped + SHA-recorded; AGP
             // re-stripping rewrote libavcodec/libvpx in shipped APK.
-            keepDebugSymbols += "**/*.so"
         }
     }
 
