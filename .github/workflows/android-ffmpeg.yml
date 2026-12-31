@@ -276,9 +276,6 @@ jobs:
             flutter test integration_test/full_flow_test.dart -d emulator-5554 2>&1 | tee ../../fullflow-emu.log || echo '::notice::STEP fullflow-failed'
             grep -c "FULLFLOW PASS" ../../fullflow-emu.log || true
             grep "FULLFLOW" ../../fullflow-emu.log | while IFS= read -r l; do echo "::notice::$l"; done || true
-            /tmp/emu-smoke.log
-            /tmp/connected.log
-            /tmp/e2e-emu.log
             adb shell screencap -p /sdcard/tc-fullflow-after.png || true
             adb pull /sdcard/tc-fullflow-before.png ../../tc-fullflow-before.png || true
             adb pull /sdcard/tc-fullflow-after.png ../../tc-fullflow-after.png || true
