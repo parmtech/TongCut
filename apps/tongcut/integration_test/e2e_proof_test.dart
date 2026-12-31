@@ -167,6 +167,15 @@ void main() {
       expect(controller.activeJob!.state, ExportJobState.completed);
       expect(File(outPath).existsSync(), isTrue);
       expect(File(outPath).lengthSync(), greaterThan(10000));
+      // Hand a real MP4 to the full-flow test below in
+      // app-private imports (second sample generation
+      // segfaults in this emulator).
+      final bridge = controller.nativeBridge;
+      if (bridge != null) {
+        final imports = await bridge.importsDir();
+        Directory(imports).createSync(recursive: true);
+        File(outPath).copySync('$imports/fullflow-real.mp4');
+      }
       expect(File('$outPath.part').existsSync(), isFalse);
 
       final probeJson = jsonDecode(
