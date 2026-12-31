@@ -49,6 +49,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  pull-requests: write
+  issues: write
 concurrency:
   group: android-ffmpeg-${{ github.ref }}
   cancel-in-progress: true
