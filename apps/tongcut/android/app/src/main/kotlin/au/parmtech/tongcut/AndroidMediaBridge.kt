@@ -2,6 +2,8 @@ package au.parmtech.tongcut
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -58,6 +60,81 @@ class AndroidMediaBridge(private val context: Context) {
     /** Drafts inside app-support (M2); created on access. */
     val draftsDir: File
         get() = File(context.filesDir, "drafts").apply { mkdirs() }
+
+    /**
+     * Native metadata probe fallback (import fix): when the bundled
+     * ffprobe cannot run/read on a device, Android's own retriever
+     * still reports duration/dimensions/rotation/audio presence for
+     * picker copies, and BitmapFactory bounds cover still images.
+     * Returns null values rather than guessing.
+     */
+    fun probeMedia(path: String): Map<String, Any?> {
+        val file = File(path)
+        var durationMs: Long? = null
+        var width: Int? = null
+        var height: Int? = null
+        var rotation: Int? = null
+        var hasAudio: Boolean? = null
+        var hasVideo: Boolean? = null
+        var mime: String? = null
+        try {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(path)
+                durationMs = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_DURATION,
+                )?.toLongOrNull()
+                width = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH,
+                )?.toIntOrNull()
+                height = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT,
+                )?.toIntOrNull()
+                rotation = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION,
+                )?.toIntOrNull()
+                hasAudio = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO,
+                )?.let { it == "yes" }
+                hasVideo = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO,
+                )?.let { it == "yes" }
+                mime = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_MIMETYPE,
+                )
+            } finally {
+                // release() is API 29+; minSdk is 28.
+                if (Build.VERSION.SDK_INT >= 29) retriever.release()
+            }
+        } catch (_: Exception) {
+            // Fall through to image bounds below.
+        }
+        if (width == null || height == null) {
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+                BitmapFactory.decodeFile(path, opts)
+                if (opts.outWidth > 0 && opts.outHeight > 0) {
+                    width = opts.outWidth
+                    height = opts.outHeight
+                    mime = mime ?: opts.outMimeType
+                    hasVideo = false
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return mapOf(
+            "durationMs" to durationMs,
+            "width" to width,
+            "height" to height,
+            "rotation" to rotation,
+            "hasAudio" to hasAudio,
+            "hasVideo" to hasVideo,
+            "mime" to mime,
+            "sizeBytes" to if (file.isFile) file.length() else null,
+        )
+    }
 
     /** Copies picked [uri] content into app-private imports. */
     fun copyUriToImports(uri: Uri): File {

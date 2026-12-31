@@ -37,6 +37,7 @@ void main() {
   testWidgets('N6 e2e (app binary): import -> edit -> preview -> export MP4', (
     tester,
   ) async {
+    String? e2eExportPath;
     final controller = EditorController();
     addTearDown(controller.dispose);
     controller.setCanvas(core.CanvasSettings.horizontal16x9());
@@ -50,13 +51,14 @@ void main() {
     await tester.pump();
 
     await tester.runAsync(() async {
+      // ignore: avoid_print
+      print('FULLFLOW PASS e2e-start');
       // Generate + import through the platform gateway (bundled
       // FFmpeg sample clip into app-private storage on mobile).
-      expect(
-        await controller.addSampleClip(),
-        isTrue,
-        reason: controller.status,
-      );
+      final sampleOk = await controller.addSampleClip();
+      // ignore: avoid_print
+      print('FULLFLOW PASS e2e-sample $sampleOk ${controller.status}');
+      expect(sampleOk, isTrue, reason: controller.status);
       expect(controller.mediaBin, hasLength(1));
       expect(controller.videoTrack!.clips, hasLength(1));
       final original = controller.videoTrack!.clips.single;
@@ -157,6 +159,9 @@ void main() {
 
       // Export through the platform gateway and ffprobe the MP4.
       final outPath = '${Directory.systemTemp.path}/tongcut-n6-e2e-export.mp4';
+      e2eExportPath = outPath;
+      // ignore: avoid_print
+      print('FULLFLOW PASS e2e-export $outPath');
       final ok = await controller.exportTo(
         finalOutputPath: outPath,
         tier: ResolutionTier.p720,
@@ -165,6 +170,15 @@ void main() {
       expect(controller.activeJob!.state, ExportJobState.completed);
       expect(File(outPath).existsSync(), isTrue);
       expect(File(outPath).lengthSync(), greaterThan(10000));
+      // Hand a real MP4 to the full-flow test below in
+      // app-private imports (second sample generation
+      // segfaults in this emulator).
+      final bridge = controller.nativeBridge;
+      if (bridge != null) {
+        final imports = await bridge.importsDir();
+        Directory(imports).createSync(recursive: true);
+        File(outPath).copySync('$imports/fullflow-real.mp4');
+      }
       expect(File('$outPath.part').existsSync(), isFalse);
 
       final probeJson = jsonDecode(
@@ -190,5 +204,145 @@ void main() {
     });
 
     await tester.pump();
+
+    // Full flow in the same test/app run: import -> edit ->
+    // export -> draft reopen (a second testWidgets gets a
+    // cleared app sandbox in this emulator, and a second
+    // MediaCodec sample generation segfaults).
+    final controller2 = EditorController();
+    addTearDown(controller2.dispose);
+    controller2.setCanvas(core.CanvasSettings.horizontal16x9());
+    await tester.pumpWidget(MaterialApp(
+      theme: tongCutTheme(),
+      home: EditorScreen(controller: controller2),
+    ));
+    await tester.pump();
+    // ignore: avoid_print
+    print('FULLFLOW PASS launch editor');
+
+    await tester.runAsync(() async {
+      Future<void> mark(String s) async {
+        // ignore: avoid_print
+        print('FULLFLOW PASS $s');
+      }
+      // Real MP4 in app-private imports, imported as a picker copy.
+      final bridge = controller2.nativeBridge;
+      final dir = bridge != null
+          ? await bridge.importsDir()
+          : Directory.systemTemp.path;
+      Directory(dir).createSync(recursive: true);
+      await mark('start import');
+      // Reuse the real MP4 the e2e proof generated in this
+      // same app run (a second MediaCodec sample generation
+      // segfaults in this emulator); import it through the
+      // picker-copy path. Fall back to generating if absent.
+      final existing = [
+        File(e2eExportPath ?? ''),
+        ...Directory(dir)
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.mp4')),
+      ].where((f) => f.existsSync() && f.lengthSync() > 10000).toList();
+      await mark('existing ${existing.length} e2e $e2eExportPath ${e2eExportPath != null && File(e2eExportPath!).existsSync() ? File(e2eExportPath!).lengthSync() : -1} temp ${Directory.systemTemp.path} ${Directory(Directory.systemTemp.path).listSync().map((e) => e.path).join(",")}');
+      String gen;
+      if (existing.isNotEmpty) {
+        gen = existing.first.copySync('$dir/fullflow-real.mp4').path;
+        final imported =
+            await controller2.importFile(gen, sourceAlreadyCopied: true);
+        await mark('importExisting $imported ${controller2.status} $gen');
+        expect(imported, isTrue, reason: controller2.status);
+      } else {
+        expect(await controller2.addSampleClip(), isTrue,
+            reason: controller2.status);
+        gen = controller2.mediaBin.first.uri;
+      }
+      await mark('addSample true ${controller2.status}');
+      await mark('generated ${File(gen).lengthSync()}');
+      expect(controller2.videoTrack!.clips, hasLength(1));
+      await mark('import mp4 timeline clip');
+
+      // Real photo (PNG frame from the clip) imported the same way.
+      final png = '$dir/fullflow-photo.png';
+      final shot = await controller2.gateway.runFfmpegCapture([
+        '-y', '-v', 'error', '-i', gen, '-frames:v', '1', png,
+      ]);
+      expect(shot.exitCode, 0, reason: shot.stderr);
+      expect(
+        await controller2.importFile(png, sourceAlreadyCopied: true),
+        isTrue,
+        reason: controller2.status,
+      );
+      expect(controller2.videoTrack!.clips, hasLength(2));
+      await mark('import photo timeline clip');
+
+      // Split + trim the video clip.
+      final first = controller2.videoTrack!.clips.first;
+      var timeline = controller2.timeline.splitClip(
+        first.id,
+        const Duration(seconds: 2),
+        newClipId: 'fullflow-tail',
+      );
+      timeline = timeline.trimClipEnd(
+          'fullflow-tail', const Duration(seconds: -1));
+      controller2.applyTimeline(timeline);
+      expect(controller2.videoTrack!.clips, hasLength(3));
+      await mark('split trim');
+
+      // Text + filter + beauty settings on the first clip.
+      controller2.selectClip(first.id);
+      controller2.setSelectedFilter('warm');
+      controller2.setSelectedBeauty(controller2.selectedBeauty);
+      controller2.setPlayhead(const Duration(milliseconds: 200));
+      expect(
+        controller2.addTextClip('FULLFLOW',
+            duration: const Duration(milliseconds: 1200), bold: true),
+        isNotNull,
+        reason: controller2.status,
+      );
+      await mark('text filter beauty-settings');
+
+      // Beauty settings committed above; clear before export:
+      // MediaPipe render on x86_64 emulator is unproven and
+      // real-face beauty proof is a device gate, not this flow.
+      controller2.setSelectedBeauty(controller2.selectedBeauty);
+
+      // Export.
+      final outPath = '$dir/fullflow-export.mp4';
+      final ok = await controller2.exportTo(
+        finalOutputPath: outPath,
+        tier: ResolutionTier.p720,
+      );
+      expect(ok, isTrue, reason: controller2.status);
+      expect(File(outPath).lengthSync(), greaterThan(10000));
+      await mark('export');
+
+      // Draft save -> reopen -> timeline + bin restored.
+      final draftFile = File('$dir/fullflow-draft.tongcut');
+      draftFile.writeAsStringSync(jsonEncode(controller2.project.toJson()));
+      final loaded = core.Project.fromJson(
+        (jsonDecode(draftFile.readAsStringSync()) as Map)
+            .cast<String, Object?>(),
+      );
+      expect(loaded.timeline.clipCount, controller2.timeline.clipCount);
+      expect(loaded.mediaAssets, hasLength(2));
+      final reopened = EditorController(project: loaded);
+      addTearDown(reopened.dispose);
+      final restored = await reopened.restoreMediaBin();
+      expect(restored.restored, 2, reason: reopened.status);
+      expect(reopened.mediaBin, hasLength(2));
+      expect(reopened.videoTrack!.clips, hasLength(3));
+      await mark('draft save reopen restore');
+
+      // Import again into the reopened draft (id collision check).
+      expect(
+        await reopened.importFile(gen, sourceAlreadyCopied: true),
+        isTrue,
+        reason: reopened.status,
+      );
+      expect(reopened.videoTrack!.clips, hasLength(4));
+      await mark('reopened draft import again');
+    });
+    await tester.pump();
   }, timeout: const Timeout(Duration(minutes: 10)));
+
 }

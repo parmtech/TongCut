@@ -175,6 +175,15 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
       if (!mounted) return;
+      if (added == true && controller.timeline.clipCount > 0) {
+        // Persist immediately: import success must survive an app
+        // kill before editor exit, not only the debounced autosave.
+        try {
+          _store.saveProject(controller.project.touched(_now()));
+        } catch (_) {
+          // Editor-return save below still runs; autosave covers gap.
+        }
+      }
       if (added != true && controller.timeline.clipCount == 0) {
         controller.removeListener(onChanged);
         autosaver?.dispose();
@@ -207,10 +216,18 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     controller.removeListener(onChanged);
-    autosaver?.dispose();
     try {
       _store.saveProject(controller.project.touched(_now()));
-      _store.discardAutosave(controller.project.id);
+      // saveProject already clears autosaves it covers; never
+      // discard a snapshot newer than the project just saved.
+      final pending = _store.readAutosave(controller.project.id);
+      if (pending == null ||
+          !pending.savedAt.isAfter(
+            controller.project.modifiedAt.toUtc(),
+          )) {
+        _store.discardAutosave(controller.project.id);
+      }
+      autosaver?.dispose();
       _reload('Saved "${controller.project.name}" to drafts.');
     } catch (e) {
       _reload('Could not save draft: $e');
@@ -234,7 +251,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _openDraft(DraftSummary draft) async {
     try {
-      await _openProject(_store.loadProject(draft.project.id));
+      // A newer intact autosave is the real draft (kill before
+      // editor-exit save); opening the stale explicit save and
+      // closing it would destroy the recovery snapshot.
+      final explicit = _store.loadProject(draft.project.id);
+      final autosave = _store.readAutosave(draft.project.id);
+      final project =
+          autosave != null &&
+              autosave.savedAt.isAfter(explicit.modifiedAt.toUtc())
+          ? _store.restoreAutosave(draft.project.id)
+          : explicit;
+      await _openProject(project);
     } catch (e) {
       _reload('Could not open draft: $e');
     }

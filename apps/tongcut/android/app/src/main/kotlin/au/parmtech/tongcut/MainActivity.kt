@@ -202,6 +202,25 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "nativePaths" -> result.success(bridge.nativePaths())
+                "probeMedia" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrEmpty()) {
+                        result.error("probe_failed", "No path given", null)
+                    } else {
+                        ioExecutor.execute {
+                            try {
+                                val info = bridge.probeMedia(path)
+                                runOnUiThread { result.success(info) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "probe_failed", e.message, null,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 "pickMedia" -> {
                     if (pendingPick != null) {
                         result.error(

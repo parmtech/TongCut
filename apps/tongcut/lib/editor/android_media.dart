@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:tongcut_export/tongcut_export.dart';
@@ -218,8 +219,76 @@ class AndroidMediaGateway extends MediaGateway {
   }
 
   @override
-  Future<String> probeJson(String path) async =>
-      (await _delegate()).probeJson(path);
+  Future<String> probeJson(String path) async {
+    try {
+      return await (await _delegate()).probeJson(path);
+    } on MediaGatewayException {
+      // Device fallback: bundled ffprobe could not run/read here
+      // (real-device import failure while emulator passed). Use
+      // Android's own metadata retriever so a valid picker copy
+      // still imports to the timeline; export still needs the
+      // bundled FFmpeg and will fail honestly if that cannot run.
+      final raw = await _bridge._channel
+          .invokeMapMethod<String, Object?>('probeMedia', {'path': path});
+      if (raw == null) rethrow;
+      final width = (raw['width'] as num?)?.toInt();
+      final height = (raw['height'] as num?)?.toInt();
+      final durationMs = (raw['durationMs'] as num?)?.toInt();
+      final hasVideo = raw['hasVideo'] as bool?;
+      final hasAudio = raw['hasAudio'] as bool?;
+      final mime = raw['mime'] as String?;
+      final isImage =
+          hasVideo == false &&
+          width != null &&
+          height != null &&
+          (mime?.startsWith('image/') ?? false);
+      if (width == null || height == null) {
+        if (hasAudio == true && durationMs != null && durationMs > 0) {
+          return jsonEncode({
+            'streams': [
+              {'index': 0, 'codec_type': 'audio', 'codec_name': 'aac'},
+            ],
+            'format': {
+              'format_name': 'android-native-probe',
+              'duration': (durationMs / 1000).toString(),
+              'size': raw['sizeBytes']?.toString(),
+            },
+          });
+        }
+        rethrow;
+      }
+      final rotation = (raw['rotation'] as num?)?.toInt() ?? 0;
+      return jsonEncode({
+        'streams': [
+          {
+            'index': 0,
+            'codec_type': 'video',
+            'codec_name': isImage ? 'mjpeg' : 'h264',
+            'width': width,
+            'height': height,
+            'avg_frame_rate': isImage ? '0/0' : '30/1',
+            'r_frame_rate': isImage ? '0/0' : '30/1',
+            if (rotation != 0)
+              'side_data_list': [
+                {'side_data_type': 'Display Matrix', 'rotation': -rotation},
+              ],
+            if (isImage) 'disposition': {'still_image': 1},
+          },
+          if (hasAudio == true)
+            {'index': 1, 'codec_type': 'audio', 'codec_name': 'aac'},
+        ],
+        'format': {
+          'format_name': isImage
+              ? 'image2'
+              : 'android-native-probe',
+          'duration': isImage
+              ? null
+              : ((durationMs ?? 0) / 1000).toString(),
+          'size': raw['sizeBytes']?.toString(),
+        },
+      });
+    }
+  }
 
   @override
   Future<Uint8List?> extractFrame(

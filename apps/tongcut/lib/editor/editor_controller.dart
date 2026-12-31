@@ -317,6 +317,26 @@ class EditorController extends ChangeNotifier {
   final Map<String, media.ProbedMediaAsset> _bin = {};
   int _mediaCounter = 0;
   int _clipCounter = 0;
+
+  /// Mints a media id that cannot collide with a reopened draft's
+  /// existing assets or bin entries (counters restart per session,
+  /// so a plain ++counter re-mints media-1 on reopen and corrupts
+  /// the bin / throws on clip add).
+  String _mintMediaId() {
+    String id;
+    do {
+      id = 'media-${++_mediaCounter}';
+    } while (_bin.containsKey(id) || project.mediaById(id) != null);
+    return id;
+  }
+
+  String _mintClipId() {
+    String id;
+    do {
+      id = 'clip-${++_clipCounter}';
+    } while (timeline.clipById(id) != null);
+    return id;
+  }
   int _jobCounter = 0;
 
   Duration _playhead = Duration.zero;
@@ -561,7 +581,7 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
     try {
       final json = await gateway.probeJson(trimmed);
-      final id = 'media-${++_mediaCounter}';
+      final id = _mintMediaId();
       final asset = media.FfprobeParser.parseAsset(
         json,
         id: id,
@@ -636,7 +656,13 @@ class EditorController extends ChangeNotifier {
       _setStatus('Import failed: ${e.message}');
       return false;
     } on MediaGatewayException catch (e) {
-      _setStatus('Import failed: ${e.message}');
+      _setStatus(
+        'Import failed: ${e.message}'
+        '${e.detail == null || e.detail!.isEmpty ? '' : ' ${e.detail}'}',
+      );
+      return false;
+    } on ArgumentError catch (e) {
+      _setStatus('Import failed: $e');
       return false;
     } on FileSystemException catch (e) {
       _setStatus(
@@ -784,7 +810,7 @@ class EditorController extends ChangeNotifier {
     var track = timeline.tracks.where((t) => t.type == trackType).firstOrNull;
     final duration = asset.duration ?? const Duration(seconds: 3);
     final clip = core.Clip(
-      id: 'clip-${++_clipCounter}',
+      id: _mintClipId(),
       start: track == null || track.clips.isEmpty
           ? Duration.zero
           : track.clips.last.end,

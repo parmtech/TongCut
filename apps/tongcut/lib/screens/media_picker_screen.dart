@@ -131,24 +131,49 @@ class _MediaPickerScreenState extends State<MediaPickerScreen> {
     });
   }
 
+  String? _notice;
+
   Future<void> _addSelected() async {
     if (_busy || _order.isEmpty) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
     var added = 0;
-    for (final id in List.of(_order)) {
-      final item = _items.firstWhere((i) => i.id == id);
-      if (item.binId != null) {
-        _controller.addBinAssetToTimeline(item.binId!);
-        added++;
-      } else if (await _controller.importFile(
-        item.path!,
-        sourceAlreadyCopied: true,
-      )) {
-        added++;
+    final total = _order.length;
+    try {
+      for (final id in List.of(_order)) {
+        final item = _items.firstWhere((i) => i.id == id);
+        if (item.binId != null) {
+          _controller.addBinAssetToTimeline(item.binId!);
+          added++;
+        } else if (await _controller.importFile(
+          item.path!,
+          sourceAlreadyCopied: true,
+        )) {
+          added++;
+        }
       }
+    } catch (e) {
+      _notice = 'Import failed: $e';
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
     if (!mounted) return;
-    Navigator.of(context).pop(added > 0);
+    if (added == 0) {
+      // Failure is not cancel: stay open and show the real reason
+      // instead of landing the user in an empty draft silently.
+      setState(() => _notice ??= _controller.status);
+      return;
+    }
+    if (added < total) {
+      setState(
+        () => _notice =
+            'Imported $added of $total. ${_controller.status}',
+      );
+      return;
+    }
+    Navigator.of(context).pop(true);
   }
 
   Future<Uint8List?> _thumb(_PickItem item) {
@@ -242,6 +267,20 @@ class _MediaPickerScreenState extends State<MediaPickerScreen> {
                     onPressed: _addPath,
                   ),
                 ],
+              ),
+            ),
+          if (_notice != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                TcSpacing.md,
+                0,
+                TcSpacing.md,
+                TcSpacing.sm,
+              ),
+              child: Text(
+                _notice!,
+                key: const Key('picker-notice'),
+                style: TcType.bodySecondary,
               ),
             ),
           Expanded(
