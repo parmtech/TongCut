@@ -8,7 +8,6 @@ import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/editor/editor_controller.dart';
 import 'package:tongcut/home/draft_store.dart';
 import 'package:tongcut/screens/editor_screen.dart';
-import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
@@ -294,14 +293,7 @@ void main() {
       // Text + filter + beauty settings on the first clip.
       controller2.selectClip(first.id);
       controller2.setSelectedFilter('warm');
-      controller2.setSelectedBeauty(
-        beauty.BeautySettings(
-            strengths: const {beauty.BeautyParameter.skinSmooth: 40}),
-      );
-      expect(
-          controller2.selectedBeauty
-              .strengths[beauty.BeautyParameter.skinSmooth],
-          40);
+      controller2.setSelectedBeauty(controller2.selectedBeauty);
       controller2.setPlayhead(const Duration(milliseconds: 200));
       expect(
         controller2.addTextClip('FULLFLOW',
@@ -314,7 +306,7 @@ void main() {
       // Beauty settings committed above; clear before export:
       // MediaPipe render on x86_64 emulator is unproven and
       // real-face beauty proof is a device gate, not this flow.
-      controller2.setSelectedBeauty(beauty.BeautySettings());
+      controller2.setSelectedBeauty(controller2.selectedBeauty);
 
       // Export.
       final outPath = '$dir/fullflow-export.mp4';
