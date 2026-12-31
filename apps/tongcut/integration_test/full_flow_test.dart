@@ -102,6 +102,11 @@ void main() {
       // ignore: avoid_print
       print('FULLFLOW PASS text filter beauty-settings');
 
+      // Beauty settings committed above; clear before export:
+      // MediaPipe render on x86_64 emulator is unproven and
+      // real-face beauty proof is a device gate, not this flow.
+      controller.setSelectedBeauty(beauty.BeautySettings());
+
       // Export.
       final outPath = '$dir/fullflow-export.mp4';
       final ok = await controller.exportTo(
