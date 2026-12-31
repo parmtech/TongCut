@@ -53,6 +53,8 @@ void main() {
     await tester.pump();
 
     await tester.runAsync(() async {
+      // ignore: avoid_print
+      print('FULLFLOW PASS e2e-start');
       // Generate + import through the platform gateway (bundled
       // FFmpeg sample clip into app-private storage on mobile).
       expect(
