@@ -1,0 +1,9 @@
+{
+  "id": "fade-quick",
+  "kind": "transition",
+  "name": "Fade Quick",
+  "xfade": "fade",
+  "defaultDurationSeconds": 0.28,
+  "easing": "linear",
+  "category": "classic"
+}

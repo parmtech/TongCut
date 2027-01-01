@@ -1,0 +1,9 @@
+{
+  "id": "wipe-left-slow",
+  "kind": "transition",
+  "name": "Wipe Left Slow",
+  "xfade": "wipeleft",
+  "defaultDurationSeconds": 0.75,
+  "easing": "easeInOut",
+  "category": "wipe"
+}

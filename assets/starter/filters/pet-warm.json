@@ -1,0 +1,14 @@
+{
+  "id": "pet-warm",
+  "kind": "filter",
+  "name": "Pet Warm",
+  "params": {
+    "redShift": 0.12,
+    "greenShift": 0.05,
+    "blueShift": -0.08,
+    "hueDegrees": -4,
+    "saturation": 1.1,
+    "gamma": 1.02
+  },
+  "category": "pets"
+}

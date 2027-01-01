@@ -1,0 +1,14 @@
+{
+  "id": "kids-title",
+  "kind": "textStyle",
+  "name": "Kids Title",
+  "category": "kids",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.095,
+  "x": 0.05,
+  "y": 0.08,
+  "color": "#FFC53D",
+  "sampleText": "PLAY TIME"
+}

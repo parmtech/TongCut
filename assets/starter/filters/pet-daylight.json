@@ -1,0 +1,14 @@
+{
+  "id": "pet-daylight",
+  "kind": "filter",
+  "name": "Pet Daylight",
+  "params": {
+    "redShift": 0.02,
+    "greenShift": 0.04,
+    "blueShift": 0.0,
+    "hueDegrees": 1,
+    "saturation": 1.14,
+    "gamma": 1.04
+  },
+  "category": "pets"
+}

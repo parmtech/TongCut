@@ -1126,21 +1126,39 @@ class _TimelineWidgetState extends State<TimelineWidget> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: TcSpacing.md),
         children: [
-          IconButton(
-            key: const Key('prev-marker-button'),
-            iconSize: 18,
-            visualDensity: VisualDensity.compact,
-            tooltip: context.t('Prev marker'),
-            icon: const Icon(Icons.skip_previous),
-            onPressed: () => _jumpMarker(next: false),
+          // MergeSemantics: the compact button's tooltip alone
+          // did not surface as a semantics label in traversal
+          // tests (slice D), leaving an unlabelled tappable node.
+          MergeSemantics(
+            child: Semantics(
+              button: true,
+              label: context.t('Prev marker'),
+              child: IconButton(
+                key: const Key('prev-marker-button'),
+                iconSize: 18,
+                visualDensity: VisualDensity.compact,
+                tooltip: context.t('Prev marker'),
+                icon: const Icon(Icons.skip_previous),
+                onPressed: () => _jumpMarker(next: false),
+              ),
+            ),
           ),
-          IconButton(
-            key: const Key('next-marker-button'),
-            iconSize: 18,
-            visualDensity: VisualDensity.compact,
-            tooltip: context.t('Next marker'),
-            icon: const Icon(Icons.skip_next),
-            onPressed: () => _jumpMarker(next: true),
+          // MergeSemantics: the compact button's tooltip alone
+          // did not surface as a semantics label in traversal
+          // tests (slice D), leaving an unlabelled tappable node.
+          MergeSemantics(
+            child: Semantics(
+              button: true,
+              label: context.t('Next marker'),
+              child: IconButton(
+                key: const Key('next-marker-button'),
+                iconSize: 18,
+                visualDensity: VisualDensity.compact,
+                tooltip: context.t('Next marker'),
+                icon: const Icon(Icons.skip_next),
+                onPressed: () => _jumpMarker(next: true),
+              ),
+            ),
           ),
           for (final marker in _timeline.markers)
             Padding(
@@ -1166,7 +1184,9 @@ class _TimelineWidgetState extends State<TimelineWidget> {
                 },
                 onDeleted: () => _editMarker(marker),
                 deleteIcon: const Icon(Icons.edit, size: 14),
-                deleteButtonTooltipMessage: 'Rename or delete marker',
+                deleteButtonTooltipMessage: context.t(
+                  'Rename or delete marker',
+                ),
               ),
             ),
         ],
@@ -1202,8 +1222,8 @@ class _TimelineWidgetState extends State<TimelineWidget> {
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             tooltip: track.muted
-                ? 'Unmute ${track.name}'
-                : 'Mute ${track.name}',
+                ? context.t('Unmute {0}', [track.name])
+                : context.t('Mute {0}', [track.name]),
             icon: Icon(
               track.muted ? Icons.volume_off : Icons.volume_up_outlined,
               color: track.muted ? TcColors.matteLemon : TcColors.textSecondary,
@@ -1222,8 +1242,8 @@ class _TimelineWidgetState extends State<TimelineWidget> {
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             tooltip: track.locked
-                ? 'Unlock ${track.name}'
-                : 'Lock ${track.name}',
+                ? context.t('Unlock {0}', [track.name])
+                : context.t('Lock {0}', [track.name]),
             icon: Icon(
               track.locked ? Icons.lock : Icons.lock_open_outlined,
               color: track.locked
@@ -1341,20 +1361,28 @@ class _TimelineWidgetState extends State<TimelineWidget> {
               top: 6,
               bottom: 6,
               width: 40,
-              child: InkWell(
-                key: const Key('add-clip-button'),
-                borderRadius: BorderRadius.circular(TcRadius.sm),
-                onTap: widget.onAddClip,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: TcColors.carbon500,
+              // Semantics label (slice D traversal): icon-only
+              // InkWell announced nothing to a screen reader.
+              child: MergeSemantics(
+                child: Semantics(
+                  button: true,
+                  label: context.t('Add clip'),
+                  child: InkWell(
+                    key: const Key('add-clip-button'),
                     borderRadius: BorderRadius.circular(TcRadius.sm),
-                    border: Border.all(color: TcColors.outline),
-                  ),
-                  child: const Icon(
-                    Icons.add,
-                    size: 24,
-                    color: TcColors.matteLemon,
+                    onTap: widget.onAddClip,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: TcColors.carbon500,
+                        borderRadius: BorderRadius.circular(TcRadius.sm),
+                        border: Border.all(color: TcColors.outline),
+                      ),
+                      child: const Icon(
+                        Icons.add,
+                        size: 24,
+                        color: TcColors.matteLemon,
+                      ),
+                    ),
                   ),
                 ),
               ),

@@ -1,0 +1,14 @@
+{
+  "id": "yoga-morning",
+  "kind": "filter",
+  "name": "Yoga Morning",
+  "params": {
+    "redShift": 0.06,
+    "greenShift": 0.04,
+    "blueShift": -0.02,
+    "hueDegrees": -1,
+    "saturation": 0.98,
+    "gamma": 1.08
+  },
+  "category": "health"
+}

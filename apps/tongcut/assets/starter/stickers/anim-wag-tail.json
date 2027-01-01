@@ -1,0 +1,128 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "wag-tail",
+  "name": "Wag Paw",
+  "kind": "sticker",
+  "category": "pets",
+  "durationMs": 800,
+  "loopMode": "pingPong",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "pad",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 150,
+      "rx": 46,
+      "fill": "#FFC53D",
+      "pivot": [
+        120,
+        150
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "rotationDeg": -10,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "rotationDeg": 10
+        }
+      ]
+    },
+    {
+      "id": "toe-0",
+      "shape": "circle",
+      "cx": 58,
+      "cy": 102,
+      "rx": 19,
+      "fill": "#FFC53D",
+      "pivot": [
+        120,
+        150
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "rotationDeg": -10,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "rotationDeg": 10
+        }
+      ]
+    },
+    {
+      "id": "toe-1",
+      "shape": "circle",
+      "cx": 96,
+      "cy": 74,
+      "rx": 19,
+      "fill": "#FFC53D",
+      "pivot": [
+        120,
+        150
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "rotationDeg": -10,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "rotationDeg": 10
+        }
+      ]
+    },
+    {
+      "id": "toe-2",
+      "shape": "circle",
+      "cx": 144,
+      "cy": 74,
+      "rx": 19,
+      "fill": "#FFC53D",
+      "pivot": [
+        120,
+        150
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "rotationDeg": -10,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "rotationDeg": 10
+        }
+      ]
+    },
+    {
+      "id": "toe-3",
+      "shape": "circle",
+      "cx": 182,
+      "cy": 102,
+      "rx": 19,
+      "fill": "#FFC53D",
+      "pivot": [
+        120,
+        150
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "rotationDeg": -10,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "rotationDeg": 10
+        }
+      ]
+    }
+  ]
+}

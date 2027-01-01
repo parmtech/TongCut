@@ -863,12 +863,16 @@ class _EditorScreenState extends State<EditorScreen> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Semantics(
+          container: true,
           header: true,
-          child: Text(
-            context.tKnown(controller.project.name),
-            style: TcType.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          label: context.tKnown(controller.project.name),
+          child: ExcludeSemantics(
+            child: Text(
+              context.tKnown(controller.project.name),
+              style: TcType.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ),
         actions: [
@@ -911,11 +915,14 @@ class _EditorScreenState extends State<EditorScreen> {
             key: const Key('share-export-button'),
             icon: const Icon(Icons.share_outlined),
             tooltip: controller.lastExportedFilePath == null
-                ? 'Share exported file (export first)'
+                ? context.t('Share exported file (export first)')
                 : _shareService.hasNativeShareSheet
-                ? 'Share exported file'
-                : 'Share exported file (opens folder — no native '
-                      'share sheet on ${_shareService.platform.label} yet)',
+                ? context.t('Share exported file')
+                : context.t(
+                    'Share exported file (opens folder — no native '
+                    'share sheet on {0} yet)',
+                    [_shareService.platform.label],
+                  ),
             onPressed: controller.lastExportedFilePath == null
                 ? null
                 : _shareExport,
@@ -963,6 +970,17 @@ class _EditorScreenState extends State<EditorScreen> {
         children: [
           Column(
             children: [
+              // Heading semantics for screen-reader navigation:
+              // the AppBar title is squeezed out by the phone
+              // action row and its semantics node is dropped
+              // (slice D traversal), so the project name heading
+              // also lives here as a semantics-only node.
+              Semantics(
+                container: true,
+                header: true,
+                label: context.tKnown(controller.project.name),
+                child: const SizedBox(width: double.infinity, height: 1),
+              ),
               // In-app menu bar on tablet/desktop where there is
               // no native one (macOS uses PlatformMenuBar below).
               if (!layout.isPhone && !_nativeMenuBar) _menuBar(),
@@ -1236,7 +1254,15 @@ class _PreviewStage extends StatelessWidget {
                                         : onAddMedia,
                                     style: FilledButton.styleFrom(
                                       minimumSize: const Size(200, 56),
-                                      textStyle: const TextStyle(
+                                      // fontFamily from theme so the
+                                      // label does not fall back to a
+                                      // missing family in headless
+                                      // golden renders (slice D).
+                                      textStyle: TextStyle(
+                                        fontFamily: Theme.of(context)
+                                            .textTheme
+                                            .bodyLarge
+                                            ?.fontFamily,
                                         fontSize: 17,
                                         fontWeight: FontWeight.w700,
                                       ),

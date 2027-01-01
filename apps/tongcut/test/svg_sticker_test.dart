@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut/editor/export_planner.dart';
 import 'package:tongcut/editor/svg_sticker.dart';
-import 'package:tongcut/home/template_catalog.dart' show kStarterStickerIds;
+import 'package:tongcut/home/template_catalog.dart' show loadStarterStickerShapeIds;
 import 'package:tongcut/photo/photo_exporter.dart';
 import 'package:tongcut_beauty/tongcut_beauty.dart' as beauty;
 import 'package:tongcut_core/tongcut_core.dart' as core;
@@ -148,9 +148,10 @@ ExportPreset _preset() => ExportPreset(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('all 36 bundled shapes parse and rasterise with real pixels', () async {
-    expect(kStarterStickerIds, hasLength(48));
-    for (final id in kStarterStickerIds) {
+  test('all 60 bundled shapes parse and rasterise with real pixels', () async {
+    final shapeIds = await loadStarterStickerShapeIds();
+    expect(shapeIds, hasLength(60));
+    for (final id in shapeIds) {
       final svg = await loadSvgSticker(id);
       final art = parseSvgSticker(svg);
       expect(art.shapes, isNotEmpty, reason: id);

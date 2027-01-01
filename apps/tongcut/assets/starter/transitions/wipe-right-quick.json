@@ -1,0 +1,9 @@
+{
+  "id": "wipe-right-quick",
+  "kind": "transition",
+  "name": "Wipe Right Quick",
+  "xfade": "wiperight",
+  "defaultDurationSeconds": 0.3,
+  "easing": "easeOut",
+  "category": "wipe"
+}

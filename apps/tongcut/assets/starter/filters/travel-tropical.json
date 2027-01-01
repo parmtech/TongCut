@@ -1,0 +1,14 @@
+{
+  "id": "travel-tropical",
+  "kind": "filter",
+  "name": "Tropical Travel",
+  "params": {
+    "redShift": -0.04,
+    "greenShift": 0.06,
+    "blueShift": 0.08,
+    "hueDegrees": 4,
+    "saturation": 1.3,
+    "gamma": 1.02
+  },
+  "category": "travel"
+}

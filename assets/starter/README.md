@@ -1,15 +1,13 @@
 # TongCut starter asset pack
 
-326 own/generated assets (pack 1.4.0): 40 templates, 40
-transitions, 48 filter presets, 98 stickers (48 geometric SVG +
-36 word stickers + 14 animated stickers), 24 text styles, 16 music
-loops, 48 sound effects, 12 LUTs. The original K4 64 are
-byte-unchanged; the +84 expansion (wedding / Punjabi / business /
-reel) is documented in docs/ASSET_PACK.md, the +24 SFX in
-docs/AUDIO_SFX_BEATS.md, the +14 animated stickers in
-docs/ANIMATED_STICKERS.md, and the slice-16 library depth
-(+140 assets) plus the downloadable-pack import format in
-docs/ASSET_PACK.md.
+480 own/generated assets (pack 1.5.0): 64 templates, 56
+transitions, 72 filter presets, 128 stickers (60 geometric SVG +
+48 word stickers + 20 animated stickers), 36 text styles, 32 music
+loops, 72 sound effects, 20 LUTs. Earlier packs are
+byte-unchanged; expansions are documented in docs/ASSET_PACK.md
+(including slice-D library depth 2, +154 assets with search tags,
+and the downloadable-pack import format), docs/AUDIO_SFX_BEATS.md
+and docs/ANIMATED_STICKERS.md.
 
 Every asset is generated programmatically in-house by
 `generate_assets.py` (geometric SVG stickers, synthesised WAV music

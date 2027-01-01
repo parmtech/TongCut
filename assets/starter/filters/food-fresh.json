@@ -1,0 +1,14 @@
+{
+  "id": "food-fresh",
+  "kind": "filter",
+  "name": "Food Fresh",
+  "params": {
+    "redShift": 0.04,
+    "greenShift": 0.07,
+    "blueShift": -0.03,
+    "hueDegrees": 2,
+    "saturation": 1.22,
+    "gamma": 1.04
+  },
+  "category": "food"
+}

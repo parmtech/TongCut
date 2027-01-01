@@ -889,7 +889,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
                   for (final style in beauty.CollageStyle.values)
                     ChoiceChip(
                       key: Key('photo-collage-style-${style.name}'),
-                      label: Text(style.name),
+                      label: Text(context.tKnown(style.name)),
                       selected: session.collageStyle == style,
                       onSelected: (_) =>
                           _update(_copy(session, collageStyle: style)),

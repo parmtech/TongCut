@@ -5,12 +5,12 @@ TongCut's own starter asset pack model + proxy-media editing logic
 
 ## Starter pack (`assets/starter/`)
 
-326 own/generated assets (pack 1.4.0) — 40 templates, 40
-transitions, 48 filter presets, 98 stickers (48 programmatic SVG
-+ 36 glyph-verified word stickers + 14 animated stickers), 24
-text styles, 16 music
-loops (synthesised WAV, mood + beat metadata), 48 sound effects
-(synthesised WAV), 12 LUTs (`.cube`) — all generated
+480 own/generated assets (pack 1.5.0) — 64 templates, 56
+transitions, 72 filter presets, 128 stickers (60 programmatic SVG
++ 48 glyph-verified word stickers + 20 animated stickers), 36
+text styles, 32 music
+loops (synthesised WAV, mood + beat metadata), 72 sound effects
+(synthesised WAV), 20 LUTs (`.cube`) — all generated
 deterministically by
 `assets/starter/generate_assets.py` from geometric/numeric
 definitions in that script. No third-party or other-editor asset,
@@ -23,6 +23,12 @@ size. `AssetPackManifest.validate()` enforces completeness;
 `python3 assets/starter/generate_assets.py --check` proves the
 on-disk files are byte-identical to a fresh regeneration and that no
 unrecorded file hides in the pack.
+
+`LibraryIndex` (src/library_index.dart) is the catalogue-scale
+search architecture: inverted token index over id/name/category/
+tags/canvas, kind/category facets and paged results, proven in
+tests on a synthetic 10,000-entry catalogue (no 10k catalogue is
+bundled or claimed).
 
 Filter chains use only LGPL FFmpeg filters (`colorbalance`, `hue`,
 `curves`); transitions are own timing/easing over generic `xfade`

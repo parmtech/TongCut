@@ -1,0 +1,14 @@
+{
+  "id": "quote-clean",
+  "kind": "textStyle",
+  "name": "Quote Clean",
+  "category": "general",
+  "fontId": "noto-sans",
+  "bold": true,
+  "box": false,
+  "sizeFraction": 0.065,
+  "x": 0.08,
+  "y": 0.4,
+  "color": "#FFFFFF",
+  "sampleText": "Dream big"
+}

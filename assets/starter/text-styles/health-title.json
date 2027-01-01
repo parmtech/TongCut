@@ -1,0 +1,14 @@
+{
+  "id": "health-title",
+  "kind": "textStyle",
+  "name": "Health Title",
+  "category": "health",
+  "fontId": "noto-sans",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.065,
+  "x": 0.05,
+  "y": 0.08,
+  "color": "#5FB878",
+  "sampleText": "Stay strong"
+}

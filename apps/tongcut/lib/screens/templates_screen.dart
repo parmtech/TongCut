@@ -10,7 +10,11 @@ import '../l10n/app_locale.dart';
 ///
 /// Lists the bundled + installed-pack templates (worldwide
 /// categories plus the K4 starters) parsed through the pack model
-/// ([assets.TemplateDef]), filterable by own category. "Use
+/// ([assets.TemplateDef]), searchable + filterable by own category
+/// through the catalogue index ([assets.LibraryIndex]: name/
+/// category/tags/canvas tokens, facet counts) over a virtualised
+/// sliver grid, so the screen scales toward the owner-later
+/// 10,000+ template catalogue without building every card. "Use
 /// template" hands the definition to
 /// [onUseTemplate], which instantiates + saves a draft project and
 /// opens it in the editor. No sample media is bundled — slots are
@@ -59,8 +63,16 @@ class TemplatesScreen extends StatefulWidget {
 class _TemplatesScreenState extends State<TemplatesScreen> {
   late Future<List<assets.TemplateDef>> _future;
   String _category = 'all';
+  String _query = '';
+  final _searchController = TextEditingController();
   String? _userNotice;
   late List<UserTemplate> _userTemplates = widget.userTemplates;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   Future<void> _importUserTemplate() async {
     final controller = TextEditingController();
@@ -293,59 +305,154 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
               ),
             );
           }
+          // Catalogue index over bundled + installed templates:
+          // search tokens from name/category/tags/canvas, category
+          // facets with counts, paged results for the grid.
+          final byId = {for (final t in templates) t.id: t};
+          final index = assets.LibraryIndex([
+            for (final t in templates)
+              assets.LibraryEntry(
+                id: t.id,
+                kind: 'template',
+                name: t.name,
+                category: t.category,
+                tags: t.tags,
+                canvas: t.canvas,
+              ),
+          ]);
+          final facets = index.facets(text: _query);
           final categories = <String>[
             'all',
-            for (final c in templates.map((t) => t.category).toSet()) c,
+            for (final c in index.categories)
+              if ((facets.categories[c] ?? 0) > 0) c,
           ];
-          final shown = _category == 'all'
-              ? templates
-              : templates.where((t) => t.category == _category).toList();
-          return ListView(
-            padding: EdgeInsets.all(layout.pagePadding),
-            children: [
-              if (_userTemplates.isNotEmpty ||
-                  widget.onUseUserTemplate != null ||
-                  widget.onImportUserTemplate != null)
-                _userTemplatesSection(),
-              Text(
-                context.t(
-                  'Own asset pack — {0} templates generated in-house, no third-party templates. Slots are placeholders for your own media.',
-                  [templates.length],
+          final page = index.query(
+            text: _query,
+            categories: _category == 'all' ? null : {_category},
+            limit: templates.isEmpty ? 1 : templates.length,
+          );
+          final shown = [for (final entry in page.entries) byId[entry.id]!];
+          return CustomScrollView(
+            key: const Key('templates-scroll'),
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  layout.pagePadding,
+                  layout.pagePadding,
+                  layout.pagePadding,
+                  0,
                 ),
-                key: const Key('templates-pack-note'),
-                style: TcType.bodySecondary,
-              ),
-              const SizedBox(height: TcSpacing.sm),
-              Wrap(
-                spacing: TcSpacing.xs,
-                runSpacing: TcSpacing.xs,
-                children: [
-                  for (final category in categories)
-                    ChoiceChip(
-                      key: Key('templates-category-$category'),
-                      label: Text(context.tKnown(category)),
-                      selected: _category == category,
-                      onSelected: (_) => setState(() => _category = category),
+                sliver: SliverList.list(
+                  children: [
+                    if (_userTemplates.isNotEmpty ||
+                        widget.onUseUserTemplate != null ||
+                        widget.onImportUserTemplate != null)
+                      _userTemplatesSection(),
+                    Text(
+                      context.t(
+                        'Own asset pack — {0} templates generated in-house, no third-party templates. Slots are placeholders for your own media.',
+                        [templates.length],
+                      ),
+                      key: const Key('templates-pack-note'),
+                      style: TcType.bodySecondary,
                     ),
-                ],
-              ),
-              const SizedBox(height: TcSpacing.md),
-              GridView.builder(
-                key: const Key('templates-grid'),
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: layout.gridColumns,
-                  crossAxisSpacing: TcSpacing.md,
-                  mainAxisSpacing: TcSpacing.md,
-                  childAspectRatio: 0.8,
+                    const SizedBox(height: TcSpacing.sm),
+                    TextField(
+                      key: const Key('templates-search'),
+                      controller: _searchController,
+                      decoration: InputDecoration(
+                        labelText: context.t('Search templates'),
+                        hintText: context.t(
+                          'Name, category, tag or canvas (9:16)',
+                        ),
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                key: const Key('templates-search-clear'),
+                                tooltip: context.t('Clear search'),
+                                icon: const Icon(Icons.clear),
+                                onPressed: () => setState(() {
+                                  _query = '';
+                                  _searchController.clear();
+                                }),
+                              ),
+                      ),
+                      onChanged: (value) =>
+                          setState(() => _query = value.trim()),
+                    ),
+                    const SizedBox(height: TcSpacing.sm),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        context.t('{0} of {1} templates shown', [
+                          page.total,
+                          templates.length,
+                        ]),
+                        key: const Key('templates-result-count'),
+                        style: TcType.caption,
+                      ),
+                    ),
+                    const SizedBox(height: TcSpacing.sm),
+                    Wrap(
+                      spacing: TcSpacing.xs,
+                      runSpacing: TcSpacing.xs,
+                      children: [
+                        for (final category in categories)
+                          ChoiceChip(
+                            key: Key('templates-category-$category'),
+                            label: Text(
+                              category == 'all'
+                                  ? context.tKnown(category)
+                                  : '${context.tKnown(category)} '
+                                        '(${facets.categories[category]})',
+                            ),
+                            selected: _category == category,
+                            onSelected: (_) =>
+                                setState(() => _category = category),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: TcSpacing.md),
+                    if (shown.isEmpty)
+                      Card(
+                        key: const Key('templates-no-matches'),
+                        child: Padding(
+                          padding: const EdgeInsets.all(TcSpacing.lg),
+                          child: Text(
+                            context.t(
+                              'No templates match your search. Try another name, category or canvas.',
+                            ),
+                            style: TcType.bodySecondary,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                itemCount: shown.length,
-                itemBuilder: (context, i) => _TemplateCard(
-                  template: shown[i],
-                  onUse: () => widget.onUseTemplate(shown[i]),
-                ),
               ),
+              if (shown.isNotEmpty)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    layout.pagePadding,
+                    0,
+                    layout.pagePadding,
+                    layout.pagePadding,
+                  ),
+                  sliver: SliverGrid.builder(
+                    key: const Key('templates-grid'),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: layout.gridColumns,
+                      crossAxisSpacing: TcSpacing.md,
+                      mainAxisSpacing: TcSpacing.md,
+                      childAspectRatio: 0.8,
+                    ),
+                    itemCount: shown.length,
+                    itemBuilder: (context, i) => _TemplateCard(
+                      template: shown[i],
+                      onUse: () => widget.onUseTemplate(shown[i]),
+                    ),
+                  ),
+                ),
             ],
           );
         },
@@ -404,7 +511,7 @@ class _TemplateCard extends StatelessWidget {
             ),
             const SizedBox(height: TcSpacing.sm),
             Text(
-              template.name,
+              context.tKnown(template.name),
               style: TcType.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

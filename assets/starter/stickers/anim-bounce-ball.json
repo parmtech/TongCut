@@ -1,0 +1,85 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "bounce-ball",
+  "name": "Bounce Ball",
+  "kind": "sticker",
+  "category": "kids",
+  "durationMs": 900,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "ball",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 116,
+      "rx": 52,
+      "fill": "#FF7A59",
+      "pivot": [
+        120,
+        116
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dy": -52,
+          "scale": 1,
+          "easing": "easeIn"
+        },
+        {
+          "t": 0.42,
+          "dy": 44,
+          "scale": 0.92,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.58,
+          "dy": 20,
+          "scale": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "dy": -52,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "id": "stripe",
+      "shape": "rect",
+      "x": 68,
+      "y": 104,
+      "width": 104,
+      "height": 22,
+      "cornerRadius": 11,
+      "fill": "#FFFFFF",
+      "pivot": [
+        120,
+        116
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dy": -52,
+          "easing": "easeIn"
+        },
+        {
+          "t": 0.42,
+          "dy": 44,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.58,
+          "dy": 20,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "dy": -52
+        }
+      ]
+    }
+  ]
+}

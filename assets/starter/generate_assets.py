@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PACK_ID = "tongcut-starter"
-PACK_VERSION = "1.4.0"
+PACK_VERSION = "1.5.0"
 CREATED = "2026-12-26"
 LICENCE = {
     "creator": "TongCut (Parmtech)",
@@ -62,6 +62,16 @@ LICENCE_ANIM = dict(
 LICENCE_LIBRARY = dict(
     LICENCE, addedBy="TongCut slice 16 (library content depth)",
     date="2026-12-29")
+
+# Library depth 2 (pack 1.5.0, slice D): more own/generated assets
+# in every kind plus worldwide categories (kids/pets/automotive/
+# home/health/news) and search tags in the manifest metadata, so
+# the catalogue index (tongcut_assets LibraryIndex) has real facets
+# to search. Same MIT terms, own addedBy/date record per asset.
+# The previous 326 asset files and licence records are unchanged.
+LICENCE_DEPTH = dict(
+    LICENCE, addedBy="TongCut slice D (library depth 2)",
+    date="2027-01-01")
 
 # Matte Lemon brand palette + own supporting colours (hex, no artwork).
 PALETTES = [
@@ -136,6 +146,18 @@ def sticker_svg(shape, label, bg, fg):
         "rocket": f'<path d="M120 16 C152 52 162 104 150 150 L90 150 C78 104 88 52 120 16 Z" fill="{bg}"/><circle cx="120" cy="92" r="22" fill="{fg}"/><polygon points="90,132 52,192 96,178" fill="{bg}"/><polygon points="150,132 188,192 144,178" fill="{bg}"/><polygon points="104,162 136,162 120,214" fill="{fg}"/>',
         "anchor": f'<circle cx="120" cy="44" r="20" fill="none" stroke="{bg}" stroke-width="14"/><path d="M120 64 v118 M66 104 h108" stroke="{bg}" stroke-width="16" stroke-linecap="round"/><path d="M40 140 a84 84 0 0 0 160 0" fill="none" stroke="{bg}" stroke-width="16" stroke-linecap="round"/><polygon points="40,112 22,150 62,146" fill="{bg}"/><polygon points="200,112 218,150 178,146" fill="{bg}"/>',
         "rainbow": f'<path d="M28 188 a92 92 0 0 1 184 0" fill="none" stroke="{bg}" stroke-width="24"/><path d="M56 188 a64 64 0 0 1 128 0" fill="none" stroke="{fg}" stroke-width="20" opacity="0.65"/><path d="M84 188 a36 36 0 0 1 72 0" fill="none" stroke="{bg}" stroke-width="16" opacity="0.5"/>',
+        "book": f'<path d="M120 56 C96 38 60 34 36 44 V188 C60 178 96 182 120 200 C144 182 180 178 204 188 V44 C180 34 144 38 120 56 Z" fill="{bg}"/><path d="M120 56 V200" stroke="{fg}" stroke-width="7"/>',
+        "phone": f'<rect x="72" y="24" width="96" height="192" rx="18" fill="{bg}"/><rect x="86" y="48" width="68" height="132" rx="6" fill="{fg}" opacity="0.55"/><circle cx="120" cy="198" r="8" fill="{fg}"/>',
+        "car": f'<path d="M28 150 L48 96 C52 84 62 76 76 74 L164 74 C178 76 188 84 192 96 L212 150 V182 H184 A26 26 0 0 0 132 182 H108 A26 26 0 0 0 56 182 H28 Z" fill="{bg}"/><circle cx="82" cy="182" r="20" fill="{fg}"/><circle cx="158" cy="182" r="20" fill="{fg}"/><rect x="70" y="92" width="100" height="26" rx="8" fill="{fg}" opacity="0.55"/>',
+        "paw": f'<ellipse cx="120" cy="152" rx="52" ry="42" fill="{bg}"/><ellipse cx="52" cy="104" rx="20" ry="28" fill="{bg}" transform="rotate(-18 52 104)"/><ellipse cx="94" cy="74" rx="21" ry="30" fill="{bg}" transform="rotate(-6 94 74)"/><ellipse cx="146" cy="74" rx="21" ry="30" fill="{bg}" transform="rotate(6 146 74)"/><ellipse cx="188" cy="104" rx="20" ry="28" fill="{bg}" transform="rotate(18 188 104)"/>',
+        "tree": f'<polygon points="120,18 176,104 146,104 192,168 48,168 94,104 64,104" fill="{bg}"/><rect x="106" y="168" width="28" height="42" fill="{fg}"/>',
+        "cup": f'<path d="M52 62 H172 L160 196 a14 14 0 0 1 -14 12 H78 a14 14 0 0 1 -14 -12 Z" fill="{bg}"/><path d="M172 88 h14 a28 28 0 0 1 0 56 h-18" fill="none" stroke="{bg}" stroke-width="14"/><path d="M84 40 c0 -12 14 -12 14 -24 M124 40 c0 -12 14 -12 14 -24" fill="none" stroke="{fg}" stroke-width="9" stroke-linecap="round"/>',
+        "plane": f'<polygon points="16,128 224,44 160,196 128,150 84,178 92,128" fill="{bg}"/><polygon points="92,128 224,44 128,150" fill="{fg}" opacity="0.45"/>',
+        "key": f'<circle cx="78" cy="142" r="46" fill="none" stroke="{bg}" stroke-width="24"/><path d="M112 108 L196 24 M168 52 L198 82 M142 78 L168 104" stroke="{bg}" stroke-width="22" stroke-linecap="round"/>',
+        "lock": f'<rect x="52" y="104" width="136" height="96" rx="16" fill="{bg}"/><path d="M80 104 V76 a40 40 0 0 1 80 0 v28" fill="none" stroke="{bg}" stroke-width="20"/><circle cx="120" cy="144" r="15" fill="{fg}"/><rect x="112" y="150" width="16" height="28" rx="8" fill="{fg}"/>',
+        "dumbbell": f'<rect x="86" y="104" width="68" height="24" fill="{bg}"/><rect x="56" y="72" width="26" height="88" rx="8" fill="{bg}"/><rect x="158" y="72" width="26" height="88" rx="8" fill="{bg}"/><rect x="28" y="88" width="22" height="56" rx="8" fill="{fg}" opacity="0.7"/><rect x="190" y="88" width="22" height="56" rx="8" fill="{fg}" opacity="0.7"/>',
+        "scissors": f'<circle cx="66" cy="178" r="28" fill="none" stroke="{bg}" stroke-width="16"/><circle cx="174" cy="178" r="28" fill="none" stroke="{bg}" stroke-width="16"/><path d="M84 156 L182 36 M156 156 L58 36" stroke="{bg}" stroke-width="15" stroke-linecap="round"/><circle cx="120" cy="112" r="10" fill="{fg}"/>',
+        "globe": f'<circle cx="120" cy="114" r="86" fill="{bg}"/><ellipse cx="120" cy="114" rx="40" ry="86" fill="none" stroke="{fg}" stroke-width="7" opacity="0.6"/><path d="M36 88 H204 M36 140 H204" stroke="{fg}" stroke-width="7" opacity="0.6"/>',
     }[shape]
     text = ""
     if label:
@@ -1160,6 +1182,299 @@ TEMPLATES_LIBRARY = [
      "silver-portrait", ["name", "note"], "family-album"),
 ]
 
+# --- Library depth 2 (pack 1.5.0, slice D) --------------------------
+# +154 own/generated assets (326 -> 480). Every definition below is
+# TongCut's own numeric/geometric/word choice; no third-party or
+# other-editor content. Word-sticker/text-style glyphs verified
+# against the bundled OFL font cmaps (same rule as pack 1.1.0).
+# Each row carries search tags recorded in the manifest metadata
+# (meta.tags) for the catalogue index; tags are TongCut's own
+# descriptive words, not copied taxonomy.
+
+STICKERS_DEPTH = [
+    ("book", "READ"), ("phone", ""), ("car", ""), ("paw", ""),
+    ("tree", ""), ("cup", ""), ("plane", ""), ("key", ""),
+    ("lock", ""), ("dumbbell", ""), ("scissors", "CUT"),
+    ("globe", ""),
+]
+
+FILTERS_DEPTH = [
+    # id, name, category, rs, gs, bs, hueDeg, saturation, gamma, tags
+    ("kids-bright", "Kids Bright", "kids", 0.05, 0.03, 0.02, 2, 1.32, 1.06, ["kids", "family", "party"]),
+    ("kids-pastel", "Kids Pastel", "kids", 0.04, 0.02, 0.05, 1, 0.88, 1.10, ["kids", "soft", "birthday"]),
+    ("pet-daylight", "Pet Daylight", "pets", 0.02, 0.04, 0.0, 1, 1.14, 1.04, ["pets", "dog", "cat", "outdoor"]),
+    ("pet-warm", "Pet Warm", "pets", 0.12, 0.05, -0.08, -4, 1.10, 1.02, ["pets", "home", "warm"]),
+    ("auto-chrome", "Auto Chrome", "automotive", -0.02, 0.0, 0.07, 2, 1.18, 0.94, ["car", "automotive", "showroom"]),
+    ("road-trip", "Road Trip", "automotive", 0.08, 0.03, -0.04, -2, 1.20, 1.0, ["car", "travel", "road"]),
+    ("home-cozy", "Home Cozy", "home", 0.11, 0.04, -0.09, -4, 1.02, 1.05, ["home", "interior", "warm"]),
+    ("home-fresh", "Home Fresh", "home", -0.01, 0.03, 0.04, 1, 1.06, 1.09, ["home", "interior", "bright"]),
+    ("health-clean", "Health Clean", "health", -0.02, 0.02, 0.05, 0, 1.0, 1.07, ["health", "fitness", "clean"]),
+    ("yoga-morning", "Yoga Morning", "health", 0.06, 0.04, -0.02, -1, 0.98, 1.08, ["health", "yoga", "morning"]),
+    ("news-neutral", "News Neutral", "news", 0.0, 0.0, 0.02, 0, 0.92, 1.02, ["news", "report", "neutral"]),
+    ("news-night", "News Night", "news", -0.03, -0.01, 0.09, 2, 1.02, 0.92, ["news", "night", "report"]),
+    ("wedding-gold", "Wedding Gold", "wedding", 0.15, 0.06, -0.16, -6, 1.12, 1.0, ["wedding", "gold", "celebration"]),
+    ("wedding-white", "Wedding White", "wedding", 0.02, 0.01, 0.03, 0, 0.90, 1.12, ["wedding", "bright", "soft"]),
+    ("punjabi-harvest", "Punjabi Harvest", "punjabi", 0.10, 0.08, -0.14, -4, 1.24, 1.01, ["punjabi", "harvest", "field"]),
+    ("punjabi-evening", "Punjabi Evening", "punjabi", 0.13, 0.02, -0.06, -5, 1.16, 0.96, ["punjabi", "evening", "village"]),
+    ("travel-tropical", "Tropical Travel", "travel", -0.04, 0.06, 0.08, 4, 1.30, 1.02, ["travel", "beach", "tropical"]),
+    ("travel-mountain", "Mountain Travel", "travel", -0.05, 0.02, 0.10, 3, 1.10, 0.98, ["travel", "mountain", "hiking"]),
+    ("food-fresh", "Food Fresh", "food", 0.04, 0.07, -0.03, 2, 1.22, 1.04, ["food", "fresh", "kitchen"]),
+    ("food-night", "Food Night", "food", 0.10, 0.02, -0.05, -3, 1.18, 0.94, ["food", "restaurant", "night"]),
+    ("sport-energy", "Sport Energy", "sport", 0.03, 0.02, 0.05, 1, 1.34, 0.97, ["sport", "energy", "match"]),
+    ("music-vinyl", "Vinyl Music", "music", 0.09, 0.03, -0.11, -4, 0.86, 0.98, ["music", "vintage", "vinyl"]),
+    ("education-bright", "Education Bright", "education", 0.01, 0.02, 0.05, 0, 1.04, 1.10, ["education", "classroom", "lesson"]),
+    ("family-sunday", "Family Sunday", "family", 0.07, 0.04, -0.04, -2, 1.12, 1.06, ["family", "sunday", "home"]),
+]
+
+TRANSITIONS_DEPTH = [
+    # id, name, category, xfade, duration, easing, tags (own timing/
+    # easing over generic FFmpeg xfade primitives; preview blends
+    # generically and is labelled, export shape is exact)
+    ("fade-slow", "Fade Slow", "classic", "fade", 0.90, "easeInOut", ["fade", "slow", "classic"]),
+    ("fade-quick", "Fade Quick", "classic", "fade", 0.28, "linear", ["fade", "quick", "classic"]),
+    ("dissolve-quick", "Dissolve Quick", "classic", "dissolve", 0.40, "linear", ["dissolve", "quick"]),
+    ("wipe-left-slow", "Wipe Left Slow", "wipe", "wipeleft", 0.75, "easeInOut", ["wipe", "slow"]),
+    ("wipe-right-quick", "Wipe Right Quick", "wipe", "wiperight", 0.30, "easeOut", ["wipe", "quick"]),
+    ("slide-up-quick", "Slide Up Quick", "slide", "slideup", 0.30, "easeOut", ["slide", "quick", "reel"]),
+    ("slide-down-slow", "Slide Down Slow", "slide", "slidedown", 0.70, "easeInOut", ["slide", "slow"]),
+    ("zoom-quick", "Zoom Quick", "zoom", "zoomin", 0.35, "easeOut", ["zoom", "quick", "reel"]),
+    ("circle-open-slow", "Circle Open Slow", "shape", "circleopen", 0.85, "easeInOut", ["circle", "slow", "shape"]),
+    ("pixel-quick", "Pixel Quick", "shape", "pixelize", 0.25, "linear", ["pixel", "quick", "glitch"]),
+    ("radial-slow", "Radial Slow", "shape", "radial", 0.85, "easeInOut", ["radial", "slow", "shape"]),
+    ("dip-black-slow", "Dip Black Slow", "classic", "fadeblack", 1.0, "easeInOut", ["dip", "black", "slow"]),
+    ("dip-white-quick", "Dip White Quick", "classic", "fadewhite", 0.35, "easeOut", ["dip", "white", "quick"]),
+    ("blur-slow", "Blur Slow", "classic", "hblur", 0.95, "easeInOut", ["blur", "slow", "dream"]),
+    ("smooth-left-slow", "Smooth Left Slow", "slide", "smoothleft", 0.80, "easeInOut", ["smooth", "slow"]),
+    ("squeeze-quick", "Squeeze Quick", "shape", "squeezeh", 0.30, "easeOut", ["squeeze", "quick", "shape"]),
+]
+
+WORD_STICKERS_DEPTH = [
+    ("play-time", "Play Time", "kids", "PLAY TIME", "bebas-neue", "BebasNeue-Regular.ttf", ["kids", "play"]),
+    ("best-friend", "Best Friend", "general", "BEST FRIEND", "bebas-neue", "BebasNeue-Regular.ttf", ["friend", "family"]),
+    ("road-trip-word", "Road Trip", "travel", "ROAD TRIP", "bebas-neue", "BebasNeue-Regular.ttf", ["travel", "car", "road"]),
+    ("home-sweet-home", "Home Sweet Home", "home", "HOME SWEET HOME", "bebas-neue", "BebasNeue-Regular.ttf", ["home", "family"]),
+    ("stay-strong", "Stay Strong", "health", "STAY STRONG", "bebas-neue", "BebasNeue-Regular.ttf", ["health", "fitness"]),
+    ("breaking-news", "Breaking News", "news", "BREAKING NEWS", "bebas-neue", "BebasNeue-Regular.ttf", ["news", "report"]),
+    ("pet-lover", "Pet Lover", "pets", "PET LOVER", "bebas-neue", "BebasNeue-Regular.ttf", ["pets", "dog", "cat"]),
+    ("dream-big", "Dream Big", "general", "DREAM BIG", "bebas-neue", "BebasNeue-Regular.ttf", ["dream", "motivation"]),
+    ("parivaar-pa", "Parivaar (Punjabi)", "punjabi", "ਪਰਿਵਾਰ", "noto-sans-gurmukhi", "NotoSansGurmukhi-Regular.ttf", ["punjabi", "family"]),
+    ("safar-pa", "Safar (Punjabi)", "punjabi", "ਸਫ਼ਰ", "noto-sans-gurmukhi", "NotoSansGurmukhi-Regular.ttf", ["punjabi", "travel"]),
+    ("parivaar-hi", "Parivaar (Hindi)", "hindi", "परिवार", "noto-sans-devanagari", "NotoSansDevanagari-Regular.ttf", ["hindi", "family"]),
+    ("safar-hi", "Safar (Hindi)", "hindi", "सफ़र", "noto-sans-devanagari", "NotoSansDevanagari-Regular.ttf", ["hindi", "travel"]),
+]
+
+TEXT_STYLES_DEPTH = [
+    # id, name, category, fontId, bold, box, size, x, y, color, sample, tags
+    ("kids-title", "Kids Title", "kids", "bebas-neue", False, True, 0.095, 0.05, 0.08, "#FFC53D", "PLAY TIME", ["kids", "title"]),
+    ("pet-caption", "Pet Caption", "pets", "noto-sans", True, True, 0.055, 0.05, 0.84, "#FFFFFF", "Best friend", ["pets", "caption"]),
+    ("auto-title", "Auto Title", "automotive", "bebas-neue", False, True, 0.09, 0.05, 0.10, "#4ECDC4", "ROAD TRIP", ["car", "title"]),
+    ("home-caption", "Home Caption", "home", "noto-sans", True, False, 0.06, 0.05, 0.10, "#FFFFFF", "Home sweet home", ["home", "caption"]),
+    ("health-title", "Health Title", "health", "noto-sans", True, True, 0.065, 0.05, 0.08, "#5FB878", "Stay strong", ["health", "title"]),
+    ("news-banner", "News Banner", "news", "bebas-neue", False, True, 0.085, 0.05, 0.82, "#FFFFFF", "BREAKING NEWS", ["news", "banner"]),
+    ("wedding-gold-title", "Wedding Gold Title", "wedding", "bebas-neue", False, False, 0.09, 0.05, 0.12, "#FFC53D", "WEDDING DAY", ["wedding", "title"]),
+    ("punjabi-lower-third", "Punjabi Lower Third", "punjabi", "noto-sans-gurmukhi", True, True, 0.05, 0.05, 0.82, "#FFFFFF", "ਪਰਿਵਾਰ", ["punjabi", "lower-third"]),
+    ("hindi-lower-third", "Hindi Lower Third", "hindi", "noto-sans-devanagari", True, True, 0.05, 0.05, 0.82, "#FFFFFF", "परिवार", ["hindi", "lower-third"]),
+    ("travel-lower-third", "Travel Lower Third", "travel", "noto-sans", True, True, 0.05, 0.05, 0.82, "#FFFFFF", "Place name", ["travel", "lower-third"]),
+    ("quote-clean", "Quote Clean", "general", "noto-sans", True, False, 0.065, 0.08, 0.40, "#FFFFFF", "Dream big", ["quote", "clean"]),
+    ("countdown-big", "Countdown Big", "celebration", "bebas-neue", False, False, 0.16, 0.05, 0.36, "#E8E277", "3 2 1", ["countdown", "celebration"]),
+]
+
+MUSIC_DEPTH = [
+    # id, name, bpm, mood, chords, tags
+    ("kids-playtime", "Kids Playtime", 116, "kids", [[60, 64, 67], [62, 65, 69], [64, 67, 71], [65, 69, 72]], ["kids", "play", "happy"]),
+    ("birthday-parade", "Birthday Parade", 124, "celebration", [[62, 66, 69], [64, 67, 71], [66, 69, 73], [67, 71, 74]], ["birthday", "party", "celebration"]),
+    ("wedding-waltz", "Wedding Waltz", 84, "wedding", [[55, 59, 62], [60, 64, 67], [57, 61, 64], [59, 62, 66]], ["wedding", "romantic", "waltz"]),
+    ("punjabi-morning", "Punjabi Morning", 92, "calm", [[57, 61, 64], [55, 59, 62], [52, 56, 59], [54, 57, 61]], ["punjabi", "morning", "calm"]),
+    ("workout-pulse", "Workout Pulse", 140, "energetic", [[52, 55, 59], [52, 55, 59], [50, 53, 57], [55, 59, 62]], ["workout", "fitness", "energy"]),
+    ("yoga-breath", "Yoga Breath", 60, "calm", [[48, 52, 55], [45, 48, 52], [43, 47, 50], [47, 50, 54]], ["yoga", "calm", "health"]),
+    ("road-trip-loop", "Road Trip Loop", 118, "energetic", [[57, 60, 64], [53, 57, 60], [55, 59, 62], [57, 60, 64]], ["travel", "road", "car"]),
+    ("news-bed", "News Bed", 100, "focus", [[50, 53, 57], [50, 53, 57], [48, 51, 55], [53, 57, 60]], ["news", "report", "bed"]),
+    ("home-evening", "Home Evening", 78, "calm", [[53, 57, 60], [50, 54, 57], [48, 52, 55], [50, 53, 57]], ["home", "evening", "family"]),
+    ("pet-play", "Pet Play", 112, "kids", [[59, 62, 66], [57, 60, 64], [55, 59, 62], [57, 61, 64]], ["pets", "play", "happy"]),
+    ("market-day", "Market Day", 108, "celebration", [[55, 59, 62], [53, 57, 60], [57, 60, 64], [59, 62, 66]], ["market", "business", "day"]),
+    ("study-rain", "Study Rain", 66, "focus", [[51, 55, 58], [49, 52, 56], [46, 50, 53], [48, 51, 55]], ["study", "rain", "focus"]),
+    ("festival-drums", "Festival Drums", 132, "celebration", [[57, 61, 64], [57, 61, 64], [59, 62, 66], [61, 64, 68]], ["festival", "celebration", "energy"]),
+    ("winter-fire", "Winter Fire", 74, "night", [[50, 53, 57], [46, 50, 53], [48, 52, 55], [45, 48, 52]], ["winter", "night", "cozy"]),
+    ("spring-garden", "Spring Garden", 96, "nature", [[60, 64, 67], [57, 60, 64], [55, 59, 62], [57, 61, 64]], ["spring", "garden", "nature"]),
+    ("tech-demo", "Tech Demo", 122, "focus", [[54, 57, 61], [52, 56, 59], [50, 54, 57], [52, 55, 59]], ["technology", "demo", "product"]),
+]
+
+SFX_DEPTH = [
+    # id, name, category, seconds, synth, pitch, tags
+    ("whoosh-slow", "Slow Whoosh", "transition", 1.2, "whoosh_up", 0.75, ["whoosh", "slow"]),
+    ("swoosh-low", "Low Swoosh", "transition", 0.7, "swoosh_soft", 0.8, ["swoosh", "low"]),
+    ("riser-soft", "Soft Riser", "transition", 1.6, "riser", 0.85, ["riser", "soft"]),
+    ("fall-quick", "Quick Fall", "transition", 0.7, "fall", 1.3, ["fall", "quick"]),
+    ("click-soft", "Soft Click", "ui", 0.08, "click", 0.9, ["click", "ui"]),
+    ("pop-low", "Low Pop", "ui", 0.2, "pop", 0.75, ["pop", "ui"]),
+    ("ding-high", "High Ding", "ui", 0.8, "ding", 1.4, ["ding", "ui"]),
+    ("success-soft", "Soft Success", "ui", 1.0, "success", 0.9, ["success", "ui"]),
+    ("error-high", "High Error", "ui", 0.4, "error", 1.3, ["error", "ui"]),
+    ("notification-low", "Low Notification", "ui", 0.7, "notification", 0.8, ["notification", "ui"]),
+    ("boom-soft", "Soft Boom", "impact", 1.6, "boom", 0.85, ["boom", "impact"]),
+    ("thud-heavy", "Heavy Thud", "impact", 0.6, "thud", 0.7, ["thud", "impact"]),
+    ("crash-soft", "Soft Crash", "impact", 0.9, "crash", 0.85, ["crash", "impact"]),
+    ("punch-light", "Light Punch", "impact", 0.3, "punch", 1.3, ["punch", "impact"]),
+    ("drum-high", "High Drum", "impact", 0.5, "drum", 1.35, ["drum", "impact"]),
+    ("bass-soft", "Soft Bass", "impact", 1.8, "bass_drop", 0.8, ["bass", "impact"]),
+    ("wind-strong", "Strong Wind", "nature", 3.0, "wind", 1.25, ["wind", "nature"]),
+    ("rain-soft", "Soft Rain", "nature", 3.0, "rain", 0.9, ["rain", "nature"]),
+    ("thunder-far", "Far Thunder", "nature", 2.6, "thunder", 0.8, ["thunder", "nature"]),
+    ("boing-low", "Low Boing", "fun", 0.7, "boing", 0.75, ["boing", "fun", "kids"]),
+    ("whistle-up", "Whistle Up", "fun", 0.7, "whistle", 1.2, ["whistle", "fun"]),
+    ("sparkle-high", "High Sparkle", "fun", 1.1, "sparkle", 1.35, ["sparkle", "fun", "magic"]),
+    ("swell-bright", "Bright Swell", "transition", 1.5, "swell_hit", 1.2, ["swell", "transition"]),
+    ("whoosh-bright", "Bright Whoosh", "transition", 0.55, "whoosh_down", 1.3, ["whoosh", "bright"]),
+]
+
+LUTS_DEPTH = [
+    ("lut-kids-bright", "Kids Bright LUT", lambda r, g, b: (r*1.05+0.02, g*1.04+0.02, b*1.02+0.01), ["kids", "bright"]),
+    ("lut-wedding-gold", "Wedding Gold LUT", lambda r, g, b: (r*1.14+0.03, g*1.05+0.01, b*0.80), ["wedding", "gold"]),
+    ("lut-tropical", "Tropical LUT", lambda r, g, b: (r*0.98, g*1.08+0.02, b*1.10+0.02), ["travel", "tropical"]),
+    ("lut-home-warm", "Home Warm LUT", lambda r, g, b: (r*1.10+0.02, g*1.03, b*0.88), ["home", "warm"]),
+    ("lut-news", "News LUT", lambda r, g, b: (0.02+0.94*r, 0.02+0.94*g, 0.03+0.94*b), ["news", "neutral"]),
+    ("lut-auto", "Auto LUT", lambda r, g, b: ((r-0.5)*1.18+0.5, (g-0.5)*1.14+0.5, (b-0.5)*1.20+0.52), ["car", "automotive"]),
+    ("lut-mono-warm", "Mono Warm LUT", lambda r, g, b: (0.36*r+0.62*g+0.16*b, 0.32*r+0.56*g+0.14*b, 0.26*r+0.46*g+0.12*b), ["mono", "warm", "vintage"]),
+    ("lut-night-city", "Night City LUT", lambda r, g, b: (r*0.92, g*0.98, b*1.16+0.03), ["night", "city"]),
+]
+
+ANIMATED_DEPTH = [
+    _anim_doc("bounce-ball", "Bounce Ball", "kids", 900, "loop", [
+        _el("ball", "circle",
+            [_kf(0, dy=-52, scale=1, easing="easeIn"), _kf(0.42, dy=44, scale=0.92, easing="easeOut"),
+             _kf(0.58, dy=20, scale=1, easing="easeInOut"), _kf(1, dy=-52, scale=1)],
+            cx=120, cy=116, rx=52, fill="#FF7A59", pivot=[120, 116]),
+        _el("stripe", "rect", [_kf(0, dy=-52, easing="easeIn"), _kf(0.42, dy=44, easing="easeOut"),
+                               _kf(0.58, dy=20, easing="easeInOut"), _kf(1, dy=-52)],
+            x=68, y=104, width=104, height=22, cornerRadius=11, fill="#FFFFFF", pivot=[120, 116]),
+    ]),
+    _anim_doc("wag-tail", "Wag Paw", "pets", 800, "pingPong", [
+        _el("pad", "circle",
+            [_kf(0, rotationDeg=-10, easing="easeInOut"), _kf(1, rotationDeg=10)],
+            cx=120, cy=150, rx=46, fill="#FFC53D", pivot=[120, 150]),
+        *[_el(f"toe-{i}", "circle",
+              [_kf(0, rotationDeg=-10, easing="easeInOut"), _kf(1, rotationDeg=10)],
+              cx=cx, cy=cy, rx=19, fill="#FFC53D", pivot=[120, 150])
+          for i, (cx, cy) in enumerate([(58, 102), (96, 74), (144, 74), (182, 102)])],
+    ]),
+    _anim_doc("drive-car", "Drive Car", "automotive", 1600, "loop", [
+        _el("body", "polygon",
+            [_kf(0, dx=-34, easing="easeInOut"), _kf(0.5, dx=34, easing="easeInOut"), _kf(1, dx=-34)],
+            points=[[36, 150], [56, 102], [84, 88], [156, 88], [184, 102], [204, 150], [204, 168], [36, 168]],
+            fill="#3D8BFF", pivot=[120, 128]),
+        *[_el(f"wheel-{i}", "circle",
+              [_kf(0, dx=-34, rotationDeg=0, easing="linear"), _kf(0.5, dx=34, rotationDeg=180, easing="linear"),
+               _kf(1, dx=-34, rotationDeg=360)],
+              cx=cx, cy=172, rx=21, fill="#1C1C1E", stroke="#FFFFFF", strokeWidth=6, pivot=[cx, 172])
+          for i, cx in enumerate([78, 162])],
+    ]),
+    _anim_doc("grow-tree", "Grow Tree", "nature", 1800, "pingPong", [
+        _el("canopy", "polygon",
+            [_kf(0, scale=0.72, easing="easeOut"), _kf(1, scale=1.05)],
+            points=[[120, 26], [178, 112], [148, 112], [192, 172], [48, 172], [92, 112], [62, 112]],
+            fill="#5FB878", pivot=[120, 172]),
+        _el("trunk", "rect", [_kf(0), _kf(1)],
+            x=108, y=172, width=24, height=40, fill="#3A2A00", pivot=[120, 192]),
+    ]),
+    _anim_doc("pulse-plus", "Pulse Plus", "health", 1100, "loop", [
+        _el("disc", "circle",
+            [_kf(0, scale=1, easing="easeOut"), _kf(0.3, scale=1.14, easing="easeInOut"), _kf(1, scale=1)],
+            cx=120, cy=120, rx=82, fill="#5FB878", pivot=[120, 120]),
+        _el("plus", "polygon",
+            [_kf(0, scale=1, easing="easeOut"), _kf(0.3, scale=1.2, easing="easeInOut"), _kf(1, scale=1)],
+            points=[[104, 62], [136, 62], [136, 104], [178, 104], [178, 136], [136, 136],
+                    [136, 178], [104, 178], [104, 136], [62, 136], [62, 104], [104, 104]],
+            fill="#FFFFFF", pivot=[120, 120]),
+    ]),
+    _anim_doc("spin-globe", "Spin Globe", "travel", 2600, "loop", [
+        _el("disc", "circle",
+            [_kf(0, rotationDeg=0, easing="linear"), _kf(1, rotationDeg=360)],
+            cx=120, cy=120, rx=84, fill="#4ECDC4", pivot=[120, 120]),
+        _el("meridian", "circle",
+            [_kf(0, rotationDeg=0, easing="linear"), _kf(1, rotationDeg=-360)],
+            cx=120, cy=120, rx=52, fill="#4ECDC4", stroke="#10312F", strokeWidth=6, pivot=[120, 120]),
+        _el("star", "polygon",
+            [_kf(0, scale=1, easing="easeInOut"), _kf(0.5, scale=1.25, easing="easeInOut"), _kf(1, scale=1)],
+            points=_star_pts(120, 120, 34, 15), fill="#E8E277", pivot=[120, 120]),
+    ]),
+]
+
+TEMPLATES_DEPTH = [
+    # id, name, category, canvas, slots, filterId, textSlots, styleId, tags
+    ("kids-birthday-9x16", "Kids Birthday", "kids", "9:16",
+     [(2.0, "zoom-quick"), (2.0, "circle-open"), (2.4, "dip-white-quick")],
+     "kids-bright", ["name", "age-note"], "kids-title", ["kids", "birthday", "party"]),
+    ("kids-play-day-9x16", "Kids Play Day", "kids", "9:16",
+     [(2.2, "slide-up-quick"), (2.2, "pixel-quick"), (2.6, "fade-quick")],
+     "kids-pastel", ["title", "day-note"], "kids-title", ["kids", "play", "family"]),
+    ("pet-day-9x16", "Pet Day", "pets", "9:16",
+     [(2.4, "fade-quick"), (2.4, "zoom-quick"), (2.8, "dip-white")],
+     "pet-daylight", ["pet-name", "note"], "pet-caption", ["pets", "dog", "cat"]),
+    ("pet-birthday-1x1", "Pet Birthday", "pets", "1:1",
+     [(2.5, "circle-open-slow"), (2.5, "fade-soft"), (2.5, "dip-white-quick")],
+     "pet-warm", ["pet-name", "age-note"], "pet-caption", ["pets", "birthday"]),
+    ("car-showcase-16x9", "Car Showcase", "automotive", "16:9",
+     [(3.5, "smooth-left-slow"), (3.5, "zoom-quick"), (4.0, "dip-black-slow")],
+     "auto-chrome", ["model", "note"], "auto-title", ["car", "automotive", "showroom"]),
+    ("road-trip-film-16x9", "Road Trip Film", "automotive", "16:9",
+     [(4.0, "fade-slow"), (4.0, "slide-up-quick"), (4.5, "fade-soft")],
+     "road-trip", ["title", "place"], "travel-lower-third", ["travel", "road", "car"]),
+    ("home-tour-16x9", "Home Tour", "home", "16:9",
+     [(4.0, "fade-soft"), (4.5, "smooth-left-slow"), (4.0, "dip-white")],
+     "home-fresh", ["room", "note"], "home-caption", ["home", "interior", "tour"]),
+    ("home-evening-4x5", "Home Evening", "home", "4:5",
+     [(3.5, "fade-slow"), (3.5, "dissolve-slow"), (3.5, "fade-grays")],
+     "home-cozy", ["title", "date"], "home-caption", ["home", "evening", "family"]),
+    ("workout-plan-9x16", "Workout Plan", "health", "9:16",
+     [(1.8, "slide-up-quick"), (1.8, "zoom-quick"), (2.2, "pixel-quick")],
+     "health-clean", ["workout", "count-note"], "health-title", ["health", "fitness", "workout"]),
+    ("yoga-session-9x16", "Yoga Session", "health", "9:16",
+     [(3.5, "fade-slow"), (4.0, "dissolve-slow"), (3.5, "fade-soft")],
+     "yoga-morning", ["pose", "note"], "health-title", ["health", "yoga", "morning"]),
+    ("news-report-16x9", "News Report", "news", "16:9",
+     [(4.0, "fade-quick"), (5.0, "wipe-left-slow"), (4.0, "dip-black")],
+     "news-neutral", ["headline", "place"], "news-banner", ["news", "report"]),
+    ("news-update-9x16", "News Update", "news", "9:16",
+     [(2.5, "wipe-right-quick"), (3.0, "fade-quick"), (3.0, "dip-black-slow")],
+     "news-night", ["headline", "update-note"], "news-banner", ["news", "update", "reel"]),
+    ("wedding-highlights-16x9", "Wedding Highlights", "wedding", "16:9",
+     [(4.5, "fade-slow"), (5.0, "circle-open-slow"), (4.5, "dip-white")],
+     "wedding-gold", ["names", "date"], "wedding-gold-title", ["wedding", "highlights", "film"]),
+    ("wedding-invite-9x16", "Wedding Invite", "wedding", "9:16",
+     [(3.0, "dip-white-quick"), (3.0, "fade-soft"), (3.5, "zoom-quick")],
+     "wedding-white", ["names", "date", "place"], "wedding-gold-title", ["wedding", "invite"]),
+    ("punjabi-harvest-16x9", "Punjabi Harvest", "punjabi", "16:9",
+     [(4.5, "fade-slow"), (4.5, "smooth-left-slow"), (4.5, "dip-black")],
+     "punjabi-harvest", ["title", "place"], "punjabi-lower-third", ["punjabi", "harvest", "field"]),
+    ("punjabi-family-4x5", "Punjabi Family", "punjabi", "4:5",
+     [(3.5, "fade-soft"), (3.5, "dissolve-slow"), (3.5, "fade-grays")],
+     "punjabi-evening", ["title", "date"], "punjabi-lower-third", ["punjabi", "family"]),
+    ("tropical-trip-9x16", "Tropical Trip", "travel", "9:16",
+     [(2.4, "horz-open"), (2.4, "zoom-quick"), (2.8, "dip-white-quick")],
+     "travel-tropical", ["title", "place"], "travel-lower-third", ["travel", "beach", "tropical"]),
+    ("mountain-hike-16x9", "Mountain Hike", "travel", "16:9",
+     [(4.5, "fade-slow"), (4.5, "smooth-up"), (4.5, "fade-soft")],
+     "travel-mountain", ["title", "peak-note"], "travel-lower-third", ["travel", "mountain", "hiking"]),
+    ("food-review-9x16", "Food Review", "food", "9:16",
+     [(2.4, "zoom-quick"), (2.6, "fade-quick"), (2.8, "dip-white")],
+     "food-fresh", ["dish", "verdict"], "food-menu", ["food", "review", "restaurant"]),
+    ("restaurant-night-9x16", "Restaurant Night", "food", "9:16",
+     [(2.6, "fade-slow"), (2.6, "circle-open-slow"), (3.0, "dip-black-slow")],
+     "food-night", ["dish", "restaurant"], "food-menu", ["food", "restaurant", "night"]),
+    ("sport-training-9x16", "Sport Training", "sport", "9:16",
+     [(1.8, "slice-up"), (1.8, "zoom-quick"), (2.2, "pixel-quick")],
+     "sport-energy", ["drill", "count-note"], "sports-score", ["sport", "training", "fitness"]),
+    ("music-vinyl-1x1", "Vinyl Session", "music", "1:1",
+     [(3.0, "fade-grays"), (3.0, "dissolve-quick"), (3.0, "dip-black")],
+     "music-vinyl", ["album", "track-note"], "music-stage", ["music", "vinyl", "vintage"]),
+    ("class-lesson-16x9", "Class Lesson", "education", "16:9",
+     [(4.0, "fade-quick"), (5.0, "wipe-left-slow"), (4.0, "fade-soft")],
+     "education-bright", ["lesson", "topic"], "lesson-title", ["education", "classroom", "lesson"]),
+    ("family-sunday-4x5", "Family Sunday", "family", "4:5",
+     [(3.5, "fade-soft"), (3.5, "dissolve-slow"), (3.5, "dip-white-quick")],
+     "family-sunday", ["title", "date"], "family-album", ["family", "sunday", "home"]),
+]
+
 
 def build_files():
     """Return {relative_path: bytes} for every asset file (no manifest)."""
@@ -1174,7 +1489,9 @@ def build_files():
                      else LICENCE)
                     for i, (shape, label) in enumerate(STICKERS)] + \
         [(shape, label, LICENCE_LIBRARY)
-         for shape, label in STICKERS_LIBRARY]
+         for shape, label in STICKERS_LIBRARY] + \
+        [(shape, label, LICENCE_DEPTH)
+         for shape, label in STICKERS_DEPTH]
     for i, (shape, label, sticker_licence) in enumerate(sticker_rows):
         bg, fg = PALETTES[i % len(PALETTES)]
         add("sticker", f"sticker-{shape}", f"{shape.title()} sticker",
@@ -1186,8 +1503,10 @@ def build_files():
                    for f in FILTERS] + \
         [(f[0], f[1], f[2]) + f[3:] + (LICENCE_EXPANSION,)
          for f in FILTERS_EXPANSION] + \
-        [(f[0], f[1], f[2]) + f[3:] + (LICENCE_LIBRARY,)
-         for f in FILTERS_LIBRARY]
+        [(f[0], f[1], f[2]) + f[3:9] + (LICENCE_LIBRARY,)
+         for f in FILTERS_LIBRARY] + \
+        [(f[0], f[1], f[2]) + f[3:9] + (LICENCE_DEPTH,)
+         for f in FILTERS_DEPTH]
     for fid, name, category, rs, gs, bs, hue, sat, gamma, \
             filter_licence in filter_rows:
         doc = {"id": fid, "kind": "filter", "name": name,
@@ -1205,8 +1524,10 @@ def build_files():
                        for t in TRANSITIONS] + \
         [(t[0], t[1], t[2]) + t[3:] + (LICENCE_EXPANSION,)
          for t in TRANSITIONS_EXPANSION] + \
-        [(t[0], t[1], t[2]) + t[3:] + (LICENCE_LIBRARY,)
-         for t in TRANSITIONS_LIBRARY]
+        [(t[0], t[1], t[2]) + t[3:6] + (LICENCE_LIBRARY,)
+         for t in TRANSITIONS_LIBRARY] + \
+        [(t[0], t[1], t[2]) + t[3:6] + (LICENCE_DEPTH,)
+         for t in TRANSITIONS_DEPTH]
     for tid, name, category, xfade, dur, easing, \
             transition_licence in transition_rows:
         doc = {"id": tid, "kind": "transition", "name": name,
@@ -1224,8 +1545,10 @@ def build_files():
                      for t in TEMPLATES] + \
         [(t[0], t[1], t[2]) + t[3:] + (LICENCE_EXPANSION,)
          for t in TEMPLATES_EXPANSION] + \
-        [(t[0], t[1], t[2]) + t[3:] + (LICENCE_LIBRARY,)
-         for t in TEMPLATES_LIBRARY]
+        [(t[0], t[1], t[2]) + t[3:8] + (LICENCE_LIBRARY,)
+         for t in TEMPLATES_LIBRARY] + \
+        [(t[0], t[1], t[2]) + t[3:8] + (LICENCE_DEPTH,)
+         for t in TEMPLATES_DEPTH]
     for tid, name, category, canvas, slots, fid, texts, style_id, \
             template_licence in template_rows:
         doc = {"id": tid, "kind": "template", "name": name, "canvas": canvas,
@@ -1241,11 +1564,16 @@ def build_files():
             doc["textStyleId"] = style_id
             meta["category"] = category
             meta["textStyleId"] = style_id
+        depth_tags = next((t[8] for t in TEMPLATES_DEPTH
+                           if t[0] == tid), None)
+        if depth_tags:
+            doc["tags"] = depth_tags
         add("template", f"template-{tid}", name, f"templates/{tid}.json",
             (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode(),
             meta, licence=template_licence)
     word_rows = [(w + (LICENCE_EXPANSION,)) for w in WORD_STICKERS] + \
-        [(w + (LICENCE_LIBRARY,)) for w in WORD_STICKERS_LIBRARY]
+        [(w + (LICENCE_LIBRARY,)) for w in WORD_STICKERS_LIBRARY] + \
+        [(w[:6] + (LICENCE_DEPTH,)) for w in WORD_STICKERS_DEPTH]
     for wid, name, category, content, font_id, font_file, \
             word_licence in word_rows:
         doc = {"id": wid, "kind": "sticker", "name": name,
@@ -1259,7 +1587,8 @@ def build_files():
              "fontId": font_id, "glyphVerifiedIn": font_file},
             licence=word_licence)
     style_rows = [(t + (LICENCE_EXPANSION,)) for t in TEXT_STYLES] + \
-        [(t + (LICENCE_LIBRARY,)) for t in TEXT_STYLES_LIBRARY]
+        [(t + (LICENCE_LIBRARY,)) for t in TEXT_STYLES_LIBRARY] + \
+        [(t[:11] + (LICENCE_DEPTH,)) for t in TEXT_STYLES_DEPTH]
     for (sid, name, category, font_id, bold, box, size, x, y, color,
          sample, style_licence) in style_rows:
         doc = {"id": sid, "kind": "textStyle", "name": name,
@@ -1279,7 +1608,9 @@ def build_files():
             {"bpm": bpm, "seconds": MUSIC_SECONDS,
              "sampleRate": SAMPLE_RATE, "channels": 1, "format": "wav",
              "chordsMidi": chords})
-    for mid, name, bpm, mood, chords in MUSIC_LIBRARY:
+    for mid, name, bpm, mood, chords in \
+            [(m[0], m[1], m[2], m[3], m[4]) for m in MUSIC_LIBRARY] + \
+            [(m[0], m[1], m[2], m[3], m[4]) for m in MUSIC_DEPTH]:
         add("music", f"music-{mid}", name, f"music/{mid}.wav",
             music_wav(chords),
             {"bpm": bpm, "seconds": MUSIC_SECONDS,
@@ -1288,9 +1619,11 @@ def build_files():
              "beatsPerBar": 4,
              "beatIntervalSeconds": round(60.0 / bpm, 6),
              "firstBeatOffsetSeconds": 0.0},
-            licence=LICENCE_LIBRARY)
+            licence=(LICENCE_DEPTH if any(
+                m[0] == mid for m in MUSIC_DEPTH) else LICENCE_LIBRARY))
     sfx_rows = [(s + (1.0, LICENCE_SFX)) for s in SFX] + \
-        [(s + (LICENCE_LIBRARY,)) for s in SFX_LIBRARY]
+        [(s + (LICENCE_LIBRARY,)) for s in SFX_LIBRARY] + \
+        [(s[:6] + (LICENCE_DEPTH,)) for s in SFX_DEPTH]
     for idx, (sid, name, category, seconds, synth, pitch,
               sfx_licence) in enumerate(sfx_rows):
         add("sfx", f"sfx-{sid}", name, f"sfx/{sid}.wav",
@@ -1303,20 +1636,44 @@ def build_files():
                        "glides + one-pole filters); no samples",
              **({"pitch": pitch} if pitch != 1.0 else {})},
             licence=sfx_licence)
-    for doc in ANIMATED_STICKERS:
+    for doc in ANIMATED_STICKERS + ANIMATED_DEPTH:
         add("sticker", f"sticker-anim-{doc['id']}", doc["name"],
             f"stickers/anim-{doc['id']}.json",
             (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode(),
             {"format": "animated", "category": doc["category"],
              "durationMs": doc["durationMs"], "loopMode": doc["loopMode"],
              "elementCount": len(doc["elements"])},
-            licence=LICENCE_ANIM)
+            licence=(LICENCE_DEPTH if doc in ANIMATED_DEPTH
+                     else LICENCE_ANIM))
     for lid, name, fn in LUTS:
         add("lut", lid, name, f"luts/{lid}.cube", lut_cube(name, fn),
             {"size": 9, "format": "cube"})
     for lid, name, fn in LUTS_LIBRARY:
         add("lut", lid, name, f"luts/{lid}.cube", lut_cube(name, fn),
             {"size": 9, "format": "cube"}, licence=LICENCE_LIBRARY)
+    for lid, name, fn, _tags in LUTS_DEPTH:
+        add("lut", lid, name, f"luts/{lid}.cube", lut_cube(name, fn),
+            {"size": 9, "format": "cube"}, licence=LICENCE_DEPTH)
+    depth_tags = {}
+    for f in FILTERS_DEPTH:
+        depth_tags[f"filter-{f[0]}"] = f[9]
+    for t in TRANSITIONS_DEPTH:
+        depth_tags[f"transition-{t[0]}"] = t[6]
+    for t in TEMPLATES_DEPTH:
+        depth_tags[f"template-{t[0]}"] = t[8]
+    for w in WORD_STICKERS_DEPTH:
+        depth_tags[f"sticker-word-{w[0]}"] = w[6]
+    for t in TEXT_STYLES_DEPTH:
+        depth_tags[f"text-style-{t[0]}"] = t[11]
+    for m in MUSIC_DEPTH:
+        depth_tags[f"music-{m[0]}"] = m[5]
+    for x in SFX_DEPTH:
+        depth_tags[f"sfx-{x[0]}"] = x[6]
+    for lid, _name, _fn, tags in LUTS_DEPTH:
+        depth_tags[lid] = tags
+    for a in assets:
+        if a["id"] in depth_tags:
+            a["meta"]["tags"] = depth_tags[a["id"]]
     assets.sort(key=lambda a: (a["kind"], a["id"]))
     return files, assets
 

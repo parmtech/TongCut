@@ -1,0 +1,14 @@
+{
+  "id": "punjabi-lower-third",
+  "kind": "textStyle",
+  "name": "Punjabi Lower Third",
+  "category": "punjabi",
+  "fontId": "noto-sans-gurmukhi",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.05,
+  "x": 0.05,
+  "y": 0.82,
+  "color": "#FFFFFF",
+  "sampleText": "ਪਰਿਵਾਰ"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "punjabi-evening",
+  "kind": "filter",
+  "name": "Punjabi Evening",
+  "params": {
+    "redShift": 0.13,
+    "greenShift": 0.02,
+    "blueShift": -0.06,
+    "hueDegrees": -5,
+    "saturation": 1.16,
+    "gamma": 0.96
+  },
+  "category": "punjabi"
+}

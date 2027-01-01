@@ -1,0 +1,14 @@
+{
+  "id": "food-night",
+  "kind": "filter",
+  "name": "Food Night",
+  "params": {
+    "redShift": 0.1,
+    "greenShift": 0.02,
+    "blueShift": -0.05,
+    "hueDegrees": -3,
+    "saturation": 1.18,
+    "gamma": 0.94
+  },
+  "category": "food"
+}

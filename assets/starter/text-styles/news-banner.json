@@ -1,0 +1,14 @@
+{
+  "id": "news-banner",
+  "kind": "textStyle",
+  "name": "News Banner",
+  "category": "news",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.085,
+  "x": 0.05,
+  "y": 0.82,
+  "color": "#FFFFFF",
+  "sampleText": "BREAKING NEWS"
+}

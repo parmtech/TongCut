@@ -1,0 +1,39 @@
+{
+  "id": "kids-play-day-9x16",
+  "kind": "template",
+  "name": "Kids Play Day",
+  "canvas": "9:16",
+  "filterId": "kids-pastel",
+  "textSlots": [
+    "title",
+    "day-note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.2,
+      "transitionIn": "slide-up-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.2,
+      "transitionIn": "pixel-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.6,
+      "transitionIn": "fade-quick",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 7.0,
+  "category": "kids",
+  "textStyleId": "kids-title",
+  "tags": [
+    "kids",
+    "play",
+    "family"
+  ]
+}

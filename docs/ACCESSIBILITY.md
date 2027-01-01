@@ -1,15 +1,23 @@
 # TongCut Accessibility Checklist (S17)
 
-Status: **code-complete in slice 13; device verification NOT RUN.**
+Status: **code-complete; device verification NOT RUN.**
 Semantics labels, 48dp touch targets, large-text (2x) widget tests,
 contrast fixes and keyboard focus traversal are implemented and
-host-tested (`apps/tongcut/test/l10n_a11y_test.dart`). Screen-reader
+host-tested (`apps/tongcut/test/l10n_a11y_test.dart`), plus slice D
+automated semantics-tree traversal
+(`apps/tongcut/test/semantics_traversal_test.dart`: home, editor,
+templates incl. search, settings, photo, and Punjabi home — every
+tappable semantics node must announce a label, headings must exist,
+no missing-string markers). That traversal found and fixed real
+gaps: the icon-only add-clip and prev/next-marker nodes, settings
+switch nodes, and the editor project-name heading squeezed out by
+the phone action row. Automated traversal is host evidence only. Screen-reader
 traversal on real Android / iPhone / Windows / Mac / Linux builds with
 TalkBack, VoiceOver and desktop screen readers is **NOT RUN**; do not
 claim accessibility conformance from this document alone.
 
 Companion code: `packages/tongcut_l10n` — the original 82-key catalog
-plus the full UI catalog (1,529 English source templates, each with
+plus the full UI catalog (1,920 English source templates, each with
 Punjabi (Gurmukhi) and Hindi (Devanagari) translations, slice 13).
 Every visible label, tooltip, semantics label, controller status line
 and built-in preset/track/asset name resolves through it; a missing
@@ -188,7 +196,7 @@ control ("tap Export") works in English, Punjabi and Hindi.
       labels, including screen-reader labels, without restart where the
       platform allows.
 - [x] No English fallback: the shipped catalog is completeness- and
-      coverage-tested (82/82 keyed + 1,529/1,529 UI templates in each
+      coverage-tested (82/82 keyed + 1,920/1,920 UI templates in each
       locale; source scan for hard-coded literals), a missing entry
       shows an honest marker, so a mixed-language screen is a bug.
 - [ ] `pa-Arab` (Shahmukhi) and `hi-Latn` requests do not silently

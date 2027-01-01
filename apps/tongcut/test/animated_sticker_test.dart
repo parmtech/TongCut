@@ -282,13 +282,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'starter set: 14 own stickers parse, licence-recorded, rasterise',
+    'starter set: 20 own stickers parse, licence-recorded, rasterise',
     () async {
-      expect(kAnimatedStickerIds, hasLength(14));
+      expect(kAnimatedStickerIds, hasLength(20));
       final manifest = jsonDecode(
         File('../../assets/starter/manifest.json').readAsStringSync(),
       ) as Map<String, Object?>;
-      expect(manifest['version'], '1.4.0');
+      expect(manifest['version'], '1.5.0');
       final assets = (manifest['assets'] as List).cast<Map<String, Object?>>();
       for (final id in kAnimatedStickerIds) {
         final sticker = await loadAnimatedSticker(id);
@@ -632,7 +632,13 @@ void main() {
     controller.redo();
     expect(controller.clipsOfType(core.TrackType.sticker), hasLength(1));
     expect(
-      () => controller.addAnimatedStickerClip(animId: 'nope', label: 'Nope'),
+      // Malformed ids (path traversal shape) are refused; a
+      // well-formed installed-pack id is accepted here and
+      // resolved fail-closed at preview/export (slice D).
+      () => controller.addAnimatedStickerClip(
+        animId: '../nope',
+        label: 'Nope',
+      ),
       throwsArgumentError,
     );
     // Old projects (no animated stickers) load unchanged.

@@ -1,0 +1,14 @@
+{
+  "id": "music-vinyl",
+  "kind": "filter",
+  "name": "Vinyl Music",
+  "params": {
+    "redShift": 0.09,
+    "greenShift": 0.03,
+    "blueShift": -0.11,
+    "hueDegrees": -4,
+    "saturation": 0.86,
+    "gamma": 0.98
+  },
+  "category": "music"
+}

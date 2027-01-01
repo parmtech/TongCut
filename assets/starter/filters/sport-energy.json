@@ -1,0 +1,14 @@
+{
+  "id": "sport-energy",
+  "kind": "filter",
+  "name": "Sport Energy",
+  "params": {
+    "redShift": 0.03,
+    "greenShift": 0.02,
+    "blueShift": 0.05,
+    "hueDegrees": 1,
+    "saturation": 1.34,
+    "gamma": 0.97
+  },
+  "category": "sport"
+}

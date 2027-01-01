@@ -1,0 +1,9 @@
+{
+  "id": "blur-slow",
+  "kind": "transition",
+  "name": "Blur Slow",
+  "xfade": "hblur",
+  "defaultDurationSeconds": 0.95,
+  "easing": "easeInOut",
+  "category": "classic"
+}

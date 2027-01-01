@@ -1,0 +1,14 @@
+{
+  "id": "news-neutral",
+  "kind": "filter",
+  "name": "News Neutral",
+  "params": {
+    "redShift": 0.0,
+    "greenShift": 0.0,
+    "blueShift": 0.02,
+    "hueDegrees": 0,
+    "saturation": 0.92,
+    "gamma": 1.02
+  },
+  "category": "news"
+}

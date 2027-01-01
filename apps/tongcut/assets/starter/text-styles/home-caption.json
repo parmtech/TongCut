@@ -1,0 +1,14 @@
+{
+  "id": "home-caption",
+  "kind": "textStyle",
+  "name": "Home Caption",
+  "category": "home",
+  "fontId": "noto-sans",
+  "bold": true,
+  "box": false,
+  "sizeFraction": 0.06,
+  "x": 0.05,
+  "y": 0.1,
+  "color": "#FFFFFF",
+  "sampleText": "Home sweet home"
+}

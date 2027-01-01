@@ -1,0 +1,39 @@
+{
+  "id": "yoga-session-9x16",
+  "kind": "template",
+  "name": "Yoga Session",
+  "canvas": "9:16",
+  "filterId": "yoga-morning",
+  "textSlots": [
+    "pose",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.5,
+      "transitionIn": "fade-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.0,
+      "transitionIn": "dissolve-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.5,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 11.0,
+  "category": "health",
+  "textStyleId": "health-title",
+  "tags": [
+    "health",
+    "yoga",
+    "morning"
+  ]
+}

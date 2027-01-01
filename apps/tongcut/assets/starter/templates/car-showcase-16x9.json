@@ -1,0 +1,39 @@
+{
+  "id": "car-showcase-16x9",
+  "kind": "template",
+  "name": "Car Showcase",
+  "canvas": "16:9",
+  "filterId": "auto-chrome",
+  "textSlots": [
+    "model",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.5,
+      "transitionIn": "smooth-left-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.5,
+      "transitionIn": "zoom-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.0,
+      "transitionIn": "dip-black-slow",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 11.0,
+  "category": "automotive",
+  "textStyleId": "auto-title",
+  "tags": [
+    "car",
+    "automotive",
+    "showroom"
+  ]
+}

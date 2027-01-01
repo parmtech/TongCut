@@ -35,7 +35,7 @@ import '../l10n/app_locale.dart';
 const String kAnimatedStickerFormat = 'tongcut-animated-sticker';
 const int kAnimatedStickerFormatVersion = 1;
 
-/// Own animated sticker ids in display order (pack 1.3.0).
+/// Own animated sticker ids in display order (packs 1.3.0 + 1.5.0).
 const List<String> kAnimatedStickerIds = [
   'bounce-arrow',
   'pulse-heart',
@@ -51,6 +51,13 @@ const List<String> kAnimatedStickerIds = [
   'music-notes',
   'confetti-fall',
   'orbit-dots',
+  // Pack 1.5.0 (slice D library depth 2).
+  'bounce-ball',
+  'wag-tail',
+  'drive-car',
+  'grow-tree',
+  'pulse-plus',
+  'spin-globe',
 ];
 
 /// How a sticker's loop duration maps onto clip-local time.

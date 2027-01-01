@@ -1,0 +1,39 @@
+{
+  "id": "tropical-trip-9x16",
+  "kind": "template",
+  "name": "Tropical Trip",
+  "canvas": "9:16",
+  "filterId": "travel-tropical",
+  "textSlots": [
+    "title",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.4,
+      "transitionIn": "horz-open",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.4,
+      "transitionIn": "zoom-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.8,
+      "transitionIn": "dip-white-quick",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 7.6,
+  "category": "travel",
+  "textStyleId": "travel-lower-third",
+  "tags": [
+    "travel",
+    "beach",
+    "tropical"
+  ]
+}

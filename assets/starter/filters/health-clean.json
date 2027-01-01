@@ -1,0 +1,14 @@
+{
+  "id": "health-clean",
+  "kind": "filter",
+  "name": "Health Clean",
+  "params": {
+    "redShift": -0.02,
+    "greenShift": 0.02,
+    "blueShift": 0.05,
+    "hueDegrees": 0,
+    "saturation": 1.0,
+    "gamma": 1.07
+  },
+  "category": "health"
+}

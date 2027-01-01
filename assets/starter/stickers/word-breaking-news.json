@@ -1,0 +1,10 @@
+{
+  "id": "breaking-news",
+  "kind": "sticker",
+  "name": "Breaking News",
+  "category": "news",
+  "format": "word",
+  "content": "BREAKING NEWS",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

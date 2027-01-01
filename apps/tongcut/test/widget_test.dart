@@ -128,12 +128,33 @@ void main() {
     ) async {
       await pumpAt(tester, const Size(390, 844));
       await tester.tap(find.byKey(const Key('entry-templates')));
-      await tester.pumpAndSettle();
+      // Templates load real bundled assets; pumpAndSettle can
+      // time out on the loading spinner under fake async, so
+      // wait in real async for the grid (slice D: 64 templates).
+      for (var i = 0; i < 50; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        if (find.byKey(const Key('templates-grid')).evaluate().isNotEmpty) {
+          break;
+        }
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+      }
       expect(find.byType(TemplatesScreen), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('templates-search')),
+        'quick reel',
+      );
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Quick Reel'),
         200,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('templates-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
       );
       expect(find.text('Quick Reel'), findsOneWidget);
     });

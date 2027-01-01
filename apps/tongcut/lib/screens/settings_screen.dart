@@ -523,20 +523,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ]),
                   _section('Editing', [
-                    SwitchListTile(
-                      key: const Key('settings-proxy-toggle'),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(context.t('Proxy editing')),
-                      subtitle: Text(
-                        context.t(
-                          'Preview at half resolution, and large or 4K clips get a generated low-resolution proxy file in the cache for smoother playback. Export always uses the original media at full quality.',
-                        ),
-                        style: TcType.caption,
-                      ),
-                      value: settings.proxyEditing,
-                      onChanged: (v) => update(
+                    // Slice D traversal: the switch node alone
+                    // announced nothing (MergeSemantics did not
+                    // merge it), so the tile carries an explicit
+                    // toggled semantics node with its title.
+                    Semantics(
+                      toggled: settings.proxyEditing,
+                      label: context.t('Proxy editing'),
+                      onTap: () => update(
                         widget.settingsController.settings.copyWith(
-                          proxyEditing: v,
+                          proxyEditing: !settings.proxyEditing,
+                        ),
+                      ),
+                      child: ExcludeSemantics(
+                        child: SwitchListTile(
+                          key: const Key('settings-proxy-toggle'),
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(context.t('Proxy editing')),
+                          subtitle: Text(
+                            context.t(
+                              'Preview at half resolution, and large or 4K clips get a generated low-resolution proxy file in the cache for smoother playback. Export always uses the original media at full quality.',
+                            ),
+                            style: TcType.caption,
+                          ),
+                          value: settings.proxyEditing,
+                          onChanged: (v) => update(
+                            widget.settingsController.settings.copyWith(
+                              proxyEditing: v,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -576,20 +591,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ],
                     ),
-                    SwitchListTile(
-                      key: const Key('settings-autosave-toggle'),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(context.t('Autosave')),
-                      subtitle: Text(
-                        context.t(
-                          'Save a recovery snapshot while you edit. Turning this off still saves your draft when you leave the editor.',
-                        ),
-                        style: TcType.caption,
-                      ),
-                      value: settings.autosave,
-                      onChanged: (v) => update(
+                    // Slice D traversal: the switch node alone
+                    // announced nothing (MergeSemantics did not
+                    // merge it), so the tile carries an explicit
+                    // toggled semantics node with its title.
+                    Semantics(
+                      toggled: settings.autosave,
+                      label: context.t('Autosave'),
+                      onTap: () => update(
                         widget.settingsController.settings.copyWith(
-                          autosave: v,
+                          autosave: !settings.autosave,
+                        ),
+                      ),
+                      child: ExcludeSemantics(
+                        child: SwitchListTile(
+                          key: const Key('settings-autosave-toggle'),
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(context.t('Autosave')),
+                          subtitle: Text(
+                            context.t(
+                              'Save a recovery snapshot while you edit. Turning this off still saves your draft when you leave the editor.',
+                            ),
+                            style: TcType.caption,
+                          ),
+                          value: settings.autosave,
+                          onChanged: (v) => update(
+                            widget.settingsController.settings.copyWith(
+                              autosave: v,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -647,21 +677,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ]),
                   _libraryPacksSection(),
                   _section('Accessibility', [
-                    SwitchListTile(
-                      key: const Key('settings-large-text-toggle'),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(context.t('Respect system large text')),
-                      subtitle: Text(
-                        context.t(
-                          'Follow your device text-size setting (currently {0}%). Turn off to keep TongCut text at standard size. Screen-reader traversal on real devices is not verified yet.',
-                          [(textScale * 100).round()],
-                        ),
-                        style: TcType.caption,
-                      ),
-                      value: settings.respectLargeText,
-                      onChanged: (v) => update(
+                    // Slice D traversal: the switch node alone
+                    // announced nothing (MergeSemantics did not
+                    // merge it), so the tile carries an explicit
+                    // toggled semantics node with its title.
+                    Semantics(
+                      toggled: settings.respectLargeText,
+                      label: context.t('Respect system large text'),
+                      onTap: () => update(
                         widget.settingsController.settings.copyWith(
-                          respectLargeText: v,
+                          respectLargeText: !settings.respectLargeText,
+                        ),
+                      ),
+                      child: ExcludeSemantics(
+                        child: SwitchListTile(
+                          key: const Key('settings-large-text-toggle'),
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(context.t('Respect system large text')),
+                          subtitle: Text(
+                            context.t(
+                              'Follow your device text-size setting (currently {0}%). Turn off to keep TongCut text at standard size. Screen-reader traversal on real devices is not verified yet.',
+                              [(textScale * 100).round()],
+                            ),
+                            style: TcType.caption,
+                          ),
+                          value: settings.respectLargeText,
+                          onChanged: (v) => update(
+                            widget.settingsController.settings.copyWith(
+                              respectLargeText: v,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -679,26 +724,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         style: TcType.caption,
                       ),
                     ),
-                    SwitchListTile(
-                      key: const Key('settings-crash-toggle'),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        context.t('Save crash reports on this device'),
-                      ),
-                      subtitle: Text(
-                        context.t(
-                          'Off by default. When on, TongCut saves a redacted crash log on this device only (paths and media names removed). There is no upload — a report is shared only when you tap Share report.',
-                        ),
-                        style: TcType.caption,
-                      ),
-                      value: settings.crashReporting,
-                      onChanged: widget.crashStore == null
+                    // Slice D traversal: the switch node alone
+                    // announced nothing (MergeSemantics did not
+                    // merge it), so the tile carries an explicit
+                    // toggled semantics node with its title.
+                    Semantics(
+                      toggled: settings.crashReporting,
+                      label: context.t('Save crash reports on this device'),
+                      onTap: widget.crashStore == null
                           ? null
-                          : (v) => update(
+                          : () => update(
                               widget.settingsController.settings.copyWith(
-                                crashReporting: v,
+                                crashReporting: !settings.crashReporting,
                               ),
                             ),
+                      child: ExcludeSemantics(
+                        child: SwitchListTile(
+                          key: const Key('settings-crash-toggle'),
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            context.t('Save crash reports on this device'),
+                          ),
+                          subtitle: Text(
+                            context.t(
+                              'Off by default. When on, TongCut saves a redacted crash log on this device only (paths and media names removed). There is no upload — a report is shared only when you tap Share report.',
+                            ),
+                            style: TcType.caption,
+                          ),
+                          value: settings.crashReporting,
+                          onChanged: widget.crashStore == null
+                              ? null
+                              : (v) => update(
+                                  widget.settingsController.settings.copyWith(
+                                    crashReporting: v,
+                                  ),
+                                ),
+                        ),
+                      ),
                     ),
                     if (widget.crashStore == null)
                       Text(

@@ -1,0 +1,84 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "grow-tree",
+  "name": "Grow Tree",
+  "kind": "sticker",
+  "category": "nature",
+  "durationMs": 1800,
+  "loopMode": "pingPong",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "canopy",
+      "shape": "polygon",
+      "points": [
+        [
+          120,
+          26
+        ],
+        [
+          178,
+          112
+        ],
+        [
+          148,
+          112
+        ],
+        [
+          192,
+          172
+        ],
+        [
+          48,
+          172
+        ],
+        [
+          92,
+          112
+        ],
+        [
+          62,
+          112
+        ]
+      ],
+      "fill": "#5FB878",
+      "pivot": [
+        120,
+        172
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 0.72,
+          "easing": "easeOut"
+        },
+        {
+          "t": 1,
+          "scale": 1.05
+        }
+      ]
+    },
+    {
+      "id": "trunk",
+      "shape": "rect",
+      "x": 108,
+      "y": 172,
+      "width": 24,
+      "height": 40,
+      "fill": "#3A2A00",
+      "pivot": [
+        120,
+        192
+      ],
+      "keyframes": [
+        {
+          "t": 0
+        },
+        {
+          "t": 1
+        }
+      ]
+    }
+  ]
+}

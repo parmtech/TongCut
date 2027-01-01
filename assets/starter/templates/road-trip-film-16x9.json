@@ -1,0 +1,39 @@
+{
+  "id": "road-trip-film-16x9",
+  "kind": "template",
+  "name": "Road Trip Film",
+  "canvas": "16:9",
+  "filterId": "road-trip",
+  "textSlots": [
+    "title",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.0,
+      "transitionIn": "fade-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.0,
+      "transitionIn": "slide-up-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.5,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 12.5,
+  "category": "automotive",
+  "textStyleId": "travel-lower-third",
+  "tags": [
+    "travel",
+    "road",
+    "car"
+  ]
+}

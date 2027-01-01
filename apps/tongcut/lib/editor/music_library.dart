@@ -10,7 +10,7 @@ import '../home/template_catalog.dart' show loadStarterManifest;
 
 /// Bundled own music library (music browser/bundling slice).
 ///
-/// The 16 loops (pack 1.4.0) are TongCut's own generated assets from the
+/// The 32 loops (pack 1.5.0) are TongCut's own generated assets from the
 /// starter pack (canonical `assets/starter/music/*.wav`, generated
 /// in-house by `generate_assets.py`, MIT licence record per track in
 /// the pack manifest — no third-party music). This slice bundles

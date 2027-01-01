@@ -8,6 +8,7 @@ library;
 import 'dart:io';
 
 import 'harness.dart';
+import 'suites/library_index_suite.dart';
 import 'suites/manifest_suite.dart';
 import 'suites/perf_suite.dart';
 import 'suites/presets_suite.dart';
@@ -16,6 +17,7 @@ import 'suites/proxy_suite.dart';
 void main() {
   final harness = Harness();
   registerManifestSuite(harness);
+  registerLibraryIndexSuite(harness);
   registerPresetsSuite(harness);
   registerProxySuite(harness);
   registerPerfSuite(harness);

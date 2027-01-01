@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -178,6 +179,106 @@ void main() {
         }
       }
       expect(failures, isEmpty, reason: failures.take(20).join('\n'));
+    });
+
+    test('consistency audit: digits/whitespace/punctuation/script', () {
+      // Slice D audit rules beyond placeholder/script presence:
+      // numbers, leading/trailing space, ?/! counts and terminal
+      // punctuation must match the English source; PA must not
+      // contain Devanagari letters (the danda । is the one shared
+      // mark, present in the bundled Gurmukhi font cmap) and HI
+      // must not contain Gurmukhi; placeholder multiplicity must
+      // match exactly, not just the placeholder set.
+      final failures = <String>[];
+      String terminal(String v) {
+        final t = v.trimRight();
+        if (t.isEmpty) return '';
+        final last = t[t.length - 1];
+        return '.!?।'.contains(last) ? last : '';
+      }
+
+      for (final entry in uiStringCatalog.entries) {
+        final en = entry.key;
+        for (final (name, value) in [
+          ('pa', entry.value.pa),
+          ('hi', entry.value.hi),
+        ]) {
+          if (en.startsWith(' ') != value.startsWith(' ') ||
+              en.endsWith(' ') != value.endsWith(' ')) {
+            failures.add('$name whitespace parity: $en -> $value');
+          }
+          final enDigits =
+              RegExp(r'\d+(?:\.\d+)?')
+                  .allMatches(en.replaceAll(RegExp(r'\{\d+\}'), ''))
+                  .map((m) => m.group(0))
+                  .toList()
+                ..sort();
+          final valueDigits =
+              RegExp(r'\d+(?:\.\d+)?')
+                  .allMatches(value.replaceAll(RegExp(r'\{\d+\}'), ''))
+                  .map((m) => m.group(0))
+                  .toList()
+                ..sort();
+          if (enDigits.join(',') != valueDigits.join(',')) {
+            failures.add('$name digits $enDigits != $valueDigits: $en');
+          }
+          if ('?'.allMatches(en).length != '?'.allMatches(value).length ||
+              '!'.allMatches(en).length != '!'.allMatches(value).length) {
+            failures.add('$name ?/! count: $en -> $value');
+          }
+          final enTerm = terminal(en);
+          final valueTerm = terminal(value);
+          if ((enTerm == '.' || enTerm == '।') &&
+              !(valueTerm == '.' || valueTerm == '।')) {
+            failures.add('$name terminal punctuation: $en -> $value');
+          }
+          if (enTerm == '' && (valueTerm == '.' || valueTerm == '।')) {
+            failures.add('$name added terminal punctuation: $en');
+          }
+          final enPh = RegExp(
+            r'\{\d+\}',
+          ).allMatches(en).map((m) => m.group(0)).toList()..sort();
+          final valuePh = RegExp(
+            r'\{\d+\}',
+          ).allMatches(value).map((m) => m.group(0)).toList()..sort();
+          if (enPh.join(',') != valuePh.join(',')) {
+            failures.add('$name placeholder multiplicity: $en');
+          }
+          if (name == 'pa' && _hasDevanagari(value.replaceAll('।', ''))) {
+            failures.add('pa contains Devanagari letters: $en -> $value');
+          }
+          if (name == 'hi' && _hasGurmukhi(value)) {
+            failures.add('hi contains Gurmukhi: $en -> $value');
+          }
+        }
+      }
+      expect(failures, isEmpty, reason: failures.take(20).join('\n'));
+    });
+
+    test('every bundled pack asset name + category is localised', () {
+      // Slice D: library names shown via tKnown must resolve in
+      // PA/HI instead of passing through as English. Installed
+      // user packs keep the tKnown pass-through (their own names).
+      final manifest = jsonDecode(
+        File('../../assets/starter/manifest.json').readAsStringSync(),
+      ) as Map<String, Object?>;
+      final missing = <String>{};
+      for (final raw in manifest['assets']! as List) {
+        final asset = (raw as Map).cast<String, Object?>();
+        final name = asset['name']! as String;
+        if (!uiStringCatalog.containsKey(name)) missing.add(name);
+        final meta = (asset['meta']! as Map).cast<String, Object?>();
+        for (final key in ['category', 'mood']) {
+          final value = meta[key];
+          if (value is String &&
+              value.isNotEmpty &&
+              !uiStringCatalog.containsKey(value)) {
+            missing.add(value);
+          }
+        }
+      }
+      expect(missing, isEmpty, reason: missing.take(20).join('\n'));
+      expect(uiStringCatalog.length, greaterThan(1900));
     });
 
     test('UiStrings: translate, strict template, known, marker', () {

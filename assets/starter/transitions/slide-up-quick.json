@@ -1,0 +1,9 @@
+{
+  "id": "slide-up-quick",
+  "kind": "transition",
+  "name": "Slide Up Quick",
+  "xfade": "slideup",
+  "defaultDurationSeconds": 0.3,
+  "easing": "easeOut",
+  "category": "slide"
+}

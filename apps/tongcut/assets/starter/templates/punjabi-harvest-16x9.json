@@ -1,0 +1,39 @@
+{
+  "id": "punjabi-harvest-16x9",
+  "kind": "template",
+  "name": "Punjabi Harvest",
+  "canvas": "16:9",
+  "filterId": "punjabi-harvest",
+  "textSlots": [
+    "title",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.5,
+      "transitionIn": "fade-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.5,
+      "transitionIn": "smooth-left-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.5,
+      "transitionIn": "dip-black",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 13.5,
+  "category": "punjabi",
+  "textStyleId": "punjabi-lower-third",
+  "tags": [
+    "punjabi",
+    "harvest",
+    "field"
+  ]
+}

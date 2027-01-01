@@ -1,0 +1,14 @@
+{
+  "id": "wedding-gold",
+  "kind": "filter",
+  "name": "Wedding Gold",
+  "params": {
+    "redShift": 0.15,
+    "greenShift": 0.06,
+    "blueShift": -0.16,
+    "hueDegrees": -6,
+    "saturation": 1.12,
+    "gamma": 1.0
+  },
+  "category": "wedding"
+}

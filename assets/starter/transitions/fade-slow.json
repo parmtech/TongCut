@@ -1,0 +1,9 @@
+{
+  "id": "fade-slow",
+  "kind": "transition",
+  "name": "Fade Slow",
+  "xfade": "fade",
+  "defaultDurationSeconds": 0.9,
+  "easing": "easeInOut",
+  "category": "classic"
+}

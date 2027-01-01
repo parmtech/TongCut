@@ -1,0 +1,39 @@
+{
+  "id": "class-lesson-16x9",
+  "kind": "template",
+  "name": "Class Lesson",
+  "canvas": "16:9",
+  "filterId": "education-bright",
+  "textSlots": [
+    "lesson",
+    "topic"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.0,
+      "transitionIn": "fade-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 5.0,
+      "transitionIn": "wipe-left-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 13.0,
+  "category": "education",
+  "textStyleId": "lesson-title",
+  "tags": [
+    "education",
+    "classroom",
+    "lesson"
+  ]
+}

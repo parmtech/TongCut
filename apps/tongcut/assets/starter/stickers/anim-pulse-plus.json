@@ -1,0 +1,116 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "pulse-plus",
+  "name": "Pulse Plus",
+  "kind": "sticker",
+  "category": "health",
+  "durationMs": 1100,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "disc",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 120,
+      "rx": 82,
+      "fill": "#5FB878",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 1,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.3,
+          "scale": 1.14,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "id": "plus",
+      "shape": "polygon",
+      "points": [
+        [
+          104,
+          62
+        ],
+        [
+          136,
+          62
+        ],
+        [
+          136,
+          104
+        ],
+        [
+          178,
+          104
+        ],
+        [
+          178,
+          136
+        ],
+        [
+          136,
+          136
+        ],
+        [
+          136,
+          178
+        ],
+        [
+          104,
+          178
+        ],
+        [
+          104,
+          136
+        ],
+        [
+          62,
+          136
+        ],
+        [
+          62,
+          104
+        ],
+        [
+          104,
+          104
+        ]
+      ],
+      "fill": "#FFFFFF",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 1,
+          "easing": "easeOut"
+        },
+        {
+          "t": 0.3,
+          "scale": 1.2,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "scale": 1
+        }
+      ]
+    }
+  ]
+}

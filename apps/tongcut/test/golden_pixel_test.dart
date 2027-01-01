@@ -8,8 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tongcut/design/theme.dart';
 import 'package:tongcut/design/tokens.dart';
+import 'package:tongcut/home/draft_store.dart';
+import 'package:tongcut/home/template_catalog.dart';
+import 'package:tongcut/screens/editor_screen.dart';
+import 'package:tongcut/screens/home_screen.dart';
+import 'package:tongcut/screens/templates_screen.dart';
 
-/// Golden pixel tests (slice 15, blueprint 9.8).
+/// Golden pixel tests (slice 15 + slice D full screens, 9.8).
 ///
 /// The design-screenshot harness (design_screenshots_test.dart) is
 /// opt-in capture only; this file pixel-compares a small set of
@@ -325,6 +330,60 @@ void main() {
         const _TimelineStripScene(),
       );
     }, skip: !enabled);
+
+    // Slice D (9.8): full real screens at phone/tablet/desktop.
+    // Deterministic state only: empty draft store in a temp dir
+    // with a fixed clock, default editor project, bundled
+    // templates preloaded through the real loader. Headless
+    // renders, not device screenshots.
+    const screenSizes = <String, Size>{
+      'phone': Size(390, 844),
+      'tablet': Size(834, 1112),
+      'desktop': Size(1440, 900),
+    };
+    for (final entry in screenSizes.entries) {
+      testWidgets('full screen home ${entry.key}', (tester) async {
+        // Fixed path: HomeScreen prints the drafts directory,
+        // so a random temp suffix would make the golden
+        // nondeterministic across hosts.
+        final dir = Directory('/tmp/tc-golden-home')
+          ..createSync(recursive: true);
+        for (final entity in dir.listSync()) {
+          entity.deleteSync(recursive: true);
+        }
+        await checkGolden(
+          tester,
+          'screen_home_${entry.key}',
+          entry.value,
+          HomeScreen(
+            store: DraftStore(dir, clock: () => DateTime.utc(2027, 1, 1, 12)),
+            clock: () => DateTime.utc(2027, 1, 1, 12),
+          ),
+        );
+      }, skip: !enabled);
+
+      testWidgets('full screen editor ${entry.key}', (tester) async {
+        await checkGolden(
+          tester,
+          'screen_editor_${entry.key}',
+          entry.value,
+          const EditorScreen(),
+        );
+      }, skip: !enabled);
+
+      testWidgets('full screen templates ${entry.key}', (tester) async {
+        final templates = await tester.runAsync(loadStarterTemplates);
+        await checkGolden(
+          tester,
+          'screen_templates_${entry.key}',
+          entry.value,
+          TemplatesScreen(
+            onUseTemplate: (_) {},
+            loader: () async => templates!,
+          ),
+        );
+      }, skip: !enabled);
+    }
 
     testWidgets('export options', (tester) async {
       await checkGolden(

@@ -1,0 +1,128 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "spin-globe",
+  "name": "Spin Globe",
+  "kind": "sticker",
+  "category": "travel",
+  "durationMs": 2600,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "disc",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 120,
+      "rx": 84,
+      "fill": "#4ECDC4",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "rotationDeg": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "rotationDeg": 360
+        }
+      ]
+    },
+    {
+      "id": "meridian",
+      "shape": "circle",
+      "cx": 120,
+      "cy": 120,
+      "rx": 52,
+      "fill": "#4ECDC4",
+      "stroke": "#10312F",
+      "strokeWidth": 6,
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "rotationDeg": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "rotationDeg": -360
+        }
+      ]
+    },
+    {
+      "id": "star",
+      "shape": "polygon",
+      "points": [
+        [
+          120.0,
+          86.0
+        ],
+        [
+          128.8,
+          107.9
+        ],
+        [
+          152.3,
+          109.5
+        ],
+        [
+          134.3,
+          124.6
+        ],
+        [
+          140.0,
+          147.5
+        ],
+        [
+          120.0,
+          135.0
+        ],
+        [
+          100.0,
+          147.5
+        ],
+        [
+          105.7,
+          124.6
+        ],
+        [
+          87.7,
+          109.5
+        ],
+        [
+          111.2,
+          107.9
+        ]
+      ],
+      "fill": "#E8E277",
+      "pivot": [
+        120,
+        120
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "scale": 1,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.5,
+          "scale": 1.25,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "scale": 1
+        }
+      ]
+    }
+  ]
+}

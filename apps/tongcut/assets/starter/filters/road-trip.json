@@ -1,0 +1,14 @@
+{
+  "id": "road-trip",
+  "kind": "filter",
+  "name": "Road Trip",
+  "params": {
+    "redShift": 0.08,
+    "greenShift": 0.03,
+    "blueShift": -0.04,
+    "hueDegrees": -2,
+    "saturation": 1.2,
+    "gamma": 1.0
+  },
+  "category": "automotive"
+}

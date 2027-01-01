@@ -1,0 +1,14 @@
+{
+  "id": "wedding-white",
+  "kind": "filter",
+  "name": "Wedding White",
+  "params": {
+    "redShift": 0.02,
+    "greenShift": 0.01,
+    "blueShift": 0.03,
+    "hueDegrees": 0,
+    "saturation": 0.9,
+    "gamma": 1.12
+  },
+  "category": "wedding"
+}
