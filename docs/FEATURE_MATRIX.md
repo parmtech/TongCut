@@ -1,57 +1,52 @@
 # TongCut feature matrix — cross-platform truth record
 
-Updated 2026-12-30 (slice 19) + slice B rows 1.5/1.11/3.9/
-6.11/6.13/9.10 (recount pending coordinator merge; header
-percentage below predates slice B). Base: main `d0de3cea` (slice 18 PR #145 merged) +
-slice 19 (this change). Slice 19 is the CapCut-style workflow/icon
-rework ordered after the owner's 2026-12-30 device test
-(import flow unclear, excess text): media picker grid first
-with order badges + big Add (n), icon-first scrollable bottom
-bar (Edit/Audio/Text/Overlay/Effects/Filters/Adjust/Beauty/
-Captions/Canvas/Templates), contextual clip icon toolbar,
-taller timeline lanes, no canvas ratio row / phone media-bin
-strip / text-card empty state. Own icons/assets only, no
-CapCut code/assets. Recount below is the slice-17 recount
-updated only for beauty rows 4.3/4.4/8.9 moving EXCLUDED ->
-PARTIAL (slice 18); slice 19 changes no tally row's status,
-so the recount is unchanged. Real-device retest NOT RUN. The current product is the
-Flutter app in `apps/tongcut` for Android, iPhone/iPad,
-Windows, Mac and Linux, with own code and own assets only
-(CapCut-inspired UX, no CapCut code or assets). AI features
-are skipped for now by owner decision; hooks exist, no AI
-feature is claimed. Device testing comes after code
-completion, per owner order — no real-device run has happened
-on any platform, and nothing here is a readiness claim.
+Updated 2027-01-01 (slices A-D landed + recount). Base:
+GitHub main `71b4edff` (slice D PR #153 merged; slice C
+PR #152 merged main `b9e4ebfb`, slice B PR #151 merged main
+`26165d97`, slice A PR #150 merged main `44f12b67`). CI on
+exact merged heads: #150 46/46, #151 52/52, #152 47/47,
+#153 46/46. Own code/assets only, CapCut-inspired UX, no
+CapCut code/assets. AI features skipped by owner decision;
+hooks only, no AI feature claimed. No real-device run has
+happened on any platform; nothing here is a readiness claim.
+Windows MediaPipe metrics block is NOT proven (external
+Google connection observed in CI capture; disclosed, owner
+approved fallback 2026-12-29); iOS metrics disclosed; iOS
+text/caption/word-sticker burn-in is refused (bundled iOS
+FFmpeg has no drawtext) and iOS app-binary timeline
+edit/export e2e is NOT RUN (in-process complex-graph export
+hangs; docs/E2E_PROOF.md).
 
-## Recount (slice 17, 2026-12-29)
+## Recount (2027-01-01, slices A-D landed)
 
-Every row of the 2026-12-28 blueprint tally (102 rows) was
-re-audited against the code in this tree. Result:
-**DONE-wired 78 · PARTIAL 20 · MISSING 0 · EXCLUDED 4**
-(102 total; full row table below). At the 2026-12-28 tally it
-was DONE 51 / PARTIAL 28 / MISSING 21 / IN-FLIGHT 2; slices
-1-16 plus text animation/lyrics closed the MISSING and
-IN-FLIGHT rows, and the three beauty-application rows plus
-the effected native compositor moved to EXCLUDED (owner /
-architecture gates, listed explicitly below — not silently
-dropped).
+All 102 blueprint-tally rows in the table below were counted
+from this file at main `71b4edff`: **DONE-wired 85 ·
+PARTIAL 16 · MISSING 0 · EXCLUDED 1** (102 total).
+Supersedes the slice-17 recount (78/20/0/4) and the
+post-beauty recount (77/24/0/1, 88.1%).
 
 **Code-complete percentage, with basis:** denominator =
-102 tally rows minus 4 EXCLUDED = **98 in-scope code rows**.
-PARTIAL counts as one half. (78 DONE + 20/2 PARTIAL) / 98 =
-88/98 = **89.8% ≈ 90% code-complete** on host/CI evidence.
-Strict DONE-only floor: 78/98 = **79.6%**. The 20 PARTIAL
-rows are named in the table; no in-scope row is MISSING.
+102 tally rows minus 1 EXCLUDED = **101 in-scope code
+rows**. PARTIAL counts as one half. (85 DONE + 16/2
+PARTIAL) / 101 = 93/101 = **92.1% code-complete** on
+host/CI/emulator/simulator evidence. Strict DONE-only
+floor: 85/101 = **84.2%**. No in-scope row is MISSING.
 
-**Device/store split (separate, never blended):** real-device
-proof **0 of 9 device classes** run; signed builds, store
-submission and beta **not done** (configs/drafts/validator
-only). Device/store proof is therefore **0% proven**, and the
-~90% above must never be quoted as overall/product
-completion. The old ~64% figure (2026-12-27, main `19c13d52`)
-is superseded and is not re-credited; it blended layers this
-recount keeps apart. Exact evidence tallies live in
-docs/STATUS.md; device evidence in docs/DEVICE_MATRIX.md.
+**Device/store split (separate, never blended):**
+real-device proof **0 of 9 device classes** run; signed
+builds, notarization, store submission and beta **not
+done** (configs/drafts/validator only, owner go-ahead
+required). Device/store proof is therefore **0% proven**;
+92.1% must never be quoted as overall/product completion.
+
+PARTIAL rows (16): 1.9 preview=export, 2.7 transitions,
+3.8 body effects, 3.11 transitions pack depth, 4.2/4.3/
+4.4/4.5 beauty, 6.2 music library, 7.2 denoise/grain,
+7.3 advanced grade, 8.5 larger/downloadable packs,
+8.9 photo beauty, 9.4 crash reporting, 9.5 universal
+macOS bundle (arm64-only since slice 18), 9.7 app-binary
+e2e. EXCLUDED (1): 7.4 effected live-video native
+compositor (seam only). Named gaps per row below.
 
 ## How to read this file
 
@@ -96,7 +91,7 @@ docs/STATUS.md; device evidence in docs/DEVICE_MATRIX.md.
 | Photo editor | Wired | Crop/rotate/flip/filter+strength/beauty strengths/text+sticker records/collage math, session save/reload, preview. Photo export renders PNG (4096px cap, temp+rename) and publishes to gallery/Photos/desktop exports, with beauty/gamma-hue warnings. Photo beauty is recorded, not rendered; own SVG shape stickers drawn in preview + PNG export; background blur wired (blurred cover-fill behind sharp fitted photo, preview = export, slice 7 — docs/TEMPLATE_SLOTS_PHOTO.md). Real device NOT RUN |
 | Settings | Wired | Real Settings screen: EN/PA/HI language, export defaults (format+tier preselected in export dialog), proxy-editing + autosave toggles (wired), storage sizes + cache clear, large-text respect, privacy, about/version/licences; persisted merged with language in one settings file. Device persistence/large-text/screen-reader NOT RUN — docs/SETTINGS.md |
 | Crash reporting (opt-in) + perf gates | Wired (host) | Crash capture OFF by default; when on, Flutter/platform/zone errors save to a redacted bounded local log (max 10, ≤32 KiB, paths/media names/emails removed), next-launch notice, view/share/delete in Settings → Privacy. NO upload endpoint — share only by explicit tap. Host perf harness: 10 synthetic workloads (500-clip split/trim/undo/serialize, preview resolve, grade bake, export planner, sticker raster, catalog, shell first-frame pump), median-of-N vs committed baseline, CI gate fails only >2x + 5ms, JSON artifact. Device crash flow, device fps/export time: NOT RUN — docs/CRASH_REPORTING.md, docs/PERF_GATES.md |
-| Localisation EN/PA/HI | Wired (full catalog) | 1,920 English source templates (slice D audit) each with Punjabi (Gurmukhi) + Hindi (Devanagari) in `tongcut_l10n`, every UI literal resolves via context.t, missing entry renders an honest marker (never silent English), source-coverage scan test. Native-speaker review NOT RUN (EXCLUDED); screen-reader traversal in PA/HI NOT RUN |
+| Localisation EN/PA/HI | Wired (full catalog) | 1,927 English source templates (slice D audit; 1,920 in slice D + 7 slices A/B/C additions) each with Punjabi (Gurmukhi) + Hindi (Devanagari) in `tongcut_l10n`, every UI literal resolves via context.t, missing entry renders an honest marker (never silent English), source-coverage scan test. Native-speaker review NOT RUN (EXCLUDED); screen-reader traversal in PA/HI NOT RUN |
 
 ## Editor tools (all 9 wired; depth gaps listed)
 
@@ -156,7 +151,7 @@ preview=export beauty parity: all NOT RUN.
 | Font pack | Wired | Bundled OFL fonts (Noto Sans/Gurmukhi/Devanagari + Bebas Neue, licences in-app) used by text/sticker/caption rendering and drawtext |
 | Larger/premium packs, user templates | Partial | Save-own-template + export/import/share file wired (#114/#116, device NOT RUN); downloadable packs wired as user-picked local `.tongcut-pack.json` import in Settings (fail-closed validation, version rules, merged catalogues, uninstall; slice D 10,000-asset import cap + LibraryIndex search/facets/pagination architecture; no store/server/account — a pack file is downloaded/copied by the user); 10,000+ template catalogue remains owner-later backlog, not bundled |
 
-## Blueprint tally recount — all 102 rows (slice 17)
+## Blueprint tally recount — all 102 rows (2027-01-01)
 
 States: DONE-wired / PARTIAL (named gap) / MISSING (none) /
 EXCLUDED (gate outside code slices). Evidence is host/CI
@@ -257,7 +252,7 @@ only; DONE-wired never implies real-device proof.
 | 8.8 | Photo background blur | DONE-wired | Slice 7 blurred cover-fill behind sharp fitted photo, preview=export |
 | 8.9 | Photo beauty rendered | PARTIAL | Slice 18 + slice C hardening, same as 4.4. Gap: real-face/device proof NOT RUN |
 | 9.1 | Settings screen | DONE-wired | #110 + slice 11 import default + slice 14 crash privacy + slice 16 library packs |
-| 9.2 | Punjabi/English/Hindi UI | DONE-wired | Full catalog: 1,920 EN source templates each PA+HI (slice D audit: placeholder multiplicity, digit/whitespace/?!/terminal-punctuation parity, PA/HI script-mix refusal, every bundled pack asset name + category localised), missing = honest marker, coverage scan test. Native-speaker review EXCLUDED / NOT RUN |
+| 9.2 | Punjabi/English/Hindi UI | DONE-wired | Full catalog: 1,927 EN source templates each PA+HI (slice D audit: placeholder multiplicity, digit/whitespace/?!/terminal-punctuation parity, PA/HI script-mix refusal, every bundled pack asset name + category localised), missing = honest marker, coverage scan test. Native-speaker review EXCLUDED / NOT RUN |
 | 9.3 | Accessibility code | DONE-wired | Semantics/tooltips/headings/slider formatters, 48dp targets, AA contrast, large-text 2x + focus traversal tests, plus slice D automated semantics-tree traversal (home/editor/templates/settings/photo + PA home: every tappable node labelled, headings present) which found and fixed unlabelled add-clip/marker/switch nodes and the squeezed editor title heading (docs/ACCESSIBILITY.md). Device TalkBack/VoiceOver traversal EXCLUDED / NOT RUN |
 | 9.4 | Crash reporting opt-in | PARTIAL | Slice 14 + slice C native capture (Android uncaught-exception, Linux/macOS/iOS signals+NSException, Windows SEH) under same OFF-by-default consent, redacted bounded local log, no upload (docs/CRASH_REPORTING.md). Gap: no symbolication/grouping backend, Android NDK signals not captured, device flow NOT RUN |
 | 9.5 | Universal macOS arm64+x86_64 bundle | PARTIAL | Slice 15 both-arch deps+FFmpeg, lipo merge, verify-universal asserted every Mach-O both archs. Slice 18: mediapipe_vision has no macos/x64 library (hook throws), so the macOS app is arm64-only (ARCHS=arm64, verify-macos-arm64.sh fail-closed); Intel Macs unsupported from slice 18. FFmpeg bundle stays universal but x64 slice inert. Signing/notarization EXCLUDED |
