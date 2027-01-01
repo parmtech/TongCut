@@ -15,7 +15,7 @@ source "$(dirname "$0")/common.sh"
 export TC_EXPECT_CONFIG="CONFIG_H264_MEDIACODEC_ENCODER CONFIG_HEVC_MEDIACODEC_ENCODER"
 tc_parse_args "$@"
 if [[ -z "${TC_DEPS+x}" && -n "${TC_DEPS_PREFIX:-}" ]]; then
-  TC_DEPS="ass lame opus openh264 kvazaar vpx svtav1"
+  TC_DEPS="ass lame opus openh264 kvazaar vpx svtav1 zlib"
 fi
 : "${TC_DEPS:=}"
 if [[ -n "$TC_DEPS" && -z "${TC_DEPS_PREFIX:-}" ]]; then
