@@ -254,6 +254,8 @@ void main() {
       String gen;
       if (existing.isNotEmpty) {
         gen = existing.first.copySync('$dir/fullflow-real.mp4').path;
+        final probe = await controller2.gateway.probeJson(gen);
+        await mark('probeExisting ${probe.length}');
         final imported = await controller2.importFile(
           gen,
           sourceAlreadyCopied: true,
