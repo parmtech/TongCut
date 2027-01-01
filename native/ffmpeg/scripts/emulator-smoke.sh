@@ -57,7 +57,14 @@ for lib in libffmpeg.so libffprobe.so libavcodec.so libavformat.so \
     echo "FAIL: $lib not extracted to $LIB_DIR" >&2; exit 1; }
 done
 
-shell_quote() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\''/g")"; }
+shell_quote() {
+  # POSIX single-quote: ' -> '\'' (close, escaped quote, reopen).
+  # Pure-bash replacement; a sed version silently produced '''
+  # and split drawtext text at its space (exact CI evidence).
+  local s="$1"
+  s=${s//\'/\'\\\'\'}
+  printf "'%s'" "$s"
+}
 run_bundled() {
   # run-as: execute as the app user, exactly like the Dart gateway.
   # NOT `env LD_LIBRARY_PATH=... "$LIB_DIR/libffmpeg.so"`: the
