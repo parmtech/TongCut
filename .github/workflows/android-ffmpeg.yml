@@ -283,12 +283,12 @@ jobs:
             # caption/audio -> preview -> export MP4 via bundled
             # FFmpeg, ffprobe-asserted in Dart. Emulator proof is
             # NOT real-device proof (docs/E2E_PROOF.md).
-            set -o pipefail; cd "$GITHUB_WORKSPACE/apps/tongcut" && flutter test integration_test/e2e_proof_test.dart -d emulator-5554 2>&1 | tee /tmp/e2e-emu.log || { echo "::error::e2e-emu: $({ grep -E 'FULLFLOW|FAILED|FAILURE|error:|Exception|Expected|Actual|crash|segfault|No tests' /tmp/e2e-emu.log; adb logcat -d 2>/dev/null | grep -iE 'fatal|segfault|tombstone|au.parmtech.tongcut.*(died|crash)' | tail -8; tail -12 /tmp/e2e-emu.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            set -o pipefail; cd "$GITHUB_WORKSPACE/apps/tongcut" && timeout -k 30 900 flutter test integration_test/e2e_proof_test.dart -d emulator-5554 2>&1 | tee /tmp/e2e-emu.log || { echo "::error::e2e-emu: $({ grep -E 'FULLFLOW|FAILED|FAILURE|error:|Exception|Expected|Actual|crash|segfault|No tests' /tmp/e2e-emu.log; adb logcat -d 2>/dev/null | grep -iE 'fatal|segfault|tombstone|au.parmtech.tongcut.*(died|crash)' | tail -8; tail -12 /tmp/e2e-emu.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
             # Slice C (4.5): beauty fps harness on the emulator
             # (CPU + GPU shader + real detector, synthetic
             # fixture). Emulator numbers are recorded, never
             # claimed as real-device fps.
-            set -o pipefail; cd "$GITHUB_WORKSPACE/apps/tongcut" && flutter test integration_test/beauty_fps_test.dart -d emulator-5554 2>&1 | tee /tmp/beauty-fps-emu.log || { echo "::error::beauty-fps-emu: $(grep -E 'FAILED|FAILURE|error:|Exception|Expected|Actual' /tmp/beauty-fps-emu.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            set -o pipefail; cd "$GITHUB_WORKSPACE/apps/tongcut" && timeout -k 30 600 flutter test integration_test/beauty_fps_test.dart -d emulator-5554 2>&1 | tee /tmp/beauty-fps-emu.log || { echo "::error::beauty-fps-emu: $({ grep -E 'BEAUTY_FPS|FAILED|FAILURE|error:|Exception|Expected|Actual|No tests' /tmp/beauty-fps-emu.log; tail -12 /tmp/beauty-fps-emu.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
             grep BEAUTY_FPS /tmp/beauty-fps-emu.log | while IFS= read -r l; do echo "::notice::$l"; done
             grep FULLFLOW /tmp/e2e-emu.log | while IFS= read -r l; do echo "::notice::$l"; done; adb shell screencap -p /sdcard/tc-fullflow-after.png || true; adb pull /sdcard/tc-fullflow-after.png "$GITHUB_WORKSPACE/tc-fullflow-after.png" || true; cp /tmp/e2e-emu.log "$GITHUB_WORKSPACE/fullflow-emu.log" || true; test "$(grep -c 'FULLFLOW PASS' /tmp/e2e-emu.log)" -ge 8
       - uses: actions/upload-artifact@v4
