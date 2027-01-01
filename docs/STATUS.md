@@ -1,4 +1,4 @@
-# TongCut status — 2026-12-29 (slice 17 docs truth refresh; base GitHub main `f1e00cde` = slices 8/9 merged PRs #134/#135, plus slice 10 PR #136 in CI and slices 11-16 staged locally at refresh time; slices 1-7 merged PRs #127-#133; recount below)
+# TongCut status — 2027-01-01 (slices A-D landed, main `71b4edff`; recount below)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4, then blueprint-tally slices 1-17 of 2026-12-28). Own
@@ -109,6 +109,12 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | Docs truth refresh (tally slice 17) | this change | FEATURE_MATRIX/STATUS/BLUEPRINT recount of all 102 blueprint-tally rows against this tree: DONE-wired 78, PARTIAL 20, MISSING 0, EXCLUDED 4. Docs only; no code, no device/readiness claim |
 | Beauty MediaPipe integration (slice 18) | staged | Owner approval 2026-12-29: face_landmarker.task float16 v1 bundled (3,758,596 B, SHA-256 64184e22…bc9ff verified vs record + in-app before inference, Apache-2.0 notices in-app/assets), mediapipe_vision ^0.7.0 face_landmarker only, runtime downloads disabled, no metrics opt-out exists (disclosed; Android no INTERNET permission, macOS no network-client entitlement). One application path: panel preview on real clip frame, photo preview/export incl. collage, video export frame pre-render (3,600-frame cap/clip labelled, no-face frames unchanged+counted, detector-unavailable labelled saved-not-applied, body reshape not rendered). Rows 4.3/4.4/8.9 EXCLUDED -> PARTIAL in FEATURE_MATRIX; percentage not re-credited here (recount is coordinator's). Real-face inference/topology-vs-live-output/device/store-label proof NOT RUN — docs/BEAUTY_MODEL_LICENCES.md |
 
+| Slice A parity | #150 | Head `4c5abb1b`, CI 46/46 exact head, merged main `44f12b67`. Row 5.4 DONE-wired; 7.3/7.2/2.7/1.9 improved, stay PARTIAL. Real GPU/device/real-footage/fps/thermal NOT RUN |
+| Slice B queue/link/photo/share | #151 | Head `090de655`, CI 52/52 exact head, merged main `26165d97`. Rows 1.5/1.11/3.9/6.11/6.13/9.10 DONE-wired. Real-device grants/bookmarks, Windows suspension, iOS checkpoint, Linux portal NOT RUN |
+| Slice C hardening | #152 | Head `1c6d5535`, CI 47/47 exact head, merged main `b9e4ebfb`. Beauty hardening + GPU shader preview (approximation), native crash capture, Linux/Windows/macOS binary e2e. Windows metrics block NOT proven (external connection observed; disclosed). iOS text burn-in refused (no drawtext); iOS app-binary edit/export NOT RUN (in-process export hang). Rows stay PARTIAL |
+| Slice D library/goldens/l10n | #153 | Head `e7168402`, CI 46/46 exact head, merged main `71b4edff`. Pack 1.5.0 480 own assets, 10k-ready catalogue architecture (no 10k catalogue bundled), full-screen goldens row 9.8 DONE-wired, semantics traversal, l10n catalog 1,927 merged entries. Native-speaker review + device screen-reader NOT RUN |
+| Recount docs | this change | FEATURE_MATRIX/STATUS recount at main `71b4edff`: DONE-wired 85, PARTIAL 16, MISSING 0, EXCLUDED 1; code 92.1% basis below; device/store 0% proven. Docs only |
+
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 Main at slice-17 refresh: GitHub main `f1e00cde` (slices 8/9
 merged, PRs #134/#135), slice 10 PR #136 in CI, slices 11-16
@@ -117,45 +123,38 @@ name the head; do not quote a run for any other commit. This
 recount is docs-only and credits no new code beyond the slices
 named above.
 
-## Honest completion recount (2026-12-29, slice 17)
+## Honest completion recount (2027-01-01, slices A-D)
 
-Method changed from the 2026-12-27 weighted-layer recount:
-every one of the 102 blueprint-tally rows (2026-12-28) was
-re-audited against the code in this tree and classified
-DONE-wired / PARTIAL / MISSING / EXCLUDED in
-docs/FEATURE_MATRIX.md (full table there). Result:
-**DONE-wired 78 · PARTIAL 20 · MISSING 0 · EXCLUDED 4**
-(was DONE 51 / PARTIAL 28 / MISSING 21 / IN-FLIGHT 2 at the
-2026-12-28 tally, main `5ce816c8`).
+Every one of the 102 blueprint-tally rows was counted from
+docs/FEATURE_MATRIX.md at main `71b4edff`. Result:
+**DONE-wired 85 · PARTIAL 16 · MISSING 0 · EXCLUDED 1**
+(supersedes slice-17 78/20/0/4 and post-beauty 77/24/0/1).
 
-**Code-complete: 89.8% ≈ 90%, basis stated.** Denominator =
-102 rows − 4 EXCLUDED = 98 in-scope code rows; PARTIAL counts
-one half: (78 + 20/2) / 98 = 88/98 = 89.8%. Strict DONE-only
-floor 78/98 = 79.6%. Host/CI evidence only.
+**Code-complete: 92.1%, basis stated.** Denominator =
+102 rows − 1 EXCLUDED = 101 in-scope code rows; PARTIAL
+counts one half: (85 + 16/2) / 101 = 93/101 = 92.1%.
+Strict DONE-only floor 85/101 = 84.2%. Host/CI/emulator/
+simulator evidence only.
 
-**Device/store split (separate, never blended):** real-device
-proof 0/9 device classes run; no signed build, notarization,
-store submission or beta — **device/store proof 0% proven**
-(configs/drafts/validator exist; that is not proof). The ~90%
-must never be quoted as overall completion. The old ~64%
-(2026-12-27, main `19c13d52`, weighted layers incl. device/
-store at ~10%) is superseded, not re-credited: it predates
-tally slices 1-16 and blended what this recount keeps apart.
-No readiness claim follows from either number.
+**Device/store split (separate, never blended):**
+real-device proof 0/9 device classes run; no signed
+build, notarization, store submission or beta —
+**device/store proof 0% proven**. 92.1% must never be
+quoted as overall completion; no readiness claim follows.
 
-The 20 PARTIAL rows (named gaps in FEATURE_MATRIX): 1.5 media
-link/copy (mobile picker copy-only, folder relink one level),
-1.9 preview=export (effected still-based), 1.11/6.11 export
-queue (not persisted, editor-exit cancels, iOS/Windows
-running-pause refused), 2.7 shaped-transition preview generic,
-3.8 body effects (no segmentation mask), 3.9 photo effects
-(not in photo-mode screen), 3.11/6.2/8.5 library depth
-starter-scale + local-file packs only, 4.2/4.5 beauty math
-synthetic-only/fps unmeasured, 5.4 blue despill graph still,
-6.13/9.10 Linux native share absent, 7.2 denoise approximation
-+ grain pattern, 7.3 grade not pixel-identical (extreme HSL),
-9.4 crash capture Dart-only, 9.7 app-binary e2e launch-only on
-iOS-sim/macOS/Windows, 9.8 goldens 3 renders not full screens.
+PARTIAL rows (16, named gaps in FEATURE_MATRIX): 1.9, 2.7,
+3.8, 3.11, 4.2, 4.3, 4.4, 4.5, 6.2, 7.2, 7.3, 8.5, 8.9,
+9.4, 9.5, 9.7. EXCLUDED (1): 7.4 effected native
+compositor. Blockers to 100% include those rows plus:
+real-device runs all platforms; iOS in-process complex
+timeline export hang + iOS text burn-in (no drawtext);
+Windows/iOS MediaPipe metrics disclosed, block not proven
+(macOS/Android release capture NOT RUN); real-face beauty
+accuracy/fps/thermals; physical GPU shader proof;
+native-speaker PA/HI review; device TalkBack/VoiceOver;
+signed/notarized/store/beta builds (owner go-ahead);
+10,000+ template catalogue not bundled (480 own assets +
+10k-ready architecture only).
 
 ## Remaining work after slice 17
 
@@ -409,7 +408,7 @@ desktop (9) plus existing 3 renders, tolerance compare in CI
 golden job. Automated semantics-tree traversal (home/editor/
 templates/settings/photo + PA home) found/fixed unlabelled
 add-clip, marker and switch nodes and the squeezed editor title
-heading. l10n consistency audit: catalog 1,920 EN templates
+heading. l10n consistency audit: catalog 1,920 EN templates in slice D (1,927 after A/B/C hand-merge)
 each PA+HI, parity rules + every pack asset name/category
 localised, hardcoded share/mute/lock/marker tooltips localised.
 NOT RUN: native-speaker PA/HI review, device TalkBack/VoiceOver

@@ -17,7 +17,7 @@ TalkBack, VoiceOver and desktop screen readers is **NOT RUN**; do not
 claim accessibility conformance from this document alone.
 
 Companion code: `packages/tongcut_l10n` — the original 82-key catalog
-plus the full UI catalog (1,920 English source templates, each with
+plus the full UI catalog (1,927 English source templates, each with
 Punjabi (Gurmukhi) and Hindi (Devanagari) translations, slice 13).
 Every visible label, tooltip, semantics label, controller status line
 and built-in preset/track/asset name resolves through it; a missing
@@ -196,7 +196,7 @@ control ("tap Export") works in English, Punjabi and Hindi.
       labels, including screen-reader labels, without restart where the
       platform allows.
 - [x] No English fallback: the shipped catalog is completeness- and
-      coverage-tested (82/82 keyed + 1,920/1,920 UI templates in each
+      coverage-tested (82/82 keyed + 1,927/1,927 UI templates in each
       locale; source scan for hard-coded literals), a missing entry
       shows an honest marker, so a mixed-language screen is a bug.
 - [ ] `pa-Arab` (Shahmukhi) and `hi-Latn` requests do not silently
