@@ -100,6 +100,7 @@ jobs:
                    lib/arm64-v8a/libkvazaar.so \
                    lib/arm64-v8a/libvpx.so \
                    lib/arm64-v8a/libSvtAv1Enc.so \
+                   lib/arm64-v8a/libc++_shared.so \
                    lib/arm64-v8a/libmediapipe_tasks_vision.so \
                    lib/arm64-v8a/libdartjni.so \
                    assets/flutter_assets/assets/fonts/NotoSans-Regular.ttf \

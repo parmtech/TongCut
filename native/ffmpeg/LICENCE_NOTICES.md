@@ -38,6 +38,7 @@ instructions to be included with each release).
 | Fontconfig (where libass needs it) | MIT-style | font discovery |
 | libwebp / libsharpyuv | BSD-3-Clause | WebP |
 | zlib | zlib licence | compression |
+| libc++ (Android NDK runtime, staged as libc++_shared.so) | Apache-2.0 WITH LLVM-exception | C++ runtime for bundled deps on Android |
 | nv-codec-headers / libvpl / AMF headers (opt-in HW) | MIT | NVENC / QSV / AMF |
 | libva / libdrm (Linux VAAPI) | MIT/X11 | VAAPI |
 
