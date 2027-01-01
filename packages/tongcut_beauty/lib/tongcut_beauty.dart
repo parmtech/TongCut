@@ -24,9 +24,11 @@
 /// real-time proof.
 library;
 
+export 'src/beauty_fps.dart';
 export 'src/beauty_params.dart';
 export 'src/before_after.dart';
 export 'src/frame_applier.dart';
+export 'src/frame_quality.dart';
 export 'src/landmarks.dart';
 export 'src/mediapipe_adapter.dart';
 export 'src/photo_mode.dart';

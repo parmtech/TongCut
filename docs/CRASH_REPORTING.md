@@ -51,10 +51,23 @@ Bounds: max 10 reports kept (oldest rotated out), each file
   capturing never crashes the app itself (tested with an
   unwritable directory).
 
+## Native capture (slice C, 9.4)
+
+Under the same consent: Dart arms the platform runner via
+`au.parmtech.tongcut/native_crash` (`lib/settings/native_crash.dart`)
+only while the toggle is on. Android captures uncaught
+Kotlin/Java exceptions; Linux/macOS/iOS capture POSIX signals
+(Apple also NSExceptions); Windows captures SEH exceptions.
+Handlers write one bounded raw `native-crash-*.txt` file and
+re-raise/chain so OS crash behaviour is unchanged. Next launch
+ingests it redacted/bounded as source `native` (notice shown),
+deletes the raw file, or deletes it uncaptured if consent is
+off. Android NDK signal crashes are not captured (no NDK code
+ships).
+
 ## Not done / NOT RUN
 
-- No native (C++/Kotlin/Swift) crash capture — Dart/Flutter
-  uncaught errors only. A hard native crash writes no report.
-- No symbolication service, grouping, or triage backend.
+- No symbolication service, grouping, minidumps, or triage
+  backend.
 - Real-device crash → relaunch → notice → share flow: NOT RUN
-  (host widget/unit tests only).
+  (host/unit tests + CI builds only).

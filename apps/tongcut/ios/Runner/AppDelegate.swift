@@ -10,6 +10,7 @@ import UIKit
   // Slice 10 decoder-texture preview (identity graphs only;
   // DecoderTextureBridge.swift). Retained for the app's lifetime.
   private var decoderTextureBridge: DecoderTextureBridge?
+  private var nativeCrashChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -80,6 +81,24 @@ import UIKit
         )
       }
     }
+    // Slice C (9.7): binary edit/export e2e arming, same
+    // launch-argument + config-file channel as the smoke hook
+    // (env never reaches Dart on iOS simulator). CI passes
+    // --tongcut-binary-e2e-marker=<path>; Dart consumes the
+    // config once and runs the self-test after first frame.
+    for argument in ProcessInfo.processInfo.arguments
+    where argument.hasPrefix("--tongcut-binary-e2e-marker=") {
+      let marker = String(
+        argument.dropFirst("--tongcut-binary-e2e-marker=".count))
+      if !marker.isEmpty, let documents = documentsDir {
+        try? (marker + "\n").write(
+          to: documents.appendingPathComponent(
+            "tongcut-binary-e2e-config.txt"
+          ),
+          atomically: true, encoding: .utf8
+        )
+      }
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -122,5 +141,79 @@ import UIKit
         textureRegistry: registrar.textures()
       )
     }
+    // Slice C (9.4) native crash capture channel.
+    if let registrar = engineBridge.pluginRegistry.registrar(
+      forPlugin: "NativeCrash"
+    ) {
+      let crash = FlutterMethodChannel(
+        name: "au.parmtech.tongcut/native_crash",
+        binaryMessenger: registrar.messenger()
+      )
+      nativeCrashChannel = crash
+      crash.setMethodCallHandler { call, result in
+        guard call.method == "install" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let args = call.arguments as? [String: Any] ?? [:]
+        result(installNativeCrashHandler(
+          directory: args["directory"] as? String ?? "",
+          enabled: args["enabled"] as? Bool ?? false))
+      }
+    }
   }
+}
+
+// Slice C (9.4) native crash capture
+// (au.parmtech.tongcut/native_crash, contract in
+// lib/settings/native_crash.dart). Dart arms it with the
+// crash-log directory only when the user opted in. Captures
+// NSExceptions and POSIX signals: writes one bounded raw file,
+// then re-raises / chains so crash behaviour is unchanged.
+// Dart redacts/bounds at next launch. No upload, no minidump.
+private var nativeCrashSignalPath: [CChar] = []
+private var nativeCrashArmed = false
+private var nativeCrashDirectory: String?
+
+private func nativeCrashSignalHandler(_ sig: Int32) {
+  if nativeCrashArmed && !nativeCrashSignalPath.isEmpty {
+    let fd = nativeCrashSignalPath.withUnsafeBufferPointer { buf in
+      open(buf.baseAddress, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+    }
+    if fd >= 0 {
+      let line = "kind=signal-\(sig)\nNative signal \(sig) captured by TongCut native crash handler.\n"
+      line.withCString { ptr in _ = write(fd, ptr, strlen(ptr)) }
+      close(fd)
+    }
+  }
+  signal(sig, SIG_DFL)
+  raise(sig)
+}
+
+private func installNativeCrashHandler(directory: String, enabled: Bool) -> Bool {
+  if !enabled {
+    nativeCrashArmed = false
+    return true
+  }
+  if directory.isEmpty { return false }
+  try? FileManager.default.createDirectory(
+    atPath: directory, withIntermediateDirectories: true)
+  nativeCrashDirectory = directory
+  let stamp = Int(Date().timeIntervalSince1970)
+  nativeCrashSignalPath = Array(
+    "\(directory)/native-crash-\(stamp).txt".utf8CString)
+  NSSetUncaughtExceptionHandler { exception in
+    guard nativeCrashArmed, let dir = nativeCrashDirectory else { return }
+    let detail = "kind=nsexception\n\(exception.name.rawValue): "
+      + "\(exception.reason ?? "")\n"
+      + exception.callStackSymbols.prefix(40).joined(separator: "\n")
+    let file = "\(dir)/native-crash-\(Int(Date().timeIntervalSince1970)).txt"
+    try? String(detail.prefix(16384)).write(
+      toFile: file, atomically: true, encoding: .utf8)
+  }
+  for sig in [SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL] {
+    signal(sig, nativeCrashSignalHandler)
+  }
+  nativeCrashArmed = true
+  return true
 }

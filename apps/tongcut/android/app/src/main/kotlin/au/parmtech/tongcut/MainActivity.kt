@@ -392,6 +392,91 @@ class MainActivity : FlutterActivity() {
         registerVoiceRecorder(flutterEngine)
         decoderTextureBridge.register(flutterEngine)
         registerFileDrop(flutterEngine)
+        registerNativeCrash(flutterEngine)
+    }
+
+    /**
+     * Slice C (9.4) native crash capture
+     * (au.parmtech.tongcut/native_crash, contract in
+     * lib/settings/native_crash.dart). Dart arms it with the
+     * crash-log directory only when the user opted in. Captures
+     * uncaught Kotlin/Java exceptions: writes one bounded raw
+     * file, then chains to the previous handler so crash
+     * behaviour is unchanged. NDK signal crashes are NOT captured
+     * (no NDK code ships); Dart redacts/bounds at next launch.
+     */
+    @Volatile private var nativeCrashDir: File? = null
+    @Volatile private var nativeCrashArmed: Boolean = false
+    private var previousCrashHandler: Thread.UncaughtExceptionHandler? = null
+
+    private fun registerNativeCrash(flutterEngine: FlutterEngine) {
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "au.parmtech.tongcut/native_crash",
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "install") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val directory = call.argument<String>("directory")
+            val enabled = call.argument<Boolean>("enabled") ?: false
+            if (!enabled) {
+                nativeCrashArmed = false
+                result.success(true)
+                return@setMethodCallHandler
+            }
+            if (directory.isNullOrEmpty()) {
+                result.success(false)
+                return@setMethodCallHandler
+            }
+            try {
+                val dir = File(directory)
+                dir.mkdirs()
+                nativeCrashDir = dir
+                if (previousCrashHandler == null) {
+                    previousCrashHandler =
+                        Thread.getDefaultUncaughtExceptionHandler()
+                    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                        if (nativeCrashArmed) {
+                            try {
+                                val detail = StringBuilder()
+                                detail.append("kind=uncaught-exception\n")
+                                detail.append(error.javaClass.name)
+                                detail.append(": ")
+                                detail.append(error.message ?: "")
+                                detail.append("\n")
+                                for (frame in error.stackTrace.take(40)) {
+                                    detail.append(frame.toString())
+                                    detail.append("\n")
+                                }
+                                val file = File(
+                                    nativeCrashDir,
+                                    "native-crash-" +
+                                        System.currentTimeMillis() + ".txt",
+                                )
+                                file.writeText(
+                                    detail.toString().take(16384),
+                                )
+                            } catch (_: Exception) {
+                                // Capture must never mask the crash.
+                            }
+                        }
+                        val previous = previousCrashHandler
+                        if (previous != null) {
+                            previous.uncaughtException(thread, error)
+                        } else {
+                            android.os.Process.killProcess(
+                                android.os.Process.myPid(),
+                            )
+                        }
+                    }
+                }
+                nativeCrashArmed = true
+                result.success(true)
+            } catch (_: Exception) {
+                result.success(false)
+            }
+        }
     }
 
     // Share sheet: ACTION_SEND chooser for one finished file.

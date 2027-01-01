@@ -13,6 +13,7 @@ exists". AI features are skipped (manual captions only); the
 | `apps/tongcut/integration_test/e2e_proof_test.dart` | `android-ffmpeg` **x86_64 emulator** job, after the bridge tests | Same edit sequence inside the real app binary, exported through the bundled FFmpeg + `h264_mediacodec`, ffprobe-asserted in Dart |
 | Headless launch smoke | `flutter-ci` **build-linux** job, after the bundle FFmpeg proof | Built Linux bundle starts under Xvfb, draws its first frame, exits 0 (`TONGCUT_HEADLESS_SMOKE=1` hook in `lib/main.dart`) |
 | App-binary launch smokes (slice 15) | `flutter-ci` **build-macos-ios** (macOS `.app` + iOS simulator `Runner.app`) and **build-windows** (`tongcut.exe`) | Each built binary starts, draws its first frame and exits 0 / writes the smoke marker (`TONGCUT_SMOKE_MARKER_FILE`); launch/first-frame only, host arch / simulator — see `docs/PACKAGING_CI_DEPTH.md` |
+| App-binary edit/export e2e (slice C, 9.7) | `flutter-ci` build-linux / build-windows / build-macos-ios | Built binary self-test (`TONGCUT_BINARY_E2E=1`, `lib/e2e/binary_e2e.dart`): sample generate → split/trim → text → export 720p MP4 → ffprobe asserts, JSON marker. CI runner/simulator only; claim only once CI runs green |
 
 ## Host proof in detail
 
@@ -83,7 +84,8 @@ flutter test integration_test/e2e_proof_test.dart -d <device-id>
   content (that proof is host-side, above). iOS simulator, macOS
   and Windows app binaries now launch-smoke in CI (slice 15,
   table above); a full edit/export e2e inside those binaries is
-  still **NOT RUN**.
+  is wired in CI since slice C (table above) and proves only
+  once those steps run green; real-device e2e remains **NOT RUN**.
 - The headless smokes prove launch + first frame only. They do
   not drive the UI, import, or export from the bundle binary.
 - Scale-only keyframes (formerly a known gap, found 2026-12-26

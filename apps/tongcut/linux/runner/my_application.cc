@@ -4,6 +4,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "share_linux.h"
+#include "native_crash_linux.h"
 #include "voice_recorder_linux.h"
 
 // Slice 8 OS file drag-drop (au.parmtech.tongcut/file_drop):
@@ -132,6 +133,12 @@ static void my_application_activate(GApplication* application) {
   static FlMethodChannel* share_channel = share_linux_register(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)));
   (void)share_channel;
+  // Slice C (9.4) native crash capture channel; Dart arms it
+  // only with the user's opt-in consent.
+  static FlMethodChannel* native_crash_channel =
+      native_crash_linux_register(
+          fl_engine_get_binary_messenger(fl_view_get_engine(view)));
+  (void)native_crash_channel;
 
   // Slice 8 file drag-drop receiver on the Flutter view.
   {

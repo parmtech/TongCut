@@ -91,9 +91,16 @@ cleared, disclosure wording asserted).
 - **Linux**: blocked by the proxy mechanism, capture-verified
   on a Linux test build (above).
 - **Windows**: same proxy mechanism via `_putenv_s`, fails
-  closed if it cannot be applied; capture verification NOT
-  RUN (needs a Windows build/host). Do not claim proven
-  blocked on Windows until captured there.
+  closed if it cannot be applied. Slice C adds the capture
+  proof to CI: `tools/windows_metrics_capture.ps1` launches the
+  built `tongcut.exe` with `TONGCUT_BEAUTY_METRICS_PROBE=1`
+  (real detector run on a synthetic fixture,
+  `lib/e2e/beauty_metrics_probe.dart`) while polling the
+  process's TCP connections, and passes only if detection ran
+  and no non-loopback connection was observed. Do not claim
+  proven blocked on Windows until that CI step has run green;
+  a detector-unavailable result fails the step honestly rather
+  than passing as blocked.
 - **iOS**: no equivalent block exists (apps may use the
   network without an entitlement). Metrics may be sent to
   Google when beauty is used on iOS. Disclosed in
@@ -116,7 +123,9 @@ cleared, disclosure wording asserted).
 
 ## NOT RUN / not claimed
 
-- Metrics capture on Windows/macOS/iOS/Android release builds;
-  Linux host test-build capture only (above).
+- Metrics capture on macOS/iOS/Android release builds and on a
+  real Windows machine; Linux host test-build capture (above)
+  plus the Windows CI capture step (slice C, claim only once
+  green).
 - Real-face accuracy, real-device runs, real-time fps.
 - Store submission/signing (owner go-ahead).

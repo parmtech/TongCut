@@ -10,6 +10,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "process_control_windows.h"
+#include "native_crash_windows.h"
 #include "share_windows.h"
 #include "voice_recorder_windows.h"
 
@@ -145,6 +146,9 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   RegisterVoiceRecorderChannel(
       flutter_controller_->engine()->messenger());
+  // Slice C (9.4) native crash capture; Dart arms it only with
+  // the user's opt-in consent.
+  RegisterNativeCrashChannel(flutter_controller_->engine()->messenger());
   // Slice 15 native share UI (au.parmtech.tongcut/share): WinRT
   // DataTransferManager interop anchored to this window.
   RegisterShareChannel(flutter_controller_->engine()->messenger(),

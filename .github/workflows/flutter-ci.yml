@@ -276,6 +276,29 @@ jobs:
           test "$code" -eq 0 || { echo "::error::headless smoke exit $code"; exit 1; }
           grep -q TONGCUT_SMOKE_READY /tmp/tongcut-smoke.log || {
             echo "::error::headless smoke marker missing"; exit 1; }
+      # Slice C (9.7): app-binary edit/export e2e in the built
+      # Linux bundle (sample -> split/trim -> text -> export ->
+      # probe asserts via TONGCUT_BINARY_E2E hook). CI runner
+      # evidence, not a device run.
+      - name: App-binary edit/export e2e (Linux bundle)
+        timeout-minutes: 5
+        run: |
+          BUNDLE=apps/tongcut/build/linux/x64/release/bundle
+          mkdir -p /tmp/tongcut-e2e-work
+          set +e
+          HOME=/tmp/tongcut-smoke-home TONGCUT_BINARY_E2E=1 \
+          TONGCUT_E2E_MARKER_FILE=/tmp/tongcut-e2e-marker.json \
+          TONGCUT_E2E_WORK_DIR=/tmp/tongcut-e2e-work \
+            timeout 240 xvfb-run -a "$PWD/$BUNDLE/tongcut" \
+            > /tmp/tongcut-e2e.log 2>&1
+          code=$?
+          set -e
+          cat /tmp/tongcut-e2e.log
+          cat /tmp/tongcut-e2e-marker.json || true
+          test "$code" -eq 0 || { echo "::error::linux binary e2e exit $code"; exit 1; }
+          grep -q '"ok":true' /tmp/tongcut-e2e-marker.json || {
+            echo "::error::linux binary e2e marker not ok"; exit 1; }
+          echo "OK linux app-binary edit/export e2e"
   # UI-only Android build: bundled FFmpeg is not staged here (the
   # android-ffmpeg workflow builds/stages it and proves packaging +
   # emulator execution). Gradle warns about the missing jniLibs in
@@ -534,6 +557,48 @@ jobs:
             Write-Output "::error::windows launch smoke step threw: $msg"
             exit 1
           }
+      # Slice C (9.7): app-binary edit/export e2e in tongcut.exe.
+      - name: App-binary edit/export e2e (Windows)
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $bundle = "apps\tongcut\build\windows\x64\runner\Release"
+          $exe = Join-Path $bundle "tongcut.exe"
+          $work = Join-Path $env:RUNNER_TEMP "tongcut-binary-e2e"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $marker = Join-Path $work "marker.json"
+          $env:TONGCUT_BINARY_E2E = "1"
+          $env:TONGCUT_E2E_MARKER_FILE = $marker
+          $env:TONGCUT_E2E_WORK_DIR = $work
+          Remove-Item Env:TONGCUT_HEADLESS_SMOKE -ErrorAction SilentlyContinue
+          $proc = Start-Process -FilePath (Resolve-Path $exe) `
+            -WorkingDirectory (Resolve-Path $bundle) -PassThru `
+            -RedirectStandardOutput (Join-Path $work "out.log") `
+            -RedirectStandardError (Join-Path $work "err.log")
+          if (-not $proc.WaitForExit(300000)) {
+            $proc.Kill(); Write-Host "::error::windows binary e2e timed out"; exit 1
+          }
+          $proc.Refresh()
+          Get-Content (Join-Path $work "out.log") -ErrorAction SilentlyContinue | Write-Host
+          Get-Content (Join-Path $work "err.log") -Tail 15 -ErrorAction SilentlyContinue | Write-Host
+          if ($proc.ExitCode -ne 0 -or -not (Test-Path $marker) -or
+              -not ((Get-Content $marker -Raw) -match '"ok":true')) {
+            Write-Host "::error::windows binary e2e failed exit=$($proc.ExitCode)"
+            exit 1
+          }
+          Write-Host "OK windows app-binary edit/export e2e"
+      # Slice C: Windows MediaPipe metrics capture proof. Runs
+      # the real detector in tongcut.exe while polling its TCP
+      # connections; fails if detection did not run or any
+      # external connection was made (dead-proxy block).
+      - name: Windows MediaPipe metrics capture proof
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          Remove-Item Env:TONGCUT_BINARY_E2E -ErrorAction SilentlyContinue
+          & tools\windows_metrics_capture.ps1 `
+            -Exe "apps\tongcut\build\windows\x64\runner\Release\tongcut.exe" `
+            -WorkDir (Join-Path $env:RUNNER_TEMP "tongcut-metrics-capture")
   build-macos-ios:
     runs-on: macos-latest
     timeout-minutes: 90
@@ -777,6 +842,29 @@ jobs:
           flutter build ios --release --no-codesign \
             2>&1 | tee /tmp/flutter-ios.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE' /tmp/flutter-ios.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/flutter-ios.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      # Slice C (9.7): app-binary edit/export e2e in the macOS
+      # .app (work dir inside the sandbox container Documents).
+      - name: App-binary edit/export e2e (macOS)
+        timeout-minutes: 6
+        run: |
+          APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
+          BIN="$(find "$APP/Contents/MacOS" -type f | head -1)"
+          WORK="$HOME/Library/Containers/au.parmtech.tongcut/Data/Documents/tongcut-binary-e2e"
+          mkdir -p "$WORK"
+          TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || true)"
+          set +e
+          TONGCUT_BINARY_E2E=1 \
+          TONGCUT_E2E_MARKER_FILE="$WORK/marker.json" \
+          TONGCUT_E2E_WORK_DIR="$WORK" \
+            "$TIMEOUT_BIN" 300 "$BIN" > /tmp/tongcut-macos-e2e.log 2>&1
+          code=$?
+          set -e
+          cat /tmp/tongcut-macos-e2e.log
+          cat "$WORK/marker.json" || true
+          test "$code" -eq 0 || { echo "::error::macOS binary e2e exit $code"; exit 1; }
+          grep -q '"ok":true' "$WORK/marker.json" || {
+            echo "::error::macOS binary e2e marker not ok"; exit 1; }
+          echo "OK macOS app-binary edit/export e2e"
       # Slice 15 (9.7): iOS simulator app-binary launch smoke.
       # Builds the simulator app, boots an iPhone simulator,
       # installs and launches the real Runner.app with the smoke
@@ -861,6 +949,35 @@ jobs:
             exit 1
           fi
           echo "OK iOS simulator app-binary launch smoke (first frame)"
+          # Slice C (9.7): app-binary edit/export e2e in the iOS
+          # simulator Runner.app (bundled FFmpeg in-process).
+          # Armed via launch argument + config file (env never
+          # reaches Dart on iOS simulator, PR #142). Simulator
+          # evidence only, not a device run.
+          E2E_WORK="$CONTAINER/Documents/tongcut-binary-e2e"
+          mkdir -p "$E2E_WORK"
+          rm -f "$E2E_WORK/marker.json" "$CONTAINER/Documents/tongcut-binary-e2e-config.txt"
+          set +e
+          "$TIMEOUT_BIN" 300 xcrun simctl launch --console-pty "$UDID" \
+            au.parmtech.tongcut \
+            "--tongcut-binary-e2e-marker=$E2E_WORK/marker.json" \
+            > /tmp/sim-e2e.log 2>&1
+          code=$?
+          set -e
+          cat /tmp/sim-e2e.log
+          if [ ! -f "$E2E_WORK/marker.json" ]; then
+            for i in $(seq 1 30); do
+              [ -f "$E2E_WORK/marker.json" ] && break
+              sleep 2
+            done
+          fi
+          xcrun simctl terminate "$UDID" au.parmtech.tongcut || true
+          cat "$E2E_WORK/marker.json" || true
+          grep -q '"ok":true' "$E2E_WORK/marker.json" || {
+            echo "::error::iOS simulator binary e2e marker not ok (launch exit $code): $(tail -20 /tmp/sim-e2e.log | sed 's/%/%25/g' | tr '\n' '|')"
+            exit 1
+          }
+          echo "OK iOS simulator app-binary edit/export e2e"
   # Slice 15 (9.8): golden pixel comparison of deterministic
   # renders (test/golden_pixel_test.dart vs test/goldens/). The
   # sharded analyze-test job skips it (env-gated); this job runs
