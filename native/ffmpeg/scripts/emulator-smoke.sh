@@ -230,7 +230,7 @@ run_bundled libffmpeg.so -y -v verbose \
   -f lavfi -i "color=c=black:s=640x360:r=30:d=2" \
   -vf "subtitles=filename=/data/local/tmp/tongcut-smoke.srt:fontsdir=/data/local/tmp/tongcut-fonts:force_style='FontName=Noto Sans Gurmukhi,FontSize=28,PrimaryColour=&HFFFFFF&',trim=start_frame=15" \
   -frames:v 1 files/exports/subtitles-frame.png 2>&1 \
-  | tee /tmp/tc-sub.log
+  | grep -v 'configuration:' | tee /tmp/tc-sub.log
 echo "SUB_LOG:"
 grep -iE 'libass|fontselect|subtitle|glyph' /tmp/tc-sub.log | grep -viE 'configuration:' | head -20 \
   || echo "SUB_LOG_NONE"
