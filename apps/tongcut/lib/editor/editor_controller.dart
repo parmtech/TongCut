@@ -7499,6 +7499,7 @@ class EditorController extends ChangeNotifier {
         refusals.add('${preset.label}: cover preset needs a cover frame time.');
         continue;
       }
+      _setStatus('Checking encoder capability for ${preset.label}…');
       final capability = await checkCapability(preset);
       if (!capability.canExport) {
         refusals.add(

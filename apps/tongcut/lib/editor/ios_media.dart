@@ -376,11 +376,26 @@ class IosMediaGateway extends MediaGateway {
   @override
   Future<String> pickH264Encoder() async => 'h264_videotoolbox';
 
-  Future<T> _serial<T>(Future<T> Function() task) {
+  Future<T> _serial<T>(Future<T> Function() task, {Duration? timeout}) {
     final result = _queue.then((_) => task());
     // Keep the queue alive across failures.
     _queue = result.then((_) {}, onError: (_) {});
-    return result;
+    if (timeout == null) return result;
+    return result.timeout(
+      timeout,
+      onTimeout: () {
+        // The Swift runner serialises native runs on its own
+        // queue, so resetting the Dart-side chain here cannot
+        // make FFmpeg re-entrant: a later run still queues
+        // behind any native run that is genuinely still going.
+        // Without the reset, one hung channel result (observed
+        // for the -encoders probe in the simulator binary e2e,
+        // PR #152: export never enqueued) would poison every
+        // later gateway call for the process lifetime.
+        _queue = Future.value();
+        throw TimeoutException('iOS FFmpeg gateway call timed out', timeout);
+      },
+    );
   }
 
   String _nextId() => 'ios-ffmpeg-${++_runCounter}';
@@ -514,21 +529,27 @@ class IosMediaGateway extends MediaGateway {
   }
 
   @override
-  Future<EncoderProbeResult> probeEncoders() {
-    return _serial(() async {
-      try {
-        final result = await _run(['-hide_banner', '-encoders']);
-        if (result.exitCode != 0) {
+  Future<EncoderProbeResult> probeEncoders() async {
+    // Bounded: a hung probe must degrade to the honest unknown
+    // probe (capability warning), never block export forever.
+    try {
+      return await _serial(timeout: const Duration(seconds: 15), () async {
+        try {
+          final result = await _run(['-hide_banner', '-encoders']);
+          if (result.exitCode != 0) {
+            return const EncoderProbeResult.unknown();
+          }
+          return parseEncoderProbe(
+            result.stdoutText,
+            source: 'ffmpeg -encoders (bundled LGPL FFmpeg, iOS frameworks)',
+          );
+        } on MediaGatewayException {
           return const EncoderProbeResult.unknown();
         }
-        return parseEncoderProbe(
-          result.stdoutText,
-          source: 'ffmpeg -encoders (bundled LGPL FFmpeg, iOS frameworks)',
-        );
-      } on MediaGatewayException {
-        return const EncoderProbeResult.unknown();
-      }
-    });
+      });
+    } on TimeoutException {
+      return const EncoderProbeResult.unknown();
+    }
   }
 
   @override
