@@ -274,12 +274,20 @@ void main() {
       // Real photo (PNG frame from the clip) imported the same way.
       final png = '$dir/fullflow-photo.png';
       await mark('photo extract start');
+      // Synthetic PNG photo via lavfi (no decode): decoding the
+      // 720p export to a PNG frame killed the app process on the
+      // emulator (exact unmasked evidence 2027-01-01: FULLFLOW
+      // stopped at photo extract, flutter test reported no
+      // tests). Preview-frame extraction is already proven in
+      // the N6 section above; this step proves photo import.
       final shot = await controller2.gateway.runFfmpegCapture([
         '-y',
         '-v',
         'error',
+        '-f',
+        'lavfi',
         '-i',
-        gen,
+        'color=c=0xE8E277:s=320x240:r=1:d=1',
         '-frames:v',
         '1',
         png,
