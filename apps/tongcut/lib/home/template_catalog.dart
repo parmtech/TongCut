@@ -356,10 +356,10 @@ Future<List<assets.TemplateDef>> loadStarterTemplates({
     kStarterTemplateIds,
     bundle: bundle,
   );
-  return [
+  return Future.wait([
     for (final id in ids)
-      parseTemplateJson(await assetBundle.loadString(templateAssetPath(id))),
-  ];
+      assetBundle.loadString(templateAssetPath(id)).then(parseTemplateJson),
+  ]);
 }
 
 /// Loads all bundled starter filter presets.
@@ -373,10 +373,10 @@ Future<List<assets.FilterPreset>> loadStarterFilters({
     kStarterFilterIds,
     bundle: bundle,
   );
-  return [
+  return Future.wait([
     for (final id in ids)
-      parseFilterJson(await assetBundle.loadString(filterAssetPath(id))),
-  ];
+      assetBundle.loadString(filterAssetPath(id)).then(parseFilterJson),
+  ]);
 }
 
 /// Parses one starter transition document (pack model validation).
@@ -402,12 +402,10 @@ Future<List<assets.TransitionPreset>> loadStarterTransitions({
     kStarterTransitionIds,
     bundle: bundle,
   );
-  return [
+  return Future.wait([
     for (final id in ids)
-      parseTransitionJson(
-        await assetBundle.loadString(transitionAssetPath(id)),
-      ),
-  ];
+      assetBundle.loadString(transitionAssetPath(id)).then(parseTransitionJson),
+  ]);
 }
 
 /// Loads all bundled word stickers, in catalogue order.
@@ -422,12 +420,12 @@ Future<List<assets.WordSticker>> loadStarterWordStickers({
     bundle: bundle,
     where: (asset) => asset.meta['format'] == 'word',
   );
-  return [
+  return Future.wait([
     for (final id in ids)
-      parseWordStickerJson(
-        await assetBundle.loadString(wordStickerAssetPath(id)),
-      ),
-  ];
+      assetBundle
+          .loadString(wordStickerAssetPath(id))
+          .then(parseWordStickerJson),
+  ]);
 }
 
 /// Loads all bundled text-style presets, in catalogue order.
@@ -441,10 +439,10 @@ Future<List<assets.TextStylePreset>> loadStarterTextStyles({
     kStarterTextStyleIds,
     bundle: bundle,
   );
-  return [
+  return Future.wait([
     for (final id in ids)
-      parseTextStyleJson(await assetBundle.loadString(textStyleAssetPath(id))),
-  ];
+      assetBundle.loadString(textStyleAssetPath(id)).then(parseTextStyleJson),
+  ]);
 }
 
 /// Bundled SVG shape-sticker ids, manifest-driven (display-order
