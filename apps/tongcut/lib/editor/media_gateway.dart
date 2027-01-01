@@ -441,8 +441,31 @@ class ProcessMediaGateway extends MediaGateway {
     final process = await Process.start(exe, args, environment: environment);
     final outBytes = <int>[];
     final errBytes = <int>[];
-    final outSub = process.stdout.listen(outBytes.addAll);
-    final errSub = process.stderr.listen(errBytes.addAll);
+    // Done-completers registered at listen time: calling
+    // subscription.asFuture() after exit can miss the done
+    // event and burn the full grace wait on every call
+    // (exact CI evidence: proxy_media real-FFmpeg test timed
+    // out at 30s on 4b6a6753).
+    final outDone = Completer<void>();
+    final errDone = Completer<void>();
+    final outSub = process.stdout.listen(
+      outBytes.addAll,
+      onDone: () {
+        if (!outDone.isCompleted) outDone.complete();
+      },
+      onError: (Object _) {
+        if (!outDone.isCompleted) outDone.complete();
+      },
+    );
+    final errSub = process.stderr.listen(
+      errBytes.addAll,
+      onDone: () {
+        if (!errDone.isCompleted) errDone.complete();
+      },
+      onError: (Object _) {
+        if (!errDone.isCompleted) errDone.complete();
+      },
+    );
     var timedOut = false;
     // Root-zone timer: a real process cap must run on real
     // time, and a fake-async widget test that merely opens a
