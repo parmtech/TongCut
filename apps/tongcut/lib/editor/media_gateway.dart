@@ -552,7 +552,7 @@ class ProcessMediaGateway extends MediaGateway {
       failures.add('$encoder: ${(result.stderr as String).trim()}');
     }
     throw MediaGatewayException(
-      'Could not generate the sample clip.',
+      'Could not generate the sample clip. ${failures.join(' | ')}',
       failures.join(' | '),
     );
   }

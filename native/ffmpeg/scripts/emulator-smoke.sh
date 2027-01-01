@@ -21,6 +21,8 @@
 #      from the APK, the frame is verified non-blank, and MP3 +
 #      software-encoder trial encodes are ffprobe-verified.
 set -euo pipefail
+# Exact failure point in the log/annotation, never a bare exit.
+trap 'echo "SMOKE_FAIL line $LINENO: $BASH_COMMAND" >&2' ERR
 
 APK="${1:?usage: emulator-smoke.sh <apk> [abi]}"
 ABI="${2:-x86_64}"
@@ -85,17 +87,43 @@ done
 
 echo "== synthetic clip + filtered export (bundled ffmpeg only)"
 adb shell run-as "$PKG" mkdir -p files/imports files/exports
-run_bundled libffmpeg.so -y -v error \
+# Mirror the product encoder policy: h264_mediacodec first, and
+# if it is listed but broken on this emulator, fall back to the
+# bundled LGPL libopenh264 and say so loudly (never silently).
+SMOKE_ENC=h264_mediacodec
+if ! run_bundled libffmpeg.so -y -v error \
   -f lavfi -i "testsrc2=size=320x240:rate=30:duration=2" \
   -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=2" \
   -c:v h264_mediacodec -b:v 800k -pix_fmt yuv420p \
-  -c:a aac -shortest files/imports/smoke-sample.mp4
-run_bundled libffmpeg.so -y -v error \
+  -c:a aac -shortest files/imports/smoke-sample.mp4; then
+  echo "SMOKE_ENCODER_FALLBACK h264_mediacodec failed, retrying libopenh264" >&2
+  SMOKE_ENC=libopenh264
+  run_bundled libffmpeg.so -y -v error \
+    -f lavfi -i "testsrc2=size=320x240:rate=30:duration=2" \
+    -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=2" \
+    -c:v libopenh264 -b:v 800k -pix_fmt yuv420p \
+    -c:a aac -shortest files/imports/smoke-sample.mp4
+fi
+echo "SMOKE_ENCODER=$SMOKE_ENC"
+if ! run_bundled libffmpeg.so -y -v error \
   -i files/imports/smoke-sample.mp4 \
   -vf "scale=320:240,crop=320:240,format=yuv420p,fps=30" \
-  -c:v h264_mediacodec -b:v 800k -pix_fmt yuv420p \
+  -c:v "$SMOKE_ENC" -b:v 800k -pix_fmt yuv420p \
   -c:a aac -movflags +faststart \
-  files/exports/smoke-export.mp4
+  files/exports/smoke-export.mp4; then
+  if [[ "$SMOKE_ENC" == "libopenh264" ]]; then
+    echo "FAIL: filtered export failed with libopenh264" >&2; exit 1
+  fi
+  echo "SMOKE_ENCODER_FALLBACK export h264_mediacodec failed, retrying libopenh264" >&2
+  SMOKE_ENC=libopenh264
+  run_bundled libffmpeg.so -y -v error \
+    -i files/imports/smoke-sample.mp4 \
+    -vf "scale=320:240,crop=320:240,format=yuv420p,fps=30" \
+    -c:v libopenh264 -b:v 800k -pix_fmt yuv420p \
+    -c:a aac -movflags +faststart \
+    files/exports/smoke-export.mp4
+  echo "SMOKE_ENCODER=$SMOKE_ENC"
+fi
 adb shell run-as "$PKG" ls -la files/imports files/exports
 
 echo "== bundled ffprobe verifies the export"

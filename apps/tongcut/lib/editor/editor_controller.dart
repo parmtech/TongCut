@@ -991,11 +991,7 @@ class EditorController extends ChangeNotifier {
       await gateway.generateSampleClip(path);
     } on MediaGatewayException catch (e) {
       _busy = false;
-      final detail = (e.detail ?? '').replaceAll('\n', ' ').trim();
-      _setStatus(
-        'Sample clip failed: ${e.message}'
-        '${detail.isEmpty ? '' : ' $detail'}',
-      );
+      _setStatus('Sample clip failed: ${e.message}');
       notifyListeners();
       return false;
     }
