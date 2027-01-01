@@ -212,10 +212,12 @@ void main() {
     final controller2 = EditorController();
     addTearDown(controller2.dispose);
     controller2.setCanvas(core.CanvasSettings.horizontal16x9());
-    await tester.pumpWidget(MaterialApp(
-      theme: tongCutTheme(),
-      home: EditorScreen(controller: controller2),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: tongCutTheme(),
+        home: EditorScreen(controller: controller2),
+      ),
+    );
     await tester.pump();
     // ignore: avoid_print
     print('FULLFLOW PASS launch editor');
@@ -225,6 +227,7 @@ void main() {
         // ignore: avoid_print
         print('FULLFLOW PASS $s');
       }
+
       // Real MP4 in app-private imports, imported as a picker copy.
       final bridge = controller2.nativeBridge;
       final dir = bridge != null
@@ -243,17 +246,24 @@ void main() {
             .whereType<File>()
             .where((f) => f.path.endsWith('.mp4')),
       ].where((f) => f.existsSync() && f.lengthSync() > 10000).toList();
-      await mark('existing ${existing.length} e2e $e2eExportPath ${e2eExportPath != null && File(e2eExportPath!).existsSync() ? File(e2eExportPath!).lengthSync() : -1} temp ${Directory.systemTemp.path} ${Directory(Directory.systemTemp.path).listSync().map((e) => e.path).join(",")}');
+      await mark(
+        'existing ${existing.length} e2e $e2eExportPath ${e2eExportPath != null && File(e2eExportPath!).existsSync() ? File(e2eExportPath!).lengthSync() : -1} temp ${Directory.systemTemp.path} ${Directory(Directory.systemTemp.path).listSync().map((e) => e.path).join(",")}',
+      );
       String gen;
       if (existing.isNotEmpty) {
         gen = existing.first.copySync('$dir/fullflow-real.mp4').path;
-        final imported =
-            await controller2.importFile(gen, sourceAlreadyCopied: true);
+        final imported = await controller2.importFile(
+          gen,
+          sourceAlreadyCopied: true,
+        );
         await mark('importExisting $imported ${controller2.status} $gen');
         expect(imported, isTrue, reason: controller2.status);
       } else {
-        expect(await controller2.addSampleClip(), isTrue,
-            reason: controller2.status);
+        expect(
+          await controller2.addSampleClip(),
+          isTrue,
+          reason: controller2.status,
+        );
         gen = controller2.mediaBin.first.uri;
       }
       await mark('addSample true ${controller2.status}');
@@ -263,9 +273,18 @@ void main() {
 
       // Real photo (PNG frame from the clip) imported the same way.
       final png = '$dir/fullflow-photo.png';
+      await mark('photo extract start');
       final shot = await controller2.gateway.runFfmpegCapture([
-        '-y', '-v', 'error', '-i', gen, '-frames:v', '1', png,
+        '-y',
+        '-v',
+        'error',
+        '-i',
+        gen,
+        '-frames:v',
+        '1',
+        png,
       ]);
+      await mark('photo extract exit ${shot.exitCode} ${shot.stderr}');
       expect(shot.exitCode, 0, reason: shot.stderr);
       expect(
         await controller2.importFile(png, sourceAlreadyCopied: true),
@@ -283,7 +302,9 @@ void main() {
         newClipId: 'fullflow-tail',
       );
       timeline = timeline.trimClipEnd(
-          'fullflow-tail', const Duration(seconds: -1));
+        'fullflow-tail',
+        const Duration(seconds: -1),
+      );
       controller2.applyTimeline(timeline);
       expect(controller2.videoTrack!.clips, hasLength(3));
       await mark('split trim');
@@ -294,8 +315,11 @@ void main() {
       controller2.setSelectedBeauty(controller2.selectedBeauty);
       controller2.setPlayhead(const Duration(milliseconds: 200));
       expect(
-        controller2.addTextClip('FULLFLOW',
-            duration: const Duration(milliseconds: 1200), bold: true),
+        controller2.addTextClip(
+          'FULLFLOW',
+          duration: const Duration(milliseconds: 1200),
+          bold: true,
+        ),
         isNotNull,
         reason: controller2.status,
       );
@@ -344,5 +368,4 @@ void main() {
     });
     await tester.pump();
   }, timeout: const Timeout(Duration(minutes: 10)));
-
 }
