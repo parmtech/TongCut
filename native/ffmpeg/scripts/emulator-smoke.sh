@@ -203,7 +203,13 @@ awk -v t="$TEXT_SIZE" -v b="$BLANK_SIZE" 'BEGIN { exit !(t > b * 3) }' || {
 echo "== K2 subtitles burn-in (libass shaping, fontsdir= bundled font)"
 # drawtext renders codepoints via freetype only; libass+harfbuzz is
 # the shaped path for Gurmukhi captions, so prove that too.
-printf '1\n00:00:00,000 --> 00:00:02,000\nTongCut \340\250\237\340\251\214\340\250\202\340\250\227\340\250\225\340\251\261\340\250\237\n' \
+# Gurmukhi-only text: libass here has NO fontconfig, so there is
+# no fallback chain -- mixed Latin+Gurmukhi under FontName=Noto
+# Sans Gurmukhi fails fontselect for Latin glyphs (exact verbose
+# evidence 2027-01-01) and renders blank. Mixed-script caption
+# fallback is a recorded limitation (docs/E2E_PROOF.md), not
+# something this smoke may silently claim.
+printf '1\n00:00:00,000 --> 00:00:02,000\n\340\250\237\340\251\214\340\250\202\340\250\227\340\250\225\340\251\261\340\250\237\n' \
   > "$FONT_TMP/smoke.srt"
 adb push "$FONT_TMP/smoke.srt" /data/local/tmp/tongcut-smoke.srt >/dev/null
 adb shell chmod 644 /data/local/tmp/tongcut-smoke.srt
@@ -226,7 +232,7 @@ run_bundled libffmpeg.so -y -v verbose \
   -frames:v 1 files/exports/subtitles-frame.png 2>&1 \
   | tee /tmp/tc-sub.log
 echo "SUB_LOG:"
-grep -iE 'libass|font|subtitle|glyph' /tmp/tc-sub.log | head -20 \
+grep -iE 'libass|fontselect|subtitle|glyph' /tmp/tc-sub.log | grep -viE 'configuration:' | head -20 \
   || echo "SUB_LOG_NONE"
 adb shell run-as "$PKG" ls -la files/exports/ | tee /tmp/tc-exports-sub.log
 SUB_SIZE="$(grep 'subtitles-frame.png' /tmp/tc-exports-sub.log | awk '{print $5}')"

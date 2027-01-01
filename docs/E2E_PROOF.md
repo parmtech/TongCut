@@ -121,3 +121,17 @@ runs green with the unmasked script and the FULLFLOW PASS lines
 for import/photo/split-trim/text-filter-beauty/export/draft
 reopen are in its annotations; until then it is FAIL, not pass.
 Real device remains NOT RUN.
+
+## Mixed-script text limitation found 2027-01-01
+
+Unmasked emulator smoke (verbose libass) proved: with no
+fontconfig in the Android libass build there is no font fallback
+chain. Mixed Latin+Gurmukhi subtitles under
+`FontName=Noto Sans Gurmukhi` fail fontselect for Latin glyphs
+(`failed to find any fallback with glyph 0x54 ...`) and render
+blank; Noto Sans Gurmukhi has no basic Latin coverage. Gurmukhi-
+only subtitles burn-in is what the smoke proves. Product text/
+caption burn-in is drawtext with a single script-chosen
+fontfile, so mixed-script text clips have the same single-font
+limitation until per-script run splitting (or an ASS path with
+inline font switches) lands. NOT claimed fixed.
