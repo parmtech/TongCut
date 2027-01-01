@@ -271,7 +271,7 @@ jobs:
             # line below is self-contained with pipefail, and the
             # FULLFLOW count test is the last command on its line.
             set -o pipefail; native/ffmpeg/scripts/emulator-smoke.sh apps/tongcut/build/app/outputs/flutter-apk/app-debug.apk x86_64 2>&1 | tee /tmp/emu-smoke.log || { echo "::error::smoke: $({ grep -iE 'SMOKE_FAIL|SMOKE_ENCODER|PROBE_|SUB_LOG|fontselect|codec_|smoke-sample|smoke-export|drawtext frame|subtitles frame|FAIL:|error|denied' /tmp/emu-smoke.log | grep -v 'configuration:'; tail -8 /tmp/emu-smoke.log; } | cut -c1-300 | tail -24 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
-            set -o pipefail; cd apps/tongcut/android && ./gradlew --no-daemon :app:connectedDebugAndroidTest 2>&1 | tee /tmp/connected.log || { echo "::error::connected: $(grep -E 'FAILED|FAILURE|error:|AssertionError|expected' /tmp/connected.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            set -o pipefail; cd apps/tongcut/android && ./gradlew --no-daemon :app:connectedDebugAndroidTest 2>&1 | tee /tmp/connected.log || { echo "::error::connected: $({ grep -E 'FAILED|FAILURE|error:|AssertionError|expected' /tmp/connected.log; grep -A8 'What went wrong' /tmp/connected.log; tail -20 /tmp/connected.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
             # N6 e2e proof in the app binary on the emulator:
             # sample import -> split/trim/colour/keyframe/text/
             # caption/audio -> preview -> export MP4 via bundled
