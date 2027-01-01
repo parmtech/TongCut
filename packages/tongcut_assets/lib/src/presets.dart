@@ -21,6 +21,16 @@ double _num(Map<String, Object?> json, String key, double fallback) {
   return value is num ? value.toDouble() : fallback;
 }
 
+/// Search tags from a template document: absent = empty (older
+/// packs), present-but-not-a-string-list = refused, never coerced.
+List<String> _tagsOf(Object? raw, Object? id) {
+  if (raw == null) return const [];
+  if (raw is! List || raw.any((t) => t is! String)) {
+    throw ArgumentError('Template $id tags must be a list of strings');
+  }
+  return [for (final t in raw) t as String];
+}
+
 /// One own filter preset (colour grade).
 class FilterPreset {
   /// Creates a preset; ranges are validated.
@@ -260,6 +270,7 @@ class TemplateDef {
     required this.name,
     this.category = 'starter',
     this.textStyleId = '',
+    this.tags = const [],
     required this.canvas,
     required this.filterId,
     required this.textSlots,
@@ -276,6 +287,10 @@ class TemplateDef {
         throw ArgumentError('Template $id slot durations must be > 0');
       }
     }
+    if (tags.length > 24 ||
+        tags.any((t) => t.trim().isEmpty || t.length > 40)) {
+      throw ArgumentError('Template $id tags must be 1..40 chars, max 24');
+    }
   }
 
   /// Template id, e.g. `reel-quick-9x16`.
@@ -291,6 +306,10 @@ class TemplateDef {
   /// Pack text-style preset id for the text slots, or '' when the
   /// template predates text styles (K4 starter templates).
   final String textStyleId;
+
+  /// Own descriptive search tags (pack 1.5.0+; older templates
+  /// read empty and stay findable by name/category/canvas).
+  final List<String> tags;
 
   /// Canvas ratio, e.g. `9:16`.
   final String canvas;
@@ -323,6 +342,7 @@ class TemplateDef {
       name: json['name'] as String? ?? '',
       category: json['category'] as String? ?? 'starter',
       textStyleId: json['textStyleId'] as String? ?? '',
+      tags: _tagsOf(json['tags'], json['id']),
       canvas: json['canvas'] as String? ?? '',
       filterId: json['filterId'] as String? ?? '',
       textSlots: rawTexts is List
@@ -515,8 +535,8 @@ class TextStylePreset {
   /// (alpha FF) or `#AARRGGBB`; anything else is rejected.
   factory TextStylePreset.fromJson(Map<String, Object?> json) {
     final color = json['color'] as String? ?? '';
-    final match = RegExp(r'^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$')
-        .firstMatch(color);
+    final match =
+        RegExp(r'^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$').firstMatch(color);
     if (match == null) {
       throw FormatException('Text style colour must be #RRGGBB: "$color"');
     }

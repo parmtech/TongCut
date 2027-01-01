@@ -1,0 +1,14 @@
+{
+  "id": "auto-title",
+  "kind": "textStyle",
+  "name": "Auto Title",
+  "category": "automotive",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.09,
+  "x": 0.05,
+  "y": 0.1,
+  "color": "#4ECDC4",
+  "sampleText": "ROAD TRIP"
+}

@@ -72,22 +72,33 @@ void main() {
     });
 
     test(
-      'all 40 templates + 48 filters load via rootBundle and parse',
+      'all 64 templates + 72 filters load via rootBundle and parse',
       () async {
         TestWidgetsFlutterBinding.ensureInitialized();
         final templates = await loadStarterTemplates();
-        expect(templates.map((t) => t.id), kStarterTemplateIds);
+        // Slice D: manifest-driven loaders; starter IDs are the
+        // display-order prefix, depth assets follow.
+        expect(templates, hasLength(64));
+        expect(
+          templates.map((t) => t.id).take(kStarterTemplateIds.length),
+          kStarterTemplateIds,
+        );
+        final filters = await loadStarterFilters();
+        expect(filters, hasLength(72));
+        expect(
+          filters.map((f) => f.id).take(kStarterFilterIds.length),
+          kStarterFilterIds,
+        );
+        final filterIds = filters.map((f) => f.id).toSet();
         for (final template in templates) {
           expect(template.slots, isNotEmpty, reason: template.id);
           expect(template.totalDurationSeconds, greaterThan(0));
           expect(
-            kStarterFilterIds,
+            filterIds,
             contains(template.filterId),
             reason: '${template.id} filter must be in the pack',
           );
         }
-        final filters = await loadStarterFilters();
-        expect(filters.map((f) => f.id), kStarterFilterIds);
       },
     );
 
@@ -217,17 +228,16 @@ void main() {
       await tester.tap(find.byKey(const Key('entry-templates')));
       await waitFor(tester, find.byKey(const Key('templates-grid')));
       expect(find.byType(TemplatesScreen), findsOneWidget);
+      // Slice D virtualised grid: search narrows to the card.
+      await tester.enterText(
+        find.byKey(const Key('templates-search')),
+        'punjabi wedding reel',
+      );
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('template-punjabi-wedding-reel-9x16')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const Key('templates-category-wedding')),
-        findsOneWidget,
-      );
-      // Category filter narrows to wedding templates only.
-      await tester.tap(find.byKey(const Key('templates-category-wedding')));
-      await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('template-business-promo-9x16')),
         findsNothing,
@@ -287,8 +297,17 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(
+        find.byKey(const Key('photo-filter-matte-lemon')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('photo-filter-matte-lemon')));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('photo-filter-strength')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.byKey(const Key('photo-filter-strength')), findsOneWidget);
 
       // Slice B: photo effects library in photo mode.
@@ -309,6 +328,8 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('photo-save-session')));
       await tester.pumpAndSettle();
       expect(store.listPhotoSessions(), ['photo-pic']);

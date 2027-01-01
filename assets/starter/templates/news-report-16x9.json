@@ -1,0 +1,38 @@
+{
+  "id": "news-report-16x9",
+  "kind": "template",
+  "name": "News Report",
+  "canvas": "16:9",
+  "filterId": "news-neutral",
+  "textSlots": [
+    "headline",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.0,
+      "transitionIn": "fade-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 5.0,
+      "transitionIn": "wipe-left-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.0,
+      "transitionIn": "dip-black",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 13.0,
+  "category": "news",
+  "textStyleId": "news-banner",
+  "tags": [
+    "news",
+    "report"
+  ]
+}

@@ -61,7 +61,12 @@ const int kLibraryPackFormatVersion = 1;
 /// a media archive.
 const int kLibraryPackMaxFileBytes = 64 * 1024 * 1024;
 const int kLibraryPackMaxAssetBytes = 16 * 1024 * 1024;
-const int kLibraryPackMaxAssets = 500;
+
+/// Asset-count cap: sized for the 10,000-template catalogue
+/// architecture (slice D) — a pack may carry a whole category
+/// library. The byte caps below still bound total size, and every
+/// asset is hash/licence/content validated before install.
+const int kLibraryPackMaxAssets = 10000;
 
 /// Font ids a pack word sticker / text style may name: the bundled
 /// OFL font pack only (a pack cannot smuggle a font or reference
@@ -840,9 +845,18 @@ class LibraryPackStore {
     final bundled = await loadStarterManifest(bundle: bundle);
     final parsed = parseLibraryPack(
       await file.readAsBytes(),
-      bundledFilterIds: kStarterFilterIds.toSet(),
-      bundledTransitionIds: kStarterTransitionIds.toSet(),
-      bundledTextStyleIds: kStarterTextStyleIds.toSet(),
+      bundledFilterIds: {
+        for (final a in bundled.ofKind(packassets.AssetKind.filter))
+          a.id.substring('filter-'.length),
+      },
+      bundledTransitionIds: {
+        for (final a in bundled.ofKind(packassets.AssetKind.transition))
+          a.id.substring('transition-'.length),
+      },
+      bundledTextStyleIds: {
+        for (final a in bundled.ofKind(packassets.AssetKind.textStyle))
+          a.id.substring('text-style-'.length),
+      },
     );
 
     final bundledIds = bundled.assets.map((a) => a.id).toSet();
@@ -1088,17 +1102,37 @@ Future<List<BundledSfx>> loadLibrarySfx({
   return [...await loadBundledSfx(bundle: bundle), ...installed];
 }
 
-/// Bundled + installed LUTs (Colour sheet).
-Future<List<BundledLut>> loadLibraryLuts({LibraryPackStore? store}) async => [
-  ...bundledLuts,
-  for (final e in await _installedAssets(store, packassets.AssetKind.lut))
-    BundledLut(
-      e.asset.id.substring(4),
-      e.asset.name,
-      e.asset.file.split('/').last,
-      sourcePath: e.pack.fileFor(e.asset).path,
-    ),
-];
+/// Bundled + installed LUTs (Colour sheet). Bundled entries are
+/// manifest-driven (slice D; [bundledLuts] is only the display
+/// name/order prefix), so new pack LUTs appear with no code edit.
+Future<List<BundledLut>> loadLibraryLuts({
+  LibraryPackStore? store,
+  AssetBundle? bundle,
+}) async {
+  final manifest = await loadStarterManifest(bundle: bundle);
+  final known = {for (final lut in bundledLuts) lut.id: lut};
+  final bundled = <BundledLut>[
+    for (final lut in bundledLuts)
+      if (manifest.byId('lut-${lut.id}') != null) lut,
+    for (final asset in manifest.ofKind(packassets.AssetKind.lut))
+      if (!known.containsKey(asset.id.substring(4)))
+        BundledLut(
+          asset.id.substring(4),
+          asset.name,
+          asset.file.split('/').last,
+        ),
+  ];
+  return [
+    ...bundled,
+    for (final e in await _installedAssets(store, packassets.AssetKind.lut))
+      BundledLut(
+        e.asset.id.substring(4),
+        e.asset.name,
+        e.asset.file.split('/').last,
+        sourcePath: e.pack.fileFor(e.asset).path,
+      ),
+  ];
+}
 
 /// Bundled + installed SVG shape-sticker ids (Stickers sheet /
 /// photo). Rendering/export resolve installed ids through
@@ -1106,7 +1140,7 @@ Future<List<BundledLut>> loadLibraryLuts({LibraryPackStore? store}) async => [
 Future<List<String>> loadLibraryShapeStickerIds({
   LibraryPackStore? store,
 }) async => [
-  ...kStarterStickerIds,
+  ...await loadStarterStickerShapeIds(),
   for (final e in await _installedAssets(store, packassets.AssetKind.sticker))
     if (e.asset.meta['format'] == 'svg') e.asset.id.substring(8),
 ];

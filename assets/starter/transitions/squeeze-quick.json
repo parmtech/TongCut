@@ -1,0 +1,9 @@
+{
+  "id": "squeeze-quick",
+  "kind": "transition",
+  "name": "Squeeze Quick",
+  "xfade": "squeezeh",
+  "defaultDurationSeconds": 0.3,
+  "easing": "easeOut",
+  "category": "shape"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "home-fresh",
+  "kind": "filter",
+  "name": "Home Fresh",
+  "params": {
+    "redShift": -0.01,
+    "greenShift": 0.03,
+    "blueShift": 0.04,
+    "hueDegrees": 1,
+    "saturation": 1.06,
+    "gamma": 1.09
+  },
+  "category": "home"
+}

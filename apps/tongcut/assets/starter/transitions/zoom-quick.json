@@ -1,0 +1,9 @@
+{
+  "id": "zoom-quick",
+  "kind": "transition",
+  "name": "Zoom Quick",
+  "xfade": "zoomin",
+  "defaultDurationSeconds": 0.35,
+  "easing": "easeOut",
+  "category": "zoom"
+}

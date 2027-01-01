@@ -1,0 +1,14 @@
+{
+  "id": "hindi-lower-third",
+  "kind": "textStyle",
+  "name": "Hindi Lower Third",
+  "category": "hindi",
+  "fontId": "noto-sans-devanagari",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.05,
+  "x": 0.05,
+  "y": 0.82,
+  "color": "#FFFFFF",
+  "sampleText": "परिवार"
+}

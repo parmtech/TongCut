@@ -1,0 +1,14 @@
+{
+  "id": "kids-bright",
+  "kind": "filter",
+  "name": "Kids Bright",
+  "params": {
+    "redShift": 0.05,
+    "greenShift": 0.03,
+    "blueShift": 0.02,
+    "hueDegrees": 2,
+    "saturation": 1.32,
+    "gamma": 1.06
+  },
+  "category": "kids"
+}

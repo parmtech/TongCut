@@ -252,3 +252,53 @@ content and of imported packs, native-speaker review of the new
 strings, and any store/server download (none exists). The
 10,000+ worldwide template catalogue remains the owner-later
 backlog.
+
+## Library depth 2 + catalogue scale architecture (pack 1.5.0, slice D)
+
+Pack 1.4.0 (326 assets) -> 1.5.0 (480 assets, 9,666,715 asset
+bytes): 154 further own/generated assets from
+`generate_assets.py` with per-asset MIT licence records
+(`addedBy: TongCut slice D (library depth 2)`), bundled
+byte-identical into the app and drift-tested; the previous 326
+asset files, metadata and licence records are byte-unchanged
+(verified by SHA-256 + licence comparison against the 1.4.0
+manifest). Generator `--check` PASS 480. Word-sticker/text-style
+glyphs verified against the bundled OFL font cmaps.
+
+| Kind | Before | Now |
+|---|---:|---:|
+| Templates | 40 | 64 (new kids/pets/automotive/home/health/news + more wedding/Punjabi/travel/food/sport/music/family/education; depth templates carry search tags) |
+| Transitions | 40 | 56 |
+| Filters | 48 | 72 |
+| Stickers | 98 | 128 (60 geometric SVG shapes, 48 word, 20 animated) |
+| Text styles | 24 | 36 |
+| Music loops | 16 | 32 |
+| Sound effects | 48 | 72 |
+| LUTs | 12 | 20 |
+
+Catalogue scale architecture for the owner-later 10,000+
+template catalogue (not claimed as content): `LibraryIndex` in
+`tongcut_assets` is an inverted-token index over
+id/name/category/tags/canvas/kind with exact-before-prefix
+ranking, AND semantics, kind/category/tag filters, facet counts
+and stable pagination; duplicate ids fail closed. It is proven
+on the bundled 480-entry pack and on a synthetic 10,000-entry
+catalogue (exact facet/tag-page assertions; host timings only,
+not device performance). Catalogue loaders are manifest-driven
+(starter id lists are display-order prefixes), so pack growth
+needs no code-list edits. The Templates screen searches through
+the index with category facet chips + counts, a live-region
+result count and a virtualised sliver grid. Local pack import
+now accepts up to 10,000 assets per pack (was 500) under the
+unchanged 64 MiB pack / 16 MiB per-asset byte caps and the same
+fail-closed hash/licence/content validation; a synthetic
+1,500-asset pack import + index search + uninstall is tested,
+and 10,001 assets are refused by name. There is still no
+hosted store, server, account or network download, and no
+10,000-template catalogue is bundled or claimed.
+
+NOT RUN / not claimed: real-device rendering/export/search
+performance of the new content and imported packs,
+native-speaker review of new strings, shaped-transition
+preview remains generic/labelled (export shape exact via
+xfade), and any store/server download (none exists).

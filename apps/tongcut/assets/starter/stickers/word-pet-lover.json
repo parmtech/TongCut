@@ -1,0 +1,10 @@
+{
+  "id": "pet-lover",
+  "kind": "sticker",
+  "name": "Pet Lover",
+  "category": "pets",
+  "format": "word",
+  "content": "PET LOVER",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "radial-slow",
+  "kind": "transition",
+  "name": "Radial Slow",
+  "xfade": "radial",
+  "defaultDurationSeconds": 0.85,
+  "easing": "easeInOut",
+  "category": "shape"
+}

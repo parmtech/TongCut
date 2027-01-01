@@ -143,26 +143,30 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('bundled own music', () {
-    test('catalogue: 16 own loops with complete MIT licence records', () async {
+    test('catalogue: 32 own loops with complete MIT licence records', () async {
       final tracks = await loadBundledMusic();
-      expect(tracks.map((t) => t.id), [
-        'music-celebration-day',
-        'music-city-steps',
-        'music-coastal-breeze',
-        'music-deep-work',
-        'music-festival-pulse',
-        'music-forest-path',
-        'music-garden-party-loop',
-        'music-matte-morning',
-        'music-midnight-city',
-        'music-mountain-air',
-        'music-night-drive',
-        'music-rainy-window',
-        'music-river-calm',
-        'music-starlight',
-        'music-study-focus',
-        'music-sunrise-run',
-      ]);
+      expect(tracks, hasLength(32));
+      expect(
+        tracks.map((t) => t.id),
+        containsAll([
+          'music-celebration-day',
+          'music-city-steps',
+          'music-coastal-breeze',
+          'music-deep-work',
+          'music-festival-pulse',
+          'music-forest-path',
+          'music-garden-party-loop',
+          'music-matte-morning',
+          'music-midnight-city',
+          'music-mountain-air',
+          'music-night-drive',
+          'music-rainy-window',
+          'music-river-calm',
+          'music-starlight',
+          'music-study-focus',
+          'music-sunrise-run',
+        ]),
+      );
       for (final track in tracks) {
         expect(track.licence, 'MIT', reason: track.id);
         expect(track.creator, contains('TongCut'), reason: track.id);

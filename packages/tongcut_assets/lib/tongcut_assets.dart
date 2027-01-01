@@ -11,6 +11,7 @@
 /// full-resolution source. [SourceSelector] enforces that split.
 library;
 
+export 'src/library_index.dart';
 export 'src/manifest.dart';
 export 'src/perf.dart';
 export 'src/presets.dart';

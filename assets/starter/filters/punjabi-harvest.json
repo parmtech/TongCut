@@ -1,0 +1,14 @@
+{
+  "id": "punjabi-harvest",
+  "kind": "filter",
+  "name": "Punjabi Harvest",
+  "params": {
+    "redShift": 0.1,
+    "greenShift": 0.08,
+    "blueShift": -0.14,
+    "hueDegrees": -4,
+    "saturation": 1.24,
+    "gamma": 1.01
+  },
+  "category": "punjabi"
+}

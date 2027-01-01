@@ -1,0 +1,39 @@
+{
+  "id": "restaurant-night-9x16",
+  "kind": "template",
+  "name": "Restaurant Night",
+  "canvas": "9:16",
+  "filterId": "food-night",
+  "textSlots": [
+    "dish",
+    "restaurant"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.6,
+      "transitionIn": "fade-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.6,
+      "transitionIn": "circle-open-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.0,
+      "transitionIn": "dip-black-slow",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 8.2,
+  "category": "food",
+  "textStyleId": "food-menu",
+  "tags": [
+    "food",
+    "restaurant",
+    "night"
+  ]
+}

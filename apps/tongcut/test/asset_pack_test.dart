@@ -18,7 +18,7 @@ import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 
-/// Own asset pack (pack 1.4.0, 326 assets incl. 48 own SFX + 14 own animated stickers): bundled copies
+/// Own asset pack (pack 1.5.0, 480 assets incl. 72 own SFX + 20 own animated stickers): bundled copies
 /// drift-checked against the canonical pack + licence manifest,
 /// every catalogue loads/parses, cross-references resolve, and the
 /// new templates/filters/transitions/word stickers/text styles are
@@ -153,8 +153,8 @@ void main() {
       final manifest = assets.AssetPackManifest.parse(
         File('../../assets/starter/manifest.json').readAsStringSync(),
       );
-      expect(manifest.version, '1.4.0');
-      expect(manifest.assets, hasLength(326));
+      expect(manifest.version, '1.5.0');
+      expect(manifest.assets, hasLength(480));
       expect(manifest.validate(), isEmpty);
       expect(
         File(starterManifestAssetPath).readAsBytesSync(),
@@ -172,18 +172,17 @@ void main() {
         );
         bundled++;
       }
-      // All 326 bundled, including the 16 own music loops, the
-      // 48 own sound effects (audio slice 3 + slice 16) and the 14 own
-      // animated stickers (slice 12; byte-identical +
-      // licence-checked above).
-      expect(bundled, 326);
+      // All 480 bundled, including the 32 own music loops, the
+      // 72 own sound effects and the 20 own animated stickers
+      // (byte-identical + licence-checked above).
+      expect(bundled, 480);
       expect(
         Directory('assets/starter/sfx').listSync().whereType<File>().length,
-        48,
+        72,
       );
       expect(
         Directory('assets/starter/music').listSync().whereType<File>().length,
-        16,
+        32,
       );
       // No unrecorded bundled files in the pack directories.
       final recorded = {
@@ -216,13 +215,31 @@ void main() {
       final words = await loadStarterWordStickers();
       final styles = await loadStarterTextStyles();
       final manifest = await loadStarterManifest();
-      expect(templates.map((t) => t.id), kStarterTemplateIds);
-      expect(filters.map((f) => f.id), kStarterFilterIds);
-      expect(transitions.map((t) => t.id), kStarterTransitionIds);
-      expect(words.map((w) => w.id), kStarterWordStickerIds);
-      expect(styles.map((s) => s.id), kStarterTextStyleIds);
-      expect(kStarterStickerIds, hasLength(48));
-      expect(manifest.assets, hasLength(326));
+      // Manifest-driven loaders (slice D): display-order prefix
+      // lists first, then the rest of the pack; counts are the
+      // full pack, not the prefix lists.
+      expect(
+        templates.map((t) => t.id).take(kStarterTemplateIds.length),
+        kStarterTemplateIds,
+      );
+      expect(
+        filters.map((f) => f.id).take(kStarterFilterIds.length),
+        kStarterFilterIds,
+      );
+      expect(
+        transitions.map((t) => t.id).take(kStarterTransitionIds.length),
+        kStarterTransitionIds,
+      );
+      expect(
+        words.map((w) => w.id).take(kStarterWordStickerIds.length),
+        kStarterWordStickerIds,
+      );
+      expect(
+        styles.map((s) => s.id).take(kStarterTextStyleIds.length),
+        kStarterTextStyleIds,
+      );
+      expect(await loadStarterStickerShapeIds(), hasLength(60));
+      expect(manifest.assets, hasLength(480));
       expect(
         manifest.ofKind(assets.AssetKind.textStyle),
         hasLength(styles.length),
@@ -266,14 +283,20 @@ void main() {
           'technology',
           'celebration',
           'portrait',
+          'kids',
+          'pets',
+          'automotive',
+          'home',
+          'health',
+          'news',
         ]),
       );
-      expect(templates, hasLength(40));
-      expect(filters, hasLength(48));
-      expect(transitions, hasLength(40));
-      expect(words, hasLength(36));
-      expect(styles, hasLength(24));
-      expect(words.where((w) => w.category == 'punjabi'), hasLength(9));
+      expect(templates, hasLength(64));
+      expect(filters, hasLength(72));
+      expect(transitions, hasLength(56));
+      expect(words, hasLength(48));
+      expect(styles, hasLength(36));
+      expect(words.where((w) => w.category == 'punjabi'), hasLength(11));
       expect(
         words.firstWhere((w) => w.id == 'sat-sri-akal').fontId,
         'noto-sans-gurmukhi',
@@ -433,7 +456,34 @@ void main() {
         ),
       );
       await waitFor(tester, find.byKey(const Key('templates-grid')));
+      // Slice D: virtualised grid + search header — scroll the
+      // card into view instead of assuming it is built.
+      await tester.scrollUntilVisible(
+        find.text('Punjabi Wedding Reel'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('templates-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       expect(find.text('Punjabi Wedding Reel'), findsOneWidget);
+      // Back to the top so the category chips are built again.
+      final scrollable = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byKey(const Key('templates-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      scrollable.position.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('templates-category-business')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('templates-category-business')));
       await tester.pumpAndSettle();
       expect(find.text('Business Promo'), findsOneWidget);

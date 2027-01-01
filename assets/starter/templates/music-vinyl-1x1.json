@@ -1,0 +1,39 @@
+{
+  "id": "music-vinyl-1x1",
+  "kind": "template",
+  "name": "Vinyl Session",
+  "canvas": "1:1",
+  "filterId": "music-vinyl",
+  "textSlots": [
+    "album",
+    "track-note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "fade-grays",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.0,
+      "transitionIn": "dissolve-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.0,
+      "transitionIn": "dip-black",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.0,
+  "category": "music",
+  "textStyleId": "music-stage",
+  "tags": [
+    "music",
+    "vinyl",
+    "vintage"
+  ]
+}

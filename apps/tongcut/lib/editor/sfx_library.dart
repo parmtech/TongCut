@@ -10,7 +10,7 @@ import '../home/template_catalog.dart' show loadStarterManifest;
 
 /// Bundled own sound-effects library (audio slice 3, tally 6.3).
 ///
-/// The 48 effects (pack 1.4.0) are TongCut's own synthesised assets
+/// The 72 effects (pack 1.5.0) are TongCut's own synthesised assets
 /// from the starter pack (canonical `assets/starter/sfx/*.wav`,
 /// generated in-house by `generate_assets.py` — seeded noise +
 /// sine glides + one-pole filters, no samples and no third-party

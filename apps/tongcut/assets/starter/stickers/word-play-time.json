@@ -1,0 +1,10 @@
+{
+  "id": "play-time",
+  "kind": "sticker",
+  "name": "Play Time",
+  "category": "kids",
+  "format": "word",
+  "content": "PLAY TIME",
+  "fontId": "bebas-neue",
+  "glyphVerifiedIn": "BebasNeue-Regular.ttf"
+}

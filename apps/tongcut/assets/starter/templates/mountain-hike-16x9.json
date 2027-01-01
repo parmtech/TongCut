@@ -1,0 +1,39 @@
+{
+  "id": "mountain-hike-16x9",
+  "kind": "template",
+  "name": "Mountain Hike",
+  "canvas": "16:9",
+  "filterId": "travel-mountain",
+  "textSlots": [
+    "title",
+    "peak-note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.5,
+      "transitionIn": "fade-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.5,
+      "transitionIn": "smooth-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.5,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 13.5,
+  "category": "travel",
+  "textStyleId": "travel-lower-third",
+  "tags": [
+    "travel",
+    "mountain",
+    "hiking"
+  ]
+}

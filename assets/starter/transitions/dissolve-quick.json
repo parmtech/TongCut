@@ -1,0 +1,9 @@
+{
+  "id": "dissolve-quick",
+  "kind": "transition",
+  "name": "Dissolve Quick",
+  "xfade": "dissolve",
+  "defaultDurationSeconds": 0.4,
+  "easing": "linear",
+  "category": "classic"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "wedding-gold-title",
+  "kind": "textStyle",
+  "name": "Wedding Gold Title",
+  "category": "wedding",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": false,
+  "sizeFraction": 0.09,
+  "x": 0.05,
+  "y": 0.12,
+  "color": "#FFC53D",
+  "sampleText": "WEDDING DAY"
+}

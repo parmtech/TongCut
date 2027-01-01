@@ -789,7 +789,7 @@ class _HomeContent extends StatelessWidget {
               key: const Key('entry-templates'),
               icon: Icons.dashboard_customize_outlined,
               title: context.tr(L10nKey.templates),
-              subtitle: context.t('Own pack (20) + your templates'),
+              subtitle: context.t('Own pack (64) + your templates'),
               onTap: onTemplates,
             ),
             _EntryCard(

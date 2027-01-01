@@ -1,0 +1,14 @@
+{
+  "id": "news-night",
+  "kind": "filter",
+  "name": "News Night",
+  "params": {
+    "redShift": -0.03,
+    "greenShift": -0.01,
+    "blueShift": 0.09,
+    "hueDegrees": 2,
+    "saturation": 1.02,
+    "gamma": 0.92
+  },
+  "category": "news"
+}

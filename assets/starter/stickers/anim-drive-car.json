@@ -1,0 +1,138 @@
+{
+  "format": "tongcut-animated-sticker",
+  "version": 1,
+  "id": "drive-car",
+  "name": "Drive Car",
+  "kind": "sticker",
+  "category": "automotive",
+  "durationMs": 1600,
+  "loopMode": "loop",
+  "viewBox": 240,
+  "elements": [
+    {
+      "id": "body",
+      "shape": "polygon",
+      "points": [
+        [
+          36,
+          150
+        ],
+        [
+          56,
+          102
+        ],
+        [
+          84,
+          88
+        ],
+        [
+          156,
+          88
+        ],
+        [
+          184,
+          102
+        ],
+        [
+          204,
+          150
+        ],
+        [
+          204,
+          168
+        ],
+        [
+          36,
+          168
+        ]
+      ],
+      "fill": "#3D8BFF",
+      "pivot": [
+        120,
+        128
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dx": -34,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 0.5,
+          "dx": 34,
+          "easing": "easeInOut"
+        },
+        {
+          "t": 1,
+          "dx": -34
+        }
+      ]
+    },
+    {
+      "id": "wheel-0",
+      "shape": "circle",
+      "cx": 78,
+      "cy": 172,
+      "rx": 21,
+      "fill": "#1C1C1E",
+      "stroke": "#FFFFFF",
+      "strokeWidth": 6,
+      "pivot": [
+        78,
+        172
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dx": -34,
+          "rotationDeg": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 0.5,
+          "dx": 34,
+          "rotationDeg": 180,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dx": -34,
+          "rotationDeg": 360
+        }
+      ]
+    },
+    {
+      "id": "wheel-1",
+      "shape": "circle",
+      "cx": 162,
+      "cy": 172,
+      "rx": 21,
+      "fill": "#1C1C1E",
+      "stroke": "#FFFFFF",
+      "strokeWidth": 6,
+      "pivot": [
+        162,
+        172
+      ],
+      "keyframes": [
+        {
+          "t": 0,
+          "dx": -34,
+          "rotationDeg": 0,
+          "easing": "linear"
+        },
+        {
+          "t": 0.5,
+          "dx": 34,
+          "rotationDeg": 180,
+          "easing": "linear"
+        },
+        {
+          "t": 1,
+          "dx": -34,
+          "rotationDeg": 360
+        }
+      ]
+    }
+  ]
+}

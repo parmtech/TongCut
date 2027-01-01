@@ -1,0 +1,10 @@
+{
+  "id": "parivaar-hi",
+  "kind": "sticker",
+  "name": "Parivaar (Hindi)",
+  "category": "hindi",
+  "format": "word",
+  "content": "परिवार",
+  "fontId": "noto-sans-devanagari",
+  "glyphVerifiedIn": "NotoSansDevanagari-Regular.ttf"
+}

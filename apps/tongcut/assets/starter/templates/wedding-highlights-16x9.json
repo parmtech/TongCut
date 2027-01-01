@@ -1,0 +1,39 @@
+{
+  "id": "wedding-highlights-16x9",
+  "kind": "template",
+  "name": "Wedding Highlights",
+  "canvas": "16:9",
+  "filterId": "wedding-gold",
+  "textSlots": [
+    "names",
+    "date"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.5,
+      "transitionIn": "fade-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 5.0,
+      "transitionIn": "circle-open-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.5,
+      "transitionIn": "dip-white",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 14.0,
+  "category": "wedding",
+  "textStyleId": "wedding-gold-title",
+  "tags": [
+    "wedding",
+    "highlights",
+    "film"
+  ]
+}

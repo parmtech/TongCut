@@ -1,0 +1,39 @@
+{
+  "id": "sport-training-9x16",
+  "kind": "template",
+  "name": "Sport Training",
+  "canvas": "9:16",
+  "filterId": "sport-energy",
+  "textSlots": [
+    "drill",
+    "count-note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 1.8,
+      "transitionIn": "slice-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 1.8,
+      "transitionIn": "zoom-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.2,
+      "transitionIn": "pixel-quick",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 5.8,
+  "category": "sport",
+  "textStyleId": "sports-score",
+  "tags": [
+    "sport",
+    "training",
+    "fitness"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "travel-mountain",
+  "kind": "filter",
+  "name": "Mountain Travel",
+  "params": {
+    "redShift": -0.05,
+    "greenShift": 0.02,
+    "blueShift": 0.1,
+    "hueDegrees": 3,
+    "saturation": 1.1,
+    "gamma": 0.98
+  },
+  "category": "travel"
+}

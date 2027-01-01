@@ -1,0 +1,38 @@
+{
+  "id": "punjabi-family-4x5",
+  "kind": "template",
+  "name": "Punjabi Family",
+  "canvas": "4:5",
+  "filterId": "punjabi-evening",
+  "textSlots": [
+    "title",
+    "date"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.5,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.5,
+      "transitionIn": "dissolve-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.5,
+      "transitionIn": "fade-grays",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 10.5,
+  "category": "punjabi",
+  "textStyleId": "punjabi-lower-third",
+  "tags": [
+    "punjabi",
+    "family"
+  ]
+}

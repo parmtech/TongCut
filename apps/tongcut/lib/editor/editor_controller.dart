@@ -3546,11 +3546,16 @@ class EditorController extends ChangeNotifier {
     double y = 0.3,
     Duration duration = const Duration(seconds: 3),
   }) {
-    if (!kAnimatedStickerIds.contains(animId)) {
+    // Bundled ids plus installed-pack ids (slice D): the clip
+    // records the id; preview/export resolve it through
+    // loadAnimatedSticker and refuse by name if it cannot load,
+    // so an unknown id is never silently dropped. Only the id
+    // shape is gated here (no path traversal into pack storage).
+    if (!RegExp(r'^[a-z0-9][a-z0-9-]*$').hasMatch(animId)) {
       throw ArgumentError.value(
         animId,
         'animId',
-        'not an own animated sticker',
+        'not a valid animated sticker id',
       );
     }
     return _addGeneratedClip(

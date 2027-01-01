@@ -4,8 +4,8 @@ import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 
-/// TongCut own asset pack (K4 starter + expansions to pack 1.4.0,
-/// slice 16 library depth), bundled.
+/// TongCut own asset pack (K4 starter + expansions to pack 1.5.0,
+/// slice D library depth 2), bundled.
 ///
 /// The canonical pack lives at repo-root `assets/starter/`
 /// (generated in-house, licence manifest there). The app bundles
@@ -314,17 +314,52 @@ assets.TemplateDef parseTemplateJson(String text) =>
 assets.FilterPreset parseFilterJson(String text) =>
     assets.FilterPreset.fromJson(_decodeObject(text, 'Filter'));
 
-/// Loads all bundled starter templates, in [kStarterTemplateIds]
-/// order. Throws if any bundled asset is missing/corrupt — the
-/// templates screen shows that error instead of a fake list.
+/// Doc ids of one kind in the bundled manifest, display-order
+/// prefix first ([preferred]), then the rest in manifest order.
+/// Manifest-driven (slice D): adding pack assets needs no code
+/// edit here, which is what lets the catalogue scale past the
+/// starter set toward the owner-later 10,000+ templates.
+Future<List<String>> _bundledDocIds(
+  assets.AssetKind kind,
+  String idPrefix,
+  List<String> preferred, {
+  AssetBundle? bundle,
+  bool Function(assets.PackAsset asset)? where,
+}) async {
+  final manifest = await loadStarterManifest(bundle: bundle);
+  final ids = <String>[
+    for (final asset in manifest.ofKind(kind))
+      if (where == null || where(asset))
+        asset.id.startsWith(idPrefix)
+            ? asset.id.substring(idPrefix.length)
+            : asset.id,
+  ];
+  final known = ids.toSet();
+  return [
+    for (final id in preferred)
+      if (known.contains(id)) id,
+    for (final id in ids)
+      if (!preferred.contains(id)) id,
+  ];
+}
+
+/// Loads all bundled starter templates. Throws if any bundled
+/// asset is missing/corrupt — the templates screen shows that
+/// error instead of a fake list.
 Future<List<assets.TemplateDef>> loadStarterTemplates({
   AssetBundle? bundle,
 }) async {
   final assetBundle = bundle ?? rootBundle;
-  return [
-    for (final id in kStarterTemplateIds)
-      parseTemplateJson(await assetBundle.loadString(templateAssetPath(id))),
-  ];
+  final ids = await _bundledDocIds(
+    assets.AssetKind.template,
+    'template-',
+    kStarterTemplateIds,
+    bundle: bundle,
+  );
+  return Future.wait([
+    for (final id in ids)
+      assetBundle.loadString(templateAssetPath(id)).then(parseTemplateJson),
+  ]);
 }
 
 /// Loads all bundled starter filter presets.
@@ -332,10 +367,16 @@ Future<List<assets.FilterPreset>> loadStarterFilters({
   AssetBundle? bundle,
 }) async {
   final assetBundle = bundle ?? rootBundle;
-  return [
-    for (final id in kStarterFilterIds)
-      parseFilterJson(await assetBundle.loadString(filterAssetPath(id))),
-  ];
+  final ids = await _bundledDocIds(
+    assets.AssetKind.filter,
+    'filter-',
+    kStarterFilterIds,
+    bundle: bundle,
+  );
+  return Future.wait([
+    for (final id in ids)
+      assetBundle.loadString(filterAssetPath(id)).then(parseFilterJson),
+  ]);
 }
 
 /// Parses one starter transition document (pack model validation).
@@ -355,12 +396,16 @@ Future<List<assets.TransitionPreset>> loadStarterTransitions({
   AssetBundle? bundle,
 }) async {
   final assetBundle = bundle ?? rootBundle;
-  return [
-    for (final id in kStarterTransitionIds)
-      parseTransitionJson(
-        await assetBundle.loadString(transitionAssetPath(id)),
-      ),
-  ];
+  final ids = await _bundledDocIds(
+    assets.AssetKind.transition,
+    'transition-',
+    kStarterTransitionIds,
+    bundle: bundle,
+  );
+  return Future.wait([
+    for (final id in ids)
+      assetBundle.loadString(transitionAssetPath(id)).then(parseTransitionJson),
+  ]);
 }
 
 /// Loads all bundled word stickers, in catalogue order.
@@ -368,12 +413,19 @@ Future<List<assets.WordSticker>> loadStarterWordStickers({
   AssetBundle? bundle,
 }) async {
   final assetBundle = bundle ?? rootBundle;
-  return [
-    for (final id in kStarterWordStickerIds)
-      parseWordStickerJson(
-        await assetBundle.loadString(wordStickerAssetPath(id)),
-      ),
-  ];
+  final ids = await _bundledDocIds(
+    assets.AssetKind.sticker,
+    'sticker-word-',
+    kStarterWordStickerIds,
+    bundle: bundle,
+    where: (asset) => asset.meta['format'] == 'word',
+  );
+  return Future.wait([
+    for (final id in ids)
+      assetBundle
+          .loadString(wordStickerAssetPath(id))
+          .then(parseWordStickerJson),
+  ]);
 }
 
 /// Loads all bundled text-style presets, in catalogue order.
@@ -381,18 +433,41 @@ Future<List<assets.TextStylePreset>> loadStarterTextStyles({
   AssetBundle? bundle,
 }) async {
   final assetBundle = bundle ?? rootBundle;
-  return [
-    for (final id in kStarterTextStyleIds)
-      parseTextStyleJson(await assetBundle.loadString(textStyleAssetPath(id))),
-  ];
+  final ids = await _bundledDocIds(
+    assets.AssetKind.textStyle,
+    'text-style-',
+    kStarterTextStyleIds,
+    bundle: bundle,
+  );
+  return Future.wait([
+    for (final id in ids)
+      assetBundle.loadString(textStyleAssetPath(id)).then(parseTextStyleJson),
+  ]);
 }
+
+/// Bundled SVG shape-sticker ids, manifest-driven (display-order
+/// prefix first). The const [kStarterStickerIds] list remains the
+/// synchronous fallback before the manifest loads.
+Future<List<String>> loadStarterStickerShapeIds({AssetBundle? bundle}) =>
+    _bundledDocIds(
+      assets.AssetKind.sticker,
+      'sticker-',
+      kStarterStickerIds,
+      bundle: bundle,
+      where: (asset) => asset.meta['format'] == 'svg',
+    );
 
 /// Loads + validates the bundled licence manifest. Throws with the
 /// full problem list when the pack is not shippable — callers show
 /// that error instead of a fake count.
+assets.AssetPackManifest? _starterManifestCache;
+
 Future<assets.AssetPackManifest> loadStarterManifest({
   AssetBundle? bundle,
 }) async {
+  if (bundle == null && _starterManifestCache != null) {
+    return _starterManifestCache!;
+  }
   final assetBundle = bundle ?? rootBundle;
   final manifest = assets.AssetPackManifest.parse(
     await assetBundle.loadString(starterManifestAssetPath),
@@ -403,6 +478,7 @@ Future<assets.AssetPackManifest> loadStarterManifest({
       'Bundled asset pack manifest is invalid: ${problems.join('; ')}',
     );
   }
+  if (bundle == null) _starterManifestCache = manifest;
   return manifest;
 }
 

@@ -249,9 +249,9 @@ void main() {
   });
 
   group('own SFX library', () {
-    test('48 effects, 5 categories, complete licence records', () async {
+    test('72 effects, 5 categories, complete licence records', () async {
       final effects = await loadBundledSfx();
-      expect(effects, hasLength(48));
+      expect(effects, hasLength(72));
       final byCategory = <String, int>{};
       for (final e in effects) {
         byCategory[e.category] = (byCategory[e.category] ?? 0) + 1;
@@ -261,11 +261,11 @@ void main() {
         expect(e.sampleRate, 22050, reason: e.id);
       }
       expect(byCategory, {
-        'transition': 12,
-        'ui': 12,
-        'impact': 12,
-        'nature': 6,
-        'fun': 6,
+        'transition': 18,
+        'ui': 18,
+        'impact': 18,
+        'nature': 9,
+        'fun': 9,
       });
     });
 
@@ -545,7 +545,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Own sound effects'), findsOneWidget);
-    expect(effects, hasLength(48));
+    expect(effects, hasLength(72));
     // Filter to ui: ding visible, whoosh not built.
     await tester.tap(find.byKey(const Key('sfx-category-ui')));
     await tester.pumpAndSettle();

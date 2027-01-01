@@ -1,0 +1,14 @@
+{
+  "id": "home-cozy",
+  "kind": "filter",
+  "name": "Home Cozy",
+  "params": {
+    "redShift": 0.11,
+    "greenShift": 0.04,
+    "blueShift": -0.09,
+    "hueDegrees": -4,
+    "saturation": 1.02,
+    "gamma": 1.05
+  },
+  "category": "home"
+}

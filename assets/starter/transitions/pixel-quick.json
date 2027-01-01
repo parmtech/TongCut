@@ -1,0 +1,9 @@
+{
+  "id": "pixel-quick",
+  "kind": "transition",
+  "name": "Pixel Quick",
+  "xfade": "pixelize",
+  "defaultDurationSeconds": 0.25,
+  "easing": "linear",
+  "category": "shape"
+}

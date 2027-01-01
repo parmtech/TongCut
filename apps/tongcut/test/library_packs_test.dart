@@ -19,7 +19,7 @@ import 'package:tongcut/settings/app_settings.dart';
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 
-/// Slice 16: library content depth (pack 1.4.0) + downloadable
+/// Slice 16 + D: library content depth (pack 1.5.0) + downloadable
 /// library-pack import. Counts are exact before/after; every new
 /// category is spot-checked through the same apply path preview
 /// and export use. Device rendering/export: NOT RUN here.
@@ -245,21 +245,21 @@ Future<Uint8List> _samplePack({
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('library depth counts + spot wiring (pack 1.4.0)', () {
+  group('library depth counts + spot wiring (pack 1.5.0)', () {
     test('exact counts per category', () async {
       final manifest = await loadStarterManifest();
-      expect(manifest.version, '1.4.0');
-      expect(manifest.assets, hasLength(326));
-      expect(manifest.ofKind(assets.AssetKind.music), hasLength(16));
-      expect(manifest.ofKind(assets.AssetKind.sfx), hasLength(48));
-      expect(manifest.ofKind(assets.AssetKind.filter), hasLength(48));
-      expect(manifest.ofKind(assets.AssetKind.transition), hasLength(40));
-      expect(manifest.ofKind(assets.AssetKind.sticker), hasLength(98));
-      expect(manifest.ofKind(assets.AssetKind.textStyle), hasLength(24));
-      expect(manifest.ofKind(assets.AssetKind.lut), hasLength(12));
-      expect(manifest.ofKind(assets.AssetKind.template), hasLength(40));
-      expect(bundledLuts, hasLength(12));
-      expect(kStarterStickerIds, hasLength(48));
+      expect(manifest.version, '1.5.0');
+      expect(manifest.assets, hasLength(480));
+      expect(manifest.ofKind(assets.AssetKind.music), hasLength(32));
+      expect(manifest.ofKind(assets.AssetKind.sfx), hasLength(72));
+      expect(manifest.ofKind(assets.AssetKind.filter), hasLength(72));
+      expect(manifest.ofKind(assets.AssetKind.transition), hasLength(56));
+      expect(manifest.ofKind(assets.AssetKind.sticker), hasLength(128));
+      expect(manifest.ofKind(assets.AssetKind.textStyle), hasLength(36));
+      expect(manifest.ofKind(assets.AssetKind.lut), hasLength(20));
+      expect(manifest.ofKind(assets.AssetKind.template), hasLength(64));
+      expect(await loadLibraryLuts(), hasLength(20));
+      expect(await loadStarterStickerShapeIds(), hasLength(60));
     });
 
     test('new filter/transition/template/style apply paths', () async {
@@ -300,13 +300,13 @@ void main() {
     });
 
     test('new shapes parse, new LUTs parse + install', () async {
-      for (final id in kStarterStickerIds) {
+      for (final id in await loadStarterStickerShapeIds()) {
         final art = parseSvgSticker(await loadSvgSticker(id));
         expect(art.shapes, isNotEmpty, reason: id);
       }
       final dir = await Directory.systemTemp.createTemp('tc-luts-');
       addTearDown(() => dir.delete(recursive: true));
-      for (final lut in bundledLuts) {
+      for (final lut in await loadLibraryLuts()) {
         final installed = await installBundledLut(lut, lutsDirectory: dir);
         expect(installed.lut.size, 9, reason: lut.id);
         expect(
@@ -318,7 +318,7 @@ void main() {
 
     test('new music mood/beat metadata + verified install', () async {
       final tracks = await loadBundledMusic();
-      expect(tracks, hasLength(16));
+      expect(tracks, hasLength(32));
       final run = tracks.firstWhere((t) => t.id == 'music-sunrise-run');
       expect(run.mood, 'energetic');
       expect(run.bpm, 132);
@@ -329,7 +329,7 @@ void main() {
       final installed = await installBundledMusic(run, musicDirectory: dir);
       expect(File(installed.path).lengthSync(), run.bytes);
       final effects = await loadBundledSfx();
-      expect(effects, hasLength(48));
+      expect(effects, hasLength(72));
       final boom = effects.firstWhere((e) => e.id == 'sfx-boom-deep');
       final sfxDir = await Directory.systemTemp.createTemp('tc-sfx-');
       addTearDown(() => sfxDir.delete(recursive: true));
@@ -548,7 +548,9 @@ void main() {
     });
 
     testWidgets('settings: import by path, list, uninstall', (tester) async {
-      final file = await tester.runAsync(() async => writePack(await _samplePack()));
+      final file = await tester.runAsync(
+        () async => writePack(await _samplePack()),
+      );
       final locale = AppLocaleController();
       final settings = AppSettingsController();
       addTearDown(locale.dispose);
@@ -580,7 +582,7 @@ void main() {
       );
       await tester.pump();
       expect(find.byKey(const Key('settings-bundled-library')), findsOneWidget);
-      expect(find.textContaining('326 own assets'), findsOneWidget);
+      expect(find.textContaining('480 own assets'), findsOneWidget);
       await tester.enterText(
         find.byKey(const Key('settings-pack-path')),
         file!.path,
@@ -621,9 +623,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.runAsync(() async {
         await tester.tap(
-          find.byKey(
-            const Key('settings-pack-uninstall-confirm-sample-pack'),
-          ),
+          find.byKey(const Key('settings-pack-uninstall-confirm-sample-pack')),
         );
         await Future<void>.delayed(const Duration(seconds: 2));
       });
@@ -631,6 +631,115 @@ void main() {
       expect(find.byKey(const Key('settings-pack-empty')), findsOneWidget);
       final installed = await tester.runAsync(store.listInstalled);
       expect(installed, isEmpty);
+    });
+  });
+
+  group('pack import scale + templates search (slice D)', () {
+    test('1,500-asset pack imports, merges and searches', () async {
+      final root = await Directory.systemTemp.createTemp('tc-bigpack-');
+      addTearDown(() => root.delete(recursive: true));
+      final store = LibraryPackStore(Directory('${root.path}/library-packs'));
+      // 1,500 own test templates referencing bundled filter/
+      // transition/style ids (manifest-derived bundled sets).
+      final entries = [
+        for (var i = 0; i < 1500; i++)
+          _entry(
+            'template-scale-$i-9x16',
+            assets.AssetKind.template,
+            'Scale Template $i',
+            'templates/scale-$i-9x16.json',
+            _json({
+              'id': 'scale-$i-9x16',
+              'kind': 'template',
+              'name': 'Scale Template $i',
+              'category': i.isEven ? 'travel' : 'kids',
+              'canvas': '9:16',
+              'filterId': 'kids-bright',
+              'textStyleId': 'kids-title',
+              'textSlots': ['title'],
+              'tags': ['scale', 'batch${i % 10}'],
+              'slots': [
+                {
+                  'index': 0,
+                  'durationSeconds': 2.0,
+                  'transitionIn': 'fade-quick',
+                  'media': 'user-slot',
+                },
+              ],
+              'totalDurationSeconds': 2.0,
+            }),
+            meta: const {'category': 'travel', 'canvas': '9:16'},
+          ),
+      ];
+      final bytes = encodeLibraryPack(
+        packId: 'scale-pack',
+        name: 'Scale Pack',
+        version: '1.0.0',
+        entries: entries,
+      );
+      final file = File('${root.path}/scale.tongcut-pack.json');
+      await file.writeAsBytes(bytes);
+      final watch = Stopwatch()..start();
+      final pack = await store.importPackFile(file.path);
+      // ignore: avoid_print
+      print(
+        'scale pack: 1500 assets, ${bytes.length} bytes, '
+        'import ${watch.elapsedMilliseconds}ms',
+      );
+      expect(pack.assets, hasLength(1500));
+      final templates = await loadLibraryTemplates(store: store);
+      expect(templates, hasLength(64 + 1500));
+      final index = assets.LibraryIndex([
+        for (final t in templates)
+          assets.LibraryEntry(
+            id: t.id,
+            kind: 'template',
+            name: t.name,
+            category: t.category,
+            tags: t.tags,
+            canvas: t.canvas,
+          ),
+      ]);
+      expect(index.query(text: 'scale template 1499').total, 1);
+      expect(index.query(tags: {'batch3'}).total, 150);
+      expect(index.facets(text: 'scale').categories['kids'], 750);
+      await store.uninstall('scale-pack');
+      expect(await loadLibraryTemplates(store: store), hasLength(64));
+    });
+
+    test('over-cap pack refused by count before content work', () {
+      expect(kLibraryPackMaxAssets, 10000);
+      final entries = [
+        for (var i = 0; i < kLibraryPackMaxAssets + 1; i++)
+          _entry(
+            'filter-over-$i',
+            assets.AssetKind.filter,
+            'Over $i',
+            'filters/over-$i.json',
+            _json({'id': 'over-$i'}),
+          ),
+      ];
+      final bytes = encodeLibraryPack(
+        packId: 'over-pack',
+        name: 'Over Pack',
+        version: '1.0.0',
+        entries: entries,
+      );
+      expect(
+        () => parseLibraryPack(
+          bytes,
+          bundledFilterIds: const {},
+          bundledTransitionIds: const {},
+          bundledTextStyleIds: const {},
+        ),
+        throwsA(
+          isA<LibraryPackException>().having(
+            (e) => e.message,
+            'message',
+            contains('over the 10000 limit'),
+          ),
+        ),
+      );
     });
   });
 }
