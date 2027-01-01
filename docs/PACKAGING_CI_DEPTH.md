@@ -30,6 +30,19 @@ testing after. Everything here is CI/host evidence; no cell in
   **not executed** — there is no runner of that arch. Signed/
   notarized release remains owner-gated.
 
+### Slice E update (9.5 honest gate)
+
+The universal app did not survive slice 18 (no macos/x64
+MediaPipe library; hook throws), so the shipped macOS app is
+arm64-only and Intel Macs are unsupported. Slice E completes
+the honest gate instead of an Intel fallback: beauty is
+labelled unavailable on Intel (Abi-gated eligibility), the
+release artifact and DMG are named `arm64`, `package-dmg.sh`
+refuses non-arm64-only apps, and `verify-macos-arm64.sh`
+states Intel unsupported. Row 9.5 stays PARTIAL; a universal
+app without beauty would need a forked mediapipe_vision hook.
+Detail: docs/SLICE_E_IOS_TEXT_HANG.md.
+
 ## 9.6 Linux pinned-deps source build
 
 - New `native/ffmpeg/scripts/build-deps-linux.sh`: freetype,

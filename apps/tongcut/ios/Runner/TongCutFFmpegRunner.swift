@@ -18,6 +18,14 @@ import Foundation
 /// SIGINT, which FFmpeg's own signal handler turns into a clean
 /// stop (exit 255); the staged build resets its signal counter at
 /// the start of each run so a cancel cannot poison the next export.
+///
+/// Slice E hang hardening: cancel raises SIGINT at most ONCE per
+/// run — a second SIGINT makes FFmpeg's handler call exit(),
+/// which in-process would kill the whole app (the Dart watchdog
+/// and the user cancel can race). Captured stdout/stderr are
+/// bounded (progress is parsed streaming; only a tail is kept),
+/// so a chatty complex graph cannot grow memory without limit
+/// while it runs.
 final class TongCutFFmpegRunner {
   static let shared = TongCutFFmpegRunner()
 
@@ -52,6 +60,7 @@ final class TongCutFFmpegRunner {
   private let stateLock = NSLock()
   private var handle: UnsafeMutableRawPointer?
   private var runningId: String?
+  private var cancelSentForId: String?
 
   /// True when TongCutFFmpeg.framework is embedded in the bundle.
   var isBundled: Bool {
@@ -99,10 +108,12 @@ final class TongCutFFmpegRunner {
         let main = try loadMain(ffprobe: ffprobe)
         stateLock.lock()
         runningId = id
+        cancelSentForId = nil
         stateLock.unlock()
         defer {
           stateLock.lock()
           if runningId == id { runningId = nil }
+          if cancelSentForId == id { cancelSentForId = nil }
           stateLock.unlock()
         }
         let result = execute(
@@ -124,9 +135,13 @@ final class TongCutFFmpegRunner {
   /// so a stray SIGINT can never poison a later run.
   func cancel(id: String) {
     stateLock.lock()
-    let isRunning = runningId == id
+    // Exactly one SIGINT per run (see class doc): repeat cancels
+    // for the same id are no-ops, never an app-killing second
+    // signal.
+    let shouldSignal = runningId == id && cancelSentForId != id
+    if shouldSignal { cancelSentForId = id }
     stateLock.unlock()
-    if isRunning {
+    if shouldSignal {
       raise(SIGINT)
     }
   }
@@ -187,11 +202,20 @@ final class TongCutFFmpegRunner {
   }
 
   private final class DataBox {
+    // Bounded capture (slice E): keep at most the last 4 MiB.
+    // Frame-extract PNGs and ffprobe JSON are far below this;
+    // -progress output is parsed streaming and only its tail is
+    // retained, so a long/complex encode cannot accumulate an
+    // unbounded stdout buffer in memory.
+    private static let maxBytes = 4 * 1024 * 1024
     var data = Data()
     let lock = NSLock()
     func append(_ chunk: Data) {
       lock.lock()
       data.append(chunk)
+      if data.count > Self.maxBytes {
+        data = data.suffix(Self.maxBytes)
+      }
       lock.unlock()
     }
   }

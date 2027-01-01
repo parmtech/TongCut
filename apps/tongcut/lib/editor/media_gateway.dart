@@ -52,6 +52,15 @@ enum ExportPauseMode {
 }
 
 abstract class MediaGateway {
+  /// True when this platform's FFmpeg has the `drawtext` filter
+  /// (libfreetype). The iOS bundled build has no external deps
+  /// and therefore no drawtext/subtitles/ass at all; the export
+  /// planner must pre-render text as overlay PNGs there instead
+  /// (slice E, TextBurnInMode.prerenderedOverlay). Planning a
+  /// drawtext graph for a gateway that returns false fails the
+  /// export outright on device.
+  bool get supportsDrawtext => true;
+
   /// Pause mechanism for a running export on this gateway.
   ExportPauseMode get exportPauseMode => exportPauseSupported
       ? ExportPauseMode.suspendProcess

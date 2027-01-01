@@ -136,6 +136,14 @@ class MediaPipeBeautyDetector implements BeautyLandmarkDetector {
                     .first,
               )
             : null,
+        // Slice E (9.5): mediapipe_vision ships no macos/x64
+        // library, so on an Intel Mac beauty is labelled
+        // unavailable here instead of failing inside the runtime
+        // (the shipped macOS app is arm64-only; this also covers
+        // any future universal build running its Intel slice).
+        macosAppleSilicon: Platform.isMacOS
+            ? Abi.current() == Abi.macosArm64
+            : null,
       );
       if (!eligibility.eligible) return _initFailure = eligibility.reason;
       final data = await rootBundle.load(kFaceLandmarkerAsset);

@@ -589,7 +589,9 @@ enum BeautyPlatform { android, ios, macos, windows, linux, other }
       if (macosAppleSilicon == false) {
         return (
           eligible: false,
-          reason: 'beauty needs an Apple Silicon Mac',
+          reason: 'beauty is unavailable on Intel Macs (no '
+              'macos/x64 MediaPipe library); it needs an Apple '
+              'Silicon Mac. Editing and export still work.',
         );
       }
       return (eligible: true, reason: null);

@@ -14,6 +14,7 @@ on:
       - 'apps/tongcut/lib/main.dart'
       - 'apps/tongcut/lib/screens/editor_screen.dart'
       - 'apps/tongcut/test/ios_media_test.dart'
+      - 'apps/tongcut/test/slice_e_ios_text_hang_test.dart'
       - 'native/ffmpeg/**'
       - '.github/workflows/ios-ffmpeg.yml'
       - 'tools/fetch_beauty_model.py'
@@ -26,6 +27,7 @@ on:
       - 'apps/tongcut/lib/main.dart'
       - 'apps/tongcut/lib/screens/editor_screen.dart'
       - 'apps/tongcut/test/ios_media_test.dart'
+      - 'apps/tongcut/test/slice_e_ios_text_hang_test.dart'
       - 'native/ffmpeg/**'
       - '.github/workflows/ios-ffmpeg.yml'
       - 'tools/fetch_beauty_model.py'
@@ -69,6 +71,22 @@ jobs:
             third_party/build/ios/sim-arm64
           grep -E 'CONFIG_(H264|HEVC)_VIDEOTOOLBOX_ENCODER' \
             third_party/build/ios/device-arm64/ffbuild/config.mak
+          # Slice E: tpad must be in the build (framesync padding
+          # for late overlay/text secondaries) and drawtext must
+          # NOT be (no freetype deps; text burns in as
+          # pre-rendered overlay PNGs — if drawtext ever appears,
+          # revisit the text mode deliberately).
+          grep -q '^CONFIG_TPAD_FILTER=yes' \
+            third_party/build/ios/device-arm64/ffbuild/config.mak || {
+            echo "::error::tpad filter missing from iOS FFmpeg build"; exit 1; }
+          grep -q '^CONFIG_TPAD_FILTER=yes' \
+            third_party/build/ios/sim-arm64/ffbuild/config.mak || {
+            echo "::error::tpad filter missing from iOS sim FFmpeg build"; exit 1; }
+          if grep -q '^CONFIG_DRAWTEXT_FILTER=yes' \
+            third_party/build/ios/device-arm64/ffbuild/config.mak; then
+            echo "::error::drawtext appeared in iOS build; revisit slice E text overlay mode"; exit 1;
+          fi
+          echo "OK iOS FFmpeg: tpad present, drawtext absent (slice E)" 
           ls third_party/prefix/ios/device-arm64/lib/ \
              third_party/prefix/ios/sim-arm64/lib/
       - name: Stage frameworks + XCFrameworks

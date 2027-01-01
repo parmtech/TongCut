@@ -33,6 +33,7 @@ import 'export_planner.dart';
 import 'font_pack.dart';
 import 'media_gateway.dart';
 import 'svg_sticker.dart';
+import 'text_overlay_raster.dart';
 import 'motion_edit.dart';
 import 'motion_tracking.dart';
 import 'beat_detection.dart';
@@ -7476,35 +7477,13 @@ class EditorController extends ChangeNotifier {
       _notifyExport();
       return ExportEnqueueResult(jobs: const [], refusals: [message]);
     }
-    // iOS bundled FFmpeg has no libass/freetype deps yet
-    // (build-ios.sh TC_DEPS empty), so it has no drawtext filter:
-    // a text/caption/word-sticker export hangs the in-process
-    // front-end instead of erroring (PR #152 simulator binary
-    // e2e evidence). Refuse honestly until the ass deps are
-    // built for iOS; every other export path is unaffected.
-    if (Platform.isIOS) {
-      final needsDrawtext = timeline.tracks.any(
-        (t) =>
-            (t.type == core.TrackType.text ||
-                t.type == core.TrackType.caption ||
-                t.type == core.TrackType.sticker) &&
-            t.clips.any(
-              (c) =>
-                  (c.text ?? '').trim().isNotEmpty &&
-                  c.properties['stickerShapeId'] == null &&
-                  c.properties['stickerAnimId'] == null,
-            ),
-      );
-      if (needsDrawtext) {
-        const message =
-            'Export refused: text burn-in is not available on iOS '
-            'yet (bundled FFmpeg has no drawtext filter). Remove '
-            'text/caption clips or export on another platform.';
-        _setStatus(message);
-        _notifyExport();
-        return const ExportEnqueueResult(jobs: [], refusals: [message]);
-      }
-    }
+    // Slice E: iOS text burn-in no longer refuses here. The
+    // bundled iOS FFmpeg still has no drawtext filter, but the
+    // planner pre-renders text/caption/word-sticker segments as
+    // overlay PNGs for gateways without drawtext
+    // (TextBurnInMode.prerenderedOverlay), so the export graph
+    // contains no drawtext on iOS. The old refusal (PR #152:
+    // drawtext graph hung the in-process front-end) is retired.
     // Fail closed: export inputs must be originals, never a
     // generated proxy / proxy-cache file.
     try {
@@ -7826,6 +7805,24 @@ class EditorController extends ChangeNotifier {
         },
       );
       beautyWarnings = beautyResult.warnings;
+      // Slice E: gateways without drawtext (iOS in-process
+      // FFmpeg has no libfreetype) pre-render text as overlay
+      // PNGs; segment paths are planned under a per-job dir and
+      // rasterised right after planning, fail-closed.
+      final textBurnInMode = gateway.supportsDrawtext
+          ? TextBurnInMode.drawtext
+          : TextBurnInMode.prerenderedOverlay;
+      String? textOverlayDir;
+      if (textBurnInMode == TextBurnInMode.prerenderedOverlay) {
+        final bridge = nativeBridge;
+        final baseDir = bridge != null
+            ? '${await bridge.appFilesDir()}/text-overlays'
+            : '${Directory.systemTemp.path}/tongcut-text-overlays';
+        textOverlayDir = '$baseDir/${job.id}';
+        final dir = Directory(textOverlayDir);
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+        dir.createSync(recursive: true);
+      }
       plan = entry.coverAt != null
           ? planCoverExport(
               project: beautyResult.project,
@@ -7837,6 +7834,8 @@ class EditorController extends ChangeNotifier {
               stickerPngPaths: stickerPngPaths,
               animatedStickerSequences: animatedStickerSequences,
               beautyPrerenderedClipIds: beautyResult.prerenderedClipIds,
+              textBurnInMode: textBurnInMode,
+              textOverlayDir: textOverlayDir,
             )
           : planExport(
               project: beautyResult.project,
@@ -7851,7 +7850,12 @@ class EditorController extends ChangeNotifier {
               stickerPngPaths: stickerPngPaths,
               animatedStickerSequences: animatedStickerSequences,
               beautyPrerenderedClipIds: beautyResult.prerenderedClipIds,
+              textBurnInMode: textBurnInMode,
+              textOverlayDir: textOverlayDir,
             );
+      if (plan.textOverlaySegments.isNotEmpty) {
+        await rasterizeTextOverlaySegments(plan.textOverlaySegments);
+      }
     } on StateError catch (e) {
       _failQueuedExport(entry, e.message);
       return;

@@ -150,6 +150,119 @@ class AnimatedStickerSequenceInput {
   final int frameCount;
 }
 
+/// How text/caption/word-sticker clips burn into the export.
+///
+/// [drawtext] is the FFmpeg `drawtext` filter (needs libfreetype;
+/// Android/desktop bundled builds have it). [prerenderedOverlay]
+/// is for builds WITHOUT drawtext — the iOS bundled FFmpeg is
+/// built with no external deps (native/ffmpeg/scripts/build-ios.sh
+/// TC_DEPS empty), so it has no drawtext/subtitles/ass filter at
+/// all and a drawtext graph fails outright there. In overlay mode
+/// the planner emits one transparent PNG input per text segment
+/// (see [TextOverlaySegment]) composited with `overlay`, exactly
+/// like SVG shape stickers; the caller rasterises each segment
+/// in-app with the bundled OFL fonts (text_overlay_raster.dart),
+/// which also gives correct Indic shaping that drawtext lacks.
+/// Segment timing/position/animation expressions are the same
+/// formulas the drawtext path and the preview use.
+enum TextBurnInMode { drawtext, prerenderedOverlay }
+
+/// One pre-rendered text segment the caller must rasterise to
+/// [path] before running the export (slice E, iOS text burn-in).
+/// A segment is one logical line for one time window: typewriter
+/// prefixes and lyrics lines are separate segments, matching the
+/// drawtext passes they replace. Decoration (stroke/shadow/glow/
+/// background) is baked into the PNG by the rasteriser; alpha/
+/// scale/offset animation stays in the filter graph so it is
+/// evaluated per frame exactly like drawtext expressions were.
+class TextOverlaySegment {
+  const TextOverlaySegment({
+    required this.clipId,
+    required this.index,
+    required this.path,
+    required this.text,
+    required this.fontId,
+    required this.bold,
+    required this.fontSizePx,
+    required this.colorArgb,
+    required this.alphaMultiplier,
+    required this.decoration,
+    required this.canvasWidth,
+    required this.canvasHeight,
+    required this.start,
+    required this.end,
+  });
+
+  final String clipId;
+  final int index;
+
+  /// Where the caller writes the transparent PNG (planner-chosen
+  /// under the caller's text-overlay directory).
+  final String path;
+  final String text;
+
+  /// Bundled OFL font pack id (font_pack.dart), already resolved
+  /// for script/bold exactly as the drawtext fontfile was.
+  final String fontId;
+  final bool bold;
+  final int fontSizePx;
+  final int colorArgb;
+
+  /// Lyrics dimming / highlight factor baked into the PNG alpha.
+  final double alphaMultiplier;
+  final TextDecoration decoration;
+  final int canvasWidth;
+  final int canvasHeight;
+
+  /// Export-time window the segment is visible in.
+  final Duration start;
+  final Duration end;
+}
+
+/// Transparent padding (px) the text-overlay rasteriser leaves
+/// around the glyphs for stroke/shadow/glow/background, so the
+/// planner can offset the overlay by exactly this much and the
+/// glyph anchor lands where drawtext would put it. One formula,
+/// shared by planner and rasteriser (text_overlay_raster.dart).
+int textOverlayPadPx(TextDecoration decoration, int canvasHeight) {
+  var pad = 2;
+  if (decoration.strokeEnabled) {
+    pad = math.max(
+      pad,
+      (decoration.strokeWidthFraction * canvasHeight).round() + 2,
+    );
+  }
+  if (decoration.glowEnabled) {
+    pad = math.max(
+      pad,
+      (decoration.glowRadiusFraction * canvasHeight).round() + 2,
+    );
+  }
+  if (decoration.shadowEnabled) {
+    pad = math.max(
+      pad,
+      math
+              .max(
+                (decoration.shadowXFraction * canvasHeight).abs(),
+                (decoration.shadowYFraction * canvasHeight).abs(),
+              )
+              .round() +
+          2,
+    );
+  }
+  if (decoration.backgroundEnabled) {
+    pad = math.max(
+      pad,
+      (decoration.backgroundPaddingFraction == null
+              ? 8
+              : (decoration.backgroundPaddingFraction! * canvasHeight)
+                    .round()) +
+          2,
+    );
+  }
+  return pad;
+}
+
 class ExportPlan {
   const ExportPlan({
     required this.args,
@@ -157,6 +270,7 @@ class ExportPlan {
     required this.warnings,
     required this.graphHashes,
     this.compositedClipIds = const [],
+    this.textOverlaySegments = const [],
   });
 
   /// FFmpeg arguments (excluding the binary name), ending with the
@@ -178,6 +292,12 @@ class ExportPlan {
   /// the export (J1), in paint/mix order. Base clips are in
   /// [graphHashes] instead.
   final List<String> compositedClipIds;
+
+  /// Text segments to rasterise before running [args] when the
+  /// plan was made with [TextBurnInMode.prerenderedOverlay]
+  /// (empty in drawtext mode). Fail closed: a segment that cannot
+  /// be rasterised refuses the export, never a silent text drop.
+  final List<TextOverlaySegment> textOverlaySegments;
 }
 
 /// One layer active at a timeline instant, for preview parity (J1):
@@ -1064,7 +1184,23 @@ ExportPlan planExport({
   /// intermediate source (slice 18, beauty_export_prerender.dart).
   /// Those clips do not get the saved-not-applied warning.
   Set<String> beautyPrerenderedClipIds = const {},
+
+  /// Text burn-in mode (slice E). iOS passes
+  /// [TextBurnInMode.prerenderedOverlay] because its bundled
+  /// FFmpeg has no drawtext filter; every other platform keeps
+  /// drawtext. Overlay mode requires [textOverlayDir]: segment
+  /// PNG paths are planned under it and returned in
+  /// [ExportPlan.textOverlaySegments] for the caller to rasterise.
+  TextBurnInMode textBurnInMode = TextBurnInMode.drawtext,
+  String? textOverlayDir,
 }) {
+  if (textBurnInMode == TextBurnInMode.prerenderedOverlay &&
+      (textOverlayDir == null || textOverlayDir.isEmpty)) {
+    throw ArgumentError(
+      'prerenderedOverlay text burn-in needs a textOverlayDir for '
+      'the segment PNGs; refusing to plan text that cannot burn in.',
+    );
+  }
   // N5a: every preset container is planned, not just MP4/MOV.
   // Audio-only presets have no output frame; the graph still
   // composites at canvas size (so an audio-only timeline with no
@@ -1518,6 +1654,8 @@ ExportPlan planExport({
 
   final inputArgs = <String>[];
   var inputCount = 0;
+  // Slice E: pre-rendered text segments (overlay mode only).
+  final textOverlaySegments = <TextOverlaySegment>[];
   // Canvas image background: one looped input, split per base
   // segment into the compiler's [canvasbg] pads (chain inserted
   // once the segment count is known, below).
@@ -1526,6 +1664,13 @@ ExportPlan planExport({
     inputArgs.addAll([
       '-loop',
       '1',
+      // Bounded (slice E): an unbounded looped input never reaches
+      // EOF, so the demuxer/filtergraph can keep pulling frames
+      // past the timeline end — on the in-process iOS encoder
+      // that presents as an export that never finishes. The
+      // background is only ever trimmed inside the timeline.
+      '-t',
+      _seconds(totalExport),
       '-framerate',
       '${project.fps}',
       '-i',
@@ -2384,10 +2529,16 @@ ExportPlan planExport({
             'crop=$visW:$visH:$cropX:$cropY',
           'pad=$width:$height:$padX:$padY:color=black@0',
           'format=rgba',
-          if (startExport > Duration.zero)
+          // tpad re-bases at the first frame's PTS, so shift to
+          // zero first: transparent 0..start, content start..end
+          // (slice E; without the shift content lands a full
+          // start-duration late and never shows).
+          if (startExport > Duration.zero) ...[
+            'setpts=PTS-${_seconds(startExport)}/TB',
             'tpad=start_mode=add'
                 ':start_duration=${_seconds(startExport)}'
                 ':color=black@0',
+          ],
           if (totalExport > endExport)
             'tpad=stop_mode=add'
                 ':stop_duration=${_seconds(totalExport - endExport)}'
@@ -2440,33 +2591,53 @@ ExportPlan planExport({
           ':eof_action=pass[$outLabel]',
         );
       }
-    } else if (pip != null) {
-      chains.add(
-        '[$videoLabel][$ovLabel]'
-        'overlay=x=${(pip.x * width).round()}'
-        ':y=${(pip.y * height).round()}'
-        ":enable='between(t,${_seconds(startExport)},"
-        "${_seconds(endExport)})'"
-        ':eof_action=pass[$outLabel]',
-      );
-    } else if (attach != null) {
-      // Attached centre owns placement; base offset composes.
-      final baseOffsetX = node?.base.offsetX ?? 0;
-      final baseOffsetY = node?.base.offsetY ?? 0;
-      chains.add(
-        '[$videoLabel][$ovLabel]'
-        "overlay=x='(${attachExpr!.centreX}+${formatFilterNumber(baseOffsetX)})*$width-overlay_w/2'"
-        ":y='(${attachExpr.centreY}+${formatFilterNumber(baseOffsetY)})*$height-overlay_h/2'"
-        ":enable='between(t,${_seconds(startExport)},${_seconds(endExport)})'"
-        ':eof_action=pass[$outLabel]',
-      );
     } else {
+      // Slice E hang fix: the overlay secondary's timestamps start
+      // at the clip start, so framesync queues main-stream frames
+      // until the first secondary frame arrives. On a complex
+      // timeline with a late overlay that queue grows without
+      // bound (memory blow-up / apparent hang, worst on the
+      // in-process iOS encoder). tpad transparent frames from
+      // t=0 to the timeline end (the blend path already did this)
+      // so both streams are present for the whole export;
+      // `enable` still gates visibility to the clip range.
+      final ovPadLabel = 'ovpad$layer';
       chains.add(
-        '[$videoLabel][$ovLabel]'
-        '${positionAnimated ? "overlay=x='(main_w-overlay_w)/2+($posXExpr)*$width':y='(main_h-overlay_h)/2+($posYExpr)*$height'" : 'overlay=x=(main_w-overlay_w)/2+${formatFilterNumber((node?.base.offsetX ?? 0) * width)}:y=(main_h-overlay_h)/2+${formatFilterNumber((node?.base.offsetY ?? 0) * height)}'}'
-        ":enable='between(t,${_seconds(startExport)},${_seconds(endExport)})'"
-        ':eof_action=pass[$outLabel]',
+        '[$ovLabel]format=rgba'
+        // setpts to zero before tpad (tpad re-bases at first PTS;
+        // see blend path) so content stays at start..end.
+        '${startExport > Duration.zero ? ',setpts=PTS-${_seconds(startExport)}/TB,tpad=start_mode=add:start_duration=${_seconds(startExport)}:color=black@0' : ''}'
+        '${totalExport > endExport ? ',tpad=stop_mode=add:stop_duration=${_seconds(totalExport - endExport)}:color=black@0' : ''}'
+        ',fps=${project.fps}[$ovPadLabel]',
       );
+      if (pip != null) {
+        chains.add(
+          '[$videoLabel][$ovPadLabel]'
+          'overlay=x=${(pip.x * width).round()}'
+          ':y=${(pip.y * height).round()}'
+          ":enable='between(t,${_seconds(startExport)},"
+          "${_seconds(endExport)})'"
+          ':eof_action=pass[$outLabel]',
+        );
+      } else if (attach != null) {
+        // Attached centre owns placement; base offset composes.
+        final baseOffsetX = node?.base.offsetX ?? 0;
+        final baseOffsetY = node?.base.offsetY ?? 0;
+        chains.add(
+          '[$videoLabel][$ovPadLabel]'
+          "overlay=x='(${attachExpr!.centreX}+${formatFilterNumber(baseOffsetX)})*$width-overlay_w/2'"
+          ":y='(${attachExpr.centreY}+${formatFilterNumber(baseOffsetY)})*$height-overlay_h/2'"
+          ":enable='between(t,${_seconds(startExport)},${_seconds(endExport)})'"
+          ':eof_action=pass[$outLabel]',
+        );
+      } else {
+        chains.add(
+          '[$videoLabel][$ovPadLabel]'
+          '${positionAnimated ? "overlay=x='(main_w-overlay_w)/2+($posXExpr)*$width':y='(main_h-overlay_h)/2+($posYExpr)*$height'" : 'overlay=x=(main_w-overlay_w)/2+${formatFilterNumber((node?.base.offsetX ?? 0) * width)}:y=(main_h-overlay_h)/2+${formatFilterNumber((node?.base.offsetY ?? 0) * height)}'}'
+          ":enable='between(t,${_seconds(startExport)},${_seconds(endExport)})'"
+          ':eof_action=pass[$outLabel]',
+        );
+      }
     }
     videoLabel = outLabel;
     compositedClipIds.add(clip.id);
@@ -2496,24 +2667,30 @@ ExportPlan planExport({
     String? fontFile = (fontFileProp is String && fontFileProp.isNotEmpty)
         ? fontFileProp
         : null;
-    if (fontFile == null && bundledFontPaths.isNotEmpty) {
-      final fontIdProp = clip.properties['fontId'];
-      var font = fontForText(
+    // Resolve the bundled font identity in both modes: drawtext
+    // needs its file path, the overlay rasteriser needs its id.
+    final fontIdProp = clip.properties['fontId'];
+    var resolvedFont = fontForText(
+      text,
+      fontId: fontIdProp is String ? fontIdProp : null,
+      bold: clip.properties['fontBold'] == true,
+    );
+    // One font, no fallback chain: Indic text under a Latin preset
+    // font would burn in as tofu, so the detected script wins over
+    // the stored fontId (N4c, both modes).
+    final script = detectTextScript(text);
+    if ((script == 'gurmukhi' || script == 'devanagari') &&
+        resolvedFont.script != script) {
+      resolvedFont = fontForText(
         text,
-        fontId: fontIdProp is String ? fontIdProp : null,
         bold: clip.properties['fontBold'] == true,
       );
-      // drawtext gets one fontfile with no fallback chain: Indic
-      // text under a Latin preset font would burn in as tofu, so
-      // the detected script wins over the stored fontId (N4c).
-      final script = detectTextScript(text);
-      if ((script == 'gurmukhi' || script == 'devanagari') &&
-          font.script != script) {
-        font = fontForText(text, bold: clip.properties['fontBold'] == true);
-      }
-      fontFile = bundledFontPaths[font.id];
     }
-    if (fontFile == null || fontFile.isEmpty) {
+    if (fontFile == null && bundledFontPaths.isNotEmpty) {
+      fontFile = bundledFontPaths[resolvedFont.id];
+    }
+    if (textBurnInMode == TextBurnInMode.drawtext &&
+        (fontFile == null || fontFile.isEmpty)) {
       warnings.add(
         'Text clip "${clip.label}" has no bundled font; '
         'export uses the system default font, which varies by host.',
@@ -2733,6 +2910,151 @@ ExportPlan planExport({
       videoLabel = outLabel;
     }
 
+    // Slice E overlay mode: one segment PNG per logical line,
+    // decoration baked in by the rasteriser, animation alpha/
+    // scale/offset evaluated per frame in the graph with the
+    // identical expressions drawtext would have used. The PNG
+    // input loops from t=0 bounded to the timeline (never a
+    // setpts-shifted secondary stream: framesync would queue the
+    // main stream until the segment start — the complex-timeline
+    // stall this slice fixes) and `enable` gates visibility.
+    void emitOverlay(
+      String line, {
+      required String xExpr,
+      required String yExpr,
+      String? fontColor,
+      double alphaMultiplier = 1,
+      required Duration segStart,
+      required Duration segEnd,
+    }) {
+      if (textOverlaySegments.length >= 1024) {
+        throw StateError(
+          'Text clip "${clip.label}" would need more than 1024 '
+          'pre-rendered text segments; export refused rather than '
+          'building an unbounded filter graph. Shorten the '
+          'typewriter/lyrics text or split the clip.',
+        );
+      }
+      // fontColor override (lyrics highlight) is an FFmpeg
+      // 0xRRGGBB@alpha string; bake it back to ARGB for the PNG.
+      var segmentArgb = argb;
+      if (fontColor != null) {
+        final match = RegExp(r'^0x([0-9A-Fa-f]{6})(?:@([0-9.]+))?$')
+            .firstMatch(fontColor);
+        if (match != null) {
+          final rgb = int.parse(match.group(1)!, radix: 16);
+          final alpha = ((double.tryParse(match.group(2) ?? '1') ?? 1) * 255)
+              .round()
+              .clamp(0, 255);
+          segmentArgb = (alpha << 24) | rgb;
+        }
+      }
+      final index = textOverlaySegments.length;
+      final segmentPath = '$textOverlayDir/text-$index.png';
+      textOverlaySegments.add(
+        TextOverlaySegment(
+          clipId: clip.id,
+          index: index,
+          path: segmentPath,
+          text: line,
+          fontId: resolvedFont.id,
+          bold: resolvedFont.isBold,
+          fontSizePx: fontSize,
+          colorArgb: segmentArgb,
+          alphaMultiplier: alphaMultiplier,
+          decoration: decoration,
+          canvasWidth: width,
+          canvasHeight: height,
+          start: segStart,
+          end: segEnd,
+        ),
+      );
+      inputArgs.addAll([
+        '-loop',
+        '1',
+        '-t',
+        _seconds(totalExport),
+        '-framerate',
+        '${project.fps}',
+        '-i',
+        segmentPath,
+      ]);
+      final inputIndex = inputCount++;
+      final pad = textOverlayPadPx(decoration, height);
+      // Translate drawtext geometry to overlay geometry:
+      // text_w/text_h -> overlay_w/overlay_h, w/h -> main_w/main_h.
+      String overlayExpr(String expr) => expr
+          .replaceAll('text_w', 'overlay_w')
+          .replaceAll('text_h', 'overlay_h')
+          .replaceAll(RegExp(r'(?<![A-Za-z_])w(?![A-Za-z_])'), 'main_w')
+          .replaceAll(RegExp(r'(?<![A-Za-z_])h(?![A-Za-z_])'), 'main_h');
+      var fullX = overlayExpr(xExpr);
+      var fullY = overlayExpr(yExpr);
+      if (anim.xOffsetExpr != '0') fullX = '$fullX+(${anim.xOffsetExpr})';
+      if (anim.yOffsetExpr != '0') fullY = '$fullY+(${anim.yOffsetExpr})';
+      if (layerAnim.isActive) {
+        fullX = '$fullX+(${layerExpr.dx})*$width';
+        fullY = '$fullY+(${layerExpr.dy})*$height';
+      }
+      final scaleParts = <String>[
+        if (anim.scaleExpr != '1') '(${anim.scaleExpr})',
+        if (layerAnim.isActive) '(${layerExpr.scale})',
+        if (attach?.followScale ?? false) '(${attachExpr!.scale})',
+      ];
+      final scaleExpr = scaleParts.isEmpty ? null : scaleParts.join('*');
+      final alphaParts = <String>[
+        if (anim.alphaExpr != '1') '(${anim.alphaExpr})',
+        if (layerAnim.isActive) '(${layerExpr.opacity})',
+      ];
+      final filters = <String>['format=rgba'];
+      if (scaleExpr != null) {
+        filters.add(
+          "scale=w='max(2,trunc(iw*($scaleExpr)/2)*2)'"
+          ":h='max(2,trunc(ih*($scaleExpr)/2)*2)':eval=frame",
+        );
+      }
+      if (alphaParts.isNotEmpty) {
+        filters.add(
+          "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)'"
+          ":a='alpha(X,Y)*clip(${alphaParts.join('*')},0,1)'",
+        );
+      }
+      final outLabel = 'vc${layer++}';
+      final enable =
+          ":enable='between(t,${_seconds(segStart)},${_seconds(segEnd)})'"
+          ':eof_action=pass';
+      if (scaleExpr == null) {
+        chains.add(
+          '[$inputIndex:v]${filters.join(',')},fps=${project.fps}'
+          '[txt$index]',
+        );
+        chains.add(
+          "[$videoLabel][txt$index]overlay=x='$fullX-$pad'"
+          ":y='$fullY-$pad'$enable[$outLabel]",
+        );
+      } else {
+        // Varying-size foreground: overlay would resample it back
+        // to its initial size, so pad to a fixed canvas at the
+        // animated position first (same rule as overlay clips),
+        // then overlay at the clamped remainder.
+        final posX = '$fullX-$pad*($scaleExpr)';
+        final posY = '$fullY-$pad*($scaleExpr)';
+        filters.add(
+          "pad=w='max($width,iw)':h='max($height,ih)'"
+          ":x='max(0,$posX)':y='max(0,$posY)':color=black@0:eval=frame",
+        );
+        chains.add(
+          '[$inputIndex:v]${filters.join(',')},fps=${project.fps}'
+          '[txt$index]',
+        );
+        chains.add(
+          "[$videoLabel][txt$index]overlay=x='min(0,$posX)'"
+          ":y='min(0,$posY)'$enable[$outLabel]",
+        );
+      }
+      videoLabel = outLabel;
+    }
+
     // One logical line: glow passes first (widest, faintest halo
     // layer first so intensity builds toward the glyphs), then the
     // main pass carrying background/stroke/shadow. Every pass shares
@@ -2748,6 +3070,18 @@ ExportPlan planExport({
       required Duration segEnd,
     }) {
       if (line.isEmpty || segEnd <= segStart) return;
+      if (textBurnInMode == TextBurnInMode.prerenderedOverlay) {
+        emitOverlay(
+          line,
+          xExpr: xExpr,
+          yExpr: yExpr,
+          fontColor: fontColor,
+          alphaMultiplier: alphaMultiplier,
+          segStart: segStart,
+          segEnd: segEnd,
+        );
+        return;
+      }
       if (decoration.backgroundEnabled) {
         emitPass(
           line,
@@ -2958,11 +3292,18 @@ ExportPlan planExport({
     if (!layerAnim.isActive && attach == null) {
       chains.add(
         '[$inputIndex:v]scale=$size:$size,format=rgba,'
-        'setpts=PTS-STARTPTS+$start/TB[shape${clip.id.hashCode.abs()}]',
+        'setpts=PTS-STARTPTS+$start/TB'
+        // Slice E: tpad transparent frames either side of the
+        // clip range so framesync never queues the main stream
+        // waiting for a late sticker (see overlay clip tpad).
+        '${exportTime(clip.start) > Duration.zero ? ',setpts=PTS-$start/TB,tpad=start_mode=add:start_duration=$start:color=black@0' : ''}'
+        '${totalExport > exportTime(clip.end) ? ',tpad=stop_mode=add:stop_duration=${_seconds(totalExport - exportTime(clip.end))}:color=black@0' : ''}'
+        ',fps=${project.fps}[shape${clip.id.hashCode.abs()}]',
       );
       chains.add(
         '[$videoLabel][shape${clip.id.hashCode.abs()}]'
-        "overlay=x=$x:y=$y:enable='between(t,$start,$end)'[$outLabel]",
+        "overlay=x=$x:y=$y:enable='between(t,$start,$end)'"
+        ':eof_action=pass[$outLabel]',
       );
     } else {
       // Animated shape: scale/rotate/alpha expressions from
@@ -3005,6 +3346,16 @@ ExportPlan planExport({
               ':ow=$canvas:oh=$canvas:c=none',
         "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)'"
             ":a='alpha(X,Y)*clip(${layerAnimExpressions(layerAnim, exportTime(clip.end) - exportTime(clip.start), localVar: '(T-$start)').opacity},0,1)'",
+        // Slice E framesync tpad (see static sticker path).
+        if (exportTime(clip.start) > Duration.zero) ...[
+          'setpts=PTS-$start/TB',
+          'tpad=start_mode=add:start_duration=$start:color=black@0',
+        ],
+        if (totalExport > exportTime(clip.end))
+          'tpad=stop_mode=add'
+              ':stop_duration=${_seconds(totalExport - exportTime(clip.end))}'
+              ':color=black@0',
+        'fps=${project.fps}',
       ];
       chains.add(
         '[$inputIndex:v]${filters.join(',')}'
@@ -3014,7 +3365,7 @@ ExportPlan planExport({
       chains.add(
         '[$videoLabel][shape${clip.id.hashCode.abs()}]'
         '${attach != null ? "overlay=x='(${attachExpr!.centreX})*$width-$canvas/2+(${expr.dx})*$width':y='(${attachExpr.centreY})*$height-$canvas/2+(${expr.dy})*$height'" : "overlay=x='${formatFilterNumber(x - inset)}+(${expr.dx})*$width':y='${formatFilterNumber(y - inset)}+(${expr.dy})*$height'"}'
-        ":enable='between(t,$start,$end)'[$outLabel]",
+        ":enable='between(t,$start,$end)':eof_action=pass[$outLabel]",
       );
     }
     videoLabel = outLabel;
@@ -3419,6 +3770,7 @@ ExportPlan planExport({
     warnings: warnings,
     graphHashes: graphHashes,
     compositedClipIds: compositedClipIds,
+    textOverlaySegments: textOverlaySegments,
   );
 }
 
@@ -3528,6 +3880,8 @@ ExportPlan planCoverExport({
   /// intermediate source (slice 18, beauty_export_prerender.dart).
   /// Those clips do not get the saved-not-applied warning.
   Set<String> beautyPrerenderedClipIds = const {},
+  TextBurnInMode textBurnInMode = TextBurnInMode.drawtext,
+  String? textOverlayDir,
 }) {
   if (!preset.isImage) {
     throw ArgumentError.value(
@@ -3557,6 +3911,8 @@ ExportPlan planCoverExport({
     stickerPngPaths: stickerPngPaths,
     animatedStickerSequences: animatedStickerSequences,
     beautyPrerenderedClipIds: beautyPrerenderedClipIds,
+    textBurnInMode: textBurnInMode,
+    textOverlayDir: textOverlayDir,
   );
   if (at.isNegative || at >= plan.duration) {
     throw StateError(
@@ -3580,6 +3936,7 @@ ExportPlan planCoverExport({
     head[fcIndex + 1] = '${head[fcIndex + 1]};[afinal]anullsink';
   }
   return ExportPlan(
+    textOverlaySegments: plan.textOverlaySegments,
     args: [
       ...head,
       '-map',

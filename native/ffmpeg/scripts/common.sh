@@ -136,11 +136,16 @@ tc_common_flags() {
     # acrossfade (transition audio) — already emitted by the
     # planner — plus the effect-library filters rgbashift,
     # noise, pixelize, edgedetect, lutrgb, pseudocolor,
-    # lagfun, tmix, scroll. Covered by the layer-animation /
+    # lagfun, tmix, scroll. Slice E addition: tpad (LGPL) pads
+    # overlay/sticker secondaries with transparent frames from
+    # t=0 so framesync never queues the main stream waiting for
+    # a late layer (complex-timeline hang); the blend path
+    # already emitted tpad before it was allowlisted. Covered
+    # by the layer-animation /
     # effect-library real-FFmpeg pixel tests. NOTE: negate is a
     # GPL filter (silently dropped by --disable-gpl); invert
     # compiles to lutrgb negval instead.
-    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,asetpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,acrossfade,fade,hue,curves,lut3d,lutrgb,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,volume,amix,amerge,afade,adelay,apad,aresample,aformat,anull,null,color,anullsrc,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,loop,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse,nullsink,anullsink,drawbox,geq,maskedmerge,deshake,rgbashift,noise,pixelize,edgedetect,pseudocolor,lagfun,tmix,scroll
+    --enable-filter=scale,crop,pad,rotate,transpose,hflip,vflip,fps,format,setsar,settb,setpts,asetpts,trim,atrim,concat,split,asplit,overlay,blend,xfade,acrossfade,fade,hue,curves,lut3d,lutrgb,colorbalance,colorchannelmixer,chromakey,gblur,unsharp,vignette,zoompan,tblend,volume,amix,amerge,afade,adelay,apad,aresample,aformat,anull,null,color,anullsrc,alimiter,dynaudnorm,loudnorm,sidechaincompress,pan,channelmap,atempo,areverse,reverse,loop,framerate,minterpolate,deflicker,nlmeans,palettegen,paletteuse,nullsink,anullsink,drawbox,geq,maskedmerge,deshake,rgbashift,noise,pixelize,edgedetect,pseudocolor,lagfun,tmix,scroll,tpad
     --enable-swscale --enable-swresample --enable-avfilter
     --enable-avcodec --enable-avformat --enable-avutil
   )
@@ -171,6 +176,7 @@ tc_assert_components() {
                    CONFIG_ASETPTS_FILTER CONFIG_COLOR_FILTER CONFIG_ANULLSRC_FILTER
                    CONFIG_COLORCHANNELMIXER_FILTER CONFIG_DRAWBOX_FILTER
                    CONFIG_REVERSE_FILTER CONFIG_AREVERSE_FILTER CONFIG_LOOP_FILTER
+                   CONFIG_TPAD_FILTER
                    CONFIG_MJPEG_ENCODER)
   # png encoder selects zlib: configure silently drops it when
   # zlib is absent (exact Android emulator evidence 2027-01-01:
