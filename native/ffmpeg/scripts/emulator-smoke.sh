@@ -203,14 +203,31 @@ awk -v t="$TEXT_SIZE" -v b="$BLANK_SIZE" 'BEGIN { exit !(t > b * 3) }' || {
 echo "== K2 subtitles burn-in (libass shaping, fontsdir= bundled font)"
 # drawtext renders codepoints via freetype only; libass+harfbuzz is
 # the shaped path for Gurmukhi captions, so prove that too.
-printf '1\n00:00:00,000 --> 00:00:01,000\nTongCut \340\250\237\340\251\214\340\250\202\340\250\227\340\250\225\340\251\261\340\250\237\n' \
+printf '1\n00:00:00,000 --> 00:00:02,000\nTongCut \340\250\237\340\251\214\340\250\202\340\250\227\340\250\225\340\251\261\340\250\237\n' \
   > "$FONT_TMP/smoke.srt"
 adb push "$FONT_TMP/smoke.srt" /data/local/tmp/tongcut-smoke.srt >/dev/null
 adb shell chmod 644 /data/local/tmp/tongcut-smoke.srt
-run_bundled libffmpeg.so -y -v error \
-  -f lavfi -i "color=c=black:s=640x360:r=30:d=1" \
-  -vf "subtitles=filename=/data/local/tmp/tongcut-smoke.srt:fontsdir=/data/local/tmp:force_style='FontName=Noto Sans Gurmukhi,FontSize=28,PrimaryColour=&HFFFFFF&'" \
-  -frames:v 1 files/exports/subtitles-frame.png
+# Product shape: whole font pack installed with original file
+# names into one fontsdir (libass has no fontconfig on Android).
+adb shell mkdir -p /data/local/tmp/tongcut-fonts
+for f in NotoSans-Regular.ttf NotoSans-Bold.ttf \
+         NotoSansGurmukhi-Regular.ttf NotoSansGurmukhi-Bold.ttf \
+         NotoSansDevanagari-Regular.ttf BebasNeue-Regular.ttf; do
+  adb push "$FONT_TMP/assets/flutter_assets/assets/fonts/$f" \
+    "/data/local/tmp/tongcut-fonts/$f" >/dev/null
+done
+adb shell chmod 644 /data/local/tmp/tongcut-fonts/*
+adb shell ls -la /data/local/tmp/tongcut-fonts
+# Frame at t=0.5s (subtitle active), verbose so libass font
+# messages land in the log/annotation if the frame is blank.
+run_bundled libffmpeg.so -y -v verbose \
+  -f lavfi -i "color=c=black:s=640x360:r=30:d=2" \
+  -vf "subtitles=filename=/data/local/tmp/tongcut-smoke.srt:fontsdir=/data/local/tmp/tongcut-fonts:force_style='FontName=Noto Sans Gurmukhi,FontSize=28,PrimaryColour=&HFFFFFF&',trim=start_frame=15" \
+  -frames:v 1 files/exports/subtitles-frame.png 2>&1 \
+  | tee /tmp/tc-sub.log
+echo "SUB_LOG:"
+grep -iE 'libass|font|subtitle|glyph' /tmp/tc-sub.log | head -20 \
+  || echo "SUB_LOG_NONE"
 adb shell run-as "$PKG" ls -la files/exports/ | tee /tmp/tc-exports-sub.log
 SUB_SIZE="$(grep 'subtitles-frame.png' /tmp/tc-exports-sub.log | awk '{print $5}')"
 echo "subtitles frame PNG=$SUB_SIZE bytes, blank=$BLANK_SIZE bytes"
