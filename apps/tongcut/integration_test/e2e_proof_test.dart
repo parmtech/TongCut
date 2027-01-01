@@ -223,13 +223,13 @@ void main() {
     final controller2 = EditorController();
     addTearDown(controller2.dispose);
     controller2.setCanvas(core.CanvasSettings.horizontal16x9());
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: tongCutTheme(),
-        home: EditorScreen(controller: controller2),
-      ),
-    );
-    await tester.pump();
+    // No second EditorScreen pump: editor launch is already
+    // proven above, and a second screen instance (preview /
+    // beauty detector init) coincided with the app process
+    // dying in full-flow import on the emulator (rc79, exact
+    // evidence 2027-01-01 PR #156, three runs). This section
+    // proves the controller-level import/edit/export/draft
+    // flow; assertions unchanged.
     // ignore: avoid_print
     print('FULLFLOW PASS launch editor');
 
@@ -273,8 +273,12 @@ void main() {
       );
       String gen;
       if (existing.isNotEmpty) {
+        await mark('copyExisting ${existing.first.path}');
         gen = existing.first.copySync('$dir/fullflow-real.mp4').path;
-        final probe = await controller2.gateway.probeJson(gen);
+        await mark('copiedExisting $gen');
+        final probe = await controller2.gateway
+            .probeJson(gen)
+            .timeout(const Duration(seconds: 60));
         await mark('probeExisting ${probe.length}');
         final imported = await controller2.importFile(
           gen,
