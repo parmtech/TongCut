@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -53,13 +54,13 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
   // Progress marker: overwritten after each step so a CI hang
   // shows exactly where it stuck (final marker has ok:true;
   // progress markers never satisfy the CI grep).
-  Future<void> progress(String at) async {
+  Future<void> progress(String at, [String? detail]) async {
     if (markerPath == null || markerPath.isEmpty) return;
     try {
       final marker = File(markerPath);
       await marker.parent.create(recursive: true);
       await marker.writeAsString(
-        '${jsonEncode({'ok': false, 'progress': at, 'steps': steps, 'platform': Platform.operatingSystem})}\n',
+        '${jsonEncode({'ok': false, 'progress': at, 'steps': steps, 'platform': Platform.operatingSystem, 'detail': ?detail})}\n',
         flush: true,
       );
     } on Object {
@@ -113,10 +114,30 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
     await progress('text');
 
     final outPath = '${workDir.path}/binary-e2e-export.mp4';
-    final ok = await controller.exportTo(
-      finalOutputPath: outPath,
-      tier: ResolutionTier.p720,
-    );
+    // While the export runs, keep refreshing the progress marker
+    // with the controller status + queue progress: a CI hang then
+    // names where it stuck (planning vs encoding vs publish)
+    // instead of just the last completed step. Diagnostics only;
+    // the final marker still decides pass/fail.
+    final heartbeat = Timer.periodic(const Duration(seconds: 10), (_) {
+      unawaited(
+        progress(
+          'exporting',
+          'status=${controller.status} '
+              'overall=${controller.exportOverallProgress} '
+              'active=${controller.exportQueueActive}',
+        ),
+      );
+    });
+    final bool ok;
+    try {
+      ok = await controller.exportTo(
+        finalOutputPath: outPath,
+        tier: ResolutionTier.p720,
+      );
+    } finally {
+      heartbeat.cancel();
+    }
     if (!ok) return await finish(false, 'export: ${controller.status}');
     if (!File(outPath).existsSync() || File(outPath).lengthSync() < 10000) {
       return await finish(false, 'export file missing/small');
