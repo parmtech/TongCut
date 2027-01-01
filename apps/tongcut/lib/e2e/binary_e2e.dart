@@ -119,8 +119,10 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
         null) {
       return await finish(false, 'addTextClip: ${controller.status}');
     }
-    steps.add('text');
-    await progress('text');
+    if (!Platform.isIOS) {
+      steps.add('text');
+      await progress('text');
+    }
 
     final outPath = '${workDir.path}/binary-e2e-export.mp4';
     // While the export runs, keep refreshing the progress marker

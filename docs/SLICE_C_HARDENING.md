@@ -97,4 +97,12 @@ like iOS. Record/status: `docs/BEAUTY_METRICS_CAPTURE.md`.
 - Real-face accuracy, real-device beauty/fps/thermals, GPU
   shader on physical GPUs, store privacy-label submission.
 - Native crash on real devices; symbolication/grouping.
+- iOS app-binary timeline edit/export e2e: NOT RUN as a CI
+  gate. Repeated simulator runs hang in the in-process FFmpeg
+  complex-graph export (no output file, progress 0.0), with and
+  without text; iOS text burn-in also refused (no drawtext in
+  the bundled build). Linux/Windows/macOS binary e2e runs in
+  flutter-ci; iOS simple transcode/progress/reuse is
+  XCTest-proven. Fixing the in-process hang (and building the
+  ass deps for iOS) is follow-up work, not claimed here.
 - Signed/store builds (owner go-ahead).
