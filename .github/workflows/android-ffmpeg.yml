@@ -283,7 +283,7 @@ jobs:
             # caption/audio -> preview -> export MP4 via bundled
             # FFmpeg, ffprobe-asserted in Dart. Emulator proof is
             # NOT real-device proof (docs/E2E_PROOF.md).
-            echo "::notice::STAGE e2e"; set -o pipefail; cd "$GITHUB_WORKSPACE/apps/tongcut" && timeout -s KILL 600 flutter test integration_test/e2e_proof_test.dart -d emulator-5554 > /tmp/e2e-emu.log 2>&1; rc=$?; cat /tmp/e2e-emu.log; test $rc -eq 0 || { echo "::error::e2e-emu: $({ grep -E 'FULLFLOW|FAILED|FAILURE|error:|Exception|Expected|Actual|crash|segfault|No tests' /tmp/e2e-emu.log; adb logcat -d 2>/dev/null | grep -iE 'fatal|segfault|tombstone|au.parmtech.tongcut.*(died|crash)' | tail -8; tail -12 /tmp/e2e-emu.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            echo "::notice::STAGE e2e"; (sleep 420; echo "::error::e2e-watchdog: $(grep FULLFLOW /tmp/e2e-emu.log 2>/dev/null | tail -6 | cut -c1-200 | tr '\n' '|')") & wd=$!; set -o pipefail; cd "$GITHUB_WORKSPACE/apps/tongcut" && timeout -s KILL 600 flutter test integration_test/e2e_proof_test.dart -d emulator-5554 > /tmp/e2e-emu.log 2>&1; rc=$?; kill $wd 2>/dev/null || true; cat /tmp/e2e-emu.log; test $rc -eq 0 || { echo "::error::e2e-emu: $({ grep -E 'FULLFLOW|FAILED|FAILURE|error:|Exception|Expected|Actual|crash|segfault|No tests' /tmp/e2e-emu.log; adb logcat -d 2>/dev/null | grep -iE 'fatal|segfault|tombstone|au.parmtech.tongcut.*(died|crash)' | tail -8; tail -12 /tmp/e2e-emu.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
             # Slice C (4.5): beauty fps harness on the emulator
             # (CPU + GPU shader + real detector, synthetic
             # fixture). Emulator numbers are recorded, never
