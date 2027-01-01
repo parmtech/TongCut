@@ -192,3 +192,14 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
 }
+
+// Unmasked-CI fix 2027-01-01: connectedDebugAndroidTest failed
+// resolving androidx.test:runner -- androidTest wants 1.6.2 but
+// consistent resolution pinned {strictly 1.3.0} from the debug
+// runtime classpath (transitive via a Flutter plugin). Force
+// one version everywhere so the connected tests can build.
+configurations.configureEach {
+    resolutionStrategy {
+        force("androidx.test:runner:1.6.2")
+    }
+}

@@ -105,6 +105,36 @@ cp "$PREFIX/bin/ffmpeg"  "$DEST/libffmpeg.so"
 cp "$PREFIX/bin/ffprobe" "$DEST/libffprobe.so"
 chmod 755 "$DEST/libffmpeg.so" "$DEST/libffprobe.so"
 
+# libc++_shared.so is the NDK C++ runtime, NOT an Android system
+# library: C++ deps (libvpx, libSvtAv1Enc) DT_NEEDED it, and
+# without it staged the bundled ffmpeg cannot even link on
+# device/emulator ("CANNOT LINK EXECUTABLE ... library
+# libc++_shared.so not found", exact failure the unmasked
+# emulator CI exposed 2027-01-01; the verification allowlist
+# below wrongly treated it as a system library). Stage it from
+# the pinned NDK whenever external deps are staged, fail closed.
+if [[ ${#DEP_LIBS[@]} -gt 0 ]]; then
+  case "$ABI" in
+    arm64-v8a)   triple=aarch64-linux-android ;;
+    armeabi-v7a) triple=arm-linux-androideabi ;;
+    x86_64)      triple=x86_64-linux-android ;;
+    x86)         triple=i686-linux-android ;;
+  esac
+  libcxx=""
+  for candidate in \
+    "${ANDROID_NDK_HOME:-}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$triple/libc++_shared.so" \
+    "${ANDROID_NDK_HOME:-}/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/$triple/libc++_shared.so" \
+    "${ANDROID_NDK_HOME:-}/sources/cxx-stl/llvm-libc++/libs/$ABI/libc++_shared.so"; do
+    if [[ -f "$candidate" ]]; then libcxx="$candidate"; break; fi
+  done
+  [[ -n "$libcxx" ]] || {
+    echo "ERROR: libc++_shared.so not found under ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-<unset>} for $ABI/$triple" >&2
+    exit 1; }
+  cp "$libcxx" "$DEST/libc++_shared.so"
+  chmod 755 "$DEST/libc++_shared.so"
+  echo "staged libc++_shared.so from $libcxx"
+fi
+
 # Rewrite every DT_NEEDED that points at a bundled library from its
 # versioned SONAME (libavcodec.so.62) to the staged name
 # (libavcodec.so), in libraries and executables alike.
@@ -146,10 +176,10 @@ for f in "$DEST"/*.so; do
       libavutil.so|libswscale.so|libswresample.so|\
       libass.so|libfreetype.so|libfribidi.so|libharfbuzz.so|\
       libmp3lame.so|libopus.so|libopenh264.so|libkvazaar.so|\
-      libvpx.so|libSvtAv1Enc.so)
-        ;; # bundled, staged above (FFmpeg core + K2 external deps)
+      libvpx.so|libSvtAv1Enc.so|libc++_shared.so)
+        ;; # bundled, staged above (FFmpeg core + K2 deps + NDK libc++)
       libc.so|libm.so|libdl.so|liblog.so|libandroid.so|\
-      libmediandk.so|libz.so|libstdc++.so|libc++_shared.so|\
+      libmediandk.so|libz.so|libstdc++.so|\
       libOpenSLES.so|libEGL.so|libGLESv2.so|libjnigraphics.so|\
       libnativewindow.so|libcamera2ndk.so|libvulkan.so)
         ;; # Android system libraries, present on device/emulator
@@ -167,7 +197,8 @@ for f in "$DEST"/*.so; do
     *.so.*) echo "FAIL: $f has versioned SONAME $soname" >&2; fail=1 ;;
   esac
 done
-for lib in "${ALL_LIBS[@]}" libffmpeg libffprobe; do
+for lib in "${ALL_LIBS[@]}" libffmpeg libffprobe \
+  ${DEP_LIBS[@]:+libc++_shared}; do
   [[ -s "$DEST/$lib.so" ]] || {
     echo "FAIL: staged $lib.so missing/empty" >&2; fail=1; }
 done

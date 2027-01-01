@@ -260,7 +260,17 @@ class AndroidMediaGateway extends MediaGateway {
   String? get exportVideoEncoder => 'h264_mediacodec';
 
   @override
-  Future<String> pickH264Encoder() async => 'h264_mediacodec';
+  Future<String> pickH264Encoder() async =>
+      (await _delegate()).pickH264Encoder();
+
+  /// Trial-proven encoder pick through the bundled FFmpeg:
+  /// h264_mediacodec first where it actually encodes, bundled
+  /// libopenh264 where MediaCodec is listed but broken (CI
+  /// emulator). Export/sample must never hard-fail on a
+  /// listed-but-broken hardware encoder.
+  @override
+  Future<String> pickVideoEncoderForCodec(VideoCodec codec) async =>
+      (await _delegate()).pickVideoEncoderForCodec(codec);
 
   Future<ProcessMediaGateway> _delegate() {
     return _delegateFuture ??= () async {

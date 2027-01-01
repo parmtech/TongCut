@@ -102,3 +102,57 @@ flutter test integration_test/e2e_proof_test.dart -d <device-id>
 - Synthetic solid-colour/tone media only: no camera footage, no
   real-face beauty, no performance/fps/memory numbers are claimed
   from this harness.
+
+## Masked emulator failure found 2027-01-01 (fix in flight)
+
+The x86_64 emulator job stayed green while the full-flow test
+inside it failed at sample-clip generation
+(`e2e-sample false`, `0 tests passed, 1 failed` in the job
+annotations, on main `a25a533e` and earlier mains back to at
+least 2026-12-29): android-emulator-runner executes each script
+line in its own shell, so `set -o pipefail` on its own line did
+not apply and `tee` masked the failing exit codes. The workflow
+now puts pipefail on each critical line and the FULLFLOW count
+test last on its line; sample generation and the H.264 export
+encoder pick trial-encode candidates and fall back from a
+listed-but-broken `h264_mediacodec` to the bundled LGPL
+`libopenh264`. Emulator full-flow is only proven once that job
+runs green with the unmasked script and the FULLFLOW PASS lines
+for import/photo/split-trim/text-filter-beauty/export/draft
+reopen are in its annotations; until then it is FAIL, not pass.
+Real device remains NOT RUN.
+
+## Mixed-script text limitation found 2027-01-01
+
+Unmasked emulator smoke (verbose libass) proved: with no
+fontconfig in the Android libass build there is no font fallback
+chain. Mixed Latin+Gurmukhi subtitles under
+`FontName=Noto Sans Gurmukhi` fail fontselect for Latin glyphs
+(`failed to find any fallback with glyph 0x54 ...`) and render
+blank; Noto Sans Gurmukhi has no basic Latin coverage. Gurmukhi-
+only subtitles burn-in is what the smoke proves. Product text/
+caption burn-in is drawtext with a single script-chosen
+fontfile, so mixed-script text clips have the same single-font
+limitation until per-script run splitting (or an ASS path with
+inline font switches) lands. NOT claimed fixed.
+
+## Emulator job split + process timeouts 2027-01-02 (PR #156)
+
+After the unmasking, the single x86_64 emulator job cancelled at
+its 60-minute timeout six runs in a row (step 16, stages smoke ->
+connected -> e2e reached, beauty never reached, no stage timing
+attribution): pre-steps ~7m + emulator boot + four serial stages
+(smoke, connected, e2e with two 720p software-encoded exports,
+beauty) did not fit one 60m budget, and the Dart gateway had no
+process timeouts, so a hanging listed-but-broken encoder trial
+could stall the flow indefinitely. Fix, assertions unchanged:
+smoke+connected and e2e+beauty are now two parallel jobs (35m /
+45m) with per-stage timeouts (420s/600s/1080s/420s), stage
+start/end/duration notices and an e2e heartbeat notice every 3m
+carrying the last FULLFLOW marks; every short FFmpeg/ffprobe
+process in the gateway is hard-capped (trial 45s, other short
+runs 180s, SIGKILL on expiry, fallback paths unchanged), trial
+results are cached across gateway instances, and sample
+generation tries the trial-proven encoder before the platform
+encoder. Emulator full-flow is proven only when both jobs run
+green unmasked; real device remains NOT RUN.

@@ -89,28 +89,39 @@ class AndroidMediaBridgeTest {
     fun bundledFfmpegSyntheticExportAndProbe() {
         val out = File(bridge.exportsDir, "instrumented-export.mp4")
         out.delete()
-        // Synthetic source (lavfi) -> filter -> MediaCodec H.264 +
-        // AAC MP4: the Android export path end to end, minus UI.
-        runBundled(
-            "libffmpeg.so",
-            "-y", "-v", "error",
-            "-f", "lavfi",
-            "-i", "testsrc2=size=320x240:rate=30:duration=2",
-            "-f", "lavfi",
-            "-i", "sine=frequency=440:sample_rate=48000:duration=2",
-            "-vf", "scale=320:240,format=yuv420p",
-            "-c:v", "h264_mediacodec", "-b:v", "800k",
-            "-c:a", "aac", "-shortest",
-            out.absolutePath,
-        )
+        // Synthetic source (lavfi) -> filter -> H.264 + AAC MP4:
+        // the Android export path end to end, minus UI. Encoder
+        // policy mirrors the product: h264_mediacodec first, but
+        // exit 0 is not proof -- on the CI emulator it writes an
+        // audio-only MP4 (exact unmasked evidence 2027-01-01), so
+        // require a probed h264 stream and fall back to the
+        // bundled LGPL libopenh264.
+        fun encode(encoder: String): String {
+            runBundled(
+                "libffmpeg.so",
+                "-y", "-v", "error",
+                "-f", "lavfi",
+                "-i", "testsrc2=size=320x240:rate=30:duration=2",
+                "-f", "lavfi",
+                "-i", "sine=frequency=440:sample_rate=48000:duration=2",
+                "-vf", "scale=320:240,format=yuv420p",
+                "-c:v", encoder, "-b:v", "800k",
+                "-c:a", "aac", "-shortest",
+                out.absolutePath,
+            )
+            return runBundled(
+                "libffprobe.so",
+                "-v", "error",
+                "-show_format", "-show_streams", "-of", "json",
+                out.absolutePath,
+            )
+        }
+        var probe = encode("h264_mediacodec")
+        if (!probe.contains("\"codec_name\": \"h264\"")) {
+            probe = encode("libopenh264")
+        }
         assertTrue("export file missing", out.isFile)
         assertTrue("export file suspiciously small", out.length() > 10_000)
-        val probe = runBundled(
-            "libffprobe.so",
-            "-v", "error",
-            "-show_format", "-show_streams", "-of", "json",
-            out.absolutePath,
-        )
         assertTrue(probe, probe.contains("\"codec_name\": \"h264\""))
         assertTrue(probe, probe.contains("\"codec_name\": \"aac\""))
     }

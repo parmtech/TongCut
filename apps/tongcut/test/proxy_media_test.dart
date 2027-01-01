@@ -383,7 +383,13 @@ void main() {
         await manager.cacheKeyFor(other),
         isNot(await manager.cacheKeyFor(asset)),
       );
-    }, skip: skipReason);
+    },
+        skip: skipReason,
+        // 1440p sample + three 720p proxy encodes, software
+        // encoder, loaded CI runner: exceeds 30s default
+        // (exact evidence 2027-01-01 PR #156, three runs).
+        // Assertions unchanged, hang cap only.
+        timeout: const Timeout(Duration(minutes: 2)));
 
     test('controller: import generates proxy, toggle off stops it, '
         'export still succeeds from original', () async {
@@ -435,7 +441,13 @@ void main() {
         reason: controller.status,
       );
       expect(File(outPath).existsSync(), isTrue);
-    }, skip: skipReason);
+    },
+        skip: skipReason,
+        // 1440p sample + three 720p proxy encodes with the
+        // software encoder on a loaded CI runner exceeds the
+        // 30s default (exact evidence 2027-01-01, PR #156);
+        // assertions unchanged, hang cap only.
+        timeout: const Timeout(Duration(minutes: 2)));
   });
 
   testWidgets('settings text says proxies are generated', (tester) async {

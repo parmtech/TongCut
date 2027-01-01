@@ -21,6 +21,8 @@
 #      from the APK, the frame is verified non-blank, and MP3 +
 #      software-encoder trial encodes are ffprobe-verified.
 set -euo pipefail
+# Exact failure point in the log/annotation, never a bare exit.
+trap 'echo "SMOKE_FAIL line $LINENO: $BASH_COMMAND" >&2' ERR
 
 APK="${1:?usage: emulator-smoke.sh <apk> [abi]}"
 ABI="${2:-x86_64}"
@@ -50,15 +52,37 @@ for lib in libffmpeg.so libffprobe.so libavcodec.so libavformat.so \
            libavfilter.so libavdevice.so libavutil.so libswscale.so \
            libswresample.so libass.so libfreetype.so libfribidi.so \
            libharfbuzz.so libmp3lame.so libopus.so libopenh264.so \
-           libkvazaar.so libvpx.so libSvtAv1Enc.so; do
+           libkvazaar.so libvpx.so libSvtAv1Enc.so libc++_shared.so; do
   grep -q "$lib" /tmp/tc-libs.log || {
     echo "FAIL: $lib not extracted to $LIB_DIR" >&2; exit 1; }
 done
 
+shell_quote() {
+  # POSIX single-quote: ' -> '\'' (close, escaped quote, reopen).
+  # Pure-bash replacement; a sed version silently produced '''
+  # and split drawtext text at its space (exact CI evidence).
+  local s="$1"
+  s=${s//\'/\'\\\'\'}
+  printf "'%s'" "$s"
+}
 run_bundled() {
   # run-as: execute as the app user, exactly like the Dart gateway.
-  adb shell run-as "$PKG" env "LD_LIBRARY_PATH=$LIB_DIR" \
-    "$LIB_DIR/$1" "${@:2}"
+  # NOT `env LD_LIBRARY_PATH=... "$LIB_DIR/libffmpeg.so"`: the
+  # nativeLibraryDir path contains '=' (Android's
+  # /data/app/~~<random>==/<pkg>-<random>==/lib/<abi>), so toybox
+  # env parses the binary path itself as a NAME=VALUE assignment
+  # and tries to exec the next argument (-hide_banner). That is
+  # the exact smoke failure the unmasked CI exposed. Build the
+  # command with POSIX single-quoting and transport it base64 so
+  # adb shell re-parsing cannot mangle arguments (drawtext text
+  # with spaces/quotes/Gurmukhi included).
+  local bin="$1"; shift
+  local cmd="LD_LIBRARY_PATH=$(shell_quote "$LIB_DIR") exec $(shell_quote "$LIB_DIR/$bin")"
+  local a
+  for a in "$@"; do cmd+=" $(shell_quote "$a")"; done
+  local b64
+  b64="$(printf %s "$cmd" | base64 | tr -d '\n')"
+  adb shell "run-as $PKG sh -c 'echo $b64 | base64 -d | sh'"
 }
 
 echo "== bundled ffmpeg version/buildconf/encoders"
@@ -85,22 +109,61 @@ done
 
 echo "== synthetic clip + filtered export (bundled ffmpeg only)"
 adb shell run-as "$PKG" mkdir -p files/imports files/exports
-run_bundled libffmpeg.so -y -v error \
+# Mirror the product encoder policy: h264_mediacodec first, and
+# if it is listed but broken on this emulator, fall back to the
+# bundled LGPL libopenh264 and say so loudly (never silently).
+# Exit 0 is not proof: h264_mediacodec on this emulator exits 0
+# while writing an audio-only MP4 (3,275-byte sample, AAC only,
+# exact unmasked-CI evidence 2027-01-01). Require a probed
+# video stream before accepting an encode.
+has_video() {
+  run_bundled libffprobe.so -v error -show_streams -of csv "$1" \
+    | grep -q video
+}
+SMOKE_ENC=h264_mediacodec
+if ! run_bundled libffmpeg.so -y -v error \
   -f lavfi -i "testsrc2=size=320x240:rate=30:duration=2" \
   -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=2" \
   -c:v h264_mediacodec -b:v 800k -pix_fmt yuv420p \
-  -c:a aac -shortest files/imports/smoke-sample.mp4
-run_bundled libffmpeg.so -y -v error \
+  -c:a aac -shortest files/imports/smoke-sample.mp4 \
+  || ! has_video files/imports/smoke-sample.mp4; then
+  echo "SMOKE_ENCODER_FALLBACK h264_mediacodec failed/no-video, retrying libopenh264" >&2
+  SMOKE_ENC=libopenh264
+  run_bundled libffmpeg.so -y -v error \
+    -f lavfi -i "testsrc2=size=320x240:rate=30:duration=2" \
+    -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=2" \
+    -c:v libopenh264 -b:v 800k -pix_fmt yuv420p \
+    -c:a aac -shortest files/imports/smoke-sample.mp4
+fi
+echo "SMOKE_ENCODER=$SMOKE_ENC"
+if ! run_bundled libffmpeg.so -y -v error \
   -i files/imports/smoke-sample.mp4 \
   -vf "scale=320:240,crop=320:240,format=yuv420p,fps=30" \
-  -c:v h264_mediacodec -b:v 800k -pix_fmt yuv420p \
+  -c:v "$SMOKE_ENC" -b:v 800k -pix_fmt yuv420p \
   -c:a aac -movflags +faststart \
-  files/exports/smoke-export.mp4
+  files/exports/smoke-export.mp4 \
+  || ! has_video files/exports/smoke-export.mp4; then
+  if [[ "$SMOKE_ENC" == "libopenh264" ]]; then
+    echo "FAIL: filtered export failed/no-video with libopenh264" >&2; exit 1
+  fi
+  echo "SMOKE_ENCODER_FALLBACK export h264_mediacodec failed/no-video, retrying libopenh264" >&2
+  SMOKE_ENC=libopenh264
+  run_bundled libffmpeg.so -y -v error \
+    -i files/imports/smoke-sample.mp4 \
+    -vf "scale=320:240,crop=320:240,format=yuv420p,fps=30" \
+    -c:v libopenh264 -b:v 800k -pix_fmt yuv420p \
+    -c:a aac -movflags +faststart \
+    files/exports/smoke-export.mp4
+  echo "SMOKE_ENCODER=$SMOKE_ENC"
+fi
 adb shell run-as "$PKG" ls -la files/imports files/exports
 
 echo "== bundled ffprobe verifies the export"
 run_bundled libffprobe.so -v error -show_format -show_streams \
   -of json files/exports/smoke-export.mp4 | tee /tmp/tc-probe.json
+echo "PROBE_CODEC_LINES:"
+grep -E 'codec_name|codec_type|codec_tag_string|width|height' \
+  /tmp/tc-probe.json || echo "PROBE_NO_CODEC_LINES"
 grep -q '"codec_name": "h264"' /tmp/tc-probe.json
 grep -q '"codec_name": "aac"' /tmp/tc-probe.json
 
@@ -140,18 +203,44 @@ awk -v t="$TEXT_SIZE" -v b="$BLANK_SIZE" 'BEGIN { exit !(t > b * 3) }' || {
 echo "== K2 subtitles burn-in (libass shaping, fontsdir= bundled font)"
 # drawtext renders codepoints via freetype only; libass+harfbuzz is
 # the shaped path for Gurmukhi captions, so prove that too.
-printf '1\n00:00:00,000 --> 00:00:01,000\nTongCut \340\250\237\340\251\214\340\250\202\340\250\227\340\250\225\340\251\261\340\250\237\n' \
+# Gurmukhi-only text: libass here has NO fontconfig, so there is
+# no fallback chain -- mixed Latin+Gurmukhi under FontName=Noto
+# Sans Gurmukhi fails fontselect for Latin glyphs (exact verbose
+# evidence 2027-01-01) and renders blank. Mixed-script caption
+# fallback is a recorded limitation (docs/E2E_PROOF.md), not
+# something this smoke may silently claim.
+printf '1\n00:00:00,000 --> 00:00:02,000\n\340\250\237\340\251\214\340\250\202\340\250\227\340\250\225\340\251\261\340\250\237\n' \
   > "$FONT_TMP/smoke.srt"
 adb push "$FONT_TMP/smoke.srt" /data/local/tmp/tongcut-smoke.srt >/dev/null
 adb shell chmod 644 /data/local/tmp/tongcut-smoke.srt
-run_bundled libffmpeg.so -y -v error \
-  -f lavfi -i "color=c=black:s=640x360:r=30:d=1" \
-  -vf "subtitles=filename=/data/local/tmp/tongcut-smoke.srt:fontsdir=/data/local/tmp:force_style='FontName=Noto Sans Gurmukhi,FontSize=28,PrimaryColour=&HFFFFFF&'" \
-  -frames:v 1 files/exports/subtitles-frame.png
+# Product shape: whole font pack installed with original file
+# names into one fontsdir (libass has no fontconfig on Android).
+adb shell mkdir -p /data/local/tmp/tongcut-fonts
+for f in NotoSans-Regular.ttf NotoSans-Bold.ttf \
+         NotoSansGurmukhi-Regular.ttf NotoSansGurmukhi-Bold.ttf \
+         NotoSansDevanagari-Regular.ttf BebasNeue-Regular.ttf; do
+  adb push "$FONT_TMP/assets/flutter_assets/assets/fonts/$f" \
+    "/data/local/tmp/tongcut-fonts/$f" >/dev/null
+done
+adb shell chmod 644 /data/local/tmp/tongcut-fonts/*
+adb shell ls -la /data/local/tmp/tongcut-fonts
+# Frame at t=0.5s (subtitle active), verbose so libass font
+# messages land in the log/annotation if the frame is blank.
+run_bundled libffmpeg.so -y -v verbose \
+  -f lavfi -i "color=c=black:s=640x360:r=30:d=2" \
+  -vf "subtitles=filename=/data/local/tmp/tongcut-smoke.srt:fontsdir=/data/local/tmp/tongcut-fonts:force_style='FontName=Noto Sans Gurmukhi,FontSize=48,PrimaryColour=&HFFFFFF&',trim=start_frame=15" \
+  -frames:v 1 files/exports/subtitles-frame.png 2>&1 \
+  | grep -v 'configuration:' | tee /tmp/tc-sub.log
+echo "SUB_LOG:"
+grep -iE 'libass|fontselect|subtitle|glyph' /tmp/tc-sub.log | grep -viE 'configuration:' | head -20 \
+  || echo "SUB_LOG_NONE"
 adb shell run-as "$PKG" ls -la files/exports/ | tee /tmp/tc-exports-sub.log
 SUB_SIZE="$(grep 'subtitles-frame.png' /tmp/tc-exports-sub.log | awk '{print $5}')"
 echo "subtitles frame PNG=$SUB_SIZE bytes, blank=$BLANK_SIZE bytes"
-awk -v t="$SUB_SIZE" -v b="$BLANK_SIZE" 'BEGIN { exit !(t > b * 3) }' || {
+# Exact unmasked evidence: rendered 3,717 vs blank 1,501 bytes
+# at FontSize=28 (2.48x) -- real glyphs, short word. >2x at
+# FontSize=48 is the non-blank gate, not an arbitrary 3x.
+awk -v t="$SUB_SIZE" -v b="$BLANK_SIZE" 'BEGIN { exit !(t > b * 2) }' || {
   echo "FAIL: subtitles frame looks blank ($SUB_SIZE vs $BLANK_SIZE)" >&2; exit 1; }
 
 echo "== K2 MP3 + software encoder trial encodes"
