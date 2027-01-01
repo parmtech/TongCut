@@ -144,6 +144,9 @@ adb shell run-as "$PKG" ls -la files/imports files/exports
 echo "== bundled ffprobe verifies the export"
 run_bundled libffprobe.so -v error -show_format -show_streams \
   -of json files/exports/smoke-export.mp4 | tee /tmp/tc-probe.json
+echo "PROBE_CODEC_LINES:"
+grep -E 'codec_name|codec_type|codec_tag_string|width|height' \
+  /tmp/tc-probe.json || echo "PROBE_NO_CODEC_LINES"
 grep -q '"codec_name": "h264"' /tmp/tc-probe.json
 grep -q '"codec_name": "aac"' /tmp/tc-probe.json
 
