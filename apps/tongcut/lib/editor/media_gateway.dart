@@ -383,6 +383,8 @@ class ProcessMediaGateway extends MediaGateway {
     Map<String, String>? environment,
     this.exportVideoEncoder,
     String? sourceLabel,
+    this.trialTimeout = const Duration(seconds: 45),
+    this.processTimeout = const Duration(seconds: 180),
   }) : _resolution = resolveDesktopFfmpeg(
          ffmpeg: ffmpeg,
          ffprobe: ffprobe,
@@ -392,6 +394,19 @@ class ProcessMediaGateway extends MediaGateway {
 
   final DesktopFfmpegResolution _resolution;
   final String? _sourceLabelOverride;
+
+  /// Hard cap for one encoder trial encode. A listed-but-broken
+  /// hardware encoder (h264_mediacodec on the CI emulator) can
+  /// hang instead of failing; without a cap one trial hangs the
+  /// whole import/export flow (PR #156 emulator job cancelled at
+  /// the 60-minute job timeout, stage e2e, 2027-01-01).
+  final Duration trialTimeout;
+
+  /// Hard cap for one short FFmpeg/ffprobe process (probe,
+  /// sample generation attempt, frame extract, capture run).
+  /// Exports are NOT capped here: runExport is user-cancellable
+  /// and legitimately long.
+  final Duration processTimeout;
 
   String get ffmpeg => _resolution.ffmpeg;
   String get ffprobe => _resolution.ffprobe;
@@ -410,9 +425,51 @@ class ProcessMediaGateway extends MediaGateway {
   /// True when the in-bundle desktop FFmpeg was selected.
   bool get usesBundledFfmpeg => _resolution.isBundled;
 
-  Future<ProcessResult> _run(String exe, List<String> args) async {
+  /// Runs [exe] with a hard [timeout]: on expiry the child is
+  /// SIGKILLed and the result reports exit -9 with the timeout
+  /// in stderr, so every caller's existing failure/fallback path
+  /// runs instead of the flow hanging forever on a stuck
+  /// encoder process. [binaryStdout] keeps stdout as bytes
+  /// (frame extraction); otherwise stdout/stderr are strings,
+  /// exactly like Process.run's defaults.
+  Future<ProcessResult> _runTimed(
+    String exe,
+    List<String> args, {
+    required Duration timeout,
+    bool binaryStdout = false,
+  }) async {
+    final process = await Process.start(exe, args, environment: environment);
+    final outBytes = <int>[];
+    final errBytes = <int>[];
+    final outDone = process.stdout.listen(outBytes.addAll).asFuture<void>();
+    final errDone = process.stderr.listen(errBytes.addAll).asFuture<void>();
+    var timedOut = false;
+    final timer = Timer(timeout, () {
+      timedOut = true;
+      process.kill(ProcessSignal.sigkill);
+    });
+    final code = await process.exitCode;
+    timer.cancel();
+    await Future.wait([outDone, errDone]);
+    final stderrText = utf8.decode(errBytes, allowMalformed: true);
+    return ProcessResult(
+      process.pid,
+      timedOut ? -9 : code,
+      binaryStdout ? outBytes : utf8.decode(outBytes, allowMalformed: true),
+      timedOut
+          ? '$stderrText\nTongCut: $exe timed out after '
+                '${timeout.inSeconds}s and was killed.'
+          : stderrText,
+    );
+  }
+
+  Future<ProcessResult> _run(
+    String exe,
+    List<String> args, {
+    Duration? timeout,
+  }) async {
     try {
-      return await Process.run(exe, args, environment: environment);
+      return await _runTimed(exe, args, timeout: timeout ?? processTimeout);
     } on ProcessException catch (e) {
       throw MediaGatewayException(
         'Could not run $exe ($sourceLabel). TongCut needs its FFmpeg '
@@ -450,7 +507,7 @@ class ProcessMediaGateway extends MediaGateway {
   }) async {
     final seconds = at.inMicroseconds / 1e6;
     try {
-      final result = await Process.run(
+      final result = await _runTimed(
         ffmpeg,
         [
           '-v',
@@ -472,8 +529,8 @@ class ProcessMediaGateway extends MediaGateway {
           'png',
           '-',
         ],
-        stdoutEncoding: null,
-        environment: environment,
+        timeout: processTimeout,
+        binaryStdout: true,
       );
       if (result.exitCode != 0) return null;
       final bytes = result.stdout as List<int>;
@@ -486,11 +543,11 @@ class ProcessMediaGateway extends MediaGateway {
   @override
   Future<Uint8List?> extractGraphFrame(List<String> args) async {
     try {
-      final result = await Process.run(
+      final result = await _runTimed(
         ffmpeg,
         args,
-        stdoutEncoding: null,
-        environment: environment,
+        timeout: processTimeout,
+        binaryStdout: true,
       );
       if (result.exitCode != 0) return null;
       final bytes = result.stdout as List<int>;
@@ -520,9 +577,14 @@ class ProcessMediaGateway extends MediaGateway {
     // whole import flow. Every attempt's stderr is kept so a
     // total failure reports the exact FFmpeg error.
     final picked = await pickH264Encoder();
+    // Trial-proven pick FIRST: trying the platform encoder
+    // before the pick re-runs a full sample encode on an
+    // encoder the trial already proved broken/hanging on this
+    // device (emulator MediaCodec). The platform encoder is
+    // still tried if the pick itself fails here.
     final candidates = <String>{
-      if (exportVideoEncoder != null) exportVideoEncoder!,
       picked,
+      if (exportVideoEncoder != null) exportVideoEncoder!,
       'libopenh264',
     };
     final failures = <String>[];
@@ -586,11 +648,20 @@ class ProcessMediaGateway extends MediaGateway {
   /// Trial-encode 1s of 320x240 with [name] to a temp MP4 and
   /// require a probed video stream in the output (listed !=
   /// working, and exit 0 != working either: see _hasVideoStream).
+  /// Trial results shared across gateway instances for the same
+  /// FFmpeg binary: the editor creates a fresh gateway per
+  /// controller, and re-trialing a hanging hardware encoder on
+  /// every import/export multiplied the PR #156 emulator hang.
+  static final Map<String, bool> _trialCache = {};
+
   Future<bool> _trialEncoder(String name) async {
+    final cacheKey = '$ffmpeg|$name';
+    final cached = _trialCache[cacheKey];
+    if (cached != null) return cached;
     final dir = Directory.systemTemp.createTempSync('tongcut-trial-');
     try {
       final trialPath = '${dir.path}/trial.mp4';
-      final trial = await Process.run(
+      final trial = await _runTimed(
         ffmpeg,
         [
           '-y',
@@ -606,11 +677,14 @@ class ProcessMediaGateway extends MediaGateway {
           'yuv420p',
           trialPath,
         ],
-        stdoutEncoding: null,
-        environment: environment,
+        timeout: trialTimeout,
+        binaryStdout: true,
       );
-      return trial.exitCode == 0 && await _hasVideoStream(trialPath);
+      final ok = trial.exitCode == 0 && await _hasVideoStream(trialPath);
+      _trialCache[cacheKey] = ok;
+      return ok;
     } on ProcessException {
+      _trialCache[cacheKey] = false;
       return false;
     } finally {
       try {

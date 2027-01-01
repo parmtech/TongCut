@@ -135,3 +135,24 @@ caption burn-in is drawtext with a single script-chosen
 fontfile, so mixed-script text clips have the same single-font
 limitation until per-script run splitting (or an ASS path with
 inline font switches) lands. NOT claimed fixed.
+
+## Emulator job split + process timeouts 2027-01-02 (PR #156)
+
+After the unmasking, the single x86_64 emulator job cancelled at
+its 60-minute timeout six runs in a row (step 16, stages smoke ->
+connected -> e2e reached, beauty never reached, no stage timing
+attribution): pre-steps ~7m + emulator boot + four serial stages
+(smoke, connected, e2e with two 720p software-encoded exports,
+beauty) did not fit one 60m budget, and the Dart gateway had no
+process timeouts, so a hanging listed-but-broken encoder trial
+could stall the flow indefinitely. Fix, assertions unchanged:
+smoke+connected and e2e+beauty are now two parallel jobs (35m /
+45m) with per-stage timeouts (420s/600s/1080s/420s), stage
+start/end/duration notices and an e2e heartbeat notice every 3m
+carrying the last FULLFLOW marks; every short FFmpeg/ffprobe
+process in the gateway is hard-capped (trial 45s, other short
+runs 180s, SIGKILL on expiry, fallback paths unchanged), trial
+results are cached across gateway instances, and sample
+generation tries the trial-proven encoder before the platform
+encoder. Emulator full-flow is proven only when both jobs run
+green unmasked; real device remains NOT RUN.

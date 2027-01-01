@@ -181,7 +181,7 @@ jobs:
   emulator-x86_64:
     name: x86_64 emulator proof (bundled FFmpeg + bridge)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       # Slice 18: beauty model is not in git (3.7 MB blob rejected
@@ -249,7 +249,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Emulator smoke + instrumented bridge tests + N6 e2e proof
+      - name: Emulator stage (see STAGE notices for per-stage timing)
         uses: reactivecircus/android-emulator-runner@v2
         env:
           TONGCUT_ABIS: x86_64
@@ -260,7 +260,8 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
           script: |
             # NOTE: android-emulator-runner executes each script
             # line in its own shell, so `set -o pipefail` on its
@@ -270,27 +271,145 @@ jobs:
             # weeks while this job stayed green). Every critical
             # line below is self-contained with pipefail, and the
             # FULLFLOW count test is the last command on its line.
-            echo "::notice::STAGE smoke"; set -o pipefail; timeout -s KILL 600 native/ffmpeg/scripts/emulator-smoke.sh apps/tongcut/build/app/outputs/flutter-apk/app-debug.apk x86_64 > /tmp/emu-smoke.log 2>&1; rc=$?; cat /tmp/emu-smoke.log; test $rc -eq 0 || { echo "::error::smoke: $({ grep -iE 'SMOKE_FAIL|SMOKE_ENCODER|PROBE_|SUB_LOG|fontselect|codec_|smoke-sample|smoke-export|drawtext frame|subtitles frame|FAIL:|error|denied' /tmp/emu-smoke.log | grep -v 'configuration:'; tail -8 /tmp/emu-smoke.log; } | cut -c1-300 | tail -24 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            # PR #156 split: smoke+connected and e2e+beauty were
+            # serial in one 60m job (pre-steps ~7m + boot + four
+            # stages) and cancelled at 60m six runs in a row with
+            # no stage attribution. They now run as two parallel
+            # jobs, each stage timestamped with its own timeout
+            # well inside its job budget; assertions unchanged.
+            echo "::notice::STAGE smoke start $(date -u +%H:%M:%S)"; t0=$(date +%s); set -o pipefail; timeout -s KILL 420 native/ffmpeg/scripts/emulator-smoke.sh apps/tongcut/build/app/outputs/flutter-apk/app-debug.apk x86_64 > /tmp/emu-smoke.log 2>&1; rc=$?; cat /tmp/emu-smoke.log; echo "::notice::STAGE smoke end rc=$rc dur=$(( $(date +%s) - t0 ))s"; test $rc -eq 0 || { echo "::error::smoke: $({ grep -iE 'SMOKE_FAIL|SMOKE_ENCODER|PROBE_|SUB_LOG|fontselect|codec_|smoke-sample|smoke-export|drawtext frame|subtitles frame|FAIL:|error|denied' /tmp/emu-smoke.log | grep -v 'configuration:'; tail -8 /tmp/emu-smoke.log; } | cut -c1-300 | tail -24 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
             # Smoke already proved install/launch of the Flutter-built
             # APK. Uninstall before connected tests: exact unmasked
             # evidence 2027-01-01 INSTALL_FAILED_UPDATE_INCOMPATIBLE
             # (signature mismatch vs the smoke-installed package)
             # blocked the instrumented run intermittently.
             adb uninstall au.parmtech.tongcut || true; adb uninstall au.parmtech.tongcut.test || true
-            echo "::notice::STAGE connected"; set -o pipefail; cd apps/tongcut/android && timeout -s KILL 900 ./gradlew --no-daemon :app:connectedDebugAndroidTest > /tmp/connected.log 2>&1; rc=$?; cat /tmp/connected.log; test $rc -eq 0 || { echo "::error::connected: $({ grep -E 'FAILED|AssertionError|expected|Tests on|failing tests|FAILURE:' /tmp/connected.log; grep -A4 'What went wrong' /tmp/connected.log; tail -6 /tmp/connected.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            echo "::notice::STAGE connected start $(date -u +%H:%M:%S)"; t0=$(date +%s); set -o pipefail; cd apps/tongcut/android && timeout -s KILL 600 ./gradlew --no-daemon :app:connectedDebugAndroidTest > /tmp/connected.log 2>&1; rc=$?; cat /tmp/connected.log; echo "::notice::STAGE connected end rc=$rc dur=$(( $(date +%s) - t0 ))s"; test $rc -eq 0 || { echo "::error::connected: $({ grep -E 'FAILED|AssertionError|expected|Tests on|failing tests|FAILURE:' /tmp/connected.log; grep -A4 'What went wrong' /tmp/connected.log; tail -6 /tmp/connected.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tongcut-emulator-smoke-connected
+          path: |
+            /tmp/emu-smoke.log
+            /tmp/connected.log
+          if-no-files-found: ignore
+          retention-days: 14
+  emulator-e2e-x86_64:
+    name: x86_64 emulator e2e + beauty proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      # Slice 18: beauty model is not in git (3.7 MB blob rejected
+      # by the upload path); fetch the pinned face_landmarker.task
+      # at build time, SHA-256 verified, fail-closed
+      # (tools/fetch_beauty_model.py). Bundled into the app asset;
+      # never downloaded at runtime.
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
+      - uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+      - name: Install staging tools
+        # nasm: FFmpeg x86_64 asm requires it at configure time.
+        run: sudo apt-get update && sudo apt-get install -y patchelf nasm meson ninja-build pkg-config cmake
+      - name: Fetch + PGP/SHA256 verify pinned FFmpeg
+        run: native/ffmpeg/scripts/fetch-verify.sh
+      - name: Cache Android external deps (x86_64)
+        uses: actions/cache@v4
+        with:
+          path: third_party/deps/android/x86_64
+          key: android-deps-x86_64-${{ hashFiles('native/ffmpeg/DEPS_PIN.txt', 'native/ffmpeg/scripts/build-deps-android.sh') }}
+      - name: Cross-build pinned external deps (x86_64)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          native/ffmpeg/scripts/build-deps-android.sh x86_64 2>&1 | tee /tmp/deps-x86_64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::deps: $(grep -E 'FAIL|ERROR|error:' /tmp/deps-x86_64.log | tail -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::deps tail: $(tail -25 /tmp/deps-x86_64.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - name: Build Android x86_64 LGPL FFmpeg (emulator ABI only)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          TC_ANDROID_ABIS: x86_64
+          TC_DEPS_PREFIX: ${{ github.workspace }}/third_party/deps/android
+        run: |
+          native/ffmpeg/scripts/build-android.sh --with-programs \
+            2>&1 | tee /tmp/build-x86_64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'ERROR|FAIL|error:' /tmp/build-x86_64.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::config: $(tail -25 third_party/build/android/x86_64/ffbuild/config.log 2>/dev/null | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/check-no-gpl.sh \
+            third_party/build/android/x86_64
+      - name: Stage into jniLibs/x86_64
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          TC_DEPS_PREFIX: ${{ github.workspace }}/third_party/deps/android/x86_64
+        run: |
+          export TC_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          native/ffmpeg/scripts/stage-android.sh x86_64 2>&1 | tee /tmp/stage-x86_64.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/stage-x86_64.log | tail -10 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '17'}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - working-directory: apps/tongcut
+        run: flutter pub get
+      - name: Build x86_64 debug APK for the emulator
+        working-directory: apps/tongcut
+        env:
+          TONGCUT_ABIS: x86_64
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
+        run: |
+          flutter build apk --debug --target-platform android-x64 2>&1 | tee /tmp/flutter-apk.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|e: file|FAILURE|What went wrong|FAILED' /tmp/flutter-apk.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Emulator stage (see STAGE notices for per-stage timing)
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TONGCUT_ABIS: x86_64
+          TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
+          script: |
+            # NOTE: android-emulator-runner executes each script
+            # line in its own shell, so `set -o pipefail` on its
+            # own line does NOT apply to later lines and a failing
+            # command piped to tee was masked by tee's exit 0
+            # (full-flow test failed at sample generation for
+            # weeks while this job stayed green). Every critical
+            # line below is self-contained with pipefail, and the
+            # FULLFLOW count test is the last command on its line.
+            # PR #156 split: smoke+connected and e2e+beauty were
+            # serial in one 60m job (pre-steps ~7m + boot + four
+            # stages) and cancelled at 60m six runs in a row with
+            # no stage attribution. They now run as two parallel
+            # jobs, each stage timestamped with its own timeout
+            # well inside its job budget; assertions unchanged.
             # N6 e2e proof in the app binary on the emulator:
             # sample import -> split/trim/colour/keyframe/text/
             # caption/audio -> preview -> export MP4 via bundled
-            # FFmpeg, ffprobe-asserted in Dart. Emulator proof is
-            # NOT real-device proof (docs/E2E_PROOF.md).
-            echo "::notice::STAGE e2e"; (sleep 420; echo "::error::e2e-watchdog: $(grep FULLFLOW /tmp/e2e-emu.log 2>/dev/null | tail -6 | cut -c1-200 | tr '\n' '|')") & wd=$!; set -o pipefail; cd "$GITHUB_WORKSPACE/apps/tongcut" && timeout -s KILL 600 flutter test integration_test/e2e_proof_test.dart -d emulator-5554 > /tmp/e2e-emu.log 2>&1; rc=$?; kill $wd 2>/dev/null || true; cat /tmp/e2e-emu.log; test $rc -eq 0 || { echo "::error::e2e-emu: $({ grep -E 'FULLFLOW|FAILED|FAILURE|error:|Exception|Expected|Actual|crash|segfault|No tests' /tmp/e2e-emu.log; adb logcat -d 2>/dev/null | grep -iE 'fatal|segfault|tombstone|au.parmtech.tongcut.*(died|crash)' | tail -8; tail -12 /tmp/e2e-emu.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            # FFmpeg, ffprobe-asserted in Dart, then the full-flow
+            # import/photo/split/text/export/draft-reopen section
+            # (two 720p software-encoded exports on the emulator:
+            # stage budget 18m, heartbeat notice every 3m with the
+            # last FULLFLOW marks so a hang names its exact point).
+            # Emulator proof is NOT real-device proof
+            # (docs/E2E_PROOF.md).
+            echo "::notice::STAGE e2e start $(date -u +%H:%M:%S)"; t0=$(date +%s); (while sleep 180 >/dev/null; do echo "::notice::STAGE e2e heartbeat $(date -u +%H:%M:%S) last: $(grep FULLFLOW /tmp/e2e-emu.log 2>/dev/null | tail -3 | cut -c1-160 | tr '\n' '|')"; done) & wd=$!; set -o pipefail; cd "$GITHUB_WORKSPACE/apps/tongcut" && timeout -s KILL 1080 flutter test integration_test/e2e_proof_test.dart -d emulator-5554 > /tmp/e2e-emu.log 2>&1; rc=$?; kill $wd 2>/dev/null || true; cat /tmp/e2e-emu.log; echo "::notice::STAGE e2e end rc=$rc dur=$(( $(date +%s) - t0 ))s"; test $rc -eq 0 || { echo "::error::e2e-emu: $({ grep -E 'FULLFLOW|FAILED|FAILURE|error:|Exception|Expected|Actual|crash|segfault|No tests' /tmp/e2e-emu.log; adb logcat -d 2>/dev/null | grep -iE 'fatal|segfault|tombstone|au.parmtech.tongcut.*(died|crash)' | tail -8; tail -12 /tmp/e2e-emu.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
             # Slice C (4.5): beauty fps harness on the emulator
             # (CPU + GPU shader + real detector, synthetic
             # fixture). Emulator numbers are recorded, never
             # claimed as real-device fps.
-            echo "::notice::STAGE beauty"; set -o pipefail; cd "$GITHUB_WORKSPACE/apps/tongcut" && timeout -s KILL 420 flutter test integration_test/beauty_fps_test.dart -d emulator-5554 > /tmp/beauty-fps-emu.log 2>&1; rc=$?; cat /tmp/beauty-fps-emu.log; test $rc -eq 0 || { echo "::error::beauty-fps-emu: $({ grep -E 'BEAUTY_FPS|FAILED|FAILURE|error:|Exception|Expected|Actual|No tests' /tmp/beauty-fps-emu.log; tail -12 /tmp/beauty-fps-emu.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
-            grep BEAUTY_FPS /tmp/beauty-fps-emu.log | while IFS= read -r l; do echo "::notice::$l"; done
-            grep FULLFLOW /tmp/e2e-emu.log | while IFS= read -r l; do echo "::notice::$l"; done; adb shell screencap -p /sdcard/tc-fullflow-after.png || true; adb pull /sdcard/tc-fullflow-after.png "$GITHUB_WORKSPACE/tc-fullflow-after.png" || true; cp /tmp/e2e-emu.log "$GITHUB_WORKSPACE/fullflow-emu.log" || true; test "$(grep -c 'FULLFLOW PASS' /tmp/e2e-emu.log)" -ge 8
+            echo "::notice::STAGE beauty start $(date -u +%H:%M:%S)"; t0=$(date +%s); set -o pipefail; cd "$GITHUB_WORKSPACE/apps/tongcut" && timeout -s KILL 420 flutter test integration_test/beauty_fps_test.dart -d emulator-5554 > /tmp/beauty-fps-emu.log 2>&1; rc=$?; cat /tmp/beauty-fps-emu.log; echo "::notice::STAGE beauty end rc=$rc dur=$(( $(date +%s) - t0 ))s"; test $rc -eq 0 || { echo "::error::beauty-fps-emu: $({ grep -E 'BEAUTY_FPS|FAILED|FAILURE|error:|Exception|Expected|Actual|No tests' /tmp/beauty-fps-emu.log; tail -12 /tmp/beauty-fps-emu.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            grep BEAUTY_FPS /tmp/beauty-fps-emu.log | while IFS= read -r l; do echo "::notice::$l"; done; grep FULLFLOW /tmp/e2e-emu.log | while IFS= read -r l; do echo "::notice::$l"; done; adb shell screencap -p /sdcard/tc-fullflow-after.png || true; adb pull /sdcard/tc-fullflow-after.png "$GITHUB_WORKSPACE/tc-fullflow-after.png" || true; cp /tmp/e2e-emu.log "$GITHUB_WORKSPACE/fullflow-emu.log" || true; test "$(grep -c 'FULLFLOW PASS' /tmp/e2e-emu.log)" -ge 8
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -298,8 +417,6 @@ jobs:
           path: |
             tc-fullflow-after.png
             fullflow-emu.log
-            /tmp/emu-smoke.log
-            /tmp/connected.log
             /tmp/e2e-emu.log
             /tmp/beauty-fps-emu.log
           if-no-files-found: ignore

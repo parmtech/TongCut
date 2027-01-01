@@ -166,6 +166,8 @@ void main() {
         finalOutputPath: outPath,
         tier: ResolutionTier.p720,
       );
+      // ignore: avoid_print
+      print('FULLFLOW PASS e2e-export-done $ok ${controller.status}');
       expect(ok, isTrue, reason: controller.status);
       expect(controller.activeJob!.state, ExportJobState.completed);
       expect(File(outPath).existsSync(), isTrue);
@@ -340,6 +342,7 @@ void main() {
 
       // Export.
       final outPath = '$dir/fullflow-export.mp4';
+      await mark('export start');
       final ok = await controller2.exportTo(
         finalOutputPath: outPath,
         tier: ResolutionTier.p720,
@@ -375,5 +378,9 @@ void main() {
       await mark('reopened draft import again');
     });
     await tester.pump();
-  }, timeout: const Timeout(Duration(minutes: 10)));
+  }, // Two 720p software-encoded exports on the CI emulator;
+    // stage budget in CI is 18m including build/install.
+    // Assertions unchanged -- this is a hang cap, not a gate
+    // weakening (PR #156).
+    timeout: const Timeout(Duration(minutes: 12)));
 }
