@@ -57,10 +57,25 @@ for lib in libffmpeg.so libffprobe.so libavcodec.so libavformat.so \
     echo "FAIL: $lib not extracted to $LIB_DIR" >&2; exit 1; }
 done
 
+shell_quote() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\''/g")"; }
 run_bundled() {
   # run-as: execute as the app user, exactly like the Dart gateway.
-  adb shell run-as "$PKG" env "LD_LIBRARY_PATH=$LIB_DIR" \
-    "$LIB_DIR/$1" "${@:2}"
+  # NOT `env LD_LIBRARY_PATH=... "$LIB_DIR/libffmpeg.so"`: the
+  # nativeLibraryDir path contains '=' (Android's
+  # /data/app/~~<random>==/<pkg>-<random>==/lib/<abi>), so toybox
+  # env parses the binary path itself as a NAME=VALUE assignment
+  # and tries to exec the next argument (-hide_banner). That is
+  # the exact smoke failure the unmasked CI exposed. Build the
+  # command with POSIX single-quoting and transport it base64 so
+  # adb shell re-parsing cannot mangle arguments (drawtext text
+  # with spaces/quotes/Gurmukhi included).
+  local bin="$1"; shift
+  local cmd="LD_LIBRARY_PATH=$(shell_quote "$LIB_DIR") exec $(shell_quote "$LIB_DIR/$bin")"
+  local a
+  for a in "$@"; do cmd+=" $(shell_quote "$a")"; done
+  local b64
+  b64="$(printf %s "$cmd" | base64 | tr -d '\n')"
+  adb shell "run-as $PKG sh -c 'echo $b64 | base64 -d | sh'"
 }
 
 echo "== bundled ffmpeg version/buildconf/encoders"
