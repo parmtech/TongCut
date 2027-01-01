@@ -214,14 +214,20 @@ jobs:
           launch_pid=$!
           code=0
           for i in $(seq 1 150); do
-            [ -f "$E2E_WORK/marker.json" ] && break
+            # Progress markers (ok:false, no error) do not end
+            # the wait; only the final ok:true / error marker
+            # or the launch process exiting does.
+            if grep -q '"ok":true' "$E2E_WORK/marker.json" 2>/dev/null; then break; fi
+            if grep -q '"error"' "$E2E_WORK/marker.json" 2>/dev/null; then break; fi
             kill -0 "$launch_pid" 2>/dev/null || break
             sleep 2
           done
-          if [ ! -f "$E2E_WORK/marker.json" ]; then code=124; fi
+          if ! grep -q '"ok":true' "$E2E_WORK/marker.json" 2>/dev/null; then code=124; fi
           cat /tmp/sim-e2e.log
           xcrun simctl terminate "$UDID" au.parmtech.tongcut || true
           cat "$E2E_WORK/marker.json" || true
+          echo "e2e work dir: $(ls -la "$E2E_WORK" 2>&1 | tr '\n' '|')"
+          echo "container Documents: $(ls -la "$CONTAINER/Documents" 2>&1 | tr '\n' '|')"
           grep -q '"ok":true' "$E2E_WORK/marker.json" || {
             echo "::error::iOS simulator binary e2e marker not ok (launch exit $code): $(tail -20 /tmp/sim-e2e.log | sed 's/%/%25/g' | tr '\n' '|')"
             exit 1

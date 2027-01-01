@@ -50,8 +50,26 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
     return ok ? 0 : 1;
   }
 
+  // Progress marker: overwritten after each step so a CI hang
+  // shows exactly where it stuck (final marker has ok:true;
+  // progress markers never satisfy the CI grep).
+  Future<void> progress(String at) async {
+    if (markerPath == null || markerPath.isEmpty) return;
+    try {
+      final marker = File(markerPath);
+      await marker.parent.create(recursive: true);
+      await marker.writeAsString(
+        '${jsonEncode({'ok': false, 'progress': at, 'steps': steps, 'platform': Platform.operatingSystem})}\n',
+        flush: true,
+      );
+    } on Object {
+      // Diagnostics only; final marker decides.
+    }
+  }
+
   final controller = EditorController();
   try {
+    await progress('start');
     final workDir = Directory(workDirPath);
     await workDir.create(recursive: true);
     controller.setCanvas(core.CanvasSettings.horizontal16x9());
@@ -60,6 +78,7 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
       return await finish(false, 'addSampleClip: ${controller.status}');
     }
     steps.add('sample-import');
+    await progress('sample-import');
     final original = controller.videoTrack!.clips.single;
 
     var timeline = controller.timeline.splitClip(
@@ -79,6 +98,7 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
       );
     }
     steps.add('split-trim');
+    await progress('split-trim');
 
     controller.setPlayhead(const Duration(milliseconds: 200));
     if (controller.addTextClip(
@@ -90,6 +110,7 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
       return await finish(false, 'addTextClip: ${controller.status}');
     }
     steps.add('text');
+    await progress('text');
 
     final outPath = '${workDir.path}/binary-e2e-export.mp4';
     final ok = await controller.exportTo(
@@ -104,6 +125,7 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
       return await finish(false, 'export left .part file');
     }
     steps.add('export');
+    await progress('export');
 
     final probeJson = jsonDecode(
       await controller.gateway.probeJson(outPath),
