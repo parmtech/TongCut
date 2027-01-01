@@ -530,26 +530,33 @@ class IosMediaGateway extends MediaGateway {
 
   @override
   Future<EncoderProbeResult> probeEncoders() async {
-    // Bounded: a hung probe must degrade to the honest unknown
-    // probe (capability warning), never block export forever.
-    try {
-      return await _serial(timeout: const Duration(seconds: 15), () async {
-        try {
-          final result = await _run(['-hide_banner', '-encoders']);
-          if (result.exitCode != 0) {
-            return const EncoderProbeResult.unknown();
-          }
-          return parseEncoderProbe(
-            result.stdoutText,
-            source: 'ffmpeg -encoders (bundled LGPL FFmpeg, iOS frameworks)',
-          );
-        } on MediaGatewayException {
-          return const EncoderProbeResult.unknown();
-        }
-      });
-    } on TimeoutException {
-      return const EncoderProbeResult.unknown();
-    }
+    // Deliberately NOT a runtime `ffmpeg -encoders` invocation:
+    // in the simulator binary e2e (PR #152) that in-process run
+    // hung after a prior encode, and because the Swift runner
+    // serialises native runs, the export queued behind it never
+    // started. The bundled iOS build is fixed by
+    // native/ffmpeg/scripts/build-ios.sh (native encoders +
+    // VideoToolbox H.264/HEVC, no external deps), and CI XCTest
+    // verifies the real -encoders list contains
+    // h264_videotoolbox/hevc_videotoolbox and no GPL encoders
+    // (testEncodersContainVideoToolboxAndNoGpl). Report exactly
+    // that build's encoders; VP9/AV1/Opus/MP3 presets are
+    // refused by the capability check on iOS, as before.
+    return const EncoderProbeResult(
+      encoders: {
+        EncoderKind.h264,
+        EncoderKind.h265,
+        EncoderKind.aac,
+        EncoderKind.pcmWav,
+        EncoderKind.gif,
+        EncoderKind.png,
+        EncoderKind.mjpeg,
+      },
+      hardwareAccelerated: true,
+      source:
+          'bundled iOS FFmpeg build configuration '
+          '(build-ios.sh; -encoders list CI-XCTest-verified)',
+    );
   }
 
   @override
