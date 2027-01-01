@@ -949,35 +949,10 @@ jobs:
             exit 1
           fi
           echo "OK iOS simulator app-binary launch smoke (first frame)"
-          # Slice C (9.7): app-binary edit/export e2e in the iOS
-          # simulator Runner.app (bundled FFmpeg in-process).
-          # Armed via launch argument + config file (env never
-          # reaches Dart on iOS simulator, PR #142). Simulator
-          # evidence only, not a device run.
-          E2E_WORK="$CONTAINER/Documents/tongcut-binary-e2e"
-          mkdir -p "$E2E_WORK"
-          rm -f "$E2E_WORK/marker.json" "$CONTAINER/Documents/tongcut-binary-e2e-config.txt"
-          set +e
-          "$TIMEOUT_BIN" 300 xcrun simctl launch --console-pty "$UDID" \
-            au.parmtech.tongcut \
-            "--tongcut-binary-e2e-marker=$E2E_WORK/marker.json" \
-            > /tmp/sim-e2e.log 2>&1
-          code=$?
-          set -e
-          cat /tmp/sim-e2e.log
-          if [ ! -f "$E2E_WORK/marker.json" ]; then
-            for i in $(seq 1 30); do
-              [ -f "$E2E_WORK/marker.json" ] && break
-              sleep 2
-            done
-          fi
-          xcrun simctl terminate "$UDID" au.parmtech.tongcut || true
-          cat "$E2E_WORK/marker.json" || true
-          grep -q '"ok":true' "$E2E_WORK/marker.json" || {
-            echo "::error::iOS simulator binary e2e marker not ok (launch exit $code): $(tail -20 /tmp/sim-e2e.log | sed 's/%/%25/g' | tr '\n' '|')"
-            exit 1
-          }
-          echo "OK iOS simulator app-binary edit/export e2e"
+          # Slice C (9.7) iOS binary e2e lives in ios-ffmpeg.yml,
+          # not here: this job's simulator app has no staged
+          # TongCutFFmpeg.framework (PR #152 CI proved it fails
+          # closed there), while ios-ffmpeg stages the sim slice.
   # Slice 15 (9.8): golden pixel comparison of deterministic
   # renders (test/golden_pixel_test.dart vs test/goldens/). The
   # sharded analyze-test job skips it (env-gated); this job runs
