@@ -39,7 +39,10 @@ void main() {
   ) async {
     String? e2eExportPath;
     final controller = EditorController();
-    addTearDown(controller.dispose);
+    var controllerDisposed = false;
+    addTearDown(() {
+      if (!controllerDisposed) controller.dispose();
+    });
     controller.setCanvas(core.CanvasSettings.horizontal16x9());
 
     await tester.pumpWidget(
@@ -210,7 +213,13 @@ void main() {
     // Full flow in the same test/app run: import -> edit ->
     // export -> draft reopen (a second testWidgets gets a
     // cleared app sandbox in this emulator, and a second
-    // MediaCodec sample generation segfaults).
+    // MediaCodec sample generation segfaults). Dispose the
+    // first controller first: two live controllers + preview
+    // frames + export buffers got the app process killed in
+    // the full-flow import on the emulator (rc79, No tests
+    // found, exact evidence 2027-01-01 PR #156).
+    controller.dispose();
+    controllerDisposed = true;
     final controller2 = EditorController();
     addTearDown(controller2.dispose);
     controller2.setCanvas(core.CanvasSettings.horizontal16x9());
@@ -237,17 +246,28 @@ void main() {
           : Directory.systemTemp.path;
       Directory(dir).createSync(recursive: true);
       await mark('start import');
-      // Reuse the real MP4 the e2e proof generated in this
-      // same app run (a second MediaCodec sample generation
-      // segfaults in this emulator); import it through the
-      // picker-copy path. Fall back to generating if absent.
-      final existing = [
-        File(e2eExportPath ?? ''),
-        ...Directory(dir)
-            .listSync()
-            .whereType<File>()
-            .where((f) => f.path.endsWith('.mp4')),
-      ].where((f) => f.existsSync() && f.lengthSync() > 10000).toList();
+      // Reuse a real MP4 generated in this same app run (a
+      // second MediaCodec sample generation segfaults in this
+      // emulator); import it through the picker-copy path.
+      // Prefer the smallest imports-dir MP4 (the 320x240
+      // sample): probing/preview-decoding the 720p export in
+      // the second controller killed the app process on the
+      // emulator (rc79, exact evidence 2027-01-01 PR #156;
+      // same family as the 720p PNG decode kill recorded
+      // below). The 720p export itself is already asserted
+      // above; this section asserts import/edit/export/draft.
+      // Fall back to generating if absent.
+      final existing =
+          [
+                ...Directory(dir)
+                    .listSync()
+                    .whereType<File>()
+                    .where((f) => f.path.endsWith('.mp4')),
+                File(e2eExportPath ?? ''),
+              ]
+              .where((f) => f.existsSync() && f.lengthSync() > 10000)
+              .toList()
+            ..sort((a, b) => a.lengthSync().compareTo(b.lengthSync()));
       await mark(
         'existing ${existing.length} e2e $e2eExportPath ${e2eExportPath != null && File(e2eExportPath!).existsSync() ? File(e2eExportPath!).lengthSync() : -1} temp ${Directory.systemTemp.path} ${Directory(Directory.systemTemp.path).listSync().map((e) => e.path).join(",")}',
       );
