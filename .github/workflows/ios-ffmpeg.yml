@@ -204,22 +204,22 @@ jobs:
           E2E_WORK="$CONTAINER/Documents/tongcut-binary-e2e"
           mkdir -p "$E2E_WORK"
           rm -f "$E2E_WORK/marker.json" "$CONTAINER/Documents/tongcut-binary-e2e-config.txt"
-          TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || true)"
-          test -n "$TIMEOUT_BIN" || { echo "::error::no timeout/gtimeout on runner"; exit 1; }
-          set +e
-          "$TIMEOUT_BIN" 300 xcrun simctl launch --console-pty "$UDID" \
+          # No timeout/gtimeout on this runner image (PR #152
+          # CI): launch in background and poll for the marker
+          # with a bounded wait instead.
+          xcrun simctl launch --console-pty "$UDID" \
             au.parmtech.tongcut \
             "--tongcut-binary-e2e-marker=$E2E_WORK/marker.json" \
-            > /tmp/sim-e2e.log 2>&1
-          code=$?
-          set -e
+            > /tmp/sim-e2e.log 2>&1 &
+          launch_pid=$!
+          code=0
+          for i in $(seq 1 150); do
+            [ -f "$E2E_WORK/marker.json" ] && break
+            kill -0 "$launch_pid" 2>/dev/null || break
+            sleep 2
+          done
+          if [ ! -f "$E2E_WORK/marker.json" ]; then code=124; fi
           cat /tmp/sim-e2e.log
-          if [ ! -f "$E2E_WORK/marker.json" ]; then
-            for i in $(seq 1 30); do
-              [ -f "$E2E_WORK/marker.json" ] && break
-              sleep 2
-            done
-          fi
           xcrun simctl terminate "$UDID" au.parmtech.tongcut || true
           cat "$E2E_WORK/marker.json" || true
           grep -q '"ok":true' "$E2E_WORK/marker.json" || {
