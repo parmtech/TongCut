@@ -460,9 +460,14 @@ Future<List<String>> loadStarterStickerShapeIds({AssetBundle? bundle}) =>
 /// Loads + validates the bundled licence manifest. Throws with the
 /// full problem list when the pack is not shippable — callers show
 /// that error instead of a fake count.
+assets.AssetPackManifest? _starterManifestCache;
+
 Future<assets.AssetPackManifest> loadStarterManifest({
   AssetBundle? bundle,
 }) async {
+  if (bundle == null && _starterManifestCache != null) {
+    return _starterManifestCache!;
+  }
   final assetBundle = bundle ?? rootBundle;
   final manifest = assets.AssetPackManifest.parse(
     await assetBundle.loadString(starterManifestAssetPath),
@@ -473,6 +478,7 @@ Future<assets.AssetPackManifest> loadStarterManifest({
       'Bundled asset pack manifest is invalid: ${problems.join('; ')}',
     );
   }
+  if (bundle == null) _starterManifestCache = manifest;
   return manifest;
 }
 
