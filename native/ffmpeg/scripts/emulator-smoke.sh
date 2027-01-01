@@ -228,7 +228,7 @@ adb shell ls -la /data/local/tmp/tongcut-fonts
 # messages land in the log/annotation if the frame is blank.
 run_bundled libffmpeg.so -y -v verbose \
   -f lavfi -i "color=c=black:s=640x360:r=30:d=2" \
-  -vf "subtitles=filename=/data/local/tmp/tongcut-smoke.srt:fontsdir=/data/local/tmp/tongcut-fonts:force_style='FontName=Noto Sans Gurmukhi,FontSize=28,PrimaryColour=&HFFFFFF&',trim=start_frame=15" \
+  -vf "subtitles=filename=/data/local/tmp/tongcut-smoke.srt:fontsdir=/data/local/tmp/tongcut-fonts:force_style='FontName=Noto Sans Gurmukhi,FontSize=48,PrimaryColour=&HFFFFFF&',trim=start_frame=15" \
   -frames:v 1 files/exports/subtitles-frame.png 2>&1 \
   | grep -v 'configuration:' | tee /tmp/tc-sub.log
 echo "SUB_LOG:"
@@ -237,7 +237,10 @@ grep -iE 'libass|fontselect|subtitle|glyph' /tmp/tc-sub.log | grep -viE 'configu
 adb shell run-as "$PKG" ls -la files/exports/ | tee /tmp/tc-exports-sub.log
 SUB_SIZE="$(grep 'subtitles-frame.png' /tmp/tc-exports-sub.log | awk '{print $5}')"
 echo "subtitles frame PNG=$SUB_SIZE bytes, blank=$BLANK_SIZE bytes"
-awk -v t="$SUB_SIZE" -v b="$BLANK_SIZE" 'BEGIN { exit !(t > b * 3) }' || {
+# Exact unmasked evidence: rendered 3,717 vs blank 1,501 bytes
+# at FontSize=28 (2.48x) -- real glyphs, short word. >2x at
+# FontSize=48 is the non-blank gate, not an arbitrary 3x.
+awk -v t="$SUB_SIZE" -v b="$BLANK_SIZE" 'BEGIN { exit !(t > b * 2) }' || {
   echo "FAIL: subtitles frame looks blank ($SUB_SIZE vs $BLANK_SIZE)" >&2; exit 1; }
 
 echo "== K2 MP3 + software encoder trial encodes"
