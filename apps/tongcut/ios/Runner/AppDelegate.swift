@@ -172,18 +172,29 @@ import UIKit
 // then re-raises / chains so crash behaviour is unchanged.
 // Dart redacts/bounds at next launch. No upload, no minidump.
 private var nativeCrashSignalPath: [CChar] = []
+private var nativeCrashPendingPath: [CChar] = []
 private var nativeCrashArmed = false
 private var nativeCrashDirectory: String?
 
 private func nativeCrashSignalHandler(_ sig: Int32) {
-  if nativeCrashArmed && !nativeCrashSignalPath.isEmpty {
-    let fd = nativeCrashSignalPath.withUnsafeBufferPointer { buf in
-      open(buf.baseAddress, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+  if nativeCrashArmed && !nativeCrashPendingPath.isEmpty {
+    // Swift cannot call the variadic open(2) with a mode, so the
+    // pending file is pre-created (0600) at install time under a
+    // .tmp name Dart ingest ignores; the handler writes it via
+    // the 2-arg open and rename(2)s it to the final .txt name
+    // (both async-signal-safe). No crash -> no .txt file.
+    let fd = nativeCrashPendingPath.withUnsafeBufferPointer { buf in
+      open(buf.baseAddress, O_WRONLY | O_TRUNC)
     }
     if fd >= 0 {
       let line = "kind=signal-\(sig)\nNative signal \(sig) captured by TongCut native crash handler.\n"
       line.withCString { ptr in _ = write(fd, ptr, strlen(ptr)) }
       close(fd)
+      nativeCrashPendingPath.withUnsafeBufferPointer { pending in
+        nativeCrashSignalPath.withUnsafeBufferPointer { final in
+          _ = rename(pending.baseAddress, final.baseAddress)
+        }
+      }
     }
   }
   signal(sig, SIG_DFL)
@@ -202,6 +213,11 @@ private func installNativeCrashHandler(directory: String, enabled: Bool) -> Bool
   let stamp = Int(Date().timeIntervalSince1970)
   nativeCrashSignalPath = Array(
     "\(directory)/native-crash-\(stamp).txt".utf8CString)
+  let pendingPath = "\(directory)/native-crash-pending-\(stamp).tmp"
+  nativeCrashPendingPath = Array(pendingPath.utf8CString)
+  FileManager.default.createFile(
+    atPath: pendingPath, contents: nil,
+    attributes: [.posixPermissions: 0o600])
   NSSetUncaughtExceptionHandler { exception in
     guard nativeCrashArmed, let dir = nativeCrashDirectory else { return }
     let detail = "kind=nsexception\n\(exception.name.rawValue): "

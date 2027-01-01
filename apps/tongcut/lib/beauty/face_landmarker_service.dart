@@ -2,7 +2,8 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:ffi/ffi.dart' show Utf8, StringUtf8Pointer;
+import 'package:ffi/ffi.dart'
+    show Utf8, Utf16, StringUtf8Pointer, StringUtf16Pointer;
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:mediapipe_vision/mediapipe_vision.dart' as mp;
@@ -305,17 +306,31 @@ bool blockMediaPipeMetricsOnDesktop() {
             Int32 Function(Pointer<Utf8>, Pointer<Utf8>),
             int Function(Pointer<Utf8>, Pointer<Utf8>)
           >('_putenv_s');
+      // _putenv_s updates only the CRT environment; native code
+      // reading GetEnvironmentVariable (the Win32 environment
+      // block) does not see it. The slice C Windows capture
+      // (PR #152 CI) proved the CRT-only block insufficient:
+      // the metrics client still reached Google. Set both.
+      final setEnvVar = DynamicLibrary.open('kernel32.dll')
+          .lookupFunction<
+            Int32 Function(Pointer<Utf16>, Pointer<Utf16>),
+            int Function(Pointer<Utf16>, Pointer<Utf16>)
+          >('SetEnvironmentVariableW');
       for (final key in kMetricsProxyKeys) {
         // Intentionally not freed: some libc setenv/putenv
         // implementations keep the pointer; a handful of tiny
         // strings for the process lifetime is the safe trade.
-        if (putenv(key.toNativeUtf8(), kDeadProxyUrl.toNativeUtf8()) != 0) {
+        if (putenv(key.toNativeUtf8(), kDeadProxyUrl.toNativeUtf8()) != 0 ||
+            setEnvVar(key.toNativeUtf16(), kDeadProxyUrl.toNativeUtf16()) ==
+                0) {
           return false;
         }
       }
       // Clear any proxy-bypass list (see kMetricsProxyKeys).
       if (putenv('no_proxy'.toNativeUtf8(), ''.toNativeUtf8()) != 0 ||
-          putenv('NO_PROXY'.toNativeUtf8(), ''.toNativeUtf8()) != 0) {
+          putenv('NO_PROXY'.toNativeUtf8(), ''.toNativeUtf8()) != 0 ||
+          setEnvVar('no_proxy'.toNativeUtf16(), ''.toNativeUtf16()) == 0 ||
+          setEnvVar('NO_PROXY'.toNativeUtf16(), ''.toNativeUtf16()) == 0) {
         return false;
       }
     } else {
