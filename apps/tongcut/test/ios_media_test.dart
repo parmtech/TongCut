@@ -281,7 +281,7 @@ void main() {
     expect(probe.encoders, contains(EncoderKind.h265));
     expect(probe.encoders, contains(EncoderKind.aac));
     expect(probe.hardwareAccelerated, isTrue);
-    expect(probe.source, contains('bundled LGPL FFmpeg'));
+    expect(probe.source, contains('bundled iOS FFmpeg build configuration'));
 
     expect(await gateway.probeJson('/imports/clip.mp4'), contains('"streams"'));
 
@@ -335,9 +335,20 @@ void main() {
       gateway.probeJson('/imports/clip.mp4'),
       throwsA(isA<MediaGatewayException>()),
     );
-    // Encoder probe degrades to unknown, never a fake capability.
+    // Encoder probe reports the fixed bundled-build configuration
+    // (build-ios.sh; -encoders list CI-XCTest-verified) without a
+    // runtime native invocation -- the in-process -encoders run
+    // hangs after a prior encode in the simulator (PR #152), so
+    // it must not be on the export path. VP9/AV1/Opus/MP3 are
+    // not in the iOS build and stay capability-refused.
     final probe = await gateway.probeEncoders();
-    expect(probe.encoders, isEmpty);
+    expect(probe.encoders, contains(EncoderKind.h264));
+    expect(probe.encoders, contains(EncoderKind.h265));
+    expect(probe.encoders, isNot(contains(EncoderKind.vp9)));
+    expect(probe.encoders, isNot(contains(EncoderKind.av1)));
+    expect(probe.encoders, isNot(contains(EncoderKind.opus)));
+    expect(probe.encoders, isNot(contains(EncoderKind.mp3)));
+    expect(probe.source, contains('build configuration'));
   });
 
   test('photos picker import + photos export through controller', () async {

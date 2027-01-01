@@ -102,7 +102,16 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
     await progress('split-trim');
 
     controller.setPlayhead(const Duration(milliseconds: 200));
-    if (controller.addTextClip(
+    if (Platform.isIOS) {
+      // The bundled iOS FFmpeg has no libass/freetype deps yet, so
+      // it has no drawtext filter: text burn-in export is refused
+      // honestly in enqueueExports instead of hanging in-process
+      // (PR #152 simulator evidence). The iOS binary e2e proves
+      // sample -> split/trim -> export -> probe; text burn-in on
+      // iOS remains NOT RUN until the ass deps are built for iOS.
+      steps.add('text-skipped-ios-no-drawtext');
+      await progress('text-skipped-ios-no-drawtext');
+    } else if (controller.addTextClip(
           'TONGCUT BINARY E2E',
           duration: const Duration(milliseconds: 1600),
           bold: true,

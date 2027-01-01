@@ -1127,6 +1127,11 @@ const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
     hi: 'एक्सपोर्ट फिर कतार में: {0}।',
   ),
   'Export refused: {0}': (pa: 'ਐਕਸਪੋਰਟ ਰੱਦ: {0}', hi: 'एक्सपोर्ट रद्द: {0}'),
+  'Export refused: text burn-in is not available on iOS yet (bundled FFmpeg has no drawtext filter). Remove text/caption clips or export on another platform.':
+      (
+        pa: 'ਐਕਸਪੋਰਟ ਰੱਦ: iOS \'ਤੇ ਟੈਕਸਟ ਬਰਨ-ਇਨ ਅਜੇ ਉਪਲਬਧ ਨਹੀਂ ਹੈ (ਬੰਡਲ FFmpeg ਵਿੱਚ drawtext ਫਿਲਟਰ ਨਹੀਂ ਹੈ)। ਟੈਕਸਟ/ਕੈਪਸ਼ਨ ਕਲਿੱਪ ਹਟਾਓ ਜਾਂ ਕਿਸੇ ਹੋਰ ਪਲੇਟਫਾਰਮ \'ਤੇ ਐਕਸਪੋਰਟ ਕਰੋ।',
+        hi: 'एक्सपोर्ट रद्द: iOS पर टेक्स्ट बर्न-इन अभी उपलब्ध नहीं है (बंडल FFmpeg में drawtext फ़िल्टर नहीं है)। टेक्स्ट/कैप्शन क्लिप हटाएं या किसी अन्य प्लेटफ़ॉर्म पर एक्सपोर्ट करें।',
+      ),
   'Export released: {0} is queued again.': (
     pa: 'ਐਕਸਪੋਰਟ ਛੱਡਿਆ ਗਿਆ: {0} ਫਿਰ ਕਤਾਰ ਵਿੱਚ ਹੈ।',
     hi: 'एक्सपोर्ट छोड़ा गया: {0} फिर कतार में है।',
