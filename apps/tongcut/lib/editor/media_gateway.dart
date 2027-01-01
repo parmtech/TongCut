@@ -548,8 +548,14 @@ class ProcessMediaGateway extends MediaGateway {
         '-shortest',
         outputPath,
       ]);
-      if (result.exitCode == 0) return outputPath;
-      failures.add('$encoder: ${(result.stderr as String).trim()}');
+      if (result.exitCode == 0 && await _hasVideoStream(outputPath)) {
+        return outputPath;
+      }
+      failures.add(
+        '$encoder: exit ${result.exitCode}, '
+        '${(result.stderr as String).trim()}'
+        '${result.exitCode == 0 ? ' (no video stream in output)' : ''}',
+      );
     }
     throw MediaGatewayException(
       'Could not generate the sample clip. ${failures.join(' | ')}',
@@ -558,6 +564,62 @@ class ProcessMediaGateway extends MediaGateway {
   }
 
   String? _pickedEncoder;
+
+  /// True when [path] probes with at least one video stream.
+  /// Exit code alone is not proof: h264_mediacodec on the CI
+  /// emulator exits 0 while writing an audio-only MP4 (exact
+  /// smoke evidence 2027-01-01: 3,275-byte sample, AAC only).
+  Future<bool> _hasVideoStream(String path) async {
+    try {
+      final decoded = jsonDecode(await probeJson(path));
+      if (decoded is! Map) return false;
+      final streams = decoded['streams'];
+      if (streams is! List) return false;
+      return streams.any(
+        (stream) => stream is Map && stream['codec_type'] == 'video',
+      );
+    } on Exception {
+      return false;
+    }
+  }
+
+  /// Trial-encode 1s of 320x240 with [name] to a temp MP4 and
+  /// require a probed video stream in the output (listed !=
+  /// working, and exit 0 != working either: see _hasVideoStream).
+  Future<bool> _trialEncoder(String name) async {
+    final dir = Directory.systemTemp.createTempSync('tongcut-trial-');
+    try {
+      final trialPath = '${dir.path}/trial.mp4';
+      final trial = await Process.run(
+        ffmpeg,
+        [
+          '-y',
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=black:s=320x240:r=15:d=1',
+          '-c:v',
+          name,
+          '-pix_fmt',
+          'yuv420p',
+          trialPath,
+        ],
+        stdoutEncoding: null,
+        environment: environment,
+      );
+      return trial.exitCode == 0 && await _hasVideoStream(trialPath);
+    } on ProcessException {
+      return false;
+    } finally {
+      try {
+        dir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // Temp cleanup only; never fail the pick for it.
+      }
+    }
+  }
 
   @override
   Future<String> pickH264Encoder() async {
@@ -580,32 +642,10 @@ class ProcessMediaGateway extends MediaGateway {
           continue;
         }
         // Listed != working (encoder-matrix rule): trial-encode
-        // one tiny frame. Hardware encoders listed on a host with
-        // no GPU (e.g. h264_vaapi in CI) fail here and fall through
-        // to the next candidate instead of failing the export.
-        final trial = await Process.run(
-          ffmpeg,
-          [
-            '-v',
-            'error',
-            '-f',
-            'lavfi',
-            '-i',
-            'color=c=black:s=64x64:r=1:d=1',
-            '-frames:v',
-            '1',
-            '-c:v',
-            name,
-            '-pix_fmt',
-            'yuv420p',
-            '-f',
-            'null',
-            '-',
-          ],
-          stdoutEncoding: null,
-          environment: environment,
-        );
-        if (trial.exitCode == 0) {
+        // and probe the output. Hardware encoders listed on a
+        // host with no GPU (e.g. h264_vaapi in CI) fail here and
+        // fall through instead of failing the export.
+        if (await _trialEncoder(name)) {
           return _pickedEncoder = name;
         }
       }
@@ -657,29 +697,7 @@ class ProcessMediaGateway extends MediaGateway {
           ).hasMatch(out)) {
             continue;
           }
-          final trial = await Process.run(
-            ffmpeg,
-            [
-              '-v',
-              'error',
-              '-f',
-              'lavfi',
-              '-i',
-              'color=c=black:s=320x240:r=1:d=1',
-              '-frames:v',
-              '1',
-              '-c:v',
-              name,
-              '-pix_fmt',
-              'yuv420p',
-              '-f',
-              'null',
-              '-',
-            ],
-            stdoutEncoding: null,
-            environment: environment,
-          );
-          if (trial.exitCode == 0) {
+          if (await _trialEncoder(name)) {
             return _pickedByCodec[codec] = name;
           }
         }
@@ -727,29 +745,7 @@ class ProcessMediaGateway extends MediaGateway {
         ).hasMatch(out)) {
           continue;
         }
-        final trial = await Process.run(
-          ffmpeg,
-          [
-            '-v',
-            'error',
-            '-f',
-            'lavfi',
-            '-i',
-            'color=c=black:s=64x64:r=1:d=1',
-            '-frames:v',
-            '1',
-            '-c:v',
-            name,
-            '-pix_fmt',
-            'yuv420p',
-            '-f',
-            'null',
-            '-',
-          ],
-          stdoutEncoding: null,
-          environment: environment,
-        );
-        if (trial.exitCode == 0) {
+        if (await _trialEncoder(name)) {
           return _pickedByCodec[codec] = name;
         }
       }

@@ -105,13 +105,22 @@ adb shell run-as "$PKG" mkdir -p files/imports files/exports
 # Mirror the product encoder policy: h264_mediacodec first, and
 # if it is listed but broken on this emulator, fall back to the
 # bundled LGPL libopenh264 and say so loudly (never silently).
+# Exit 0 is not proof: h264_mediacodec on this emulator exits 0
+# while writing an audio-only MP4 (3,275-byte sample, AAC only,
+# exact unmasked-CI evidence 2027-01-01). Require a probed
+# video stream before accepting an encode.
+has_video() {
+  run_bundled libffprobe.so -v error -show_streams -of csv "$1" \
+    | grep -q video
+}
 SMOKE_ENC=h264_mediacodec
 if ! run_bundled libffmpeg.so -y -v error \
   -f lavfi -i "testsrc2=size=320x240:rate=30:duration=2" \
   -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=2" \
   -c:v h264_mediacodec -b:v 800k -pix_fmt yuv420p \
-  -c:a aac -shortest files/imports/smoke-sample.mp4; then
-  echo "SMOKE_ENCODER_FALLBACK h264_mediacodec failed, retrying libopenh264" >&2
+  -c:a aac -shortest files/imports/smoke-sample.mp4 \
+  || ! has_video files/imports/smoke-sample.mp4; then
+  echo "SMOKE_ENCODER_FALLBACK h264_mediacodec failed/no-video, retrying libopenh264" >&2
   SMOKE_ENC=libopenh264
   run_bundled libffmpeg.so -y -v error \
     -f lavfi -i "testsrc2=size=320x240:rate=30:duration=2" \
@@ -125,11 +134,12 @@ if ! run_bundled libffmpeg.so -y -v error \
   -vf "scale=320:240,crop=320:240,format=yuv420p,fps=30" \
   -c:v "$SMOKE_ENC" -b:v 800k -pix_fmt yuv420p \
   -c:a aac -movflags +faststart \
-  files/exports/smoke-export.mp4; then
+  files/exports/smoke-export.mp4 \
+  || ! has_video files/exports/smoke-export.mp4; then
   if [[ "$SMOKE_ENC" == "libopenh264" ]]; then
-    echo "FAIL: filtered export failed with libopenh264" >&2; exit 1
+    echo "FAIL: filtered export failed/no-video with libopenh264" >&2; exit 1
   fi
-  echo "SMOKE_ENCODER_FALLBACK export h264_mediacodec failed, retrying libopenh264" >&2
+  echo "SMOKE_ENCODER_FALLBACK export h264_mediacodec failed/no-video, retrying libopenh264" >&2
   SMOKE_ENC=libopenh264
   run_bundled libffmpeg.so -y -v error \
     -i files/imports/smoke-sample.mp4 \
