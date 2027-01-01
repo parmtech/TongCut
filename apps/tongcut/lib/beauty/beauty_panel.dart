@@ -134,17 +134,29 @@ class _BeautyPanelState extends State<BeautyPanel> {
               'the preview shows a synthetic face and beauty is '
               'saved but not applied.';
         } else if (detection.faces.isEmpty) {
+          final quality = assessBeautyFrameQuality(frame);
           _previewNote =
               'No face detected in this clip frame, so the '
               'preview shows a synthetic face. Beauty still '
-              'applies in export on frames with a face.';
+              'applies in export on frames with a face.'
+              '${quality.label == null ? '' : ' ${quality.label}'}';
         } else {
           _realFrame = frame;
           _realFaces = detection.faces;
+          // Slice C: label multi-face / skipped / low-light
+          // honestly instead of a generic success note.
+          final selection = selectBeautyFaces(detection.faces);
+          final quality = assessBeautyFrameQuality(
+            frame,
+            face: selection.selected.isEmpty ? null : selection.selected.first,
+          );
           _previewNote =
               'Preview: your clip frame with on-device face '
               'detection. Beauty applies in preview and export; '
-              'frames with no face are left unchanged.';
+              'frames with no face are left unchanged.'
+              '${selection.selected.length > 1 ? ' ${selection.selected.length} faces detected; beauty applies to each.' : ''}'
+              '${selection.notes.isEmpty ? '' : ' ${selection.notes.join(' ')}'}'
+              '${quality.label == null ? '' : ' ${quality.label}'}';
           _editedBytes = _renderEdited(_settings);
         }
       });

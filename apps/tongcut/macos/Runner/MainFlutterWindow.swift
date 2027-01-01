@@ -74,6 +74,7 @@ class MainFlutterWindow: NSWindow {
   // Slice 10 decoder-texture preview (identity graphs only;
   // DecoderTextureBridge.swift). Retained for the window's life.
   private var decoderTextureBridge: DecoderTextureBridge?
+  private var nativeCrashChannel: FlutterMethodChannel?
 
 
   // Slice 15 launch-smoke stage diagnostic (round 4): native
@@ -414,6 +415,23 @@ class MainFlutterWindow: NSWindow {
       smokeStage("bundle-\(rel)-\(present ? "present" : "MISSING")")
     }
     smokeStage("before-superAwakeFromNib")
+    // Slice C (9.4) native crash capture channel.
+    let crash = FlutterMethodChannel(
+      name: "au.parmtech.tongcut/native_crash",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    nativeCrashChannel = crash
+    crash.setMethodCallHandler { call, result in
+      guard call.method == "install" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let args = call.arguments as? [String: Any] ?? [:]
+      result(installNativeCrashHandler(
+        directory: args["directory"] as? String ?? "",
+        enabled: args["enabled"] as? Bool ?? false))
+    }
+
     super.awakeFromNib()
     smokeStage("after-superAwakeFromNib")
   }
@@ -480,4 +498,77 @@ class FileDropContainerView: NSView {
     )
     return !paths.isEmpty
   }
+}
+
+// Slice C (9.4) native crash capture
+// (au.parmtech.tongcut/native_crash, contract in
+// lib/settings/native_crash.dart). Dart arms it with the
+// crash-log directory only when the user opted in. Captures
+// NSExceptions and POSIX signals: writes one bounded raw file,
+// then re-raises / chains so crash behaviour is unchanged.
+// Dart redacts/bounds at next launch. No upload, no minidump.
+private var nativeCrashSignalPath: [CChar] = []
+private var nativeCrashPendingPath: [CChar] = []
+private var nativeCrashFd: Int32 = -1
+private var nativeCrashFileHandle: FileHandle?
+private var nativeCrashArmed = false
+private var nativeCrashDirectory: String?
+
+private func nativeCrashSignalHandler(_ sig: Int32) {
+  if nativeCrashArmed && !nativeCrashPendingPath.isEmpty {
+    // Swift cannot call open(2) at all (variadic, unavailable),
+    // so the pending file is pre-created (0600) and pre-opened
+    // at install time under a .tmp name Dart ingest ignores;
+    // the handler lseek/write/close/rename(2)s it to the final
+    // .txt name (all async-signal-safe). No crash -> no .txt.
+    let fd = nativeCrashFd
+    if fd >= 0 {
+      _ = lseek(fd, 0, SEEK_SET)
+      let line = "kind=signal-\(sig)\nNative signal \(sig) captured by TongCut native crash handler.\n"
+      line.withCString { ptr in _ = write(fd, ptr, strlen(ptr)) }
+      close(fd)
+      nativeCrashPendingPath.withUnsafeBufferPointer { pending in
+        nativeCrashSignalPath.withUnsafeBufferPointer { final in
+          _ = rename(pending.baseAddress, final.baseAddress)
+        }
+      }
+    }
+  }
+  signal(sig, SIG_DFL)
+  raise(sig)
+}
+
+private func installNativeCrashHandler(directory: String, enabled: Bool) -> Bool {
+  if !enabled {
+    nativeCrashArmed = false
+    return true
+  }
+  if directory.isEmpty { return false }
+  try? FileManager.default.createDirectory(
+    atPath: directory, withIntermediateDirectories: true)
+  nativeCrashDirectory = directory
+  let stamp = Int(Date().timeIntervalSince1970)
+  nativeCrashSignalPath = Array(
+    "\(directory)/native-crash-\(stamp).txt".utf8CString)
+  let pendingPath = "\(directory)/native-crash-pending-\(stamp).tmp"
+  nativeCrashPendingPath = Array(pendingPath.utf8CString)
+  FileManager.default.createFile(
+    atPath: pendingPath, contents: nil,
+    attributes: [.posixPermissions: 0o600])
+  nativeCrashFileHandle = FileHandle(forWritingAtPath: pendingPath)
+  nativeCrashFd = nativeCrashFileHandle?.fileDescriptor ?? -1
+  NSSetUncaughtExceptionHandler { exception in
+    guard nativeCrashArmed, let dir = nativeCrashDirectory else { return }
+    let detail = "kind=nsexception\n\(exception.name.rawValue): "
+      + "\(exception.reason ?? "")\n"
+      + exception.callStackSymbols.prefix(40).joined(separator: "\n")
+    let file = "\(dir)/native-crash-\(Int(Date().timeIntervalSince1970)).txt"
+    try? String(detail.prefix(16384)).write(
+      toFile: file, atomically: true, encoding: .utf8)
+  }
+  for sig in [SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL] {
+    signal(sig, nativeCrashSignalHandler)
+  }
+  nativeCrashArmed = true
+  return true
 }

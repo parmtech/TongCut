@@ -10,6 +10,8 @@ on:
     paths:
       - 'apps/tongcut/ios/**'
       - 'apps/tongcut/lib/editor/**'
+      - 'apps/tongcut/lib/e2e/**'
+      - 'apps/tongcut/lib/main.dart'
       - 'apps/tongcut/lib/screens/editor_screen.dart'
       - 'apps/tongcut/test/ios_media_test.dart'
       - 'native/ffmpeg/**'
@@ -20,6 +22,8 @@ on:
     paths:
       - 'apps/tongcut/ios/**'
       - 'apps/tongcut/lib/editor/**'
+      - 'apps/tongcut/lib/e2e/**'
+      - 'apps/tongcut/lib/main.dart'
       - 'apps/tongcut/lib/screens/editor_screen.dart'
       - 'apps/tongcut/test/ios_media_test.dart'
       - 'native/ffmpeg/**'
@@ -175,6 +179,17 @@ jobs:
             exit 1
           fi
           grep -E "Test Suite|Executed [0-9]+ tests" /tmp/xcodebuild-test.log | tail -10
+      # Slice C (9.7) iOS simulator app-binary edit/export e2e:
+      # NOT RUN as a CI gate. Repeated PR #152 runs (heads
+      # db02de6f..8fd95eea) hang in the in-process FFmpeg export:
+      # heartbeat marker progress=exporting, overall=0.0, no
+      # output file created, with and without a text clip, after
+      # the sample-generate + ffprobe invocations in the same
+      # process. Simple in-process transcode + progress + reuse
+      # is proven by the XCTest step above; the complex timeline
+      # graph export in-process is not. Re-add this step only
+      # with a fix for the in-process hang; until then iOS
+      # app-binary edit/export is NOT RUN (docs/E2E_PROOF.md).
       - uses: actions/upload-artifact@v4
         if: always()
         with:

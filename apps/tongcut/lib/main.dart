@@ -6,9 +6,12 @@ import 'package:tongcut_l10n/tongcut_l10n.dart';
 
 import 'design/theme.dart';
 import 'editor/ios_media.dart';
+import 'e2e/beauty_metrics_probe.dart';
+import 'e2e/binary_e2e.dart';
 import 'l10n/app_locale.dart';
 import 'settings/app_settings.dart';
 import 'settings/crash_reports.dart';
+import 'settings/native_crash.dart';
 import 'screens/home_screen.dart';
 
 /// App entry: resolves the saved UI language (else the OS locale,
@@ -68,10 +71,10 @@ Future<void> main() async {
   // normal launch is never armed by a stale file), and the
   // proof bar is unchanged: marker only after the first frame.
   final envSmoke = Platform.environment['TONGCUT_HEADLESS_SMOKE'] == '1';
-  String? smokeMarkerFile =
-      Platform.environment['TONGCUT_SMOKE_MARKER_FILE'];
+  String? smokeMarkerFile = Platform.environment['TONGCUT_SMOKE_MARKER_FILE'];
   var smokeSource = envSmoke ? 'env' : 'none';
   IosNativeBridge? iosBridge;
+  String? binaryE2eMarkerFile;
   IosNativePaths? iosPaths;
   String? smokeDocumentsDir;
   if (Platform.isIOS) {
@@ -86,6 +89,27 @@ Future<void> main() async {
       iosPaths = null;
     }
     smokeDocumentsDir = iosPaths?.documentsDir;
+    // Slice C (9.7): iOS binary-e2e arming via the same proven
+    // config-file channel as the smoke hook (env never reaches
+    // Dart on iOS simulator, PR #142). AppDelegate writes
+    // tongcut-binary-e2e-config.txt from the
+    // --tongcut-binary-e2e-marker=<path> launch argument;
+    // consume-once here.
+    if (smokeDocumentsDir != null) {
+      final e2eConfig = File(
+        '$smokeDocumentsDir/tongcut-binary-e2e-config.txt',
+      );
+      try {
+        if (e2eConfig.existsSync()) {
+          final marker = e2eConfig.readAsStringSync().trim();
+          e2eConfig.deleteSync();
+          if (marker.isNotEmpty) binaryE2eMarkerFile = marker;
+        }
+      } on Object {
+        // Unreadable config: hook stays unarmed, CI fails on
+        // the missing marker honestly.
+      }
+    }
     if (!envSmoke) {
       var viaHomeFallback = false;
       if (smokeDocumentsDir == null) {
@@ -96,9 +120,7 @@ Future<void> main() async {
         }
       }
       if (smokeDocumentsDir != null) {
-        final config = File(
-          '$smokeDocumentsDir/tongcut-smoke-config.txt',
-        );
+        final config = File('$smokeDocumentsDir/tongcut-smoke-config.txt');
         try {
           if (config.existsSync()) {
             final path = config.readAsStringSync().trim();
@@ -144,9 +166,7 @@ Future<void> main() async {
     var firstFrameDrawn = false;
     Timer(const Duration(seconds: 50), () {
       if (!firstFrameDrawn) {
-        stderr.writeln(
-          'TONGCUT_SMOKE_TIMEOUT: no first frame within 50s',
-        );
+        stderr.writeln('TONGCUT_SMOKE_TIMEOUT: no first frame within 50s');
         final timeoutMarker = smokeMarkerFile;
         if (timeoutMarker != null && timeoutMarker.isNotEmpty) {
           try {
@@ -197,14 +217,11 @@ Future<void> main() async {
     // set, which skips the channel entirely and must still run.
     if (Platform.isIOS &&
         iosPaths == null &&
-        (Platform.environment['TONGCUT_DRAFTS_DIR'] ?? '')
-            .trim()
-            .isEmpty) {
+        (Platform.environment['TONGCUT_DRAFTS_DIR'] ?? '').trim().isEmpty) {
       throw StateError('iOS native paths unavailable at startup');
     }
-    final settingsFile = await resolveLocaleSettingsFile(
-      bridge: iosBridge,
-    ).timeout(const Duration(seconds: 10));
+    final settingsFile = await resolveLocaleSettingsFile(bridge: iosBridge)
+        .timeout(const Duration(seconds: 10));
     settingsController = AppSettingsController(
       initial: AppSettingsController.readSaved(settingsFile),
       settingsFile: settingsFile,
@@ -219,6 +236,15 @@ Future<void> main() async {
       enabled: settingsController.settings.crashReporting,
     );
     installCrashCapture(crashStore);
+    // Slice C (9.4): ingest any raw native crash file from a
+    // previous run (redacted/bounded, consent-gated, raw deleted),
+    // then arm the platform native handler if consent is on.
+    // Fail-safe: neither step may block startup.
+    ingestNativeCrashFiles(crashStore);
+    sharedNativeCrashBridge.install(
+      directory: crashStore.directory,
+      enabled: crashStore.enabled,
+    );
     controller = AppLocaleController(
       initial: AppLocaleController.resolveInitial(
         saved: AppLocaleController.readSavedLocale(settingsFile),
@@ -246,7 +272,23 @@ Future<void> main() async {
       ),
     );
   });
-
+  // Slice C (9.7) app-binary edit/export e2e + beauty metrics
+  // probe: CI launches the built binary with the env vars (or,
+  // on iOS simulator, the launch-argument config above); after
+  // the first frame the self-test runs and exits 0/1 with a
+  // JSON marker. Unset in every normal launch.
+  if (Platform.environment['TONGCUT_BEAUTY_METRICS_PROBE'] == '1') {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      exit(await runBeautyMetricsProbe());
+    });
+  }
+  if (Platform.environment['TONGCUT_BINARY_E2E'] == '1' ||
+      binaryE2eMarkerFile != null) {
+    final markerOverride = binaryE2eMarkerFile;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      exit(await runBinaryE2eSelfTest(markerPathOverride: markerOverride));
+    });
+  }
 }
 
 /// TongCut app shell (S4 design system + home/editor shell).
@@ -303,7 +345,14 @@ class _TongCutAppState extends State<TongCutApp> {
 
   /// The Settings toggle is the consent gate for capture.
   void _syncCrashConsent() {
-    widget.crashStore?.enabled = _settingsController.settings.crashReporting;
+    final store = widget.crashStore;
+    if (store == null) return;
+    store.enabled = _settingsController.settings.crashReporting;
+    // Keep the native handler armed/disarmed with the same consent.
+    sharedNativeCrashBridge.install(
+      directory: store.directory,
+      enabled: store.enabled,
+    );
   }
 
   @override

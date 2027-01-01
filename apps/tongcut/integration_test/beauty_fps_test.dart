@@ -1,0 +1,115 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:tongcut/beauty/beauty_preview.dart';
+import 'package:tongcut/beauty/beauty_shader.dart';
+import 'package:tongcut/beauty/face_landmarker_service.dart';
+import 'package:tongcut_beauty/tongcut_beauty.dart';
+
+/// Beauty fps harness in the app binary (slice C, blueprint 4.5).
+///
+/// Runs on the Android emulator in CI (android-ffmpeg.yml) and on
+/// a physical device when someone attaches one (real-device fps
+/// remains NOT RUN until then — an emulator number must never be
+/// reported as device performance). Measures, per workload:
+/// 1. CPU reference apply (synthetic fixture face),
+/// 2. GPU shader preview render (real fragment program; labelled
+///    fallback if the shader cannot load on this target),
+/// 3. Real MediaPipe detection on the synthetic fixture frame
+///    (labelled unavailable if the runtime cannot start here).
+/// Asserts completion + sane stats only; no fps threshold gate
+/// (emulator/host variance), numbers are printed as BEAUTY_FPS
+/// lines for the record with their environment label.
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('beauty fps harness (synthetic fixture)', (tester) async {
+    final settings = BeautySettings(
+      strengths: const {
+        BeautyParameter.skinSmooth: 70,
+        BeautyParameter.faceSlim: 40,
+        BeautyParameter.lipstick: 60,
+        BeautyParameter.blush: 40,
+        BeautyParameter.portraitLight: 40,
+      },
+      colours: {BeautyColourSlot.lipstick: RgbaColor.fromHex('#B03060')},
+    );
+    const frames = 15;
+
+    await tester.runAsync(() async {
+      // 1. CPU reference.
+      final image = syntheticFaceImage(width: 640, height: 360);
+      final face = convertMediaPipeFace(syntheticMediaPipeFace()).face;
+      applyBeautyToFrame(image, settings, faces: [face]); // warm-up
+      final cpuDurations = <Duration>[];
+      for (var i = 0; i < frames; i++) {
+        final sw = Stopwatch()..start();
+        final r = applyBeautyToFrame(image, settings, faces: [face]);
+        sw.stop();
+        expect(r.facesApplied, 1);
+        cpuDurations.add(sw.elapsed);
+      }
+      // ignore: avoid_print
+      print(
+        'BEAUTY_FPS cpu-reference 640x360 '
+        '${beautyFpsStats(cpuDurations)} [emulator/device as run, '
+        'synthetic fixture]',
+      );
+
+      // 2. GPU shader preview.
+      final uiImage = await rgbaToUiImage(image);
+      final renderer = BeautyShaderRenderer();
+      final first = await renderer.render(uiImage, settings, face: face);
+      if (first.usedGpu) {
+        final gpuDurations = <Duration>[];
+        for (var i = 0; i < frames; i++) {
+          final sw = Stopwatch()..start();
+          final r = await renderer.render(uiImage, settings, face: face);
+          sw.stop();
+          expect(r.usedGpu, isTrue, reason: r.fallbackReason);
+          r.image!.dispose();
+          gpuDurations.add(sw.elapsed);
+        }
+        // ignore: avoid_print
+        print(
+          'BEAUTY_FPS gpu-shader-preview 640x360 '
+          '${beautyFpsStats(gpuDurations)} [emulator/device as run, '
+          'synthetic fixture]',
+        );
+        first.image!.dispose();
+      } else {
+        // ignore: avoid_print
+        print(
+          'BEAUTY_FPS gpu-shader-preview UNAVAILABLE '
+          '${first.fallbackReason}',
+        );
+      }
+      uiImage.dispose();
+
+      // 3. Real detector on synthetic fixture (metrics-blocked
+      // desktop / no-INTERNET Android; see BEAUTY_METRICS_CAPTURE).
+      final detectDurations = <Duration>[];
+      String? unavailable;
+      var faces = -1;
+      for (var i = 0; i < 5; i++) {
+        final sw = Stopwatch()..start();
+        final d = await sharedBeautyDetector.detect(image);
+        sw.stop();
+        unavailable = d.unavailableReason;
+        faces = d.faces.length;
+        if (unavailable != null) break;
+        detectDurations.add(sw.elapsed);
+      }
+      if (unavailable != null) {
+        // ignore: avoid_print
+        print('BEAUTY_FPS mediapipe-detect UNAVAILABLE $unavailable');
+      } else {
+        // ignore: avoid_print
+        print(
+          'BEAUTY_FPS mediapipe-detect 640x360 faces=$faces '
+          '${beautyFpsStats(detectDurations)} [synthetic fixture]',
+        );
+      }
+      await sharedBeautyDetector.dispose();
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+}

@@ -7471,6 +7471,35 @@ class EditorController extends ChangeNotifier {
       _notifyExport();
       return ExportEnqueueResult(jobs: const [], refusals: [message]);
     }
+    // iOS bundled FFmpeg has no libass/freetype deps yet
+    // (build-ios.sh TC_DEPS empty), so it has no drawtext filter:
+    // a text/caption/word-sticker export hangs the in-process
+    // front-end instead of erroring (PR #152 simulator binary
+    // e2e evidence). Refuse honestly until the ass deps are
+    // built for iOS; every other export path is unaffected.
+    if (Platform.isIOS) {
+      final needsDrawtext = timeline.tracks.any(
+        (t) =>
+            (t.type == core.TrackType.text ||
+                t.type == core.TrackType.caption ||
+                t.type == core.TrackType.sticker) &&
+            t.clips.any(
+              (c) =>
+                  (c.text ?? '').trim().isNotEmpty &&
+                  c.properties['stickerShapeId'] == null &&
+                  c.properties['stickerAnimId'] == null,
+            ),
+      );
+      if (needsDrawtext) {
+        const message =
+            'Export refused: text burn-in is not available on iOS '
+            'yet (bundled FFmpeg has no drawtext filter). Remove '
+            'text/caption clips or export on another platform.';
+        _setStatus(message);
+        _notifyExport();
+        return const ExportEnqueueResult(jobs: [], refusals: [message]);
+      }
+    }
     // Fail closed: export inputs must be originals, never a
     // generated proxy / proxy-cache file.
     try {
@@ -7499,6 +7528,7 @@ class EditorController extends ChangeNotifier {
         refusals.add('${preset.label}: cover preset needs a cover frame time.');
         continue;
       }
+      _setStatus('Checking encoder capability for ${preset.label}…');
       final capability = await checkCapability(preset);
       if (!capability.canExport) {
         refusals.add(

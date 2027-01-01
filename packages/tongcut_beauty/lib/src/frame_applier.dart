@@ -13,6 +13,7 @@
 library;
 
 import 'beauty_params.dart';
+import 'frame_quality.dart';
 import 'landmarks.dart';
 import 'mediapipe_adapter.dart';
 import 'pipeline.dart';
@@ -42,6 +43,8 @@ class BeautyFrameResult {
     required this.facesDetected,
     required this.facesApplied,
     required this.notes,
+    this.facesSkipped = 0,
+    this.lighting = BeautyFrameLighting.normal,
   });
 
   final RgbaImage image;
@@ -56,6 +59,14 @@ class BeautyFrameResult {
   /// Human-readable honest labels (no face, unavailable reason,
   /// body-reshape no-op, ...). Empty only for identity/applied.
   final List<String> notes;
+
+  /// Detected faces beauty did not run on (low confidence, tiny,
+  /// duplicate, invalid, or over the per-frame cap). Slice C.
+  final int facesSkipped;
+
+  /// Lighting classification of the frame/face region. Slice C:
+  /// low-light / overexposed frames are labelled in [notes].
+  final BeautyFrameLighting lighting;
 
   bool get landmarkPassesApplied =>
       outcome == BeautyApplyOutcome.appliedToFaces;
@@ -90,6 +101,11 @@ BeautyFrameResult applyBeautyToFrame(
       'face/skin/makeup passes still apply.',
     );
   }
+  final quality = assessBeautyFrameQuality(
+    image,
+    face: faces.isEmpty ? null : faces.first,
+  );
+  final qualityNotes = [if (quality.label != null) quality.label!];
   if (detectorUnavailableReason != null) {
     final out = const BeautyPipeline().applyCpu(image, settings);
     return BeautyFrameResult(
@@ -101,14 +117,16 @@ BeautyFrameResult applyBeautyToFrame(
         'Face detection unavailable on this device '
             '($detectorUnavailableReason); beauty is saved but '
             'landmark passes are not applied.',
+        ...qualityNotes,
         ...notes,
       ],
+      lighting: quality.lighting,
     );
   }
-  final usable = [
-    for (final f in faces)
-      if (f.confidence >= minFaceConfidence) f,
-  ];
+  // Slice C: sanitise detector output (multi-face cap, duplicates,
+  // tiny/invalid/low-confidence) with counted, labelled skips.
+  final selection = selectBeautyFaces(faces);
+  final usable = selection.selected;
   if (usable.isEmpty) {
     final out = const BeautyPipeline().applyCpu(image, settings);
     return BeautyFrameResult(
@@ -119,11 +137,16 @@ BeautyFrameResult applyBeautyToFrame(
       notes: [
         faces.isEmpty
             ? 'No face detected in this frame; beauty landmark '
-                'passes skipped, frame unchanged by them.'
-            : 'Detected face confidence below $minFaceConfidence; '
-                'beauty landmark passes skipped.',
+                  'passes skipped, frame unchanged by them.'
+            : 'No usable face (confidence below $minFaceConfidence, '
+                  'too small, or invalid); beauty landmark passes '
+                  'skipped.',
+        ...selection.notes,
+        ...qualityNotes,
         ...notes,
       ],
+      facesSkipped: selection.skippedTotal,
+      lighting: quality.lighting,
     );
   }
   var work = image;
@@ -143,14 +166,26 @@ BeautyFrameResult applyBeautyToFrame(
             blushStyle: settings.blushStyle,
             lensStyle: settings.lensStyle,
           );
-    work = const BeautyPipeline()
-        .applyCpu(work, s, face: usable[i], topology: topology);
+    work = const BeautyPipeline().applyCpu(
+      work,
+      s,
+      face: usable[i],
+      topology: topology,
+    );
   }
   return BeautyFrameResult(
     image: work,
     outcome: BeautyApplyOutcome.appliedToFaces,
     facesDetected: faces.length,
     facesApplied: usable.length,
-    notes: notes,
+    notes: [
+      if (usable.length > 1)
+        'Beauty applied to ${usable.length} faces in this frame.',
+      ...selection.notes,
+      ...qualityNotes,
+      ...notes,
+    ],
+    facesSkipped: selection.skippedTotal,
+    lighting: quality.lighting,
   );
 }
