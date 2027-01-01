@@ -102,3 +102,22 @@ flutter test integration_test/e2e_proof_test.dart -d <device-id>
 - Synthetic solid-colour/tone media only: no camera footage, no
   real-face beauty, no performance/fps/memory numbers are claimed
   from this harness.
+
+## Masked emulator failure found 2027-01-01 (fix in flight)
+
+The x86_64 emulator job stayed green while the full-flow test
+inside it failed at sample-clip generation
+(`e2e-sample false`, `0 tests passed, 1 failed` in the job
+annotations, on main `a25a533e` and earlier mains back to at
+least 2026-12-29): android-emulator-runner executes each script
+line in its own shell, so `set -o pipefail` on its own line did
+not apply and `tee` masked the failing exit codes. The workflow
+now puts pipefail on each critical line and the FULLFLOW count
+test last on its line; sample generation and the H.264 export
+encoder pick trial-encode candidates and fall back from a
+listed-but-broken `h264_mediacodec` to the bundled LGPL
+`libopenh264`. Emulator full-flow is only proven once that job
+runs green with the unmasked script and the FULLFLOW PASS lines
+for import/photo/split-trim/text-filter-beauty/export/draft
+reopen are in its annotations; until then it is FAIL, not pass.
+Real device remains NOT RUN.

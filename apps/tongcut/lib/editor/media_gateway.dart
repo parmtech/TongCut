@@ -113,6 +113,27 @@ abstract class MediaGateway {
   /// libopenh264 (J1).
   Future<String> pickH264Encoder();
 
+  /// Best available encoder for [codec]. Default: the platform
+  /// family mapping (MediaCodec on Android, VideoToolbox on iOS,
+  /// LGPL software names otherwise). Process gateways override to
+  /// trial-encode candidates (listed != working), and the Android
+  /// gateway delegates to its bundled-FFmpeg process gateway so a
+  /// listed-but-broken hardware encoder (emulator MediaCodec)
+  /// falls back to the bundled LGPL software encoder instead of
+  /// failing every sample/export.
+  Future<String> pickVideoEncoderForCodec(VideoCodec codec) async {
+    if (codec == VideoCodec.h264) {
+      return exportVideoEncoder ?? pickH264Encoder();
+    }
+    return switch ((exportVideoEncoder, codec)) {
+      ('h264_mediacodec', VideoCodec.h265) => 'hevc_mediacodec',
+      ('h264_mediacodec', VideoCodec.vp9) => 'vp9_mediacodec',
+      ('h264_mediacodec', VideoCodec.av1) => 'av1_mediacodec',
+      ('h264_videotoolbox', VideoCodec.h265) => 'hevc_videotoolbox',
+      _ => codec.softwareEncoder,
+    };
+  }
+
   /// Runs FFmpeg with [args] (excluding the binary name), reporting
   /// 0..1 progress against [totalDuration]. The returned handle can
   /// cancel the process; [ExportRun.done] completes with the exit
@@ -491,35 +512,49 @@ class ProcessMediaGateway extends MediaGateway {
     // LGPL-clean encoder first (J1): the pinned build has
     // libopenh264 / hardware encoders, never GPL libx264. libx264
     // is only a last-resort pick on a distro system FFmpeg.
-    final encoder = await pickH264Encoder();
-    final result = await _run(ffmpeg, [
-      '-y',
-      '-v',
-      'error',
-      '-f',
-      'lavfi',
-      '-i',
-      'testsrc2=size=${width}x$height:rate=$fps:duration=$seconds',
-      '-f',
-      'lavfi',
-      '-i',
-      'sine=frequency=440:sample_rate=48000:duration=$seconds',
-      '-c:v',
-      exportVideoEncoder ?? encoder,
-      '-pix_fmt',
-      'yuv420p',
-      '-c:a',
-      'aac',
-      '-shortest',
-      outputPath,
-    ]);
-    if (result.exitCode != 0) {
-      throw MediaGatewayException(
-        'Could not generate the sample clip.',
-        (result.stderr as String).trim(),
-      );
+    // Try the platform export encoder first, then the
+    // trial-proven pick: a listed-but-broken hardware encoder
+    // (h264_mediacodec on the CI emulator, where sample
+    // generation failed while the job stayed green) must fall
+    // back to the bundled LGPL software encoder, not fail the
+    // whole import flow. Every attempt's stderr is kept so a
+    // total failure reports the exact FFmpeg error.
+    final picked = await pickH264Encoder();
+    final candidates = <String>{
+      if (exportVideoEncoder != null) exportVideoEncoder!,
+      picked,
+      'libopenh264',
+    };
+    final failures = <String>[];
+    for (final encoder in candidates) {
+      final result = await _run(ffmpeg, [
+        '-y',
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=${width}x$height:rate=$fps:duration=$seconds',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:sample_rate=48000:duration=$seconds',
+        '-c:v',
+        encoder,
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-shortest',
+        outputPath,
+      ]);
+      if (result.exitCode == 0) return outputPath;
+      failures.add('$encoder: ${(result.stderr as String).trim()}');
     }
-    return outputPath;
+    throw MediaGatewayException(
+      'Could not generate the sample clip.',
+      failures.join(' | '),
+    );
   }
 
   String? _pickedEncoder;
@@ -592,9 +627,68 @@ class ProcessMediaGateway extends MediaGateway {
   /// Returns the codec's software fallback name when nothing
   /// trials clean, so the export fails honestly at encode time
   /// (the capability check should have refused it first).
+  @override
   Future<String> pickVideoEncoderForCodec(VideoCodec codec) async {
     if (codec == VideoCodec.h264) {
-      return exportVideoEncoder ?? pickH264Encoder();
+      // Trial-encode the platform export encoder first (listed
+      // != working: h264_mediacodec is listed on the CI emulator
+      // but sample generation with it fails there), then the
+      // LGPL software/hardware candidates. First clean trial
+      // wins; if nothing trials clean, keep the platform name so
+      // the export fails honestly at encode time.
+      final cached = _pickedByCodec[codec];
+      if (cached != null) return cached;
+      final candidates = <String>{
+        if (exportVideoEncoder != null) exportVideoEncoder!,
+        'libopenh264',
+        'h264_videotoolbox',
+        'h264_mediacodec',
+        'h264_vaapi',
+        'h264_mf',
+        'libx264',
+      };
+      try {
+        final result = await _run(ffmpeg, ['-hide_banner', '-encoders']);
+        final out = result.stdout as String;
+        for (final name in candidates) {
+          if (!RegExp(
+            '^\\s*[A-Z.]{6}\\s+$name\\s',
+            multiLine: true,
+          ).hasMatch(out)) {
+            continue;
+          }
+          final trial = await Process.run(
+            ffmpeg,
+            [
+              '-v',
+              'error',
+              '-f',
+              'lavfi',
+              '-i',
+              'color=c=black:s=320x240:r=1:d=1',
+              '-frames:v',
+              '1',
+              '-c:v',
+              name,
+              '-pix_fmt',
+              'yuv420p',
+              '-f',
+              'null',
+              '-',
+            ],
+            stdoutEncoding: null,
+            environment: environment,
+          );
+          if (trial.exitCode == 0) {
+            return _pickedByCodec[codec] = name;
+          }
+        }
+      } on MediaGatewayException {
+        // Fall through to the platform name below.
+      } on ProcessException {
+        // Same honest fallthrough.
+      }
+      return _pickedByCodec[codec] = exportVideoEncoder ?? 'libopenh264';
     }
     final cached = _pickedByCodec[codec];
     if (cached != null) return cached;
@@ -896,31 +990,17 @@ EncoderProbeResult parseEncoderProbe(String out, {required String source}) {
   );
 }
 
-/// Per-codec export encoder pick for every gateway (N5a), without
-/// widening the [MediaGateway] interface every platform/fake
-/// implements. Process gateways trial-encode candidates; the
-/// mobile in-process/bundled gateways are identified by their
-/// H.264 encoder name and map to the same platform family
-/// (MediaCodec on Android, VideoToolbox on iOS — HEVC there is
-/// compiled in, see docs/IOS_FFMPEG.md; VP9/AV1 fall back to the
-/// LGPL software names, which the capability probe refuses where
+/// Per-codec export encoder pick for every gateway (N5a).
+/// Process gateways (and Android, via its bundled-FFmpeg
+/// delegate) trial-encode candidates; other gateways use the
+/// platform family mapping on [MediaGateway] (MediaCodec on
+/// Android, VideoToolbox on iOS — HEVC there is compiled in,
+/// see docs/IOS_FFMPEG.md; VP9/AV1 fall back to the LGPL
+/// software names, which the capability probe refuses where
 /// the bundled build lacks them).
 extension MediaGatewayExportEncoder on MediaGateway {
   Future<String> pickVideoEncoder(VideoCodec codec) async {
     if (codec == VideoCodec.none) return '';
-    final self = this;
-    if (self is ProcessMediaGateway) {
-      return self.pickVideoEncoderForCodec(codec);
-    }
-    if (codec == VideoCodec.h264) {
-      return exportVideoEncoder ?? pickH264Encoder();
-    }
-    return switch ((exportVideoEncoder, codec)) {
-      ('h264_mediacodec', VideoCodec.h265) => 'hevc_mediacodec',
-      ('h264_mediacodec', VideoCodec.vp9) => 'vp9_mediacodec',
-      ('h264_mediacodec', VideoCodec.av1) => 'av1_mediacodec',
-      ('h264_videotoolbox', VideoCodec.h265) => 'hevc_videotoolbox',
-      _ => codec.softwareEncoder,
-    };
+    return pickVideoEncoderForCodec(codec);
   }
 }

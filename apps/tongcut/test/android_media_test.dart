@@ -278,6 +278,48 @@ exit 0
     expect(log, contains('ffprobe ${libDir.path}'));
   });
 
+  test('broken listed MediaCodec falls back to bundled libopenh264 '
+      'for sample + export encoder pick', () async {
+    // Regression: on the CI emulator h264_mediacodec is listed
+    // but sample generation with it fails; the gateway must
+    // fall back to the bundled LGPL libopenh264 instead of
+    // failing the whole import flow.
+    final libDir = Directory('${tempDir.path}/lib')..createSync();
+    File('${libDir.path}/libffmpeg.so').writeAsStringSync(r'''
+#!/bin/sh
+for a in "$@"; do
+  if [ "$a" = "-encoders" ]; then
+    echo " V..... libopenh264  OpenH264"
+    echo " V..... h264_mediacodec  Android MediaCodec H.264"
+    echo " A..... aac              AAC"
+    exit 0
+  fi
+  if [ "$a" = "h264_mediacodec" ]; then
+    echo "mediacodec encoder init failed" >&2
+    exit 1
+  fi
+done
+for last; do :; done
+if [ "$last" != "-" ]; then printf 'fake-mp4' > "$last"; fi
+exit 0
+''');
+    File('${libDir.path}/libffprobe.so').writeAsStringSync(r'''
+#!/bin/sh
+echo '{"streams":[],"format":{}}'
+exit 0
+''');
+    await Process.run('chmod', [
+      '+x',
+      '${libDir.path}/libffmpeg.so',
+      '${libDir.path}/libffprobe.so',
+    ]);
+    final gateway = AndroidMediaGateway(bridge: FakeBridge(pathsIn(tempDir)));
+    final samplePath = '${tempDir.path}/sample.mp4';
+    expect(await gateway.generateSampleClip(samplePath), samplePath);
+    expect(File(samplePath).readAsStringSync(), 'fake-mp4');
+    expect(await gateway.pickVideoEncoder(VideoCodec.h264), 'libopenh264');
+  });
+
   test('picker import + gallery export through the controller', () async {
     final pickedFile = File('${tempDir.path}/picked.mp4')
       ..writeAsBytesSync([1, 2, 3]);
