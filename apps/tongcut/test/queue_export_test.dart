@@ -290,7 +290,7 @@ void main() {
     await _until(() => gateway.runs.length == 1);
     final held = result.jobs[1];
     final dropped = result.jobs[2];
-    expect(controller.pauseExportJob(held.id), isTrue);
+    expect(await controller.pauseExportJob(held.id), isTrue);
     expect(held.state, ExportJobState.paused);
     expect(controller.cancelExportJob(dropped.id), isTrue);
     expect(dropped.state, ExportJobState.cancelled);
@@ -302,7 +302,7 @@ void main() {
     expect(gateway.runs, hasLength(1));
     expect(held.state, ExportJobState.paused);
 
-    expect(controller.resumeExportJob(held.id), isTrue);
+    expect(await controller.resumeExportJob(held.id), isTrue);
     await _until(() => gateway.runs.length == 2, reason: 'held released');
     gateway.runs[1].succeed();
     await _until(() => held.state == ExportJobState.completed);
@@ -314,11 +314,11 @@ void main() {
     await _until(() => gateway.runs.length == 1);
     final job = result.jobs.single;
     gateway.runs.single.onProgress?.call(0.4);
-    expect(controller.pauseExportJob(job.id), isTrue);
+    expect(await controller.pauseExportJob(job.id), isTrue);
     expect(job.state, ExportJobState.paused);
     expect(gateway.runs.single.paused, isTrue);
     expect(job.progress, 0.4);
-    expect(controller.resumeExportJob(job.id), isTrue);
+    expect(await controller.resumeExportJob(job.id), isTrue);
     expect(job.state, ExportJobState.running);
     expect(gateway.runs.single.paused, isFalse);
     gateway.runs.single.succeed();
@@ -332,7 +332,7 @@ void main() {
     await _until(() => gateway.runs.length == 1);
     final job = result.jobs.single;
     expect(controller.runningExportPauseSupported, isFalse);
-    expect(controller.pauseExportJob(job.id), isFalse);
+    expect(await controller.pauseExportJob(job.id), isFalse);
     expect(job.state, ExportJobState.running);
     expect(controller.status, contains('not supported'));
     // Cancel still works and deletes the partial.

@@ -7,6 +7,7 @@ import 'package:tongcut_l10n/tongcut_l10n.dart';
 
 import '../design/tokens.dart';
 import '../editor/editor_controller.dart';
+import '../editor/export_queue_store.dart';
 import '../editor/music_library.dart';
 import '../home/library_packs.dart' show loadLibraryMusic;
 import '../home/draft_store.dart';
@@ -145,6 +146,11 @@ class _HomeScreenState extends State<HomeScreen> {
       // Copy-mode imports live in the app media library beside
       // drafts (user data, never cache-cleared).
       mediaLibraryDir: Directory('${_store.root.parent.path}/media'),
+      // Persisted export queue beside drafts (slice B): jobs
+      // survive leaving the editor and app restarts.
+      exportQueueStore: ExportQueueStore(
+        File('${_store.root.parent.path}/export-queue.json'),
+      ),
     );
     final settings = context.appSettings;
     controller.proxyEditingEnabled = settings.proxyEditing;
@@ -222,9 +228,7 @@ class _HomeScreenState extends State<HomeScreen> {
       // discard a snapshot newer than the project just saved.
       final pending = _store.readAutosave(controller.project.id);
       if (pending == null ||
-          !pending.savedAt.isAfter(
-            controller.project.modifiedAt.toUtc(),
-          )) {
+          !pending.savedAt.isAfter(controller.project.modifiedAt.toUtc())) {
         _store.discardAutosave(controller.project.id);
       }
       autosaver?.dispose();

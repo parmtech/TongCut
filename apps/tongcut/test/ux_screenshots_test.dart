@@ -83,7 +83,7 @@ class _FakeGateway extends MediaGateway {
   }) => ExportRun(Future.value(0), () {});
 }
 
-class _FakeBridge implements NativeMediaBridge {
+class _FakeBridge extends NativeMediaBridge {
   @override
   Future<List<String>> pickMedia({required bool gallery}) async => [
     '/picked/holiday.mp4',

@@ -22,7 +22,7 @@ import 'package:tongcut_core/tongcut_core.dart' as core;
 /// tests (android_media_test / ios_media_test), the Kotlin JVM
 /// tests, and the instrumented/XCTest suites in CI; real-device
 /// runs are NOT RUN.
-class FakeBridge implements NativeMediaBridge {
+class FakeBridge extends NativeMediaBridge {
   FakeBridge({
     required this.draftsPath,
     required this.exportsPath,

@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME}
   "main.cc"
   "my_application.cc"
   "voice_recorder_linux.cc"
+  "share_linux.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 
@@ -23,6 +24,10 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 # Add dependency libraries. Add any application-specific dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
+# gio-unix: GUnixFDList / GFileDescriptorBased for the portal
+# OpenFile fd passing in share_linux.cc (slice B).
+pkg_check_modules(GIO_UNIX REQUIRED IMPORTED_TARGET gio-unix-2.0)
+target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GIO_UNIX)
 # dlopen() for ALSA voiceover capture (audio slice 3).
 target_link_libraries(${BINARY_NAME} PRIVATE ${CMAKE_DL_LIBS})
 

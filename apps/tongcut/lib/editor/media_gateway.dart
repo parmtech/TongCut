@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:tongcut_export/tongcut_export.dart';
 
 /// Platform media execution layer (I1 integration, J2 Android,
@@ -23,11 +23,44 @@ import 'package:tongcut_export/tongcut_export.dart';
 /// in-process from embedded frameworks (see ios_media.dart and
 /// docs/IOS_FFMPEG.md), since iOS cannot spawn a bundled
 /// executable.
+/// How a RUNNING export pauses on a platform (slice B: every
+/// platform now has a real, honestly-labelled mechanism).
+enum ExportPauseMode {
+  /// Encoder child process really suspended and continued
+  /// (SIGSTOP/SIGCONT: Linux/macOS/Android). Resume continues
+  /// the same encode at the same progress.
+  suspendProcess,
+
+  /// Encoder child process threads really suspended and
+  /// resumed (Windows runner: Toolhelp thread enumeration +
+  /// SuspendThread/ResumeThread on the FFmpeg pid). Resume
+  /// continues the same encode.
+  suspendThreads,
+
+  /// Encoder cannot be suspended in place (iOS runs FFmpeg
+  /// in-process; suspending the app's own threads would freeze
+  /// the UI / risk watchdog kill, and the scheduler threads
+  /// would keep encoding behind a blocked report loop). Pause
+  /// therefore stops the encoder cleanly, deletes the partial,
+  /// and holds the job; resume re-encodes from the start.
+  /// The UI labels this restart explicitly — progress is
+  /// never claimed to continue.
+  checkpointRestart,
+
+  /// No running-pause mechanism (test fakes / unknown).
+  unsupported,
+}
+
 abstract class MediaGateway {
-  /// True when a running export on this gateway can really be
-  /// suspended/resumed (child-process SIGSTOP/SIGCONT). iOS
-  /// in-process FFmpeg and Windows cannot; queued jobs can be
-  /// held on every platform regardless.
+  /// Pause mechanism for a running export on this gateway.
+  ExportPauseMode get exportPauseMode => exportPauseSupported
+      ? ExportPauseMode.suspendProcess
+      : ExportPauseMode.unsupported;
+
+  /// True when a running export can be paused by *some* real
+  /// mechanism ([exportPauseMode] says which, and whether
+  /// resume continues or restarts the encode). Queued jobs can
+  /// be held on every platform regardless.
   bool get exportPauseSupported => false;
 
   /// Exact FFmpeg video encoder name this platform must use instead of
@@ -107,35 +140,53 @@ class ExportRun {
     this._cancel, {
     bool Function()? pause,
     bool Function()? resume,
+    Future<bool> Function()? pauseAsync,
+    Future<bool> Function()? resumeAsync,
     bool? pauseSupported,
   }) : _pause = pause,
        _resume = resume,
-       pauseSupported = pauseSupported ?? (pause != null && resume != null);
+       _pauseAsync = pauseAsync,
+       _resumeAsync = resumeAsync,
+       pauseSupported =
+           pauseSupported ??
+           ((pause != null && resume != null) ||
+               (pauseAsync != null && resumeAsync != null));
 
   /// Exit code of the FFmpeg process (0 = success).
   final Future<int> done;
   final void Function() _cancel;
   final bool Function()? _pause;
   final bool Function()? _resume;
+  final Future<bool> Function()? _pauseAsync;
+  final Future<bool> Function()? _resumeAsync;
 
-  /// True when this run can really be suspended and resumed
-  /// (POSIX SIGSTOP/SIGCONT on the FFmpeg child process:
-  /// desktop Linux/macOS + Android). False where the encoder
-  /// cannot be suspended safely — iOS runs FFmpeg in-process
-  /// (no child to stop) and Windows has no SIGSTOP — so the UI
-  /// must disable pause for the running job there instead of
-  /// pretending (queued jobs can still be held everywhere).
+  /// True when this run's encoder can really be suspended and
+  /// continued in place (SIGSTOP/SIGCONT on POSIX/Android, or
+  /// thread suspension on Windows). False for the iOS
+  /// checkpoint-restart mechanism, where pause is handled at
+  /// job level by the controller instead of on this handle.
   final bool pauseSupported;
 
   /// Kills the process. [done] then completes with a non-zero code.
   void cancel() => _cancel();
 
-  /// Suspends the encoder. Returns false (and changes nothing)
-  /// when [pauseSupported] is false or the signal was refused.
+  /// Suspends the encoder synchronously (POSIX signal path).
+  /// Returns false when unsupported/refused; on Windows use
+  /// [pauseAsync] (the runner channel is asynchronous).
   bool pause() => _pause?.call() ?? false;
 
-  /// Resumes a suspended encoder. False when unsupported/refused.
+  /// Resumes a suspended encoder synchronously.
   bool resume() => _resume?.call() ?? false;
+
+  /// Suspends the encoder on any platform: async callback when
+  /// provided (Windows thread suspension via the runner),
+  /// otherwise the synchronous signal path.
+  Future<bool> pauseAsync() async =>
+      _pauseAsync != null ? _pauseAsync() : pause();
+
+  /// Resumes on any platform; see [pauseAsync].
+  Future<bool> resumeAsync() async =>
+      _resumeAsync != null ? _resumeAsync() : resume();
 }
 
 /// FFmpeg/ffprobe could not be run, or ran and failed.
@@ -291,7 +342,19 @@ DesktopFfmpegResolution resolveDesktopFfmpeg({
 /// bundled LGPL shared libraries are the ones loaded.
 class ProcessMediaGateway extends MediaGateway {
   @override
-  bool get exportPauseSupported => !Platform.isWindows;
+  bool get exportPauseSupported => true;
+
+  @override
+  ExportPauseMode get exportPauseMode => Platform.isWindows
+      ? ExportPauseMode.suspendThreads
+      : ExportPauseMode.suspendProcess;
+
+  /// Windows runner channel that suspends/resumes every thread
+  /// of a pid (windows/runner/process_control_windows.cpp).
+  /// Injectable in tests.
+  static const MethodChannel processControlChannel = MethodChannel(
+    'au.parmtech.tongcut/process_control',
+  );
 
   ProcessMediaGateway({
     String? ffmpeg,
@@ -649,8 +712,23 @@ class ProcessMediaGateway extends MediaGateway {
           'pipe:1',
           ...args,
         ], environment: environment);
-        if (pausePending && !cancelled) {
+        if (pausePending && !cancelled && !Platform.isWindows) {
           paused = process!.kill(ProcessSignal.sigstop);
+        }
+        // Windows pause-before-spawn: pausePending stays set;
+        // the controller's pauseAsync already returned true and
+        // the runner suspend is applied by the next pause call
+        // once the pid exists. To not leave the encoder running
+        // unpaused in that window, apply it here directly.
+        if (pausePending && !cancelled && Platform.isWindows) {
+          unawaited(
+            processControlChannel
+                .invokeMethod<bool>('suspendProcess', {'pid': process!.pid})
+                .then((ok) {
+                  if (ok == true) paused = true;
+                })
+                .catchError((Object _) {}),
+          );
         }
       } on ProcessException catch (e) {
         completer.completeError(
@@ -694,18 +772,51 @@ class ProcessMediaGateway extends MediaGateway {
         completer.complete(code);
       }
     }();
+    Future<bool> windowsSuspend(bool suspend) async {
+      // Real thread suspension in the Windows runner: every
+      // thread of the FFmpeg pid is SuspendThread'ed once and
+      // ResumeThread'ed once (the runner tracks what it
+      // suspended, so counts cannot drift). Pause-before-spawn
+      // is remembered and applied the moment the pid exists,
+      // exactly like the POSIX path.
+      if (cancelled) return false;
+      if (process == null) {
+        pausePending = suspend;
+        return true;
+      }
+      if (suspend == paused) return true;
+      try {
+        final ok = await processControlChannel.invokeMethod<bool>(
+          suspend ? 'suspendProcess' : 'resumeProcess',
+          {'pid': process!.pid},
+        );
+        if (ok == true) paused = suspend;
+        return ok == true;
+      } on MissingPluginException {
+        return false;
+      } on PlatformException {
+        return false;
+      }
+    }
+
     return ExportRun(
       completer.future,
       () {
         cancelled = true;
         // A stopped process must be continued before/with the
         // kill so it can actually terminate on every POSIX.
-        if (paused) process?.kill(ProcessSignal.sigcont);
+        // On Windows a thread-suspended process can still be
+        // terminated by TerminateProcess (Dart kill), and the
+        // runner forgets the pid on resume/cancel bookkeeping.
+        if (paused && !Platform.isWindows) {
+          process?.kill(ProcessSignal.sigcont);
+        }
+        if (paused && Platform.isWindows) {
+          unawaited(windowsSuspend(false));
+        }
         process?.kill(ProcessSignal.sigkill);
       },
-      // Windows has no SIGSTOP: pauseSupported=false there, the
-      // callbacks refuse honestly instead of faking a pause.
-      pauseSupported: !Platform.isWindows,
+      pauseSupported: true,
       pause: () {
         if (Platform.isWindows || cancelled) return false;
         if (process == null) {
@@ -724,6 +835,13 @@ class ProcessMediaGateway extends MediaGateway {
         if (ok) paused = false;
         return ok;
       },
+      pauseAsync: Platform.isWindows ? () => windowsSuspend(true) : null,
+      resumeAsync: Platform.isWindows
+          ? () {
+              pausePending = false;
+              return windowsSuspend(false);
+            }
+          : null,
     );
   }
 }

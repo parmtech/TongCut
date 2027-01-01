@@ -1,10 +1,81 @@
 /// Platform picker/gallery/app-directory bridge shared by Android
-/// (J2) and iOS (K1, M2). The native side copies picked media into
-/// app-private storage, publishes finished exports to the
-/// gallery/Photos, and reports the app-support directories, so
-/// FFmpeg and the draft store always get real filesystem paths and
-/// no broad storage permission is ever requested.
+/// (J2) and iOS (K1, M2). Copy mode: the native side copies
+/// picked media into app-private storage. Link mode (slice B):
+/// the project references the original — Android persistable
+/// `content://` URI permission, iOS security-scoped bookmark —
+/// and the native side stages only a temporary working copy
+/// where FFmpeg needs a real path. Either way no broad storage
+/// permission is ever requested.
+library;
+
+import 'package:tongcut_core/tongcut_core.dart' as core;
+
+/// One picked media item with its link/copy outcome.
+class PickedMedia {
+  const PickedMedia({
+    required this.path,
+    required this.mode,
+    this.linkUri,
+    this.linkBookmark,
+    this.displayName,
+  });
+
+  /// Usable filesystem path right now: the app-private copy
+  /// (copy mode), the resolved original (iOS link), or the
+  /// staged working copy of the original (Android link —
+  /// FFmpeg cannot read a `content://` URI; the working copy
+  /// is cache, refreshed from the original on resolve, and
+  /// deleting it never breaks the project link).
+  final String path;
+
+  /// What the user chose and the native side honoured. A
+  /// picker that cannot link (e.g. iOS Photos) reports
+  /// [core.MediaReferenceMode.copied] here even when link was
+  /// requested, so the UI/status never claim a link that
+  /// does not exist.
+  final core.MediaReferenceMode mode;
+
+  /// Durable link reference: Android `content://` URI with
+  /// persistable read permission; iOS original file URL.
+  final String? linkUri;
+
+  /// iOS base64 security-scoped bookmark for [linkUri].
+  final String? linkBookmark;
+
+  final String? displayName;
+
+  bool get isLinked => mode == core.MediaReferenceMode.linked;
+}
+
 abstract class NativeMediaBridge {
+  /// Opens the gallery/photos picker ([gallery] true) or the
+  /// system file picker honouring [mode] (link/copy choice,
+  /// slice B) and returns the picked items. Empty = user
+  /// cancelled — not an error. Default implementation wraps
+  /// [pickMedia] as copies for bridges that predate link mode.
+  Future<List<PickedMedia>> pickMediaDetailed({
+    required bool gallery,
+    required core.MediaReferenceMode mode,
+  }) async {
+    final paths = await pickMedia(gallery: gallery);
+    return [
+      for (final path in paths)
+        PickedMedia(path: path, mode: core.MediaReferenceMode.copied),
+    ];
+  }
+
+  /// Re-resolves a linked original to a usable path after
+  /// relaunch/move: Android re-stages the working copy from
+  /// the persistable URI (refreshing it when the original
+  /// changed), iOS resolves the security-scoped bookmark and
+  /// starts access. Null = link is broken (permission revoked,
+  /// file deleted/moved beyond the bookmark) — the caller
+  /// surfaces missing-media/relink, never a placeholder.
+  Future<String?> resolveLinkedMedia({
+    String? linkUri,
+    String? linkBookmark,
+  }) async => null;
+
   /// Opens the gallery/photos picker ([gallery] true) or the system
   /// file picker and returns app-private copies of the chosen
   /// media. An empty list means the user cancelled — not an error.

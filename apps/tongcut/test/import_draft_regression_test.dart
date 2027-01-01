@@ -59,7 +59,7 @@ class _Gateway extends MediaGateway {
       ExportRun(Future.value(0), () {});
 }
 
-class _Bridge implements NativeMediaBridge {
+class _Bridge extends NativeMediaBridge {
   _Bridge(this.picked);
   List<String> picked;
   @override

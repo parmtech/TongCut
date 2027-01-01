@@ -29,6 +29,7 @@ class MediaAsset {
     this.fileSizeBytes,
     this.fileModifiedAt,
     this.contentHash,
+    this.linkBookmark,
   }) {
     if (id.isEmpty) throw ArgumentError.value(id, 'id', 'Must not be empty');
     if (uri.isEmpty) {
@@ -101,6 +102,15 @@ class MediaAsset {
   final DateTime? fileModifiedAt;
   final String? contentHash;
 
+  /// Opaque platform link handle for mobile linked imports
+  /// (slice B): base64 security-scoped bookmark on iOS, where
+  /// a plain path stops being accessible after relaunch.
+  /// Android linked imports carry the persistable
+  /// `content://` URI in [uri] itself and need no bookmark.
+  /// Additive in schema v1: absent on desktop/copy/legacy
+  /// assets, old readers ignore it.
+  final String? linkBookmark;
+
   /// True when any identity was recorded for this asset.
   bool get hasIdentity =>
       fileSizeBytes != null || fileModifiedAt != null || contentHash != null;
@@ -121,20 +131,19 @@ class MediaAsset {
     Object? fileSizeBytes = unset,
     Object? fileModifiedAt = unset,
     Object? contentHash = unset,
+    Object? linkBookmark = unset,
   }) {
     return MediaAsset(
       id: id ?? this.id,
       uri: uri ?? this.uri,
       kind: kind ?? this.kind,
       mode: mode ?? this.mode,
-      duration: identical(duration, unset)
-          ? this.duration
-          : duration as Duration?,
+      duration:
+          identical(duration, unset) ? this.duration : duration as Duration?,
       width: identical(width, unset) ? this.width : width as int?,
       height: identical(height, unset) ? this.height : height as int?,
-      proxyUri: identical(proxyUri, unset)
-          ? this.proxyUri
-          : proxyUri as String?,
+      proxyUri:
+          identical(proxyUri, unset) ? this.proxyUri : proxyUri as String?,
       displayName: displayName ?? this.displayName,
       originalUri: identical(originalUri, unset)
           ? this.originalUri
@@ -148,6 +157,9 @@ class MediaAsset {
       contentHash: identical(contentHash, unset)
           ? this.contentHash
           : contentHash as String?,
+      linkBookmark: identical(linkBookmark, unset)
+          ? this.linkBookmark
+          : linkBookmark as String?,
     );
   }
 
@@ -157,21 +169,22 @@ class MediaAsset {
   /// project without them serializes byte-identically to the
   /// pre-slice shape and old readers ignore the extra keys.
   Map<String, Object?> toJson() => {
-    'id': id,
-    'uri': uri,
-    'kind': kind.name,
-    'mode': mode.name,
-    'durationUs': duration?.inMicroseconds,
-    'width': width,
-    'height': height,
-    'proxyUri': proxyUri,
-    'displayName': displayName,
-    if (originalUri != null) 'originalUri': originalUri,
-    if (fileSizeBytes != null) 'fileSizeBytes': fileSizeBytes,
-    if (fileModifiedAt != null)
-      'fileModifiedAt': fileModifiedAt!.toUtc().toIso8601String(),
-    if (contentHash != null) 'contentHash': contentHash,
-  };
+        'id': id,
+        'uri': uri,
+        'kind': kind.name,
+        'mode': mode.name,
+        'durationUs': duration?.inMicroseconds,
+        'width': width,
+        'height': height,
+        'proxyUri': proxyUri,
+        'displayName': displayName,
+        if (originalUri != null) 'originalUri': originalUri,
+        if (fileSizeBytes != null) 'fileSizeBytes': fileSizeBytes,
+        if (fileModifiedAt != null)
+          'fileModifiedAt': fileModifiedAt!.toUtc().toIso8601String(),
+        if (contentHash != null) 'contentHash': contentHash,
+        if (linkBookmark != null) 'linkBookmark': linkBookmark,
+      };
 
   /// Parses [toJson] output. Throws [FormatException] on bad input.
   factory MediaAsset.fromJson(Map<String, Object?> json) {
@@ -198,6 +211,10 @@ class MediaAsset {
           ? null
           : asDateTime(json['fileModifiedAt'], 'media.fileModifiedAt'),
       contentHash: asNullableString(json['contentHash'], 'media.contentHash'),
+      linkBookmark: asNullableString(
+        json['linkBookmark'],
+        'media.linkBookmark',
+      ),
     );
   }
 
@@ -216,24 +233,26 @@ class MediaAsset {
       other.originalUri == originalUri &&
       other.fileSizeBytes == fileSizeBytes &&
       other.fileModifiedAt == fileModifiedAt &&
-      other.contentHash == contentHash;
+      other.contentHash == contentHash &&
+      other.linkBookmark == linkBookmark;
 
   @override
   int get hashCode => Object.hash(
-    id,
-    uri,
-    kind,
-    mode,
-    duration,
-    width,
-    height,
-    proxyUri,
-    displayName,
-    originalUri,
-    fileSizeBytes,
-    fileModifiedAt,
-    contentHash,
-  );
+        id,
+        uri,
+        kind,
+        mode,
+        duration,
+        width,
+        height,
+        proxyUri,
+        displayName,
+        originalUri,
+        fileSizeBytes,
+        fileModifiedAt,
+        contentHash,
+        linkBookmark,
+      );
 
   @override
   String toString() => 'MediaAsset($id, ${kind.name}, $uri)';
@@ -255,8 +274,8 @@ class Project {
     required this.modifiedAt,
     this.fps = 30,
     Map<String, Object?> properties = const {},
-  }) : mediaAssets = List.unmodifiable(mediaAssets),
-       properties = Map.unmodifiable(properties) {
+  })  : mediaAssets = List.unmodifiable(mediaAssets),
+        properties = Map.unmodifiable(properties) {
     if (id.isEmpty) throw ArgumentError.value(id, 'id', 'Must not be empty');
     if (fps < 1 || fps > 240) {
       throw ArgumentError.value(fps, 'fps', 'Must be within 1..240');
@@ -416,16 +435,16 @@ class Project {
 
   /// Serializes the project body (the format envelope wraps this).
   Map<String, Object?> toJson() => {
-    'id': id,
-    'name': name,
-    'canvas': canvas.toJson(),
-    'fps': fps,
-    'createdAt': createdAt.toUtc().toIso8601String(),
-    'modifiedAt': modifiedAt.toUtc().toIso8601String(),
-    'mediaAssets': [for (final asset in mediaAssets) asset.toJson()],
-    'timeline': timeline.toJson(),
-    if (properties.isNotEmpty) 'properties': properties,
-  };
+        'id': id,
+        'name': name,
+        'canvas': canvas.toJson(),
+        'fps': fps,
+        'createdAt': createdAt.toUtc().toIso8601String(),
+        'modifiedAt': modifiedAt.toUtc().toIso8601String(),
+        'mediaAssets': [for (final asset in mediaAssets) asset.toJson()],
+        'timeline': timeline.toJson(),
+        if (properties.isNotEmpty) 'properties': properties,
+      };
 
   /// Parses [toJson] output. Throws [FormatException] on bad input.
   factory Project.fromJson(Map<String, Object?> json) {
@@ -465,16 +484,16 @@ class Project {
 
   @override
   int get hashCode => Object.hash(
-    id,
-    name,
-    canvas,
-    timeline,
-    createdAt,
-    modifiedAt,
-    fps,
-    deepHash(properties),
-    Object.hashAll(mediaAssets),
-  );
+        id,
+        name,
+        canvas,
+        timeline,
+        createdAt,
+        modifiedAt,
+        fps,
+        deepHash(properties),
+        Object.hashAll(mediaAssets),
+      );
 
   @override
   String toString() => 'Project($id, "$name", $timeline)';

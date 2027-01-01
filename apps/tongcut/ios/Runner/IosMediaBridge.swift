@@ -54,6 +54,13 @@ final class IosMediaBridge: NSObject {
   private weak var presenter: UIViewController?
   private var pendingPick: FlutterResult?
   private var pickIsGallery = true
+  // Slice B link/copy pick state.
+  private var pendingPickDetailed = false
+  private var pendingPickLinked = false
+  // Security-scoped URLs we hold access to for linked media;
+  // released never (bounded by linked imports per session) —
+  // stopping access would break in-flight probe/export.
+  private var linkedAccessURLs: [URL] = []
 
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(
@@ -122,6 +129,15 @@ final class IosMediaBridge: NSObject {
       result(nil)
     case "pickMedia":
       pickMedia(gallery: args["gallery"] as? Bool ?? true, result: result)
+    case "pickMediaDetailed":
+      pickMedia(
+        gallery: args["gallery"] as? Bool ?? true,
+        linked: (args["mode"] as? String) == "linked",
+        detailed: true,
+        result: result
+      )
+    case "resolveLinkedMedia":
+      result(resolveLinkedMedia(bookmark: args["linkBookmark"] as? String))
     case "publishExport":
       publishExport(args: args, result: result)
     case "publishPhoto":
@@ -494,7 +510,39 @@ final class IosMediaBridge: NSObject {
 
   // MARK: - Picker import
 
-  private func pickMedia(gallery: Bool, result: @escaping FlutterResult) {
+  /// Resolves a stored security-scoped bookmark to a usable
+  /// path, starting access. Nil = broken link (file moved
+  /// beyond the bookmark / deleted / stale) — Dart surfaces
+  /// missing-media + relink, never a placeholder.
+  private func resolveLinkedMedia(bookmark: String?) -> String? {
+    guard let bookmark, let data = Data(base64Encoded: bookmark) else {
+      return nil
+    }
+    var stale = false
+    guard let url = try? URL(
+      resolvingBookmarkData: data,
+      options: [.withoutUI],
+      relativeTo: nil,
+      bookmarkDataIsStale: &stale
+    ) else {
+      return nil
+    }
+    guard url.startAccessingSecurityScopedResource() else {
+      return nil
+    }
+    linkedAccessURLs.append(url)
+    guard FileManager.default.fileExists(atPath: url.path) else {
+      return nil
+    }
+    return url.path
+  }
+
+  private func pickMedia(
+    gallery: Bool,
+    linked: Bool = false,
+    detailed: Bool = false,
+    result: @escaping FlutterResult
+  ) {
     guard pendingPick == nil else {
       result(
         FlutterError(
@@ -516,7 +564,12 @@ final class IosMediaBridge: NSObject {
     }
     pendingPick = result
     pickIsGallery = gallery
-    if gallery {
+    pendingPickDetailed = detailed
+    pendingPickLinked = linked
+    // PHPicker cannot hand out a durable file link, so a
+    // linked gallery pick uses the document picker over
+    // visual media instead (labelled in Dart/UI).
+    if gallery && !linked {
       var configuration = PHPickerConfiguration(photoLibrary: .shared())
       configuration.filter = .any(of: [.videos, .images])
       configuration.selectionLimit = 0
@@ -527,9 +580,11 @@ final class IosMediaBridge: NSObject {
       picker.delegate = self
       presenter.present(picker, animated: true)
     } else {
-      let types: [UTType] = [.movie, .video, .image, .audio]
+      let types: [UTType] = gallery
+        ? [.movie, .video, .image]
+        : [.movie, .video, .image, .audio]
       let picker = UIDocumentPickerViewController(
-        forOpeningContentTypes: types, asCopy: true
+        forOpeningContentTypes: types, asCopy: !linked
       )
       picker.delegate = self
       picker.allowsMultipleSelection = true
@@ -539,8 +594,33 @@ final class IosMediaBridge: NSObject {
 
   private func finishPick(paths: [String]) {
     let result = pendingPick
+    let detailed = pendingPickDetailed
     pendingPick = nil
-    result?(paths)
+    pendingPickDetailed = false
+    pendingPickLinked = false
+    if detailed {
+      result?(
+        paths.map {
+          [
+            "path": $0,
+            "mode": "copied",
+            "linkUri": nil,
+            "linkBookmark": nil,
+            "displayName": ($0 as NSString).lastPathComponent,
+          ] as [String: Any?]
+        }
+      )
+    } else {
+      result?(paths)
+    }
+  }
+
+  private func finishPickDetailed(items: [[String: Any?]]) {
+    let result = pendingPick
+    pendingPick = nil
+    pendingPickDetailed = false
+    pendingPickLinked = false
+    result?(items)
   }
 
   private func failPick(_ message: String) {
@@ -814,6 +894,44 @@ extension IosMediaBridge: UIDocumentPickerDelegate {
     _ controller: UIDocumentPickerViewController,
     didPickDocumentsAt urls: [URL]
   ) {
+    if pendingPickLinked {
+      // asCopy: false — security-scoped originals. Bookmark
+      // each one so the link survives relaunch; a file whose
+      // bookmark cannot be created falls back to an honest
+      // copy and reports mode copied.
+      var items: [[String: Any?]] = []
+      for url in urls {
+        let accessing = url.startAccessingSecurityScopedResource()
+        if accessing { linkedAccessURLs.append(url) }
+        if let bookmark = try? url.bookmarkData(
+          options: [.minimalBookmark],
+          includingResourceValuesForKeys: nil,
+          relativeTo: nil
+        ) {
+          items.append([
+            "path": url.path,
+            "mode": "linked",
+            "linkUri": url.absoluteString,
+            "linkBookmark": bookmark.base64EncodedString(),
+            "displayName": url.lastPathComponent,
+          ])
+        } else if let copied = try? copyIntoImports(url) {
+          items.append([
+            "path": copied,
+            "mode": "copied",
+            "linkUri": nil,
+            "linkBookmark": nil,
+            "displayName": url.lastPathComponent,
+          ])
+        }
+      }
+      if items.isEmpty {
+        failPick("Could not import picked files as linked media.")
+      } else {
+        finishPickDetailed(items: items)
+      }
+      return
+    }
     do {
       // asCopy: true already gave us app-owned copies; move them
       // into imports/ so staging cleanup has one home.

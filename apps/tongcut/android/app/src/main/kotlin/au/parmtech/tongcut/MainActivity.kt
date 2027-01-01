@@ -72,6 +72,10 @@ class MainActivity : FlutterActivity() {
     }
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private var pendingPick: MethodChannel.Result? = null
+    // Slice B link/copy: mode + detailed-result shape for the
+    // in-flight pick.
+    private var pendingPickMode: String = "copied"
+    private var pendingPickDetailed: Boolean = false
 
     // N4e voiceover recorder state.
     private var voiceRecorder: MediaRecorder? = null
@@ -169,12 +173,68 @@ class MainActivity : FlutterActivity() {
             pending.success(emptyList<String>())
             return
         }
+        val detailed = pendingPickDetailed
+        val linked = pendingPickMode == "linked"
+        val grantFlags = data.flags and
+            (Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         ioExecutor.execute {
             try {
-                val paths = uris.map {
-                    bridge.copyUriToImports(it).absolutePath
+                if (!detailed) {
+                    val paths = uris.map {
+                        bridge.copyUriToImports(it).absolutePath
+                    }
+                    runOnUiThread { pending.success(paths) }
+                    return@execute
                 }
-                runOnUiThread { pending.success(paths) }
+                val items = uris.map { uri ->
+                    if (linked) {
+                        // Persist the read grant so the link
+                        // survives relaunch. If the provider
+                        // refuses persistence, fall back to an
+                        // honest copy and SAY copied.
+                        val persisted = try {
+                            contentResolver.takePersistableUriPermission(
+                                uri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                            )
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (persisted) {
+                            mapOf<String, Any?>(
+                                "path" to bridge
+                                    .stageLinkedWorkingCopy(uri)
+                                    .absolutePath,
+                                "mode" to "linked",
+                                "linkUri" to uri.toString(),
+                                "displayName" to
+                                    bridge.displayNameFor(uri),
+                            )
+                        } else {
+                            mapOf<String, Any?>(
+                                "path" to bridge.copyUriToImports(uri)
+                                    .absolutePath,
+                                "mode" to "copied",
+                                "linkUri" to null,
+                                "displayName" to
+                                    bridge.displayNameFor(uri),
+                            )
+                        }
+                    } else {
+                        mapOf<String, Any?>(
+                            "path" to bridge.copyUriToImports(uri)
+                                .absolutePath,
+                            "mode" to "copied",
+                            "linkUri" to null,
+                            "displayName" to bridge.displayNameFor(uri),
+                        )
+                    }
+                }
+                @Suppress("UNUSED_EXPRESSION")
+                grantFlags
+                runOnUiThread { pending.success(items) }
             } catch (e: Exception) {
                 runOnUiThread {
                     pending.error("import_failed", e.message, null)
@@ -221,7 +281,7 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
-                "pickMedia" -> {
+                "pickMedia", "pickMediaDetailed" -> {
                     if (pendingPick != null) {
                         result.error(
                             "pick_in_progress",
@@ -230,13 +290,42 @@ class MainActivity : FlutterActivity() {
                         )
                     } else {
                         pendingPick = result
+                        pendingPickDetailed =
+                            call.method == "pickMediaDetailed"
+                        pendingPickMode =
+                            call.argument<String>("mode") ?: "copied"
                         val gallery =
                             call.argument<Boolean>("gallery") ?: true
                         try {
-                            startActivityForResult(pickIntent(gallery), REQUEST_PICK)
+                            startActivityForResult(
+                                pickIntent(
+                                    gallery,
+                                    linked = pendingPickMode == "linked",
+                                ),
+                                REQUEST_PICK,
+                            )
                         } catch (e: Exception) {
                             pendingPick = null
                             result.error("pick_failed", e.message, null)
+                        }
+                    }
+                }
+                "resolveLinkedMedia" -> {
+                    val linkUri = call.argument<String>("linkUri")
+                    if (linkUri.isNullOrEmpty()) {
+                        result.success(null)
+                    } else {
+                        ioExecutor.execute {
+                            try {
+                                val path = bridge.stageLinkedWorkingCopy(
+                                    Uri.parse(linkUri),
+                                ).absolutePath
+                                runOnUiThread { result.success(path) }
+                            } catch (_: Exception) {
+                                // Broken link: null, Dart surfaces
+                                // missing-media + relink.
+                                runOnUiThread { result.success(null) }
+                            }
                         }
                     }
                 }
@@ -566,8 +655,11 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun pickIntent(gallery: Boolean): Intent {
-        if (gallery && Build.VERSION.SDK_INT >= 33) {
+    private fun pickIntent(gallery: Boolean, linked: Boolean = false): Intent {
+        // Linked imports need a persistable URI grant, which
+        // the photo picker does not offer: use the document
+        // picker (gallery providers appear there too).
+        if (gallery && !linked && Build.VERSION.SDK_INT >= 33) {
             // System photo picker: images + videos, no permission.
             // No MIME type: the photo picker offers images + videos.
             return Intent(MediaStore.ACTION_PICK_IMAGES).apply {
@@ -588,6 +680,12 @@ class MainActivity : FlutterActivity() {
                 },
             )
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            if (linked) {
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                )
+            }
         }
     }
 

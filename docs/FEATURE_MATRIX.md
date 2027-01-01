@@ -1,7 +1,8 @@
 # TongCut feature matrix — cross-platform truth record
 
-Updated 2026-12-30 (slice 19 UX workflow/icon rework, this
-change). Base: main `d0de3cea` (slice 18 PR #145 merged) +
+Updated 2026-12-30 (slice 19) + slice B rows 1.5/1.11/3.9/
+6.11/6.13/9.10 (recount pending coordinator merge; header
+percentage below predates slice B). Base: main `d0de3cea` (slice 18 PR #145 merged) +
 slice 19 (this change). Slice 19 is the CapCut-style workflow/icon
 rework ordered after the owner's 2026-12-30 device test
 (import flow unclear, excess text): media picker grid first
@@ -201,13 +202,13 @@ only; DONE-wired never implies real-device proof.
 | 1.2 | Flutter monorepo, 5 platforms | DONE-wired | apps/tongcut/{android,ios,windows,macos,linux}; 14 workflows in .github/workflows/ |
 | 1.3 | tongcut_core model | DONE-wired | packages/tongcut_core/; core 96/96, 545 assertions (slice 11/15 record) |
 | 1.4 | .tongcut format/migrations/autosave/recovery | DONE-wired | home/draft_store.dart; debounced autosave + recovery banner |
-| 1.5 | Media copy-vs-link + relink | PARTIAL | Slice 11: link/copy choice, identity, relink one/all, accept-changed (docs/PROJECT_MEDIA_DEPTH.md). Gaps: Android/iOS picker imports always copy (labelled); folder relink one level, cap 2000; template-slot/bundled imports keep old reference recording |
+| 1.5 | Media copy-vs-link + relink | DONE-wired | Slice 11 + slice B: link/copy choice everywhere incl. mobile picker (Android persistable content:// grant + staged working copy; iOS Files bookmark, Photos copy labelled), identity, relink one/all RECURSIVE folder scan (cap/depth stated), accept-changed (docs/PROJECT_MEDIA_DEPTH.md). Real-device picker/bookmark proof NOT RUN |
 | 1.6 | Undo/redo command pattern | DONE-wired | Core commands; tool sheets write undoable commands |
 | 1.7 | FFmpeg pinned LGPL + checksums + notices | DONE-wired | native/ffmpeg/, DEPS_PIN.txt 17 deps SHA-256 pinned, in-bundle CI verify |
 | 1.8 | Encoder ladder probe-gated, no GPL | DONE-wired | Trial-encode availability; refused presets disabled with reason. Real-GPU HW encode = EXCLUDED device layer |
 | 1.9 | Preview = export, one render graph | PARTIAL | One graph/hash; shader carries grade (exact HSL model)/canvas/motion/blur/mask/chroma green+blue despill incl. expand/range/vignette/sharpen/grain (docs/PREVIEW_PARITY.md, slice A). Still cache removes redundant FFmpeg extraction. Gaps: effected live-video still-based (7.4 EXCLUDED), polygon/brush + library stacks labelled graph still, combined non-HSL grade diff ~25/255 recorded |
 | 1.10 | Proxy editing, export original | DONE-wired | #111 generated hash-keyed proxies, progress/cancel, export-original guard. Low-end smoothness = EXCLUDED device |
-| 1.11 | Export queue background/progress/cancel/pause-resume | PARTIAL | Slice 1 (docs/EXPORT_QUEUE.md): queue, batch, pause/resume/cancel/retry. Gaps: queue not persisted across restarts; leaving editor cancels running encode and loses queued jobs; iOS in-process + Windows running-encoder pause refused (queued jobs holdable); one encode at a time |
+| 1.11 | Export queue background/progress/cancel/pause-resume | DONE-wired | Slice 1 + slice B: queue PERSISTED across restarts/editor exit (manifest beside drafts; queued auto-resume, interrupted running held + re-encode), pause/resume every platform (SIGSTOP POSIX/Android, Windows thread suspension, iOS checkpoint-restart labelled), batch, cover (docs/EXPORT_QUEUE.md). One encode at a time; device background proof NOT RUN |
 | 1.12 | AI hooks + effect plugin API | DONE-wired | AiProvider, caption track, chroma slot; slice 11 declarative effect plugin API v1.0 + own sample plugin preview=export (docs/EFFECT_PLUGIN_API.md). AI features themselves EXCLUDED |
 | 1.13 | Design system + responsive shell | DONE-wired | design/tokens.dart TcLayout {phone, tablet, desktop} |
 | 1.14 | Desktop input shortcuts/drag-drop/menus/inspector | DONE-wired | Slice 8 PR #134 (docs/DESKTOP_TABLET_INPUT.md): shortcut catalogue, native macOS + in-app menus, OS file drag-drop all 5 platforms, bin drag to lanes, media-bin + inspector panels. Real hardware/OS drag-drop = EXCLUDED device proof |
@@ -234,7 +235,7 @@ only; DONE-wired never implies real-device proof.
 | 3.6 | Adjustment layers | DONE-wired | #125 + slice 9 whole-frame pass grades overlay/text where Impeller runs, else base frame labelled |
 | 3.7 | Video effects library | DONE-wired | Slice 2: 14 own video effects, stackable per clip/timed range, preview=export (docs/LAYER_ANIMATION_EFFECTS.md); overlay stacks outlined, temporal effects first-frame still labelled |
 | 3.8 | Body effects library | PARTIAL | Slice 2: 8 own body effects, classic-CV edge/glow/trail. Gap: no body segmentation mask (no model; AI skipped), follows edges/motion not a body mask, labelled |
-| 3.9 | Photo effects library | PARTIAL | Slice 2: 8 own photo effects on timeline photo clips/ranges. Gap: photo-mode screen offers filter+strength only, not the photo-effect library |
+| 3.9 | Photo effects library | DONE-wired | Slice 2 own 8 photo effects on timeline clips + slice B photo-mode screen: stack + per-effect strength in session JSON, preview=export matrices/overlays (faded/halftone/cross labelled approximations), unknown id fails closed |
 | 3.10 | Animation in/out/combo every layer | DONE-wired | Slice 2: in 11/out 11/combo 9 own presets every layer type; rotation refused on drawtext, visual-only disabled on audio (labelled) |
 | 3.11 | Transitions pack depth | PARTIAL | 40 own transitions + downloadable local packs (slice 16). Gap: still starter depth vs premium library scale; 10,000+ templates EXCLUDED owner-later |
 | 4.1 | Beauty panel presets/28 sliders/before-after | DONE-wired | K3 #88 beauty/beauty_panel.dart; per-clip save undoable (UI+model) |
@@ -268,9 +269,9 @@ only; DONE-wired never implies real-device proof.
 | 6.8 | Beat markers / beat detection | DONE-wired | Slice 3 manual beat markers + classic-DSP detection (no AI, low-confidence refused) |
 | 6.9 | Export formats/resolutions/fps/codecs/presets | DONE-wired | 720p-4K, 24-60fps, H.264/H.265/VP9/AV1, MP4/MOV/WebM/GIF/MP3/WAV, size estimate, capability verdict. Audio-only still composites then sinks video (inefficiency) |
 | 6.10 | Batch export | DONE-wired | Slice 1 tick-box presets, sequential queue from snapshot, per-item refusal reported |
-| 6.11 | Background export + queue/pause-resume | PARTIAL | Slice 1 Android foreground-service keeper, iOS grace assertion only, desktop while-app-open. Gaps as 1.11; real-device background behaviour NOT RUN (EXCLUDED device proof) |
+| 6.11 | Background export + queue/pause-resume | DONE-wired | As 1.11; Android foreground-service keeper, iOS grace assertion only (labelled), desktop while-app-open + persisted queue survives restart. Real-device background behaviour NOT RUN |
 | 6.12 | Cover/thumbnail export | DONE-wired | Slice 1 PNG/JPEG from exact export graph at chosen instant |
-| 6.13 | Share completed export | PARTIAL | Native sheet Android/iOS/macOS + Windows WinRT share UI (slice 15). Gap: Linux has no native share sheet (no portal interface); folder+clipboard fallback stated. Real destinations NOT RUN |
+| 6.13 | Share completed export | DONE-wired | Native sheet Android/iOS/macOS + Windows WinRT; Linux slice B: FileManager1.ShowItems (file selected) then xdg-portal OpenURI ask-chooser, folder+clipboard fallback stated (no Linux share sheet exists). Real destinations NOT RUN |
 | 6.14 | Preview audio synced to playhead | DONE-wired | M1 #92 same mix rules as export |
 | 7.1 | GPU shader preview | DONE-wired | Base + whole-frame shaders, measured parity synthetic frame mean <=3.91/255 budgeted cases, tolerance 4.0 (docs/PREVIEW_PARITY.md). Device GPU NOT RUN |
 | 7.2 | Denoise/despill/grain/canvas-blur live shader | PARTIAL | Slice A: green/blue despill+expand exact in shader; grain amplitude corrected 2x (std delta 0.158/255 budgeted, pattern differs labelled); denoise bilateral refit 9x9 (parity s6/s10/s20 2.097/2.222/2.979). Gaps: denoise labelled approximation (over tolerance on noisier frame ~5.2/5.6/9.3), grain pattern sample differs |
@@ -298,7 +299,7 @@ only; DONE-wired never implies real-device proof.
 | 9.7 | App-binary e2e CI iOS-sim/macOS/Windows | PARTIAL | Slice 15 launch/first-frame smoke macOS .app, Windows exe, iOS simulator + Linux bundle; host e2e edit->export + Android emulator edit->export. Gap: iOS-sim/macOS/Windows binaries launch-only, no edit/export proof from those binaries |
 | 9.8 | Golden tests + core coverage gate | PARTIAL | Slice 15 golden pixel tests (3 deterministic renders, tolerance mean <=1.5/255) + core coverage gate measured 90.76% (2003/2207 lines), floor 90.0%. Gap: goldens are 3 renders, not full editor screens at phone/tablet/desktop sizes (15 opt-in screenshots not pixel-compared) |
 | 9.9 | Release configs + validator | DONE-wired | Signing/store/privacy/beta drafts + validator (660/0 at #109). Execution EXCLUDED |
-| 9.10 | Windows/Linux native share + voiceover parity | PARTIAL | Voiceover Windows/Linux done (6.4); Windows native share done slice 15. Gap: Linux native share sheet does not exist (portal has no share interface), fallback stated |
+| 9.10 | Windows/Linux native share + voiceover parity | DONE-wired | Voiceover Windows/Linux done (6.4); Windows native share slice 15; Linux share/reveal slice B as 6.13 (no share sheet exists on Linux; file-manager/portal wired + labelled) |
 
 ## EXCLUDED — explicitly not in the code-complete count
 

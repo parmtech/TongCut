@@ -263,9 +263,11 @@ class _EditorScreenState extends State<EditorScreen> {
                         ? 'Media is copied into TongCut project storage; '
                               'moving the original will not break the project.'
                         : 'The project references the original file; moving '
-                              'or deleting it will need a relink. Gallery/Files '
-                              'picker imports are always copies (the system '
-                              'hands TongCut a copy).',
+                              'or deleting it will need a relink. On '
+                              'Android the link is a persistable system '
+                              'grant; on iPhone/iPad linking uses the '
+                              'Files picker with a bookmark (Photos '
+                              'cannot link).',
                     style: TcType.caption,
                   ),
                   const SizedBox(height: TcSpacing.md),
@@ -331,9 +333,9 @@ class _EditorScreenState extends State<EditorScreen> {
         );
     if (result == null) return;
     if (result.path == ' gallery') {
-      await _controller.importFromPicker(gallery: true);
+      await _controller.importFromPicker(gallery: true, mode: result.mode);
     } else if (result.path == ' files') {
-      await _controller.importFromPicker(gallery: false);
+      await _controller.importFromPicker(gallery: false, mode: result.mode);
     } else if (result.path.trim().isNotEmpty) {
       await _controller.importFile(result.path, mode: result.mode);
     }

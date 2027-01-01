@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 
 import 'media_gateway.dart';
@@ -42,7 +43,7 @@ import 'native_media_bridge.dart';
 ///    identifier of the saved video (add-only Photos permission).
 ///  * `publishPhoto` {path, displayName} (M2) -> Photos local
 ///    identifier of the saved image (same add-only permission).
-class IosNativeBridge implements NativeMediaBridge {
+class IosNativeBridge extends NativeMediaBridge {
   IosNativeBridge([MethodChannel? channel])
     : _channel = channel ?? const MethodChannel(channelName) {
     _channel.setMethodCallHandler(_onNativeCall);
@@ -106,6 +107,65 @@ class IosNativeBridge implements NativeMediaBridge {
       'gallery': gallery,
     });
     return raw ?? const [];
+  }
+
+  /// Link/copy picker (slice B). Linked mode uses the Files
+  /// document picker with `asCopy: false` + a security-scoped
+  /// bookmark, so the project references the original file.
+  /// Photos (PHPicker) cannot hand out a durable file link —
+  /// linked+gallery therefore opens the document picker for
+  /// visual media, and the status/UI say so; copy mode keeps
+  /// the existing PHPicker/Files copies.
+  @override
+  Future<List<PickedMedia>> pickMediaDetailed({
+    required bool gallery,
+    required core.MediaReferenceMode mode,
+  }) async {
+    final List<Object?>? raw;
+    try {
+      raw = await _channel.invokeListMethod<Object?>('pickMediaDetailed', {
+        'gallery': gallery,
+        'mode': mode.name,
+      });
+    } on MissingPluginException {
+      // Older native build without link mode: honest copies
+      // via the legacy picker, reported as copied.
+      final paths = await pickMedia(gallery: gallery);
+      return [
+        for (final path in paths)
+          PickedMedia(path: path, mode: core.MediaReferenceMode.copied),
+      ];
+    }
+    return [
+      for (final entry in raw ?? const [])
+        if (entry is Map)
+          PickedMedia(
+            path: entry['path'] as String? ?? '',
+            mode: entry['mode'] == 'linked'
+                ? core.MediaReferenceMode.linked
+                : core.MediaReferenceMode.copied,
+            linkUri: entry['linkUri'] as String?,
+            linkBookmark: entry['linkBookmark'] as String?,
+            displayName: entry['displayName'] as String?,
+          ),
+    ].where((item) => item.path.isNotEmpty).toList();
+  }
+
+  @override
+  Future<String?> resolveLinkedMedia({
+    String? linkUri,
+    String? linkBookmark,
+  }) async {
+    if (linkBookmark == null || linkBookmark.isEmpty) return null;
+    try {
+      return await _channel.invokeMethod<String>('resolveLinkedMedia', {
+        'linkBookmark': linkBookmark,
+      });
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
   }
 
   @override
@@ -292,6 +352,17 @@ class IosFfmpegResult {
 /// here (and again on the Swift side). Concurrent exports queue
 /// instead of corrupting each other.
 class IosMediaGateway extends MediaGateway {
+  /// iOS FFmpeg runs in-process: the encoder cannot be
+  /// suspended in place without freezing the app. Running
+  /// pause is therefore the honest checkpoint mechanism —
+  /// stop the encode, hold the job (persisted), resume
+  /// re-encodes from the start, labelled as such in the UI.
+  @override
+  bool get exportPauseSupported => true;
+
+  @override
+  ExportPauseMode get exportPauseMode => ExportPauseMode.checkpointRestart;
+
   IosMediaGateway({IosNativeBridge? bridge})
     : _bridge = bridge ?? IosNativeBridge();
 
