@@ -37,7 +37,7 @@ fetch_file() { # $1=url $2=dest
 export GNUPGHOME="$(mktemp -d /tmp/tongcut-gnupg.XXXXXX)"
 chmod 700 "$GNUPGHOME"
 trap 'rm -rf "$GNUPGHOME"' EXIT
-curl -fsSL https://ffmpeg.org/ffmpeg-devel.asc -o ffmpeg-devel.asc
+curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors https://ffmpeg.org/ffmpeg-devel.asc -o ffmpeg-devel.asc
 gpg --batch --quiet --import ffmpeg-devel.asc
 actual_fp="$(gpg --batch --with-colons --fingerprint ffmpeg-devel@ffmpeg.org \
   | awk -F: '/^fpr:/{print $10; exit}')"
