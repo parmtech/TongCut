@@ -441,16 +441,34 @@ class ProcessMediaGateway extends MediaGateway {
     final process = await Process.start(exe, args, environment: environment);
     final outBytes = <int>[];
     final errBytes = <int>[];
-    final outDone = process.stdout.listen(outBytes.addAll).asFuture<void>();
-    final errDone = process.stderr.listen(errBytes.addAll).asFuture<void>();
+    final outSub = process.stdout.listen(outBytes.addAll);
+    final errSub = process.stderr.listen(errBytes.addAll);
     var timedOut = false;
-    final timer = Timer(timeout, () {
-      timedOut = true;
-      process.kill(ProcessSignal.sigkill);
-    });
+    // Root-zone timer: a real process cap must run on real
+    // time, and a fake-async widget test that merely opens a
+    // dialog (probeEncoders in flight) must not fail its
+    // timersPending invariant for our 180s cap (exact CI
+    // evidence analyze-test widget_test, PR #156).
+    final timer = Zone.root.run(
+      () => Timer(timeout, () {
+        timedOut = true;
+        process.kill(ProcessSignal.sigkill);
+      }),
+    );
     final code = await process.exitCode;
     timer.cancel();
-    await Future.wait([outDone, errDone]);
+    // Pipe EOF can lag process exit indefinitely when a killed
+    // child's own children inherit stdout/stderr (exact CI
+    // evidence: fake-encoder sleep held the pipes for its full
+    // 30s after the shell was SIGKILLed). Grace-wait, then move
+    // on with what was captured.
+    try {
+      await Future.wait([outSub.asFuture<void>(), errSub.asFuture<void>()])
+          .timeout(const Duration(seconds: 2));
+    } on TimeoutException {
+      await outSub.cancel();
+      await errSub.cancel();
+    }
     final stderrText = utf8.decode(errBytes, allowMalformed: true);
     return ProcessResult(
       process.pid,
