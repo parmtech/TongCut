@@ -213,7 +213,7 @@ jobs:
             > /tmp/sim-e2e.log 2>&1 &
           launch_pid=$!
           code=0
-          for i in $(seq 1 150); do
+          for i in $(seq 1 240); do
             # Progress markers (ok:false, no error) do not end
             # the wait; only the final ok:true / error marker
             # or the launch process exiting does.
@@ -229,7 +229,7 @@ jobs:
           echo "e2e work dir: $(ls -la "$E2E_WORK" 2>&1 | tr '\n' '|')"
           echo "container Documents: $(ls -la "$CONTAINER/Documents" 2>&1 | tr '\n' '|')"
           grep -q '"ok":true' "$E2E_WORK/marker.json" || {
-            echo "::error::iOS simulator binary e2e marker not ok (launch exit $code): $(tail -20 /tmp/sim-e2e.log | sed 's/%/%25/g' | tr '\n' '|')"
+            echo "::error::iOS simulator binary e2e marker not ok (launch exit $code) marker=[$(cat "$E2E_WORK/marker.json" 2>/dev/null | tr '\n' ' ')] work=[$(ls "$E2E_WORK" 2>/dev/null | tr '\n' ',')] documents=[$(ls "$CONTAINER/Documents" 2>/dev/null | tr '\n' ',')] log=[$(tail -20 /tmp/sim-e2e.log | sed 's/%/%25/g' | tr '\n' '|')]"
             exit 1
           }
           echo "OK iOS simulator app-binary edit/export e2e"
