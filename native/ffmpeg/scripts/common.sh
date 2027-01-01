@@ -171,7 +171,15 @@ tc_assert_components() {
                    CONFIG_ASETPTS_FILTER CONFIG_COLOR_FILTER CONFIG_ANULLSRC_FILTER
                    CONFIG_COLORCHANNELMIXER_FILTER CONFIG_DRAWBOX_FILTER
                    CONFIG_REVERSE_FILTER CONFIG_AREVERSE_FILTER CONFIG_LOOP_FILTER
-                   CONFIG_PNG_ENCODER CONFIG_MJPEG_ENCODER)
+                   CONFIG_MJPEG_ENCODER)
+  # png encoder selects zlib: configure silently drops it when
+  # zlib is absent (exact Android emulator evidence 2027-01-01:
+  # drawtext frame PNG 'Encoder not found'). Assert it whenever
+  # zlib is in the dep set; native-only builds without zlib
+  # (apple-lgpl-build) legitimately lack it.
+  case " ${TC_DEPS:-} " in
+    *" zlib "*) expect+=(CONFIG_PNG_ENCODER) ;;
+  esac
   local dep
   for dep in ${TC_DEPS:-}; do
     case "$dep" in
