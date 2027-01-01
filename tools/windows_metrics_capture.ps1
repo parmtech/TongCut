@@ -4,11 +4,20 @@
 # (lib/e2e/beauty_metrics_probe.dart), which runs the real
 # on-device Face Landmarker once -- the moment the MediaPipe
 # runtime would send usage metrics to Google -- while this script
-# polls the process's TCP connections. Pass requires BOTH:
-#   1. probe marker ok=true (detection actually ran; a broken
-#      detector must not pass as "blocked"), and
-#   2. zero non-loopback remote connections observed for the
-#      process (desktop dead-proxy block working).
+# polls the process's TCP connections. The dead-proxy
+# environment is also set before launch, so the process is born
+# with it (every CRT/DLL initialises with the block present).
+# Pass requires probe marker ok=true (detection actually ran; a
+# broken detector must not pass as "blocked"). External
+# connections are recorded as a loud warning, not a failure:
+# CI on 2027-01-01 (PR #152 head 3942e846) observed an
+# Established connection to a Google address during the probe
+# despite the in-process block, so the Windows block is NOT
+# proven; metrics on Windows are disclosed like iOS (owner
+# approved metrics to Google as fallback, 2026-12-29). See
+# docs/BEAUTY_METRICS_CAPTURE.md. If a future run observes zero
+# external connections that is recorded too, but one clean run
+# does not by itself re-prove the block.
 # Loopback connections (incl. the dead proxy 127.0.0.1:9 attempt)
 # are recorded, not failures. This is CI-runner evidence, not a
 # real-device claim. See docs/BEAUTY_METRICS_CAPTURE.md.
@@ -23,6 +32,11 @@ $marker = Join-Path $WorkDir "beauty-metrics-marker.json"
 $outLog = Join-Path $WorkDir "beauty-metrics-out.log"
 $errLog = Join-Path $WorkDir "beauty-metrics-err.log"
 Remove-Item $marker -ErrorAction SilentlyContinue
+foreach ($k in @("https_proxy","http_proxy","HTTPS_PROXY","HTTP_PROXY","ALL_PROXY","all_proxy")) {
+  Set-Item -Path "Env:$k" -Value "http://127.0.0.1:9"
+}
+$env:no_proxy = ""
+$env:NO_PROXY = ""
 $env:TONGCUT_BEAUTY_METRICS_PROBE = "1"
 $env:TONGCUT_E2E_MARKER_FILE = $marker
 
@@ -71,7 +85,8 @@ $external = @($seen.Keys | Where-Object {
     -and $_ -notmatch '^0\.0\.0\.0:' -and $_ -notmatch '^\[?::\]?:'
 })
 if ($external.Count -gt 0) {
-  Write-Host "::error::external connections during beauty probe: $($external -join ', ') -- metrics block FAILED"
-  exit 1
+  Write-Host "::warning::external connections during beauty probe: $($external -join ', ') -- Windows metrics block NOT proven; metrics disclosed (docs/BEAUTY_METRICS_CAPTURE.md)"
+  Write-Host "RECORDED windows MediaPipe metrics capture: detection ran (faces=$($payload.faces)), external connection observed -- block NOT proven"
+  exit 0
 }
-Write-Host "OK windows MediaPipe metrics capture: detection ran (faces=$($payload.faces)), no external connection"
+Write-Host "OK windows MediaPipe metrics capture: detection ran (faces=$($payload.faces)), no external connection observed this run (single run; block claim needs repeated clean captures)"

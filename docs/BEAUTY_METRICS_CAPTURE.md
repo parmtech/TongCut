@@ -90,17 +90,24 @@ cleared, disclosure wording asserted).
   on macOS.
 - **Linux**: blocked by the proxy mechanism, capture-verified
   on a Linux test build (above).
-- **Windows**: same proxy mechanism via `_putenv_s`, fails
-  closed if it cannot be applied. Slice C adds the capture
-  proof to CI: `tools/windows_metrics_capture.ps1` launches the
-  built `tongcut.exe` with `TONGCUT_BEAUTY_METRICS_PROBE=1`
-  (real detector run on a synthetic fixture,
-  `lib/e2e/beauty_metrics_probe.dart`) while polling the
-  process's TCP connections, and passes only if detection ran
-  and no non-loopback connection was observed. Do not claim
-  proven blocked on Windows until that CI step has run green;
-  a detector-unavailable result fails the step honestly rather
-  than passing as blocked.
+- **Windows**: NOT proven blocked. The same proxy mechanism is
+  applied (early in `windows/runner/main.cpp` before Flutter
+  loads, again in Dart before `FaceLandmarker.create`, and the
+  capture script sets it before launch), and beauty fails
+  closed if it cannot be applied — but slice C CI capture
+  (2027-01-01, PR #152 head `3942e846`, flutter-ci
+  build-windows) observed an Established TCP connection to a
+  Google address (`172.217.112.4:443`) during the real-detector
+  probe despite the block. The Windows MediaPipe metrics
+  client therefore does not honour the proxy environment the
+  way the Linux client does. Position: like iOS, metrics may
+  be sent to Google when beauty is used on Windows; disclosed
+  in `docs/PRIVACY.md` and in-app. The CI capture step
+  (`tools/windows_metrics_capture.ps1`) remains as a record:
+  it fails if detection did not run, and records external
+  connections as a loud warning. A single clean run does not
+  re-prove the block; that needs repeated clean captures plus
+  a mechanism change. Photos/video/landmarks are never sent.
 - **iOS**: no equivalent block exists (apps may use the
   network without an entitlement). Metrics may be sent to
   Google when beauty is used on iOS. Disclosed in
@@ -118,14 +125,14 @@ cleared, disclosure wording asserted).
   App Store Connect category at submission time. macOS
   sandbox blocks the connection; declare per the macOS build.
 - Microsoft Store / Flathub: disclose the same metrics
-  behaviour; desktop proxy block applies (Windows capture
-  pending, above).
+  behaviour; Linux proxy block capture-verified, Windows
+  metrics may be sent (capture above), disclose both.
 
 ## NOT RUN / not claimed
 
 - Metrics capture on macOS/iOS/Android release builds and on a
   real Windows machine; Linux host test-build capture (above)
-  plus the Windows CI capture step (slice C, claim only once
-  green).
+  plus the Windows CI capture record (slice C: external
+  connection observed, block not proven).
 - Real-face accuracy, real-device runs, real-time fps.
 - Store submission/signing (owner go-ahead).

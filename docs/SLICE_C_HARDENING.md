@@ -2,7 +2,7 @@
 
 Blueprint rows 4.2, 4.3, 4.4, 4.5, 8.9 (beauty real-face path),
 9.4 (native crash capture), 9.7 (app-binary e2e CI), plus the
-Windows MediaPipe metrics capture proof. Owner approvals already
+Windows MediaPipe metrics capture record. Owner approvals already
 on record: MediaPipe Face Landmarker (2026-12-29), metrics
 block-first/disclose-otherwise. No third-party editor code/assets.
 
@@ -85,11 +85,12 @@ simulator `Runner.app`. CI runner/simulator evidence only.
 
 `lib/e2e/beauty_metrics_probe.dart` runs the real detector once
 in the built binary; `tools/windows_metrics_capture.ps1` polls
-the process's TCP connections during the run and passes only if
-detection actually ran **and** no non-loopback connection was
-observed (dead-proxy block). Wired into the flutter-ci Windows
-job. Record/status: `docs/BEAUTY_METRICS_CAPTURE.md`. iOS
-metrics may still be sent (no block exists) — disclosed.
+the process's TCP connections during the run. CI capture on
+2027-01-01 observed an external Google connection despite the
+dead-proxy block, so the Windows block is NOT proven: the step
+fails only if detection did not run and records external
+connections as a loud warning; Windows metrics are disclosed
+like iOS. Record/status: `docs/BEAUTY_METRICS_CAPTURE.md`.
 
 ## NOT RUN / not claimed
 

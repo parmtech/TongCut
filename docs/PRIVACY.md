@@ -56,14 +56,19 @@ block it where the platform allows:
 - Mac: the app sandbox has no network-client permission, and
   the desktop build also blocks the metrics connection
   in-process (below).
-- Windows and Linux: the desktop build blocks the metrics
-  connection in-process by pointing the app's own proxy
-  settings at a dead loopback address before the MediaPipe
-  runtime starts (verified on Linux by network capture; see
-  `docs/BEAUTY_METRICS_CAPTURE.md`. Windows uses the same
-  mechanism; capture verification there is still pending). If
-  that block cannot be applied, beauty does not start and the
-  app says so, rather than running unblocked.
+- Linux: the desktop build blocks the metrics connection
+  in-process by pointing the app's own proxy settings at a
+  dead loopback address before the MediaPipe runtime starts
+  (verified on Linux by network capture; see
+  `docs/BEAUTY_METRICS_CAPTURE.md`). If that block cannot be
+  applied, beauty does not start and the app says so.
+- Windows: the same block is applied, but our capture testing
+  showed the Windows MediaPipe metrics client can still reach
+  Google despite it, so when you use beauty on Windows these
+  performance/utilisation metrics may be sent to Google and
+  processed under Google's Privacy Policy. If you do not want
+  that, do not use the beauty tools on Windows; every other
+  feature works fully offline.
 - iPhone/iPad: iOS gives apps no equivalent block, so when you
   use beauty on iOS these performance/utilisation metrics may
   be sent to Google and processed under Google's Privacy
@@ -153,7 +158,8 @@ store developer account details].
       and the MediaPipe metrics position per platform matches
       this policy (Android merged manifest has no INTERNET;
       macOS sandbox; desktop dead-proxy block, Linux
-      capture-verified, Windows capture pending; iOS disclosed —
+      capture-verified, Windows capture showed external
+      connection (disclose), iOS disclosed —
       do not declare Apple "Data Not Collected" while iOS beauty
       can send metrics). Re-verify on release build.
 - [x] No analytics/ads SDKs; crash capture is opt-in, local-only,
