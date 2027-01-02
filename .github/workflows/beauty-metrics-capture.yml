@@ -171,10 +171,11 @@ jobs:
         timeout-minutes: 20
         run: |
           set -o pipefail
+          trap 'echo "::error::macos capture failed line $LINENO: $BASH_COMMAND"' ERR
           sudo tcpdump -U -w /tmp/beauty-metrics-macos.pcap 'udp port 53 or tcp port 443 or tcp port 80' > /tmp/tcpdump.log 2>&1 &
           TCPDUMP_PID=$!
           sleep 2
-          kill -0 $TCPDUMP_PID 2>/dev/null || { echo "::error::tcpdump did not start: $(cat /tmp/tcpdump.log | tr '\n' '|') ifaces=$(ifconfig -l)"; exit 1; }
+          ps -p $TCPDUMP_PID >/dev/null 2>&1 || { echo "::error::tcpdump did not start: $(cat /tmp/tcpdump.log | tr '\n' '|') ifaces=$(ifconfig -l)"; exit 1; }
           cd apps/tongcut
           TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || echo '')"
           if [ -n "$TIMEOUT_BIN" ]; then "$TIMEOUT_BIN" 600 flutter test --no-pub integration_test/beauty_fps_test.dart -d macos 2>&1 | tee /tmp/beauty-fps-macos.log; else flutter test --no-pub integration_test/beauty_fps_test.dart -d macos 2>&1 | tee /tmp/beauty-fps-macos.log; fi
