@@ -1,0 +1,9 @@
+{
+  "id": "rect-crop-micro",
+  "kind": "transition",
+  "name": "Rect Crop Micro",
+  "xfade": "rectcrop",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "shape"
+}

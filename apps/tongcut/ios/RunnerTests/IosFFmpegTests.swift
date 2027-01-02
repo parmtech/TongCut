@@ -343,6 +343,137 @@ final class IosFFmpegTests: XCTestCase {
     }
   }
 
+  /// Slice K2: planner-shaped 720p complex graph in-process.
+  /// The app-binary simulator gate (PR #163) hung at
+  /// overall=0.0 on exactly this shape — concat of two base
+  /// segments scaled/padded to 1280x720, three pre-rendered
+  /// text-overlay PNG secondaries, one tpad-ed shape-sticker
+  /// secondary, VideoToolbox encode with the export preset's
+  /// bitrate/maxrate/bufsize/-r/+faststart tail and
+  /// `-allow_sw 1` (simulator has no guaranteed hardware
+  /// encoder session) — while the smaller hand-written
+  /// complex graph above completed. This test pins the full
+  /// shape below the app binary: if it passes and the binary
+  /// gate still hangs, the fault is in the Dart/channel/queue
+  /// layer, not the graph or encoder. Progress must ADVANCE
+  /// (max out_time > 0), not merely arrive. Simulator
+  /// evidence only; real iPhone NOT RUN.
+  func testPlannerShaped720pComplexGraphCompletes() throws {
+    try requireFramework()
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    // 6s sample like the binary e2e's addSampleClip.
+    let sample = dir.appendingPathComponent("sample.mp4").path
+    var result = try runFfmpeg([
+      "-y", "-v", "error",
+      "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=6",
+      "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=6",
+      "-c:v", "h264_videotoolbox", "-allow_sw", "1",
+      "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", sample,
+    ])
+    XCTAssertEqual(result.exitCode, 0, result.stderr)
+    // Transparent PNGs standing in for text/caption/word/shape.
+    var pngs: [String] = []
+    for name in ["text", "caption", "shape", "word"] {
+      let png = dir.appendingPathComponent("\(name).png").path
+      result = try runFfmpeg([
+        "-y", "-v", "error",
+        "-f", "lavfi", "-i", "color=c=white@0.9:size=300x60:rate=1",
+        "-frames:v", "1", png,
+      ])
+      XCTAssertEqual(result.exitCode, 0, result.stderr)
+      pngs.append(png)
+    }
+    let exported = dir.appendingPathComponent("planner720.mp4").path
+    // Planner graph shape (export_planner.dart): base concat
+    // (0-2s + 2-5s of the same file), text 0.2-1.8, caption
+    // 3.4-4.8, shape sticker 2.8-3.8 (tpad-ed secondary),
+    // word sticker 3.9-4.9; 5s timeline at 1280x720.
+    let graph =
+      "[0:v]trim=start=0:end=2,setpts=PTS-STARTPTS,"
+      + "scale=960:720:flags=lanczos,"
+      + "pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=0x000000,"
+      + "setsar=1,format=yuv420p,fps=30[v0];"
+      + "[0:a]atrim=start=0:end=2,asetpts=PTS-STARTPTS,"
+      + "aresample=48000,aformat=channel_layouts=stereo[a0];"
+      + "[1:v]trim=start=2:end=5,setpts=PTS-STARTPTS,"
+      + "scale=960:720:flags=lanczos,"
+      + "pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=0x000000,"
+      + "setsar=1,format=yuv420p,fps=30[v1];"
+      + "[1:a]atrim=start=2:end=5,asetpts=PTS-STARTPTS,"
+      + "aresample=48000,aformat=channel_layouts=stereo[a1];"
+      + "[v0][a0][v1][a1]concat=n=2:v=1:a=1[vbase][abase];"
+      + "[2:v]format=rgba,fps=30[txt0];"
+      + "[vbase][txt0]overlay=x='60':y='53'"
+      + ":enable='between(t,0.2,1.8)':eof_action=pass[vc0];"
+      + "[3:v]format=rgba,fps=30[txt1];"
+      + "[vc0][txt1]overlay=x='(main_w-overlay_w)/2-4'"
+      + ":y='main_h-overlay_h-40'"
+      + ":enable='between(t,3.4,4.8)':eof_action=pass[vc1];"
+      + "[4:v]scale=194:194,format=rgba,"
+      + "setpts=PTS-STARTPTS+2.8/TB,setpts=PTS-2.8/TB,"
+      + "tpad=start_mode=add:start_duration=2.8:color=black@0,"
+      + "tpad=stop_mode=add:stop_duration=1.2:color=black@0,"
+      + "fps=30[shape1];"
+      + "[vc1][shape1]overlay=x=448:y=216"
+      + ":enable='between(t,2.8,3.8)':eof_action=pass[vc2];"
+      + "[5:v]format=rgba,fps=30[txt2];"
+      + "[vc2][txt2]overlay=x='444':y='248'"
+      + ":enable='between(t,3.9,4.9)':eof_action=pass[vc3];"
+      + "[vc3]fps=30[vfinal];[abase]anull[afinal]"
+    var maxOutTimeUs: Int64 = 0
+    var progressCallbacks = 0
+    let done = expectation(description: "planner 720p export done")
+    var outcome: Result<TongCutFFmpegRunner.Result, Error>?
+    TongCutFFmpegRunner.shared.run(
+      id: "xctest-planner720",
+      args: [
+        "-nostdin", "-filter_threads", "2",
+        "-filter_complex_threads", "2",
+        "-hide_banner", "-nostats", "-progress", "pipe:1",
+        "-y",
+        "-threads", "2", "-i", sample,
+        "-threads", "2", "-i", sample,
+        "-threads", "2", "-loop", "1", "-t", "5",
+        "-framerate", "30", "-i", pngs[0],
+        "-threads", "2", "-loop", "1", "-t", "5",
+        "-framerate", "30", "-i", pngs[1],
+        "-threads", "2", "-loop", "1", "-t", "1",
+        "-framerate", "30", "-i", pngs[2],
+        "-threads", "2", "-loop", "1", "-t", "5",
+        "-framerate", "30", "-i", pngs[3],
+        "-filter_complex", graph,
+        "-map", "[vfinal]", "-map", "[afinal]", "-t", "5",
+        "-c:v", "h264_videotoolbox", "-allow_sw", "1",
+        "-b:v", "5000k", "-maxrate", "7500k", "-bufsize", "15000k",
+        "-pix_fmt", "yuv420p", "-r", "30",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-movflags", "+faststart", "-f", "mp4", exported,
+      ],
+      ffprobe: false,
+      onProgressUs: { outTimeUs in
+        progressCallbacks += 1
+        if outTimeUs > maxOutTimeUs { maxOutTimeUs = outTimeUs }
+      }
+    ) { result in
+      outcome = result
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 180)
+    result = try XCTUnwrap(outcome).get()
+    XCTAssertEqual(result.exitCode, 0, result.stderr)
+    XCTAssertGreaterThan(
+      maxOutTimeUs, 0,
+      "progress never advanced (callbacks=\(progressCallbacks)); "
+        + "stderr=\(result.stderr)")
+    let size = try FileManager.default
+      .attributesOfItem(atPath: exported)[.size] as? Int ?? 0
+    XCTAssertGreaterThan(size, 10000, "planner 720p export too small")
+    // Encoder still reusable after the planner-shaped graph.
+    let reuse = try runFfmpeg(["-hide_banner", "-encoders"])
+    XCTAssertEqual(reuse.exitCode, 0, reuse.stderr)
+  }
+
   /// Slice E: cancelling twice must not kill the app (second
   /// SIGINT would exit() in-process) and the next run must work.
   func testDoubleCancelDoesNotKillApp() throws {

@@ -1,0 +1,42 @@
+{
+  "id": "morning-focus-a",
+  "kind": "music",
+  "name": "Morning Focus in A",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 88,
+  "mood": "focus",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      66,
+      70,
+      73
+    ],
+    [
+      68,
+      71,
+      75
+    ],
+    [
+      61,
+      65,
+      68
+    ],
+    [
+      59,
+      63,
+      66
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "focus",
+    "morning-focus",
+    "a",
+    "parameterised"
+  ]
+}

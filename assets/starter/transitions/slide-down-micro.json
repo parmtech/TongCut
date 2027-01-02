@@ -1,0 +1,9 @@
+{
+  "id": "slide-down-micro",
+  "kind": "transition",
+  "name": "Slide Down Micro",
+  "xfade": "slidedown",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "slide"
+}

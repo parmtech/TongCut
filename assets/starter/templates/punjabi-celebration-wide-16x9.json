@@ -1,0 +1,45 @@
+{
+  "id": "punjabi-celebration-wide-16x9",
+  "kind": "template",
+  "name": "Punjabi Celebration Wide",
+  "canvas": "16:9",
+  "filterId": "lemon-classic",
+  "textSlots": [
+    "title",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.0,
+      "transitionIn": "slide-left-standard",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.25,
+      "transitionIn": "circle-open",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.5,
+      "transitionIn": "blur-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 4.0,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 16.75,
+  "category": "punjabi",
+  "textStyleId": "punjabi-title",
+  "tags": [
+    "punjabi",
+    "wide",
+    "parameterised"
+  ]
+}

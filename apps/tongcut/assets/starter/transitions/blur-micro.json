@@ -1,0 +1,9 @@
+{
+  "id": "blur-micro",
+  "kind": "transition",
+  "name": "Blur Micro",
+  "xfade": "hblur",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "classic"
+}

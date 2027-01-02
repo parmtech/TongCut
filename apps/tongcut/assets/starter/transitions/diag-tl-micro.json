@@ -1,0 +1,9 @@
+{
+  "id": "diag-tl-micro",
+  "kind": "transition",
+  "name": "Diagonal TL Micro",
+  "xfade": "diagtl",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "wipe"
+}

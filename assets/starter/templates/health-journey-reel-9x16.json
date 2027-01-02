@@ -1,0 +1,45 @@
+{
+  "id": "health-journey-reel-9x16",
+  "kind": "template",
+  "name": "Health Journey Reel",
+  "canvas": "9:16",
+  "filterId": "jade-classic",
+  "textSlots": [
+    "title",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.25,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.5,
+      "transitionIn": "fade-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.0,
+      "transitionIn": "dip-white",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 2.25,
+      "transitionIn": "wipe-left-standard",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.0,
+  "category": "health",
+  "textStyleId": "health-title",
+  "tags": [
+    "health",
+    "reel",
+    "parameterised"
+  ]
+}

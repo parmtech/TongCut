@@ -1,0 +1,14 @@
+{
+  "id": "apricot-bold",
+  "kind": "filter",
+  "name": "Apricot Bold",
+  "params": {
+    "redShift": 0.13,
+    "greenShift": 0.06,
+    "blueShift": -0.1,
+    "hueDegrees": -5,
+    "saturation": 1.1,
+    "gamma": 1.05
+  },
+  "category": "food"
+}

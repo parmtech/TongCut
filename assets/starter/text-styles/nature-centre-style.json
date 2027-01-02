@@ -1,0 +1,14 @@
+{
+  "id": "nature-centre-style",
+  "kind": "textStyle",
+  "name": "Nature Centre",
+  "category": "nature",
+  "fontId": "noto-sans",
+  "bold": true,
+  "box": false,
+  "sizeFraction": 0.055,
+  "x": 0.08,
+  "y": 0.42,
+  "color": "#F26D9D",
+  "sampleText": "Morning light"
+}

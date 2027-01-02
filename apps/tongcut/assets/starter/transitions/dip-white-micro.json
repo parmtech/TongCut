@@ -1,0 +1,9 @@
+{
+  "id": "dip-white-micro",
+  "kind": "transition",
+  "name": "Dip White Micro",
+  "xfade": "fadewhite",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "classic"
+}

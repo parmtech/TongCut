@@ -1,0 +1,42 @@
+{
+  "id": "kids-bounce-c",
+  "kind": "music",
+  "name": "Kids Bounce in C",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 126,
+  "mood": "kids",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      50,
+      54,
+      57
+    ],
+    [
+      57,
+      61,
+      64
+    ],
+    [
+      59,
+      62,
+      66
+    ],
+    [
+      57,
+      61,
+      64
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "kids",
+    "kids-bounce",
+    "c",
+    "parameterised"
+  ]
+}

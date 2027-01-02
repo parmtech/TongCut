@@ -1,0 +1,14 @@
+{
+  "id": "indigo-soft",
+  "kind": "filter",
+  "name": "Indigo Soft",
+  "params": {
+    "redShift": -0.01,
+    "greenShift": -0.007,
+    "blueShift": 0.052,
+    "hueDegrees": 2,
+    "saturation": 1.042,
+    "gamma": 0.979
+  },
+  "category": "night"
+}

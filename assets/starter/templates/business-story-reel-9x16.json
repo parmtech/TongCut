@@ -1,0 +1,45 @@
+{
+  "id": "business-story-reel-9x16",
+  "kind": "template",
+  "name": "Business Story Reel",
+  "canvas": "9:16",
+  "filterId": "slate-classic",
+  "textSlots": [
+    "business",
+    "offer"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.5,
+      "transitionIn": "wipe-left-standard",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.0,
+      "transitionIn": "fade-long",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.25,
+      "transitionIn": "dissolve-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 2.5,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.25,
+  "category": "business",
+  "textStyleId": "business-clean-text",
+  "tags": [
+    "business",
+    "reel",
+    "parameterised"
+  ]
+}

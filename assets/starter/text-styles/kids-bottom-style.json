@@ -1,0 +1,14 @@
+{
+  "id": "kids-bottom-style",
+  "kind": "textStyle",
+  "name": "Kids Bottom",
+  "category": "kids",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.0855,
+  "x": 0.05,
+  "y": 0.8,
+  "color": "#FFFFFF",
+  "sampleText": "PLAY TIME"
+}

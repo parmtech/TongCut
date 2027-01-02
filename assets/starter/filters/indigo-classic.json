@@ -1,0 +1,14 @@
+{
+  "id": "indigo-classic",
+  "kind": "filter",
+  "name": "Indigo Classic",
+  "params": {
+    "redShift": -0.019,
+    "greenShift": -0.013,
+    "blueShift": 0.098,
+    "hueDegrees": 3,
+    "saturation": 1.078,
+    "gamma": 0.961
+  },
+  "category": "night"
+}

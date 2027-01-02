@@ -1,0 +1,9 @@
+{
+  "id": "radial-long",
+  "kind": "transition",
+  "name": "Radial Long",
+  "xfade": "radial",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "zoom"
+}

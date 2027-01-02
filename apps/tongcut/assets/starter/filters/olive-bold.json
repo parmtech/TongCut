@@ -1,0 +1,14 @@
+{
+  "id": "olive-bold",
+  "kind": "filter",
+  "name": "Olive Bold",
+  "params": {
+    "redShift": 0.04,
+    "greenShift": 0.08,
+    "blueShift": -0.1,
+    "hueDegrees": 3,
+    "saturation": 1.04,
+    "gamma": 1.0
+  },
+  "category": "nature"
+}

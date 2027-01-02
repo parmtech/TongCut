@@ -1,0 +1,9 @@
+{
+  "id": "smooth-left-micro",
+  "kind": "transition",
+  "name": "Smooth Left Micro",
+  "xfade": "smoothleft",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "slide"
+}

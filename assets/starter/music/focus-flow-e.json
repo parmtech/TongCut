@@ -1,0 +1,42 @@
+{
+  "id": "focus-flow-e",
+  "kind": "music",
+  "name": "Focus Flow in E",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 66,
+  "mood": "focus",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      63,
+      66,
+      70
+    ],
+    [
+      61,
+      65,
+      68
+    ],
+    [
+      56,
+      60,
+      63
+    ],
+    [
+      58,
+      61,
+      65
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "focus",
+    "focus-flow",
+    "e",
+    "parameterised"
+  ]
+}

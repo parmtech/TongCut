@@ -1,0 +1,9 @@
+{
+  "id": "slide-right-micro",
+  "kind": "transition",
+  "name": "Slide Right Micro",
+  "xfade": "slideright",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "slide"
+}

@@ -385,8 +385,20 @@ List<String> _postEffectChains(
   required int width,
   required int height,
   String? enable,
+  Set<String> segmentationPrerenderedClipIds = const {},
 }) {
-  final library = _libraryFor(clip);
+  var library = _libraryFor(clip);
+  // Slice I cutouts: stripped only when this base clip was
+  // segmentation pre-rendered (the intermediate already
+  // carries them). Otherwise libraryEffectChains refuses
+  // naming the effect — export never silently drops one,
+  // and overlay/range cutouts refuse (base clip only).
+  if (segmentationPrerenderedClipIds.contains(clip.id)) {
+    library = [
+      for (final e in library)
+        if (!e.preset.segmentationPrerender) e,
+    ];
+  }
   final resolutions = pluginResolutionsForClip(clip);
   if (library.isEmpty && resolutions.isEmpty) {
     return ['[$inputLabel]null[$outputLabel]'];
@@ -674,6 +686,21 @@ ShaderPreviewEffects previewShaderEffectsAt(
   var rangeDenoiseStrength = 6.0;
   final adjustmentLayers = <AdjustmentLayerPreview>[];
   var adjustmentUnreadable = false;
+  // Slice H library stacks carried by the shader: base clip
+  // stack in the base shader, range stack in the whole-frame
+  // pass. Uncarried stacks (temporal/oversized) resolve to
+  // empty here and the controller routes to the graph still.
+  final aspect = project.canvas.height > 0
+      ? project.canvas.width / project.canvas.height
+      : 16 / 9;
+  final libraryOps = baseClip == null
+      ? const <LibraryPreviewOp>[]
+      : libraryPreviewOpsForStack(
+              libraryEffectsForClipOrEmpty(baseClip),
+              aspect: aspect,
+            ) ??
+            const <LibraryPreviewOp>[];
+  var rangeLibraryOps = const <LibraryPreviewOp>[];
   for (final track in project.timeline.tracks) {
     if (track.type != core.TrackType.effect || track.hidden) continue;
     final clip = track.clipAt(time);
@@ -702,6 +729,14 @@ ShaderPreviewEffects previewShaderEffectsAt(
         adjustmentUnreadable = true;
       }
       continue;
+    }
+    if (rangeLibraryOps.isEmpty) {
+      rangeLibraryOps =
+          libraryPreviewOpsForStack(
+            libraryEffectsForClipOrEmpty(clip),
+            aspect: aspect,
+          ) ??
+          const <LibraryPreviewOp>[];
     }
     if (rangePreset != null || rangeBlurSigma > 0 || rangeDenoise) {
       continue;
@@ -737,6 +772,8 @@ ShaderPreviewEffects previewShaderEffectsAt(
     rangeDenoiseStrength: rangeDenoiseStrength,
     adjustmentLayers: adjustmentLayers,
     adjustmentUnreadable: adjustmentUnreadable,
+    libraryOps: libraryOps,
+    rangeLibraryOps: rangeLibraryOps,
   );
 }
 
@@ -1184,6 +1221,12 @@ ExportPlan planExport({
   /// intermediate source (slice 18, beauty_export_prerender.dart).
   /// Those clips do not get the saved-not-applied warning.
   Set<String> beautyPrerenderedClipIds = const {},
+
+  /// Base clips whose cutout effects were segmentation
+  /// pre-rendered into an intermediate (slice I,
+  /// body_cutout_prerender.dart). Cutout effects on any
+  /// other clip refuse the export naming the effect.
+  Set<String> segmentationPrerenderedClipIds = const {},
 
   /// Text burn-in mode (slice E). iOS passes
   /// [TextBurnInMode.prerenderedOverlay] because its bundled
@@ -1686,6 +1729,9 @@ ExportPlan planExport({
         '1',
         '-t',
         _seconds(clip.duration),
+        // CFR at project fps (see shape-sticker input, K2).
+        '-framerate',
+        '${project.fps}',
         '-i',
         asset.uri,
       ]);
@@ -1896,6 +1942,7 @@ ExportPlan planExport({
           scratchPrefix: 'baselib$segment',
           width: width,
           height: height,
+          segmentationPrerenderedClipIds: segmentationPrerenderedClipIds,
         ),
       );
       chains.addAll(extraAudioChains);
@@ -3391,6 +3438,12 @@ ExportPlan planExport({
       '1',
       '-t',
       _seconds(clip.duration),
+      // CFR at project fps, like the text-overlay and canvas
+      // loop inputs: without it image2 defaults to 25fps and
+      // the tpad/fps chain must convert timestamps before
+      // framesync can sync the late sticker (slice K2).
+      '-framerate',
+      '${project.fps}',
       '-i',
       pngPath,
     ]);
@@ -3880,6 +3933,7 @@ ExportPlan planCoverExport({
   /// intermediate source (slice 18, beauty_export_prerender.dart).
   /// Those clips do not get the saved-not-applied warning.
   Set<String> beautyPrerenderedClipIds = const {},
+  Set<String> segmentationPrerenderedClipIds = const {},
   TextBurnInMode textBurnInMode = TextBurnInMode.drawtext,
   String? textOverlayDir,
 }) {
@@ -3911,6 +3965,7 @@ ExportPlan planCoverExport({
     stickerPngPaths: stickerPngPaths,
     animatedStickerSequences: animatedStickerSequences,
     beautyPrerenderedClipIds: beautyPrerenderedClipIds,
+    segmentationPrerenderedClipIds: segmentationPrerenderedClipIds,
     textBurnInMode: textBurnInMode,
     textOverlayDir: textOverlayDir,
   );

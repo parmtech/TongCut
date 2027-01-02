@@ -76,6 +76,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _packBusy = false;
   String? _bundledLibraryLine;
   final TextEditingController _packPathController = TextEditingController();
+  final TextEditingController _packCodeController = TextEditingController();
 
   @override
   void initState() {
@@ -87,6 +88,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _packPathController.dispose();
+    _packCodeController.dispose();
     super.dispose();
   }
 
@@ -148,6 +150,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'installed|${pack.name}|${pack.version}|${pack.assets.length}';
       });
       _packPathController.clear();
+    } on Object catch (e) {
+      if (mounted) setState(() => _packError = '$e');
+    } finally {
+      if (mounted) setState(() => _packBusy = false);
+    }
+  }
+
+  Future<void> _importPackCode(String text) async {
+    if (text.trim().isEmpty || _packBusy) return;
+    setState(() {
+      _packBusy = true;
+      _packNote = null;
+      _packError = null;
+    });
+    try {
+      final store = _packStore ?? await _resolvePackStore();
+      final pack = await store.importPackShareCode(text);
+      clearSvgStickerCache();
+      clearAnimatedStickerCache();
+      final listings = await store.listForSettings();
+      if (!mounted) return;
+      setState(() {
+        _packStore = store;
+        _packListings = listings;
+        _packNote =
+            'installed|${pack.name}|${pack.version}|${pack.assets.length}';
+      });
+      _packCodeController.clear();
     } on Object catch (e) {
       if (mounted) setState(() => _packError = '$e');
     } finally {
@@ -265,6 +295,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: Text(context.t('Choose pack file')),
           ),
         ],
+      ),
+      const SizedBox(height: TcSpacing.md),
+      Text(
+        context.t(
+          'Or paste a pack share code (QR lines from another device). TongCut never fetches packs from a URL or server — it stays offline with no account — so a pack arrives only as a file or code you chose. Codes are hash-checked before anything is installed.',
+        ),
+        style: TcType.caption,
+      ),
+      const SizedBox(height: TcSpacing.sm),
+      TextField(
+        key: const Key('settings-pack-code'),
+        controller: _packCodeController,
+        minLines: 2,
+        maxLines: 5,
+        decoration: InputDecoration(labelText: context.t('Pack share code')),
+      ),
+      const SizedBox(height: TcSpacing.sm),
+      OutlinedButton.icon(
+        key: const Key('settings-pack-code-import'),
+        onPressed: _packBusy
+            ? null
+            : () => _importPackCode(_packCodeController.text),
+        icon: const Icon(Icons.qr_code_2_outlined),
+        label: Text(context.t('Import pack code')),
       ),
       const SizedBox(height: TcSpacing.md),
       Text(context.t('Installed packs'), style: TcType.label),

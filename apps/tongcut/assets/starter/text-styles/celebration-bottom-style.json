@@ -1,0 +1,14 @@
+{
+  "id": "celebration-bottom-style",
+  "kind": "textStyle",
+  "name": "Celebration Bottom",
+  "category": "celebration",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.081,
+  "x": 0.05,
+  "y": 0.8,
+  "color": "#FFFFFF",
+  "sampleText": "HAPPY NEW YEAR"
+}

@@ -1,0 +1,39 @@
+{
+  "id": "travel-story-portrait-4x5",
+  "kind": "template",
+  "name": "Travel Story Portrait",
+  "canvas": "4:5",
+  "filterId": "azure-classic",
+  "textSlots": [
+    "title",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "blur-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.25,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.5,
+      "transitionIn": "fade-micro",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.75,
+  "category": "travel",
+  "textStyleId": "travel-title",
+  "tags": [
+    "travel",
+    "portrait",
+    "parameterised"
+  ]
+}

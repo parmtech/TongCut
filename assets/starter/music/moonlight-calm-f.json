@@ -1,0 +1,42 @@
+{
+  "id": "moonlight-calm-f",
+  "kind": "music",
+  "name": "Moonlight Calm in F",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 64,
+  "mood": "night",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      64,
+      67,
+      71
+    ],
+    [
+      59,
+      62,
+      66
+    ],
+    [
+      61,
+      64,
+      68
+    ],
+    [
+      57,
+      60,
+      64
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "night",
+    "moonlight-calm",
+    "f",
+    "parameterised"
+  ]
+}

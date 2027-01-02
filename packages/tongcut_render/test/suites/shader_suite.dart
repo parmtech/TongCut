@@ -108,7 +108,7 @@ void registerShaderSuite(Harness h) {
       textureHeight: 64,
     );
     h.expectEq(floats.length, gpuUniformFloatCount);
-    h.expectEq(gpuUniformFloatCount, 138);
+    h.expectEq(gpuUniformFloatCount, 158);
     // uSize, uTextureSize
     h.expectListEq(floats.sublist(0, 4), [100.0, 100.0, 64.0, 64.0]);
     // uBackground rgb from 0x102030
@@ -466,7 +466,7 @@ void registerShaderSuite(Harness h) {
     h.expectThrows<ArgumentError>(() => RgbaImage.solid(0, 4, 0, 0, 0));
   });
 
-  h.test('blur and denoise (bilateral model) are shader-carried', () {
+  h.test('blur and denoise (cross-patch NLM model) are shader-carried', () {
     final blur = buildGpuPreviewProgram(_graph(const [BlurNode(sigma: 2)]));
     h.expectTrue(blur.supported, '${blur.unsupportedReasons}');
     h.expectClose(blur.blurSigma, 2);
@@ -476,7 +476,7 @@ void registerShaderSuite(Harness h) {
     h.expectTrue(denoise.supported, '${denoise.unsupportedReasons}');
     h.expectClose(denoise.denoiseStrength, 2);
     h.expectTrue(
-      denoise.warnings.any((r) => r.contains('bilateral')),
+      denoise.warnings.any((r) => r.contains('cross-patch')),
       denoise.warnings.join(';'),
     );
     // Identity blur/denoise stays supported (compiler emits nothing).

@@ -1,0 +1,45 @@
+{
+  "id": "property-showcase-wide-16x9",
+  "kind": "template",
+  "name": "Property Showcase Wide",
+  "canvas": "16:9",
+  "filterId": "mint-classic",
+  "textSlots": [
+    "place",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.25,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.5,
+      "transitionIn": "zoom-in-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.0,
+      "transitionIn": "slide-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 4.25,
+      "transitionIn": "slide-left-standard",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 17.0,
+  "category": "business",
+  "textStyleId": "lower-third-name",
+  "tags": [
+    "business",
+    "wide",
+    "parameterised"
+  ]
+}

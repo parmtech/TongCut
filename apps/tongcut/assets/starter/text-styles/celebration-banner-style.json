@@ -1,0 +1,14 @@
+{
+  "id": "celebration-banner-style",
+  "kind": "textStyle",
+  "name": "Celebration Banner",
+  "category": "celebration",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.0855,
+  "x": 0.05,
+  "y": 0.12,
+  "color": "#4ECDC4",
+  "sampleText": "HAPPY NEW YEAR"
+}

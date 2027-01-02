@@ -72,7 +72,7 @@
 /// distribution, stated in warnings). Canvas blur/image
 /// backgrounds, green/blue despill incl. expand (exact point
 /// formulas, slice A),
-/// and bilateral denoise (labelled `nlmeans` approximation,
+/// and cross-patch NLM denoise (labelled `nlmeans` approximation,
 /// measured) are shader-carried. Range effects and adjustment
 /// layers additionally run through a whole-frame post pass
 /// ([wholeFrameShaderSource], `ui.ImageFilter.shader`) over the
@@ -162,6 +162,11 @@ uniform vec4 uGradeB;
 uniform vec4 uDenoise;
 uniform vec4 uCanvasBg;
 uniform vec4 uCanvasBgB;
+uniform vec4 uLibraryControl;
+uniform vec4 uLibrary0;
+uniform vec4 uLibrary1;
+uniform vec4 uLibrary2;
+uniform vec4 uLibrary3;
 uniform sampler2D uTex0Source;
 uniform sampler2D uTex1PreLut;
 uniform sampler2D uTex2PostLut;
@@ -254,23 +259,57 @@ vec3 samplePreLut(vec3 rgb) {
   float b0 = floor(scaled.b);
   float bf = scaled.b - b0;
   float b1 = min(b0 + 1.0, size - 1.0);
+  // Slice H two-lattice split: triple-height strip (exact
+  // op, smooth extension, signed collapse margin). The
+  // interpolated margin sign picks the half so bilinear
+  // never mixes across the discontinuity.
+  float split = uLibraryControl.z;
+  float halfOffset = 0.0;
+  float rows = size;
+  if (split > 0.5) {
+    rows = size * 3.0;
+    vec2 marginUv0 = vec2((b0 * size + scaled.r + 0.5) / (size * size),
+        (scaled.g + 0.5) / rows + 2.0 / 3.0);
+    vec2 marginUv1 = vec2((b1 * size + scaled.r + 0.5) / (size * size),
+        (scaled.g + 0.5) / rows + 2.0 / 3.0);
+    float margin = mix(texture(uTex1PreLut, marginUv0).r,
+        texture(uTex1PreLut, marginUv1).r, bf);
+    if (margin >= 0.5) halfOffset = 1.0 / 3.0;
+  }
   vec2 uv0 = vec2((b0 * size + scaled.r + 0.5) / (size * size),
-      (scaled.g + 0.5) / size);
+      (scaled.g + 0.5) / rows + halfOffset);
   vec2 uv1 = vec2((b1 * size + scaled.r + 0.5) / (size * size),
-      (scaled.g + 0.5) / size);
+      (scaled.g + 0.5) / rows + halfOffset);
   return mix(texture(uTex1PreLut, uv0).rgb, texture(uTex1PreLut, uv1).rgb, bf);
 }
 
 vec3 samplePostLut(vec3 rgb) {
-  float size = uGradeB.w;
+  float size = uDenoise.z;
   vec3 scaled = clamp(rgb, 0.0, 1.0) * (size - 1.0);
   float b0 = floor(scaled.b);
   float bf = scaled.b - b0;
   float b1 = min(b0 + 1.0, size - 1.0);
+  // Slice H two-lattice split: triple-height strip (exact
+  // op, smooth extension, signed collapse margin). The
+  // interpolated margin sign picks the half so bilinear
+  // never mixes across the discontinuity.
+  float split = uLibraryControl.w;
+  float halfOffset = 0.0;
+  float rows = size;
+  if (split > 0.5) {
+    rows = size * 3.0;
+    vec2 marginUv0 = vec2((b0 * size + scaled.r + 0.5) / (size * size),
+        (scaled.g + 0.5) / rows + 2.0 / 3.0);
+    vec2 marginUv1 = vec2((b1 * size + scaled.r + 0.5) / (size * size),
+        (scaled.g + 0.5) / rows + 2.0 / 3.0);
+    float margin = mix(texture(uTex2PostLut, marginUv0).r,
+        texture(uTex2PostLut, marginUv1).r, bf);
+    if (margin >= 0.5) halfOffset = 1.0 / 3.0;
+  }
   vec2 uv0 = vec2((b0 * size + scaled.r + 0.5) / (size * size),
-      (scaled.g + 0.5) / size);
+      (scaled.g + 0.5) / rows + halfOffset);
   vec2 uv1 = vec2((b1 * size + scaled.r + 0.5) / (size * size),
-      (scaled.g + 0.5) / size);
+      (scaled.g + 0.5) / rows + halfOffset);
   return mix(texture(uTex2PostLut, uv0).rgb, texture(uTex2PostLut, uv1).rgb, bf);
 }
 
@@ -342,16 +381,29 @@ vec3 stagedColour(vec2 sampleUv, float preStages) {
   return rgb;
 }
 
-// Bilateral denoise approximation of export nlmeans: 13x13
-// taps at one-texel steps, spatial sigma 4 texels, range sigma
-// uDenoise.y, blended by uDenoise.x (refit slice A). Strength
-// mapping and measured diff vs nlmeans are in
-// docs/PREVIEW_PARITY.md; labelled approximation, not nlmeans.
+// Cross-patch non-local-means approximation of export
+// nlmeans (slice H): 13x13 candidates at one-texel steps,
+// spatial sigma 6 texels, candidate weight from the mean
+// squared difference over a 5-tap cross patch around the
+// centre vs around the candidate, range sigma uDenoise.y,
+// blended by uDenoise.x. Strength mapping and measured
+// diff vs nlmeans are in docs/PREVIEW_PARITY.md; labelled
+// approximation, not nlmeans.
 vec3 bilateralStaged(vec2 sampleUv, float preStages, vec3 centre) {
   vec2 stepUv = 1.0 / uTextureSize;
   vec2 inset = 0.5 / uTextureSize;
   vec2 lo = uCrop.xy + inset;
   vec2 hi = uCrop.xy + uCrop.zw - inset;
+  vec3 patchCentre[5];
+  patchCentre[0] = centre;
+  patchCentre[1] = stagedColour(
+      clamp(sampleUv + vec2(stepUv.x, 0.0), lo, hi), preStages);
+  patchCentre[2] = stagedColour(
+      clamp(sampleUv - vec2(stepUv.x, 0.0), lo, hi), preStages);
+  patchCentre[3] = stagedColour(
+      clamp(sampleUv + vec2(0.0, stepUv.y), lo, hi), preStages);
+  patchCentre[4] = stagedColour(
+      clamp(sampleUv - vec2(0.0, stepUv.y), lo, hi), preStages);
   vec3 sum = vec3(0.0);
   float weightSum = 0.0;
   for (int j = -6; j <= 6; j++) {
@@ -359,9 +411,28 @@ vec3 bilateralStaged(vec2 sampleUv, float preStages, vec3 centre) {
       vec2 tapUv = clamp(
           sampleUv + vec2(float(i), float(j)) * stepUv, lo, hi);
       vec3 tap = stagedColour(tapUv, preStages);
-      vec3 d = tap - centre;
-      float w = exp(-float(i * i + j * j) / 32.0) *
-          exp(-dot(d, d) / (6.0 * uDenoise.y * uDenoise.y));
+      float dist = 0.0;
+      vec3 d0 = tap - patchCentre[0];
+      dist += dot(d0, d0);
+      vec3 d1 = stagedColour(clamp(tapUv + vec2(stepUv.x, 0.0), lo, hi),
+              preStages) -
+          patchCentre[1];
+      dist += dot(d1, d1);
+      vec3 d2 = stagedColour(clamp(tapUv - vec2(stepUv.x, 0.0), lo, hi),
+              preStages) -
+          patchCentre[2];
+      dist += dot(d2, d2);
+      vec3 d3 = stagedColour(clamp(tapUv + vec2(0.0, stepUv.y), lo, hi),
+              preStages) -
+          patchCentre[3];
+      dist += dot(d3, d3);
+      vec3 d4 = stagedColour(clamp(tapUv - vec2(0.0, stepUv.y), lo, hi),
+              preStages) -
+          patchCentre[4];
+      dist += dot(d4, d4);
+      dist /= 5.0;
+      float w = exp(-float(i * i + j * j) / 72.0) *
+          exp(-dist / (6.0 * uDenoise.y * uDenoise.y));
       sum += w * tap;
       weightSum += w;
     }
@@ -549,6 +620,388 @@ vec3 canvasBackground(vec2 uv) {
   return bg * (1.0 - uCanvasBg.z);
 }
 
+// Slice H library-stack ops (see LibraryPreviewOp in Dart;
+// identical math to applyLibraryOps). uLibraryControl.x is
+// the op count; uLibrary0..3 = (kind, strength, param, 0).
+vec4 libraryOpAt(float i) {
+  if (i < 0.5) return uLibrary0;
+  if (i < 1.5) return uLibrary1;
+  if (i < 2.5) return uLibrary2;
+  return uLibrary3;
+}
+
+bool libraryIsSpatial(float kind) {
+  return kind == 1.0 || kind == 2.0 || kind == 3.0 || kind == 4.0 ||
+      kind == 8.0 || kind == 9.0 || kind == 10.0 || kind == 11.0 ||
+      kind == 12.0 || kind == 14.0 || kind == 16.0 || kind == 17.0 ||
+      kind == 18.0 || kind == 20.0 || kind == 24.0 || kind == 25.0;
+}
+
+vec3 librarySaturation(vec3 rgb, float factor) {
+  if (factor == 1.0) return rgb;
+  float y = 16.0 / 255.0 + (219.0 / 255.0) * luma601(rgb);
+  float cb = 128.0 / 255.0 + (224.0 / 255.0) *
+      (-0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b);
+  float cr = 128.0 / 255.0 + (224.0 / 255.0) *
+      (0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b);
+  cb = 128.0 / 255.0 + (cb - 128.0 / 255.0) * factor;
+  cr = 128.0 / 255.0 + (cr - 128.0 / 255.0) * factor;
+  float yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
+  float uu = (cb - 128.0 / 255.0) * (255.0 / 224.0);
+  float vv = (cr - 128.0 / 255.0) * (255.0 / 224.0);
+  return clamp(vec3(yy + 1.402 * vv,
+      yy - 0.344136 * uu - 0.714136 * vv, yy + 1.772 * uu), 0.0, 1.0);
+}
+
+
+vec3 libraryToYuv(vec3 rgb) {
+  return vec3(16.0 / 255.0 + (219.0 / 255.0) * luma601(rgb),
+      128.0 / 255.0 + (224.0 / 255.0) *
+          (-0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b),
+      128.0 / 255.0 + (224.0 / 255.0) *
+          (0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b));
+}
+
+vec3 libraryFromYuv(vec3 yuv) {
+  float yy = (yuv.x - 16.0 / 255.0) * (255.0 / 219.0);
+  float uu = (yuv.y - 128.0 / 255.0) * (255.0 / 224.0);
+  float vv = (yuv.z - 128.0 / 255.0) * (255.0 / 224.0);
+  return clamp(vec3(yy + 1.402 * vv,
+      yy - 0.344136 * uu - 0.714136 * vv, yy + 1.772 * uu), 0.0, 1.0);
+}
+
+// FFmpeg maskedmerge with a grey mask on yuv420p (measured
+// slice H): luma merges by mask (white = centre), chroma
+// planes average the two inputs (the grey mask carries no
+// chroma), so this is not an RGB merge.
+vec3 libraryMaskedMerge(vec3 surround, vec3 centre, float mask) {
+  vec3 a = libraryToYuv(surround);
+  vec3 b = libraryToYuv(centre);
+  return libraryFromYuv(vec3(mix(a.x, b.x, mask),
+      (a.y + b.y) * 0.5, (a.z + b.z) * 0.5));
+}
+
+float libraryCurve3(float v, float y0, float y1, float y2) {
+  float x = clamp(v, 0.0, 1.0);
+  return x < 0.5 ? mix(y0, y1, x * 2.0) : mix(y1, y2, x * 2.0 - 1.0);
+}
+
+vec3 libraryCurve3All(vec3 rgb, float y0, float y1, float y2) {
+  return vec3(libraryCurve3(rgb.r, y0, y1, y2),
+      libraryCurve3(rgb.g, y0, y1, y2), libraryCurve3(rgb.b, y0, y1, y2));
+}
+
+float libraryCurve4(float v, float x1, float x2, float y1, float y2) {
+  float x = clamp(v, 0.0, 1.0);
+  if (x < x1) return mix(0.0, y1, x / x1);
+  if (x < x2) return mix(y1, y2, (x - x1) / (x2 - x1));
+  return mix(y2, 1.0, (x - x2) / (1.0 - x2));
+}
+
+vec3 libraryCurve4All(vec3 rgb, float x1, float x2, float y1, float y2) {
+  return vec3(libraryCurve4(rgb.r, x1, x2, y1, y2),
+      libraryCurve4(rgb.g, x1, x2, y1, y2),
+      libraryCurve4(rgb.b, x1, x2, y1, y2));
+}
+
+// Measured pseudocolor=turbo ramp on yuv420p grey input
+// (17 points over luma 0..1, slice H; export stream format).
+vec3 libraryThermal(float t) {
+  float pos = clamp(t, 0.0, 1.0) * 16.0;
+  float i = min(floor(pos), 15.0);
+  float f = pos - i;
+  vec3 a;
+  vec3 b;
+  if (i < 0.5) { a = vec3(47, 38, 132); b = vec3(54, 79, 196); }
+  else if (i < 1.5) { a = vec3(54, 79, 196); b = vec3(46, 118, 226); }
+  else if (i < 2.5) { a = vec3(46, 118, 226); b = vec3(34, 161, 223); }
+  else if (i < 3.5) { a = vec3(34, 161, 223); b = vec3(26, 200, 196); }
+  else if (i < 4.5) { a = vec3(26, 200, 196); b = vec3(33, 232, 154); }
+  else if (i < 5.5) { a = vec3(33, 232, 154); b = vec3(54, 253, 116); }
+  else if (i < 6.5) { a = vec3(54, 253, 116); b = vec3(90, 255, 81); }
+  else if (i < 7.5) { a = vec3(90, 255, 81); b = vec3(134, 255, 56); }
+  else if (i < 8.5) { a = vec3(134, 255, 56); b = vec3(176, 238, 42); }
+  else if (i < 9.5) { a = vec3(176, 238, 42); b = vec3(207, 212, 38); }
+  else if (i < 10.5) { a = vec3(207, 212, 38); b = vec3(224, 175, 32); }
+  else if (i < 11.5) { a = vec3(224, 175, 32); b = vec3(223, 132, 25); }
+  else if (i < 12.5) { a = vec3(223, 132, 25); b = vec3(211, 88, 13); }
+  else if (i < 13.5) { a = vec3(211, 88, 13); b = vec3(194, 49, 1); }
+  else if (i < 14.5) { a = vec3(194, 49, 1); b = vec3(172, 17, 0); }
+  else { a = vec3(172, 17, 0); b = vec3(150, 0, 0); }
+  return mix(a, b, f) / 255.0;
+}
+
+vec3 libraryPointOp(vec3 rgb, vec4 op, vec2 frameUv, vec2 pixel) {
+  float kind = op.x;
+  float s = clamp(op.y, 0.0, 1.0);
+  if (kind == 5.0) {
+    float step = floor(64.0 * s + 8.0 + 0.5);
+    return floor(clamp(rgb, 0.0, 1.0) * 255.0 / step) * step / 255.0;
+  }
+  if (kind == 6.0) return rgb + (1.0 - 2.0 * rgb) * s;
+  if (kind == 7.0) return mix(rgb, libraryThermal(luma601(rgb)), s);
+  if (kind == 13.0) {
+    float grey = luma601(rgb);
+    vec3 tone = grey > (150.0 - 60.0 * s) / 255.0
+        ? vec3(232.0, 226.0, 119.0) / 255.0
+        : vec3(24.0, 24.0, 28.0) / 255.0;
+    return mix(rgb, tone, 0.35 + 0.65 * s);
+  }
+  if (kind == 15.0) {
+    vec3 outRgb = librarySaturation(rgb, 1.0 - 0.85 * s);
+    outRgb = libraryCurve3All(outRgb, 0.0, 0.5 + 0.06 * s, 1.0);
+    float aspect = op.z > 0.0 ? op.z : 16.0 / 9.0;
+    float angle = 3.14159265 / (7.0 - 3.5 * s);
+    vec2 d = vec2((frameUv.x - 0.5) * aspect, frameUv.y - 0.5);
+    float corner = sqrt(aspect * aspect / 4.0 + 0.25);
+    float c = cos(angle * length(d) / corner);
+    return applyVignette(outRgb, c * c * c * c);
+  }
+  if (kind == 19.0) {
+    vec3 surround = librarySaturation(rgb, 1.0 - 0.92 * s);
+    vec2 d = vec2((frameUv.x - 0.5) / 0.40, (frameUv.y - 0.52) / 0.44);
+    float mask = clamp(1.6 - 2.2 * length(d), 0.0, 1.0);
+    return mix(rgb, libraryMaskedMerge(surround, rgb, mask),
+        0.35 + 0.65 * s);
+  }
+  if (kind == 21.0) {
+    vec3 outRgb = libraryCurve3All(rgb, 0.16 * s, 0.5 + 0.04 * s,
+        1.0 - 0.08 * s);
+    float lightness = (max(outRgb.r, max(outRgb.g, outRgb.b)) +
+        min(outRgb.r, min(outRgb.g, outRgb.b))) / 2.0;
+    float weight = 1.0 - abs(lightness - 0.5);
+    outRgb = clamp(outRgb + vec3(0.698 * 0.065, 0.698 * 0.015,
+        -0.698 * 0.065) * s * weight, 0.0, 1.0);
+    float amp = floor(4.0 + 14.0 * s + 0.5) / 255.0;
+    return clamp(outRgb + grainNoise(pixel, 7.0) * amp, 0.0, 1.0);
+  }
+  if (kind == 22.0) {
+    return clamp(vec3(
+        (1.0 - 0.607 * s) * rgb.r + 0.769 * s * rgb.g + 0.189 * s * rgb.b,
+        0.349 * s * rgb.r + (1.0 - 0.314 * s) * rgb.g + 0.168 * s * rgb.b,
+        0.272 * s * rgb.r + 0.534 * s * rgb.g + (1.0 - 0.869 * s) * rgb.b),
+        0.0, 1.0);
+  }
+  if (kind == 23.0) {
+    float grey = luma601(rgb);
+    vec3 tone = vec3(24.0 / 255.0 + grey * 0.82,
+        24.0 / 255.0 + grey * 0.79, 28.0 / 255.0 + grey * 0.36);
+    return mix(rgb, tone, s);
+  }
+  if (kind == 26.0) {
+    return vec3(
+        libraryCurve3(rgb.r, 0.08 * s, 0.55, 1.0 - 0.05 * s),
+        libraryCurve3(rgb.g, 0.0, 0.5 - 0.05 * s, 1.0),
+        libraryCurve3(rgb.b, 0.12 * s, 0.5 + 0.06 * s, 1.0 - 0.1 * s));
+  }
+  if (kind == 27.0) {
+    vec3 mono = librarySaturation(rgb, 1.0 - s);
+    return libraryCurve4All(mono, 0.25, 0.75,
+        0.25 - 0.09 * s, 0.75 + 0.09 * s);
+  }
+  return rgb;
+}
+
+vec3 libraryPrefix(vec2 uv, float upto, vec2 frameUv, vec2 pixel,
+    float preStages) {
+  vec3 rgb = stagedColour(uv, preStages);
+  for (int i = 0; i < 4; i++) {
+    if (float(i) >= upto) break;
+    vec4 op = libraryOpAt(float(i));
+    if (!libraryIsSpatial(op.x)) {
+      rgb = libraryPointOp(rgb, op, frameUv, pixel);
+    }
+  }
+  return rgb;
+}
+
+vec3 libraryGaussian(vec2 uv, float sigma, float upto, vec2 frameUv,
+    vec2 pixel, float preStages) {
+  if (sigma <= 0.01) {
+    return libraryPrefix(uv, upto, frameUv, pixel, preStages);
+  }
+  vec2 stepUv = (sigma * 0.5) / uTextureSize;
+  vec2 frameStep = vec2(1.0 / (uCrop.z * uTextureSize.x), 1.0 / (uCrop.w * uTextureSize.y)) * sigma * 0.5;
+  vec3 sum = vec3(0.0);
+  float weightSum = 0.0;
+  for (int j = -6; j <= 6; j++) {
+    for (int i = -6; i <= 6; i++) {
+      float w = exp(-float(i * i + j * j) / 8.0);
+      vec2 tapUv = clamp(uv + vec2(float(i), float(j)) * stepUv,
+          (uCrop.xy + 0.5 / uTextureSize), (uCrop.xy + uCrop.zw - 0.5 / uTextureSize));
+      sum += w * libraryPrefix(tapUv, upto,
+          frameUv + vec2(float(i), float(j)) * frameStep,
+          pixel + vec2(float(i), float(j)) * sigma * 0.5, preStages);
+      weightSum += w;
+    }
+  }
+  return sum / weightSum;
+}
+
+// Sobel magnitude: x = luma, yzw = per-channel.
+vec4 libraryEdge(vec2 uv, float upto, vec2 frameUv, vec2 pixel,
+    float preStages) {
+  vec2 stepUv = 1.0 / uTextureSize;
+  vec3 t00 = libraryPrefix(uv + vec2(-stepUv.x, -stepUv.y), upto, frameUv, pixel, preStages);
+  vec3 t10 = libraryPrefix(uv + vec2(0.0, -stepUv.y), upto, frameUv, pixel, preStages);
+  vec3 t20 = libraryPrefix(uv + vec2(stepUv.x, -stepUv.y), upto, frameUv, pixel, preStages);
+  vec3 t01 = libraryPrefix(uv + vec2(-stepUv.x, 0.0), upto, frameUv, pixel, preStages);
+  vec3 t21 = libraryPrefix(uv + vec2(stepUv.x, 0.0), upto, frameUv, pixel, preStages);
+  vec3 t02 = libraryPrefix(uv + vec2(-stepUv.x, stepUv.y), upto, frameUv, pixel, preStages);
+  vec3 t12 = libraryPrefix(uv + vec2(0.0, stepUv.y), upto, frameUv, pixel, preStages);
+  vec3 t22 = libraryPrefix(uv + vec2(stepUv.x, stepUv.y), upto, frameUv, pixel, preStages);
+  vec3 gx = (t20 + 2.0 * t21 + t22) - (t00 + 2.0 * t01 + t02);
+  vec3 gy = (t02 + 2.0 * t12 + t22) - (t00 + 2.0 * t10 + t20);
+  vec3 channelMag = sqrt(gx * gx + gy * gy) / 4.0;
+  float lumaGx = luma601(gx);
+  float lumaGy = luma601(gy);
+  float mag = sqrt(lumaGx * lumaGx + lumaGy * lumaGy) / 4.0;
+  return vec4(mag, channelMag);
+}
+
+float libraryGate(float mag, float low, float high) {
+  float t = clamp((mag - low) / (high - low), 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+
+// Export screen presets compile to blend=all_mode=screen
+// with all_opacity = 1 - effectShare on yuv420p: FFmpeg
+// screens each YUV plane and all_opacity scales the
+// screened result toward the top (original) input, so the
+// mix factor here is 1 - opacity (measured slice H).
+vec3 libraryScreen(vec3 base, vec3 fx, float opacity) {
+  vec3 a = libraryToYuv(base);
+  vec3 b = libraryToYuv(clamp(fx, 0.0, 1.0));
+  vec3 screened = 1.0 - (1.0 - a) * (1.0 - b);
+  return libraryFromYuv(mix(a, screened, 1.0 - opacity));
+}
+
+vec3 applyLibrary(vec3 centre, vec2 uv, vec2 frameUv, vec2 pixel,
+    float preStages) {
+  vec3 rgb = centre;
+  vec2 texelUv = 1.0 / uTextureSize;
+  for (int i = 0; i < 4; i++) {
+    if (float(i) >= uLibraryControl.x) break;
+    vec4 op = libraryOpAt(float(i));
+    float kind = op.x;
+    float s = clamp(op.y, 0.0, 1.0);
+    float upto = float(i);
+    if (!libraryIsSpatial(kind)) {
+      rgb = libraryPointOp(rgb, op, frameUv, pixel);
+      continue;
+    }
+    vec3 base = libraryPrefix(uv, upto, frameUv, pixel, preStages);
+    if (kind == 1.0) {
+      float dx = floor(14.0 * s + 0.5);
+      float r = libraryPrefix(uv - vec2(dx * texelUv.x, 0.0), upto,
+          frameUv, pixel, preStages).r;
+      float b = libraryPrefix(uv + vec2(dx * texelUv.x, 0.0), upto,
+          frameUv, pixel, preStages).b;
+      rgb = vec3(r, base.g, b);
+    } else if (kind == 2.0 || kind == 25.0) {
+      // FFmpeg pixelize box-averages the block (slice H).
+      float block = floor((kind == 2.0 ? 2.0 + 30.0 * s : 3.0 + 9.0 * s) + 0.5);
+      vec2 cellOrigin = floor(pixel / block) * block;
+      vec3 cellSum = vec3(0.0);
+      float cellCount = 0.0;
+      for (int j = 0; j < 32; j++) {
+        if (float(j) >= block) break;
+        for (int i = 0; i < 32; i++) {
+          if (float(i) >= block) break;
+          vec2 tapPixel = cellOrigin + vec2(float(i), float(j)) + 0.5;
+          vec2 tapUv = clamp(uv + (tapPixel - pixel) * texelUv,
+              uCrop.xy + 0.5 / uTextureSize,
+              uCrop.xy + uCrop.zw - 0.5 / uTextureSize);
+          cellSum += libraryPrefix(tapUv, upto, frameUv, pixel, preStages);
+          cellCount += 1.0;
+        }
+      }
+      vec3 cell = cellSum / max(cellCount, 1.0);
+      if (kind == 2.0) {
+        rgb = cell;
+      } else {
+        float v = libraryCurve4(luma601(cell), 0.45, 0.55,
+            0.45 - 0.2 * s, 0.55 + 0.2 * s);
+        rgb = vec3(v);
+      }
+    } else if (kind == 3.0) {
+      float mag = libraryEdge(uv, upto, frameUv, pixel, preStages).x;
+      float edge = libraryGate(mag, 0.12 - 0.08 * s, 0.35 - 0.2 * s);
+      rgb = vec3(1.0 - edge);
+    } else if (kind == 4.0) {
+      vec4 e = libraryEdge(uv, upto, frameUv, pixel, preStages);
+      float low = 0.1 - 0.06 * s;
+      float high = 0.3 - 0.18 * s;
+      rgb = clamp(vec3(libraryGate(e.y, low, high) * (1.0 + 0.6 * s),
+          libraryGate(e.z, low, high) * (1.0 + 0.4 * s),
+          libraryGate(e.w, low, high) * (1.0 + 0.8 * s)), 0.0, 1.0);
+    } else if (kind == 8.0) {
+      vec3 blurred = libraryGaussian(uv, 1.0, upto, frameUv, pixel, preStages);
+      rgb = clamp(base + (0.4 + 1.6 * s) * (base - blurred), 0.0, 1.0);
+    } else if (kind == 9.0) {
+      bool soft = op.z > 0.5;
+      vec3 blurred = libraryGaussian(uv, soft ? 3.0 + 12.0 * s : 4.0 + 16.0 * s,
+          upto, frameUv, pixel, preStages);
+      rgb = libraryScreen(base, blurred, soft ? 0.2 + 0.5 * s : 0.25 + 0.55 * s);
+    } else if (kind == 12.0) {
+      vec3 blurred = librarySaturation(
+          libraryGaussian(uv, 8.0 + 30.0 * s, upto, frameUv, pixel, preStages),
+          1.0 + 0.5 * s);
+      rgb = libraryScreen(base, blurred, 0.2 + 0.5 * s);
+    } else if (kind == 10.0 || kind == 11.0 || kind == 17.0) {
+      float mag = libraryEdge(uv, upto, frameUv, pixel, preStages).x;
+      if (kind == 17.0) {
+        float line = mag > (90.0 - 60.0 * s) / 255.0 ? 1.0 : 0.0;
+        rgb = libraryScreen(base, vec3(line, line, line * 200.0 / 255.0),
+            0.35 + 0.6 * s);
+      } else {
+        float edge = libraryGate(mag, 0.1 - 0.06 * s, 0.3 - 0.18 * s);
+        rgb = kind == 10.0
+            ? libraryScreen(base, vec3(edge * (1.0 + 0.8 * s)), 0.35 + 0.6 * s)
+            : libraryScreen(base, edge * vec3(0.91, 0.89, 0.47), 0.4 + 0.6 * s);
+      }
+    } else if (kind == 14.0 || kind == 16.0) {
+      vec4 e = libraryEdge(uv, upto, frameUv, pixel, preStages);
+      vec3 fx = kind == 14.0
+          ? e.yzw * 1.5
+          : vec3(e.y * (1.0 + 0.7 * s), e.z * (1.0 + 0.25 * s),
+              e.w * (1.0 - 0.4 * s));
+      rgb = libraryScreen(base, fx, kind == 14.0 ? 0.25 + 0.55 * s : 0.3 + 0.6 * s);
+    } else if (kind == 18.0) {
+      vec3 blurred = libraryGaussian(uv, 4.0 + 16.0 * s, upto, frameUv, pixel, preStages);
+      vec2 d = vec2((frameUv.x - 0.5) / 0.42, (frameUv.y - 0.52) / 0.46);
+      float mask = clamp(1.6 - 2.2 * length(d), 0.0, 1.0);
+      rgb = mix(base, libraryMaskedMerge(blurred, base, mask),
+          0.35 + 0.65 * s);
+    } else if (kind == 20.0) {
+      vec3 outRgb = librarySaturation(base, 1.0 + 0.6 * s);
+      outRgb = libraryCurve4All(outRgb, 0.25, 0.75,
+          0.25 - 0.05 * s, 0.75 + 0.05 * s);
+      vec3 blurred = libraryGaussian(uv, 1.0, upto, frameUv, pixel, preStages);
+      float delta = 0.7 * s * (luma601(base) - luma601(blurred));
+      rgb = clamp(outRgb + delta, 0.0, 1.0);
+    } else if (kind == 24.0) {
+      float left = 0.06 * s / (1.0 + 0.12 * s);
+      float right = (0.06 * s + 1.0) / (1.0 + 0.12 * s);
+      float top = 0.05 * s / (1.0 + 0.22 * s);
+      float bottom = (0.05 * s + 1.0) / (1.0 + 0.22 * s);
+      if (frameUv.x < left || frameUv.x > right ||
+          frameUv.y < top || frameUv.y > bottom) {
+        rgb = vec3(1.0);
+      } else {
+        vec2 srcFrameUv = vec2((frameUv.x - left) / (right - left),
+            (frameUv.y - top) / (bottom - top));
+        vec2 srcUv = uCrop.xy + srcFrameUv * uCrop.zw;
+        rgb = libraryPrefix(srcUv, upto, srcFrameUv, pixel, preStages);
+      }
+    } else {
+      rgb = base;
+    }
+  }
+  return rgb;
+}
+
+
 void main() {
   vec2 uv = FlutterFragCoord().xy / uSize;
   float opacity = uControl.x;
@@ -613,6 +1066,10 @@ void main() {
       fg = clamp(
           fg + grainNoise(FlutterFragCoord().xy, uGradeB.x) * uGrade.z,
           0.0, 1.0);
+    }
+    if (uLibraryControl.x > 0.5) {
+      fg = applyLibrary(fg, sampleUv, frameUv,
+          frameUv * uTextureSize, preStages);
     }
     float keyAlpha = chromaAlpha(fg);
     if (uChromaB.w > 0.5) {
@@ -707,6 +1164,11 @@ uniform vec2 uSize;
 uniform vec4 uControl;
 uniform vec4 uPost;
 uniform vec4 uDenoise;
+uniform vec4 uLibraryControl;
+uniform vec4 uLibrary0;
+uniform vec4 uLibrary1;
+uniform vec4 uLibrary2;
+uniform vec4 uLibrary3;
 uniform sampler2D uTex0Stage;
 uniform sampler2D uTex1PostLut;
 
@@ -718,10 +1180,23 @@ vec3 sampleGradeLut(vec3 rgb) {
   float b0 = floor(scaled.b);
   float bf = scaled.b - b0;
   float b1 = min(b0 + 1.0, size - 1.0);
+  // Slice H two-lattice split (see base shader).
+  float halfOffset = 0.0;
+  float rows = size;
+  if (uLibraryControl.y > 0.5) {
+    rows = size * 3.0;
+    vec2 marginUv0 = vec2((b0 * size + scaled.r + 0.5) / (size * size),
+        (scaled.g + 0.5) / rows + 2.0 / 3.0);
+    vec2 marginUv1 = vec2((b1 * size + scaled.r + 0.5) / (size * size),
+        (scaled.g + 0.5) / rows + 2.0 / 3.0);
+    float margin = mix(texture(uTex1PostLut, marginUv0).r,
+        texture(uTex1PostLut, marginUv1).r, bf);
+    if (margin >= 0.5) halfOffset = 1.0 / 3.0;
+  }
   vec2 uv0 = vec2((b0 * size + scaled.r + 0.5) / (size * size),
-      (scaled.g + 0.5) / size);
+      (scaled.g + 0.5) / rows + halfOffset);
   vec2 uv1 = vec2((b1 * size + scaled.r + 0.5) / (size * size),
-      (scaled.g + 0.5) / size);
+      (scaled.g + 0.5) / rows + halfOffset);
   return mix(texture(uTex1PostLut, uv0).rgb, texture(uTex1PostLut, uv1).rgb, bf);
 }
 
@@ -741,8 +1216,19 @@ vec3 gaussianInput(vec2 uv, float sigma) {
   return sum / weightSum;
 }
 
+// Cross-patch NLM denoise (slice H, see base shader).
 vec3 bilateralInput(vec2 uv, vec3 centre) {
   vec2 stepUv = 1.0 / uSize;
+  vec3 patchCentre[5];
+  patchCentre[0] = centre;
+  patchCentre[1] =
+      texture(uTex0Stage, clamp(uv + vec2(stepUv.x, 0.0), 0.0, 1.0)).rgb;
+  patchCentre[2] =
+      texture(uTex0Stage, clamp(uv - vec2(stepUv.x, 0.0), 0.0, 1.0)).rgb;
+  patchCentre[3] =
+      texture(uTex0Stage, clamp(uv + vec2(0.0, stepUv.y), 0.0, 1.0)).rgb;
+  patchCentre[4] =
+      texture(uTex0Stage, clamp(uv - vec2(0.0, stepUv.y), 0.0, 1.0)).rgb;
   vec3 sum = vec3(0.0);
   float weightSum = 0.0;
   for (int j = -6; j <= 6; j++) {
@@ -750,9 +1236,32 @@ vec3 bilateralInput(vec2 uv, vec3 centre) {
       vec2 tapUv = clamp(
           uv + vec2(float(i), float(j)) * stepUv, 0.0, 1.0);
       vec3 tap = texture(uTex0Stage, tapUv).rgb;
-      vec3 d = tap - centre;
-      float w = exp(-float(i * i + j * j) / 32.0) *
-          exp(-dot(d, d) / (6.0 * uDenoise.y * uDenoise.y));
+      float dist = 0.0;
+      vec3 d0 = tap - patchCentre[0];
+      dist += dot(d0, d0);
+      vec3 d1 = texture(uTex0Stage,
+                  clamp(tapUv + vec2(stepUv.x, 0.0), 0.0, 1.0))
+              .rgb -
+          patchCentre[1];
+      dist += dot(d1, d1);
+      vec3 d2 = texture(uTex0Stage,
+                  clamp(tapUv - vec2(stepUv.x, 0.0), 0.0, 1.0))
+              .rgb -
+          patchCentre[2];
+      dist += dot(d2, d2);
+      vec3 d3 = texture(uTex0Stage,
+                  clamp(tapUv + vec2(0.0, stepUv.y), 0.0, 1.0))
+              .rgb -
+          patchCentre[3];
+      dist += dot(d3, d3);
+      vec3 d4 = texture(uTex0Stage,
+                  clamp(tapUv - vec2(0.0, stepUv.y), 0.0, 1.0))
+              .rgb -
+          patchCentre[4];
+      dist += dot(d4, d4);
+      dist /= 5.0;
+      float w = exp(-float(i * i + j * j) / 72.0) *
+          exp(-dist / (6.0 * uDenoise.y * uDenoise.y));
       sum += w * tap;
       weightSum += w;
     }
@@ -813,6 +1322,386 @@ vec3 grainNoise(vec2 pixel, float seed) {
       1.164 * yn + 2.017 * un);
 }
 
+// Slice H library-stack ops (see LibraryPreviewOp in Dart;
+// identical math to applyLibraryOps). uLibraryControl.x is
+// the op count; uLibrary0..3 = (kind, strength, param, 0).
+vec4 libraryOpAt(float i) {
+  if (i < 0.5) return uLibrary0;
+  if (i < 1.5) return uLibrary1;
+  if (i < 2.5) return uLibrary2;
+  return uLibrary3;
+}
+
+bool libraryIsSpatial(float kind) {
+  return kind == 1.0 || kind == 2.0 || kind == 3.0 || kind == 4.0 ||
+      kind == 8.0 || kind == 9.0 || kind == 10.0 || kind == 11.0 ||
+      kind == 12.0 || kind == 14.0 || kind == 16.0 || kind == 17.0 ||
+      kind == 18.0 || kind == 20.0 || kind == 24.0 || kind == 25.0;
+}
+
+vec3 librarySaturation(vec3 rgb, float factor) {
+  if (factor == 1.0) return rgb;
+  float y = 16.0 / 255.0 + (219.0 / 255.0) * luma601(rgb);
+  float cb = 128.0 / 255.0 + (224.0 / 255.0) *
+      (-0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b);
+  float cr = 128.0 / 255.0 + (224.0 / 255.0) *
+      (0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b);
+  cb = 128.0 / 255.0 + (cb - 128.0 / 255.0) * factor;
+  cr = 128.0 / 255.0 + (cr - 128.0 / 255.0) * factor;
+  float yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
+  float uu = (cb - 128.0 / 255.0) * (255.0 / 224.0);
+  float vv = (cr - 128.0 / 255.0) * (255.0 / 224.0);
+  return clamp(vec3(yy + 1.402 * vv,
+      yy - 0.344136 * uu - 0.714136 * vv, yy + 1.772 * uu), 0.0, 1.0);
+}
+
+
+vec3 libraryToYuv(vec3 rgb) {
+  return vec3(16.0 / 255.0 + (219.0 / 255.0) * luma601(rgb),
+      128.0 / 255.0 + (224.0 / 255.0) *
+          (-0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b),
+      128.0 / 255.0 + (224.0 / 255.0) *
+          (0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b));
+}
+
+vec3 libraryFromYuv(vec3 yuv) {
+  float yy = (yuv.x - 16.0 / 255.0) * (255.0 / 219.0);
+  float uu = (yuv.y - 128.0 / 255.0) * (255.0 / 224.0);
+  float vv = (yuv.z - 128.0 / 255.0) * (255.0 / 224.0);
+  return clamp(vec3(yy + 1.402 * vv,
+      yy - 0.344136 * uu - 0.714136 * vv, yy + 1.772 * uu), 0.0, 1.0);
+}
+
+// FFmpeg maskedmerge with a grey mask on yuv420p (measured
+// slice H): luma merges by mask (white = centre), chroma
+// planes average the two inputs (the grey mask carries no
+// chroma), so this is not an RGB merge.
+vec3 libraryMaskedMerge(vec3 surround, vec3 centre, float mask) {
+  vec3 a = libraryToYuv(surround);
+  vec3 b = libraryToYuv(centre);
+  return libraryFromYuv(vec3(mix(a.x, b.x, mask),
+      (a.y + b.y) * 0.5, (a.z + b.z) * 0.5));
+}
+
+float libraryCurve3(float v, float y0, float y1, float y2) {
+  float x = clamp(v, 0.0, 1.0);
+  return x < 0.5 ? mix(y0, y1, x * 2.0) : mix(y1, y2, x * 2.0 - 1.0);
+}
+
+vec3 libraryCurve3All(vec3 rgb, float y0, float y1, float y2) {
+  return vec3(libraryCurve3(rgb.r, y0, y1, y2),
+      libraryCurve3(rgb.g, y0, y1, y2), libraryCurve3(rgb.b, y0, y1, y2));
+}
+
+float libraryCurve4(float v, float x1, float x2, float y1, float y2) {
+  float x = clamp(v, 0.0, 1.0);
+  if (x < x1) return mix(0.0, y1, x / x1);
+  if (x < x2) return mix(y1, y2, (x - x1) / (x2 - x1));
+  return mix(y2, 1.0, (x - x2) / (1.0 - x2));
+}
+
+vec3 libraryCurve4All(vec3 rgb, float x1, float x2, float y1, float y2) {
+  return vec3(libraryCurve4(rgb.r, x1, x2, y1, y2),
+      libraryCurve4(rgb.g, x1, x2, y1, y2),
+      libraryCurve4(rgb.b, x1, x2, y1, y2));
+}
+
+// Measured pseudocolor=turbo ramp on yuv420p grey input
+// (17 points over luma 0..1, slice H; export stream format).
+vec3 libraryThermal(float t) {
+  float pos = clamp(t, 0.0, 1.0) * 16.0;
+  float i = min(floor(pos), 15.0);
+  float f = pos - i;
+  vec3 a;
+  vec3 b;
+  if (i < 0.5) { a = vec3(47, 38, 132); b = vec3(54, 79, 196); }
+  else if (i < 1.5) { a = vec3(54, 79, 196); b = vec3(46, 118, 226); }
+  else if (i < 2.5) { a = vec3(46, 118, 226); b = vec3(34, 161, 223); }
+  else if (i < 3.5) { a = vec3(34, 161, 223); b = vec3(26, 200, 196); }
+  else if (i < 4.5) { a = vec3(26, 200, 196); b = vec3(33, 232, 154); }
+  else if (i < 5.5) { a = vec3(33, 232, 154); b = vec3(54, 253, 116); }
+  else if (i < 6.5) { a = vec3(54, 253, 116); b = vec3(90, 255, 81); }
+  else if (i < 7.5) { a = vec3(90, 255, 81); b = vec3(134, 255, 56); }
+  else if (i < 8.5) { a = vec3(134, 255, 56); b = vec3(176, 238, 42); }
+  else if (i < 9.5) { a = vec3(176, 238, 42); b = vec3(207, 212, 38); }
+  else if (i < 10.5) { a = vec3(207, 212, 38); b = vec3(224, 175, 32); }
+  else if (i < 11.5) { a = vec3(224, 175, 32); b = vec3(223, 132, 25); }
+  else if (i < 12.5) { a = vec3(223, 132, 25); b = vec3(211, 88, 13); }
+  else if (i < 13.5) { a = vec3(211, 88, 13); b = vec3(194, 49, 1); }
+  else if (i < 14.5) { a = vec3(194, 49, 1); b = vec3(172, 17, 0); }
+  else { a = vec3(172, 17, 0); b = vec3(150, 0, 0); }
+  return mix(a, b, f) / 255.0;
+}
+
+vec3 libraryPointOp(vec3 rgb, vec4 op, vec2 frameUv, vec2 pixel) {
+  float kind = op.x;
+  float s = clamp(op.y, 0.0, 1.0);
+  if (kind == 5.0) {
+    float step = floor(64.0 * s + 8.0 + 0.5);
+    return floor(clamp(rgb, 0.0, 1.0) * 255.0 / step) * step / 255.0;
+  }
+  if (kind == 6.0) return rgb + (1.0 - 2.0 * rgb) * s;
+  if (kind == 7.0) return mix(rgb, libraryThermal(luma601(rgb)), s);
+  if (kind == 13.0) {
+    float grey = luma601(rgb);
+    vec3 tone = grey > (150.0 - 60.0 * s) / 255.0
+        ? vec3(232.0, 226.0, 119.0) / 255.0
+        : vec3(24.0, 24.0, 28.0) / 255.0;
+    return mix(rgb, tone, 0.35 + 0.65 * s);
+  }
+  if (kind == 15.0) {
+    vec3 outRgb = librarySaturation(rgb, 1.0 - 0.85 * s);
+    outRgb = libraryCurve3All(outRgb, 0.0, 0.5 + 0.06 * s, 1.0);
+    float aspect = op.z > 0.0 ? op.z : 16.0 / 9.0;
+    float angle = 3.14159265 / (7.0 - 3.5 * s);
+    vec2 d = vec2((frameUv.x - 0.5) * aspect, frameUv.y - 0.5);
+    float corner = sqrt(aspect * aspect / 4.0 + 0.25);
+    float c = cos(angle * length(d) / corner);
+    return applyVignette(outRgb, c * c * c * c);
+  }
+  if (kind == 19.0) {
+    vec3 surround = librarySaturation(rgb, 1.0 - 0.92 * s);
+    vec2 d = vec2((frameUv.x - 0.5) / 0.40, (frameUv.y - 0.52) / 0.44);
+    float mask = clamp(1.6 - 2.2 * length(d), 0.0, 1.0);
+    return mix(rgb, libraryMaskedMerge(surround, rgb, mask),
+        0.35 + 0.65 * s);
+  }
+  if (kind == 21.0) {
+    vec3 outRgb = libraryCurve3All(rgb, 0.16 * s, 0.5 + 0.04 * s,
+        1.0 - 0.08 * s);
+    float lightness = (max(outRgb.r, max(outRgb.g, outRgb.b)) +
+        min(outRgb.r, min(outRgb.g, outRgb.b))) / 2.0;
+    float weight = 1.0 - abs(lightness - 0.5);
+    outRgb = clamp(outRgb + vec3(0.698 * 0.065, 0.698 * 0.015,
+        -0.698 * 0.065) * s * weight, 0.0, 1.0);
+    float amp = floor(4.0 + 14.0 * s + 0.5) / 255.0;
+    return clamp(outRgb + grainNoise(pixel, 7.0) * amp, 0.0, 1.0);
+  }
+  if (kind == 22.0) {
+    return clamp(vec3(
+        (1.0 - 0.607 * s) * rgb.r + 0.769 * s * rgb.g + 0.189 * s * rgb.b,
+        0.349 * s * rgb.r + (1.0 - 0.314 * s) * rgb.g + 0.168 * s * rgb.b,
+        0.272 * s * rgb.r + 0.534 * s * rgb.g + (1.0 - 0.869 * s) * rgb.b),
+        0.0, 1.0);
+  }
+  if (kind == 23.0) {
+    float grey = luma601(rgb);
+    vec3 tone = vec3(24.0 / 255.0 + grey * 0.82,
+        24.0 / 255.0 + grey * 0.79, 28.0 / 255.0 + grey * 0.36);
+    return mix(rgb, tone, s);
+  }
+  if (kind == 26.0) {
+    return vec3(
+        libraryCurve3(rgb.r, 0.08 * s, 0.55, 1.0 - 0.05 * s),
+        libraryCurve3(rgb.g, 0.0, 0.5 - 0.05 * s, 1.0),
+        libraryCurve3(rgb.b, 0.12 * s, 0.5 + 0.06 * s, 1.0 - 0.1 * s));
+  }
+  if (kind == 27.0) {
+    vec3 mono = librarySaturation(rgb, 1.0 - s);
+    return libraryCurve4All(mono, 0.25, 0.75,
+        0.25 - 0.09 * s, 0.75 + 0.09 * s);
+  }
+  return rgb;
+}
+
+vec3 libraryPrefix(vec2 uv, float upto, vec2 frameUv, vec2 pixel,
+    float preStages) {
+  vec3 rgb = texture(uTex0Stage, clamp(uv, 0.0, 1.0)).rgb;
+  for (int i = 0; i < 4; i++) {
+    if (float(i) >= upto) break;
+    vec4 op = libraryOpAt(float(i));
+    if (!libraryIsSpatial(op.x)) {
+      rgb = libraryPointOp(rgb, op, frameUv, pixel);
+    }
+  }
+  return rgb;
+}
+
+vec3 libraryGaussian(vec2 uv, float sigma, float upto, vec2 frameUv,
+    vec2 pixel, float preStages) {
+  if (sigma <= 0.01) {
+    return libraryPrefix(uv, upto, frameUv, pixel, preStages);
+  }
+  vec2 stepUv = (sigma * 0.5) / uSize;
+  vec2 frameStep = (1.0 / uSize) * sigma * 0.5;
+  vec3 sum = vec3(0.0);
+  float weightSum = 0.0;
+  for (int j = -6; j <= 6; j++) {
+    for (int i = -6; i <= 6; i++) {
+      float w = exp(-float(i * i + j * j) / 8.0);
+      vec2 tapUv = clamp(uv + vec2(float(i), float(j)) * stepUv,
+          vec2(0.0), vec2(1.0));
+      sum += w * libraryPrefix(tapUv, upto,
+          frameUv + vec2(float(i), float(j)) * frameStep,
+          pixel + vec2(float(i), float(j)) * sigma * 0.5, preStages);
+      weightSum += w;
+    }
+  }
+  return sum / weightSum;
+}
+
+// Sobel magnitude: x = luma, yzw = per-channel.
+vec4 libraryEdge(vec2 uv, float upto, vec2 frameUv, vec2 pixel,
+    float preStages) {
+  vec2 stepUv = 1.0 / uSize;
+  vec3 t00 = libraryPrefix(uv + vec2(-stepUv.x, -stepUv.y), upto, frameUv, pixel, preStages);
+  vec3 t10 = libraryPrefix(uv + vec2(0.0, -stepUv.y), upto, frameUv, pixel, preStages);
+  vec3 t20 = libraryPrefix(uv + vec2(stepUv.x, -stepUv.y), upto, frameUv, pixel, preStages);
+  vec3 t01 = libraryPrefix(uv + vec2(-stepUv.x, 0.0), upto, frameUv, pixel, preStages);
+  vec3 t21 = libraryPrefix(uv + vec2(stepUv.x, 0.0), upto, frameUv, pixel, preStages);
+  vec3 t02 = libraryPrefix(uv + vec2(-stepUv.x, stepUv.y), upto, frameUv, pixel, preStages);
+  vec3 t12 = libraryPrefix(uv + vec2(0.0, stepUv.y), upto, frameUv, pixel, preStages);
+  vec3 t22 = libraryPrefix(uv + vec2(stepUv.x, stepUv.y), upto, frameUv, pixel, preStages);
+  vec3 gx = (t20 + 2.0 * t21 + t22) - (t00 + 2.0 * t01 + t02);
+  vec3 gy = (t02 + 2.0 * t12 + t22) - (t00 + 2.0 * t10 + t20);
+  vec3 channelMag = sqrt(gx * gx + gy * gy) / 4.0;
+  float lumaGx = luma601(gx);
+  float lumaGy = luma601(gy);
+  float mag = sqrt(lumaGx * lumaGx + lumaGy * lumaGy) / 4.0;
+  return vec4(mag, channelMag);
+}
+
+float libraryGate(float mag, float low, float high) {
+  float t = clamp((mag - low) / (high - low), 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+
+// Export screen presets compile to blend=all_mode=screen
+// with all_opacity = 1 - effectShare on yuv420p: FFmpeg
+// screens each YUV plane and all_opacity scales the
+// screened result toward the top (original) input, so the
+// mix factor here is 1 - opacity (measured slice H).
+vec3 libraryScreen(vec3 base, vec3 fx, float opacity) {
+  vec3 a = libraryToYuv(base);
+  vec3 b = libraryToYuv(clamp(fx, 0.0, 1.0));
+  vec3 screened = 1.0 - (1.0 - a) * (1.0 - b);
+  return libraryFromYuv(mix(a, screened, 1.0 - opacity));
+}
+
+vec3 applyLibrary(vec3 centre, vec2 uv, vec2 frameUv, vec2 pixel,
+    float preStages) {
+  vec3 rgb = centre;
+  vec2 texelUv = 1.0 / uSize;
+  for (int i = 0; i < 4; i++) {
+    if (float(i) >= uLibraryControl.x) break;
+    vec4 op = libraryOpAt(float(i));
+    float kind = op.x;
+    float s = clamp(op.y, 0.0, 1.0);
+    float upto = float(i);
+    if (!libraryIsSpatial(kind)) {
+      rgb = libraryPointOp(rgb, op, frameUv, pixel);
+      continue;
+    }
+    vec3 base = libraryPrefix(uv, upto, frameUv, pixel, preStages);
+    if (kind == 1.0) {
+      float dx = floor(14.0 * s + 0.5);
+      float r = libraryPrefix(uv - vec2(dx * texelUv.x, 0.0), upto,
+          frameUv, pixel, preStages).r;
+      float b = libraryPrefix(uv + vec2(dx * texelUv.x, 0.0), upto,
+          frameUv, pixel, preStages).b;
+      rgb = vec3(r, base.g, b);
+    } else if (kind == 2.0 || kind == 25.0) {
+      // FFmpeg pixelize box-averages the block (slice H).
+      float block = floor((kind == 2.0 ? 2.0 + 30.0 * s : 3.0 + 9.0 * s) + 0.5);
+      vec2 cellOrigin = floor(pixel / block) * block;
+      vec3 cellSum = vec3(0.0);
+      float cellCount = 0.0;
+      for (int j = 0; j < 32; j++) {
+        if (float(j) >= block) break;
+        for (int i = 0; i < 32; i++) {
+          if (float(i) >= block) break;
+          vec2 tapPixel = cellOrigin + vec2(float(i), float(j)) + 0.5;
+          vec2 tapUv = clamp(uv + (tapPixel - pixel) * texelUv, 0.0, 1.0);
+          cellSum += libraryPrefix(tapUv, upto, frameUv, pixel, preStages);
+          cellCount += 1.0;
+        }
+      }
+      vec3 cell = cellSum / max(cellCount, 1.0);
+      if (kind == 2.0) {
+        rgb = cell;
+      } else {
+        float v = libraryCurve4(luma601(cell), 0.45, 0.55,
+            0.45 - 0.2 * s, 0.55 + 0.2 * s);
+        rgb = vec3(v);
+      }
+    } else if (kind == 3.0) {
+      float mag = libraryEdge(uv, upto, frameUv, pixel, preStages).x;
+      float edge = libraryGate(mag, 0.12 - 0.08 * s, 0.35 - 0.2 * s);
+      rgb = vec3(1.0 - edge);
+    } else if (kind == 4.0) {
+      vec4 e = libraryEdge(uv, upto, frameUv, pixel, preStages);
+      float low = 0.1 - 0.06 * s;
+      float high = 0.3 - 0.18 * s;
+      rgb = clamp(vec3(libraryGate(e.y, low, high) * (1.0 + 0.6 * s),
+          libraryGate(e.z, low, high) * (1.0 + 0.4 * s),
+          libraryGate(e.w, low, high) * (1.0 + 0.8 * s)), 0.0, 1.0);
+    } else if (kind == 8.0) {
+      vec3 blurred = libraryGaussian(uv, 1.0, upto, frameUv, pixel, preStages);
+      rgb = clamp(base + (0.4 + 1.6 * s) * (base - blurred), 0.0, 1.0);
+    } else if (kind == 9.0) {
+      bool soft = op.z > 0.5;
+      vec3 blurred = libraryGaussian(uv, soft ? 3.0 + 12.0 * s : 4.0 + 16.0 * s,
+          upto, frameUv, pixel, preStages);
+      rgb = libraryScreen(base, blurred, soft ? 0.2 + 0.5 * s : 0.25 + 0.55 * s);
+    } else if (kind == 12.0) {
+      vec3 blurred = librarySaturation(
+          libraryGaussian(uv, 8.0 + 30.0 * s, upto, frameUv, pixel, preStages),
+          1.0 + 0.5 * s);
+      rgb = libraryScreen(base, blurred, 0.2 + 0.5 * s);
+    } else if (kind == 10.0 || kind == 11.0 || kind == 17.0) {
+      float mag = libraryEdge(uv, upto, frameUv, pixel, preStages).x;
+      if (kind == 17.0) {
+        float line = mag > (90.0 - 60.0 * s) / 255.0 ? 1.0 : 0.0;
+        rgb = libraryScreen(base, vec3(line, line, line * 200.0 / 255.0),
+            0.35 + 0.6 * s);
+      } else {
+        float edge = libraryGate(mag, 0.1 - 0.06 * s, 0.3 - 0.18 * s);
+        rgb = kind == 10.0
+            ? libraryScreen(base, vec3(edge * (1.0 + 0.8 * s)), 0.35 + 0.6 * s)
+            : libraryScreen(base, edge * vec3(0.91, 0.89, 0.47), 0.4 + 0.6 * s);
+      }
+    } else if (kind == 14.0 || kind == 16.0) {
+      vec4 e = libraryEdge(uv, upto, frameUv, pixel, preStages);
+      vec3 fx = kind == 14.0
+          ? e.yzw * 1.5
+          : vec3(e.y * (1.0 + 0.7 * s), e.z * (1.0 + 0.25 * s),
+              e.w * (1.0 - 0.4 * s));
+      rgb = libraryScreen(base, fx, kind == 14.0 ? 0.25 + 0.55 * s : 0.3 + 0.6 * s);
+    } else if (kind == 18.0) {
+      vec3 blurred = libraryGaussian(uv, 4.0 + 16.0 * s, upto, frameUv, pixel, preStages);
+      vec2 d = vec2((frameUv.x - 0.5) / 0.42, (frameUv.y - 0.52) / 0.46);
+      float mask = clamp(1.6 - 2.2 * length(d), 0.0, 1.0);
+      rgb = mix(base, libraryMaskedMerge(blurred, base, mask),
+          0.35 + 0.65 * s);
+    } else if (kind == 20.0) {
+      vec3 outRgb = librarySaturation(base, 1.0 + 0.6 * s);
+      outRgb = libraryCurve4All(outRgb, 0.25, 0.75,
+          0.25 - 0.05 * s, 0.75 + 0.05 * s);
+      vec3 blurred = libraryGaussian(uv, 1.0, upto, frameUv, pixel, preStages);
+      float delta = 0.7 * s * (luma601(base) - luma601(blurred));
+      rgb = clamp(outRgb + delta, 0.0, 1.0);
+    } else if (kind == 24.0) {
+      float left = 0.06 * s / (1.0 + 0.12 * s);
+      float right = (0.06 * s + 1.0) / (1.0 + 0.12 * s);
+      float top = 0.05 * s / (1.0 + 0.22 * s);
+      float bottom = (0.05 * s + 1.0) / (1.0 + 0.22 * s);
+      if (frameUv.x < left || frameUv.x > right ||
+          frameUv.y < top || frameUv.y > bottom) {
+        rgb = vec3(1.0);
+      } else {
+        vec2 srcFrameUv = vec2((frameUv.x - left) / (right - left),
+            (frameUv.y - top) / (bottom - top));
+        vec2 srcUv = srcFrameUv;
+        rgb = libraryPrefix(srcUv, upto, srcFrameUv, pixel, preStages);
+      }
+    } else {
+      rgb = base;
+    }
+  }
+  return rgb;
+}
+
+
 void main() {
   vec2 uv = FlutterFragCoord().xy / uSize;
   // Impeller OpenGL(ES) backend flips the filter input.
@@ -834,6 +1723,9 @@ void main() {
   }
   if (uControl.w > 0.5) {
     colour = sampleGradeLut(colour);
+  }
+  if (uLibraryControl.x > 0.5) {
+    colour = applyLibrary(colour, uv, uv, FlutterFragCoord().xy, 0.0);
   }
   if (uPost.x != 0.0) {
     vec2 d = (uv - 0.5) * uSize;
@@ -943,6 +1835,8 @@ class ShaderPreviewEffects {
     this.rangeDenoiseStrength = 6,
     this.adjustmentLayers = const [],
     this.adjustmentUnreadable = false,
+    this.libraryOps = const [],
+    this.rangeLibraryOps = const [],
   });
 
   final colour.Mask? mask;
@@ -956,7 +1850,7 @@ class ShaderPreviewEffects {
 
   /// Range-effect denoise (`nlmeans` strength
   /// [rangeDenoiseStrength]): previewed with the labelled
-  /// bilateral approximation (measured vs `nlmeans`).
+  /// cross-patch NLM approximation (measured vs `nlmeans`).
   final bool rangeDenoise;
   final double rangeDenoiseStrength;
 
@@ -970,6 +1864,19 @@ class ShaderPreviewEffects {
   /// export refuses (fail closed, like unreadable grades).
   final bool adjustmentUnreadable;
 
+  /// Base-clip effect-library stack resolved to shader ops
+  /// (slice H; empty = none). Stacks the shader cannot carry
+  /// (temporal presets are filtered by the app mapping, which
+  /// routes those stacks to the graph still instead) make the
+  /// program unsupported with the reason.
+  final List<LibraryPreviewOp> libraryOps;
+
+  /// Effect-range library stack, carried by the whole-frame
+  /// post pass (export applies it over the whole frame);
+  /// without that pass the program is unsupported and the app
+  /// routes to the labelled graph still.
+  final List<LibraryPreviewOp> rangeLibraryOps;
+
   bool get isIdentity =>
       mask == null &&
       chromaKey == null &&
@@ -977,7 +1884,9 @@ class ShaderPreviewEffects {
       rangePreset == null &&
       !rangeDenoise &&
       adjustmentLayers.isEmpty &&
-      !adjustmentUnreadable;
+      !adjustmentUnreadable &&
+      libraryOps.isEmpty &&
+      rangeLibraryOps.isEmpty;
 }
 
 /// A graph resolved for GPU preview: uniform values for the fixed
@@ -1032,6 +1941,8 @@ class GpuPreviewProgram {
     this.backgroundImageHeight = 0,
     this.wholeFramePost = false,
     this.wholeFrame,
+    this.libraryOps = const [],
+    this.rangeLibraryOps = const [],
   });
 
   /// Identical to the export compile's hash for the same graph.
@@ -1145,7 +2056,7 @@ class GpuPreviewProgram {
   final double postSharpnessAmount;
 
   /// Per-clip denoise (`nlmeans`) strength, 0 = none, previewed
-  /// with the labelled bilateral approximation.
+  /// with the labelled cross-patch NLM approximation.
   final double denoiseStrength;
 
   /// Range-effect denoise strength, 0 = none.
@@ -1168,6 +2079,11 @@ class GpuPreviewProgram {
   /// Whole-frame post program (range/adjustment over the
   /// composited stage), or null when no post effect is active.
   final WholeFramePreviewProgram? wholeFrame;
+
+  /// Library stacks carried by the base shader (base clip)
+  /// and whole-frame pass (range), slice H.
+  final List<LibraryPreviewOp> libraryOps;
+  final List<LibraryPreviewOp> rangeLibraryOps;
 
   bool get supported => unsupportedReasons.isEmpty;
 
@@ -1215,7 +2131,7 @@ class GpuPreviewProgram {
   /// sigma in texture pixels). uGrade = (preLutOn, postLutOn,
   /// preGrainAmplitude, postGrainAmplitude); uGradeB =
   /// (grainSeed, postVignetteAngle, postSharpnessAmount,
-  /// lutSize); uDenoise = (bilateral blend, range sigma,
+  /// lutSize); uDenoise = (denoise blend, range sigma,
   /// reserved, enabled); uCanvasBg = (kind, blur sigma in
   /// target pixels, dim, 0); uCanvasBgB = cover scale/offset
   /// mapping canvas uv to background source uv. Stage uniforms
@@ -1400,7 +2316,7 @@ class GpuPreviewProgram {
       grainSeed,
       wholeFramePost ? 0.0 : postVignetteAngle,
       postSharpnessAmount,
-      bakedGradeLutSize.toDouble(),
+      (preLut?.size ?? bakedGradeLutSize).toDouble(),
     ]);
     // Bilateral denoise model for the per-clip denoise node
     // (range denoise joins it when there is no whole-frame
@@ -1413,7 +2329,8 @@ class GpuPreviewProgram {
     floats.addAll([
       denoise.blend,
       denoise.rangeSigma,
-      0.0,
+      // Post lattice size (65 for split bakes, else 49).
+      (postLut?.size ?? bakedGradeLutSize).toDouble(),
       denoise.blend > 0 ? 1.0 : 0.0,
     ]);
     // Canvas background: cover mapping from canvas uv to the
@@ -1471,12 +2388,31 @@ class GpuPreviewProgram {
     } else {
       floats.addAll([bgKind, 0.0, canvasDim, 0.0, 1.0, 1.0, 0.0, 0.0]);
     }
+    // Slice H library stacks + split-lattice flags:
+    // uLibraryControl = (baseCount, rangeCount, preSplit,
+    // postSplit), then 4 base ops as (kindIndex, strength,
+    // param, 0). Range ops ride the whole-frame pass only
+    // (without that pass the program is unsupported).
+    floats.addAll([
+      libraryOps.length.toDouble(),
+      rangeLibraryOps.length.toDouble(),
+      (preLut?.split ?? false) ? 1.0 : 0.0,
+      (postLut?.split ?? false) ? 1.0 : 0.0,
+    ]);
+    for (var i = 0; i < maxLibraryPreviewOps; i++) {
+      if (i < libraryOps.length) {
+        final op = libraryOps[i];
+        floats.addAll([op.kind.index.toDouble(), op.strength, op.param, 0.0]);
+      } else {
+        floats.addAll([0.0, 0.0, 0.0, 0.0]);
+      }
+    }
     return floats;
   }
 }
 
 /// Total float uniforms the shader declares (see layout above).
-const int gpuUniformFloatCount = 26 + maxGpuColourStages * 8 + 48;
+const int gpuUniformFloatCount = 26 + maxGpuColourStages * 8 + 48 + 20;
 
 /// Resolves [graph] for GPU preview.
 ///
@@ -1741,6 +2677,25 @@ GpuPreviewProgram buildGpuPreviewProgram(
   }
   final rangeDenoiseStrength =
       effects.rangeDenoise ? effects.rangeDenoiseStrength : 0.0;
+  for (final ops in [effects.libraryOps, effects.rangeLibraryOps]) {
+    final reason = libraryStackUnsupportedReason(ops);
+    if (reason != null) unsupported.add(reason);
+  }
+  if (effects.rangeLibraryOps.isNotEmpty && !wholeFramePost) {
+    unsupported.add(
+      'effect-range library stack previews over the whole '
+      'frame and needs the whole-frame post pass (Impeller); '
+      'the FFmpeg graph still renders the identical stack',
+    );
+  }
+  if (effects.libraryOps.isNotEmpty || effects.rangeLibraryOps.isNotEmpty) {
+    warnings.add(
+      'effect library stack previews in the shader (slice H '
+      'point/spatial ops measured vs the export preset '
+      'fragments in docs/PREVIEW_PARITY.md); temporal '
+      'presets stay on the labelled FFmpeg graph still',
+    );
+  }
   final mask = effects.mask;
   // Polygon/brush masks bake to an alpha texture (slice F),
   // so they are shader-carried like the SDF masks.
@@ -1798,32 +2753,69 @@ GpuPreviewProgram buildGpuPreviewProgram(
         .join('|');
     final cached = _bakeCache[cacheKey];
     if (cached != null) return cached;
+    // Slice H two-lattice split when a stage can hit the
+    // colorbalance pl=1 grey collapse (wheels or tint): bake
+    // the smooth extension alongside so shader/CPU sampling
+    // never interpolates across the discontinuity.
+    final mayCollapse = group.any(
+      (stage) =>
+          stage.grade != null &&
+          (!stage.grade!.wheels.isIdentity ||
+              stage.grade!.adjustment.tint != 0),
+    );
+    List<double> groupOp(
+      double r,
+      double g,
+      double b,
+      bool greyBranch, {
+      void Function(double margin)? onGreyMargin,
+    }) {
+      var rgb = [r, g, b];
+      for (final stage in group) {
+        final graded = stage.grade != null
+            ? applyColourGradeRgb(
+                rgb[0],
+                rgb[1],
+                rgb[2],
+                stage.grade!,
+                lut: stage.grade!.hasLut
+                    ? lutsByPath[stage.grade!.lutPath]
+                    : null,
+                pointOnly: true,
+                greyBranch: greyBranch,
+                onGreyMargin: onGreyMargin,
+              )
+            : applyColourStageRgb(rgb[0], rgb[1], rgb[2], stage.params);
+        final opacity = stage.gradeOpacity.clamp(0.0, 1.0).toDouble();
+        rgb = opacity >= 1
+            ? graded
+            : [
+                for (var c = 0; c < 3; c++)
+                  rgb[c] + (graded[c] - rgb[c]) * opacity,
+              ];
+      }
+      return rgb;
+    }
+
     try {
-      final baked = bakeGradeLut((r, g, b) {
-        var rgb = [r, g, b];
-        for (final stage in group) {
-          final graded = stage.grade != null
-              ? applyColourGradeRgb(
-                  rgb[0],
-                  rgb[1],
-                  rgb[2],
-                  stage.grade!,
-                  lut: stage.grade!.hasLut
-                      ? lutsByPath[stage.grade!.lutPath]
-                      : null,
-                  pointOnly: true,
-                )
-              : applyColourStageRgb(rgb[0], rgb[1], rgb[2], stage.params);
-          final opacity = stage.gradeOpacity.clamp(0.0, 1.0).toDouble();
-          rgb = opacity >= 1
-              ? graded
-              : [
-                  for (var c = 0; c < 3; c++)
-                    rgb[c] + (graded[c] - rgb[c]) * opacity,
-                ];
-        }
-        return rgb;
-      });
+      final baked = bakeGradeLut(
+        (r, g, b) => groupOp(r, g, b, true),
+        // Collapse-capable grades bake at 65^3: split-lattice
+        // mean error on the extreme test grade halves vs
+        // 49^3 (0.76 -> 0.39/255 dense-grid, slice H).
+        size: mayCollapse ? 65 : bakedGradeLutSize,
+        smoothPointOp:
+            mayCollapse ? (r, g, b) => groupOp(r, g, b, false) : null,
+        marginOp: mayCollapse
+            ? (r, g, b) {
+                var margin = double.infinity;
+                groupOp(r, g, b, true, onGreyMargin: (m) {
+                  if (m < margin) margin = m;
+                });
+                return margin == double.infinity ? 0.5 : margin;
+              }
+            : null,
+      );
       if (_bakeCache.length > 16) _bakeCache.clear();
       _bakeCache[cacheKey] = baked;
       return baked;
@@ -1857,9 +2849,9 @@ GpuPreviewProgram buildGpuPreviewProgram(
   }
   if (denoiseStrength > 0 || rangeDenoiseStrength > 0) {
     warnings.add(
-      'denoise previews with a bilateral approximation of '
-      'export nlmeans (measured diff in docs/PREVIEW_PARITY.md), '
-      'labelled in the UI',
+      'denoise previews with a cross-patch non-local-means '
+      'approximation of export nlmeans (measured diff in '
+      'docs/PREVIEW_PARITY.md), labelled in the UI',
     );
   }
   if (chroma != null && chroma.spill > 0 && chroma.resolvedSpillType != null) {
@@ -1871,6 +2863,7 @@ GpuPreviewProgram buildGpuPreviewProgram(
     );
   }
   final postActive = postStages.isNotEmpty ||
+      effects.rangeLibraryOps.isNotEmpty ||
       effects.rangeBlurSigma > 0 ||
       rangeDenoiseStrength > 0 ||
       postVignetteAngle != 0 ||
@@ -2019,8 +3012,11 @@ GpuPreviewProgram buildGpuPreviewProgram(
             postSharpnessAmount: postSharpnessAmount,
             canvasWidth: graph.canvas.width,
             canvasHeight: graph.canvas.height,
+            rangeLibraryOps: effects.rangeLibraryOps,
           )
         : null,
+    libraryOps: effects.libraryOps,
+    rangeLibraryOps: effects.rangeLibraryOps,
     // Polygon/brush masks are shader-carried since slice F
     // (baked alpha), so no unsupported reason is CPU-honourable
     // today; the flag stays for the fallback decision shape.
@@ -2129,22 +3125,45 @@ const int bakedGradeLutSize = 49;
 /// lattice interpolation + 8-bit entry quantisation, measured
 /// against the exact point math in docs/PREVIEW_PARITY.md.
 class BakedGradeLut {
-  BakedGradeLut(this.size, this.rgba, this.hash);
+  BakedGradeLut(this.size, this.rgba, this.hash, {this.split = false});
 
   final int size;
 
-  /// Strip pixels, row-major RGBA, width size*size, height size.
+  /// Slice H two-lattice split: when the baked point op has
+  /// the colorbalance pl=1 grey-collapse discontinuity, the
+  /// strip is triple height — exact op, the same op with the
+  /// grey branch disabled (smooth extension), and a margin
+  /// half encoding the signed distance to the collapse
+  /// boundary (grey = 0.5 + 3*margin). Sampling trilinearly
+  /// interpolates the margin and picks the half by its sign,
+  /// so interpolation never mixes across the discontinuity
+  /// and the boundary is located inside the cell, not at the
+  /// nearest entry (single-lattice bake mean error 2.17/255,
+  /// max 97.7 on the extreme test grade; split measured in
+  /// the parity tool).
+  final bool split;
+
+  /// Strip pixels, row-major RGBA, width size*size, height
+  /// size (2*size when [split]).
   final Uint8List rgba;
 
   /// Content hash (cache key for the decoded texture).
   final String hash;
 
   int get stripWidth => size * size;
-  int get stripHeight => size;
+  int get stripHeight => split ? size * 3 : size;
 
   /// Trilinear sample in Dart, identical interpolation to the
   /// shader (for tests and the CPU whole-frame model).
   List<double> sample(double r, double g, double b) {
+    if (!split) return _sampleHalf(r, g, b, 0);
+    // Interpolated signed margin decides the half, exactly
+    // as the shader samples the margin third.
+    final margin = _sampleHalf(r, g, b, size * 2)[0];
+    return _sampleHalf(r, g, b, margin < 0.5 ? 0 : size);
+  }
+
+  List<double> _sampleHalf(double r, double g, double b, int rowOffset) {
     double clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
     final sr = clamp01(r) * (size - 1);
     final sg = clamp01(g) * (size - 1);
@@ -2156,7 +3175,7 @@ class BakedGradeLut {
     final fg = sg - g0;
     final fb = sb - b0;
     List<double> entry(int rr, int gg, int bb) {
-      final i = (gg * stripWidth + bb * size + rr) * 4;
+      final i = ((gg + rowOffset) * stripWidth + bb * size + rr) * 4;
       return [rgba[i] / 255, rgba[i + 1] / 255, rgba[i + 2] / 255];
     }
 
@@ -2253,28 +3272,95 @@ BakedMaskAlpha bakeMaskAlpha(
 }
 
 /// Bakes [pointOp] (RGB 0..1 -> RGB 0..1) into a
-/// [BakedGradeLut] lattice.
+/// [BakedGradeLut] lattice. When [smoothPointOp] is supplied
+/// (the same op with the colorbalance grey-collapse branch
+/// disabled) and any lattice entry actually collapses
+/// (branch vs smooth differ by > 0.03), the bake is the
+/// slice-H two-lattice split (see [BakedGradeLut.split]);
+/// otherwise it is the plain single lattice.
 BakedGradeLut bakeGradeLut(
   List<double> Function(double r, double g, double b) pointOp, {
   int size = bakedGradeLutSize,
+  List<double> Function(double r, double g, double b)? smoothPointOp,
+
+  /// Signed distance to the grey-collapse boundary at the
+  /// lattice point (negative = collapsed); required for the
+  /// split bake, ignored otherwise.
+  double Function(double r, double g, double b)? marginOp,
 }) {
-  final rgba = Uint8List(size * size * size * 4);
-  var hash = 0x811c9dc5;
+  final entries = size * size * size;
+  final branch = Float64List(entries * 3);
+  final smooth = smoothPointOp == null ? null : Float64List(entries * 3);
+  var anyCollapsed = false;
   for (var b = 0; b < size; b++) {
     for (var g = 0; g < size; g++) {
       for (var r = 0; r < size; r++) {
+        final e = (g * size * size + b * size + r) * 3;
         final out = pointOp(r / (size - 1), g / (size - 1), b / (size - 1));
-        final i = (g * size * size + b * size + r) * 4;
-        for (var c = 0; c < 3; c++) {
-          final v = (out[c].clamp(0.0, 1.0) * 255).round();
-          rgba[i + c] = v;
-          hash = ((hash ^ v) * 0x01000193) & 0xFFFFFFFF;
+        branch.setRange(e, e + 3, out);
+        if (smooth != null) {
+          final alt =
+              smoothPointOp!(r / (size - 1), g / (size - 1), b / (size - 1));
+          smooth.setRange(e, e + 3, alt);
+          for (var c = 0; c < 3; c++) {
+            if ((out[c] - alt[c]).abs() > 0.03) anyCollapsed = true;
+          }
         }
-        rgba[i + 3] = 255;
       }
     }
   }
-  return BakedGradeLut(size, rgba, hash.toRadixString(16).padLeft(8, '0'));
+  final split = smooth != null && marginOp != null && anyCollapsed;
+  final rgba = Uint8List(entries * 4 * (split ? 3 : 1));
+  var hash = 0x811c9dc5;
+  void writeHalf(Float64List values, int rowOffset, bool flagAlpha) {
+    for (var e = 0; e < entries; e++) {
+      final g = (e ~/ (size * size)) + rowOffset;
+      final within = e % (size * size);
+      final i = (g * size * size + within) * 4;
+      for (var c = 0; c < 3; c++) {
+        final v = (values[e * 3 + c].clamp(0.0, 1.0) * 255).round();
+        rgba[i + c] = v;
+        hash = ((hash ^ v) * 0x01000193) & 0xFFFFFFFF;
+      }
+      var collapsed = false;
+      if (flagAlpha && smooth != null) {
+        for (var c = 0; c < 3; c++) {
+          if ((branch[e * 3 + c] - smooth[e * 3 + c]).abs() > 0.03) {
+            collapsed = true;
+          }
+        }
+      }
+      rgba[i + 3] = flagAlpha ? (collapsed ? 255 : 0) : 255;
+      hash = ((hash ^ rgba[i + 3]) * 0x01000193) & 0xFFFFFFFF;
+    }
+  }
+
+  writeHalf(branch, 0, false);
+  if (split) {
+    writeHalf(smooth, size, false);
+    // Margin third: grey = 0.5 + 3 * margin (scale fitted
+    // slice H: saturating margin locates the boundary best).
+    final margins = Float64List(entries * 3);
+    for (var b = 0; b < size; b++) {
+      for (var g = 0; g < size; g++) {
+        for (var r = 0; r < size; r++) {
+          final e = (g * size * size + b * size + r) * 3;
+          final v = 0.5 +
+              3.0 * marginOp(r / (size - 1), g / (size - 1), b / (size - 1));
+          margins[e] = v;
+          margins[e + 1] = v;
+          margins[e + 2] = v;
+        }
+      }
+    }
+    writeHalf(margins, size * 2, false);
+  }
+  return BakedGradeLut(
+    size,
+    rgba,
+    hash.toRadixString(16).padLeft(8, '0'),
+    split: split,
+  );
 }
 
 /// Identity baked LUT (dummy sampler content when no grade is
@@ -2329,24 +3415,28 @@ double grainHashNoise(int x, int y, int channel, double seed) {
   return ((hash ^ (hash >> 16)) & 0xFFFF) / 0xFFFF * 2 - 1;
 }
 
-/// Bilateral denoise model parameters for an `nlmeans`
-/// [strength]: blend factor and range sigma (0..1), radius-6
-/// (13x13) taps at spatial sigma 4 texels in shader + CPU.
-/// Slice F refit by grid search against FFmpeg `nlmeans`
-/// (format=yuv420p chain) on two synthetic noisy frames
-/// (parity 320x240 uniform +-20; second 160x120 Gaussian
-/// sigma 18): radius 6 / spatial sigma 4 / range sigma
-/// 0.02*s+0.01 beats the slice-A radius-4 model on both
-/// frames (parity s6/s10/s20 2.10/2.24/2.99 -> 1.97/2.11/2.43;
-/// second frame 3.17/3.28/4.42 -> 3.04/3.06/3.51). YUV
-/// per-plane bilateral and patch-NLM variants were measured
-/// and were not better overall. Still a labelled
+/// Denoise model parameters for an `nlmeans` [strength]:
+/// blend factor and range sigma (0..1) for the cross-patch
+/// non-local-means model in shader + CPU: radius-6 (13x13)
+/// candidates at spatial sigma 6 texels, candidate weight
+/// from the mean squared difference over a 5-tap cross patch
+/// (centre + 4 neighbours) instead of the centre pixel
+/// alone — closer to nlmeans' patch comparison than the
+/// slice-F bilateral. Slice H grid search against FFmpeg
+/// `nlmeans` (format=yuv420p chain) on two 160x120 synthetic
+/// noisy frames (uniform +-20 / Gaussian sigma 18):
+/// cross-patch range sigma 0.01*s+0.01 sums mean abs diff
+/// 19.75 over s6/s10/s20 x both frames vs 20.15 for the
+/// slice-F bilateral (per-case: uniform 2.71/3.10/3.85 ->
+/// 2.63/3.06/3.84, Gaussian 3.34/3.25/3.91 ->
+/// 3.21/3.14/3.87); full 3x3 patch measured 19.89 and
+/// radius-8 19.58 at much higher tap cost. Still a labelled
 /// approximation, not nlmeans (recorded in
 /// docs/PREVIEW_PARITY.md).
 ({double blend, double rangeSigma}) denoiseModelFor(double strength) {
   if (strength <= 0) return (blend: 0, rangeSigma: 0.1);
   final blend = (strength / 6).clamp(0.25, 1.0).toDouble();
-  final rangeSigma = (0.02 * strength + 0.01).clamp(0.03, 0.45).toDouble();
+  final rangeSigma = (0.01 * strength + 0.01).clamp(0.03, 0.45).toDouble();
   return (blend: blend, rangeSigma: rangeSigma);
 }
 
@@ -2382,6 +3472,601 @@ List<double> despillRgb(
 List<double> despillGreenRgb(double r, double g, double b, double mix) =>
     despillRgb(r, g, b, mix: mix, expand: 0, blueScreen: false);
 
+/// Slice H library-stack shader preview: the app's effect
+/// library presets (video/body/photo) that are point or
+/// single-spatial operations preview live in the fixed
+/// shader instead of routing the whole stack to the labelled
+/// FFmpeg graph still. The app maps preset ids to these ops
+/// (effect_library.dart `libraryPreviewOpsForStack`); export
+/// still compiles the identical preset fragments, and the
+/// parity tool measures representative ops against those
+/// FFmpeg chains. Temporal presets (trail/echo/scroll/
+/// motion differencing/pulse/strobe/glitch grain) and stacks
+/// over [maxLibraryPreviewOps] or with more than one spatial
+/// op stay on the labelled graph still — never faked.
+///
+/// Formulas mirror the export preset definitions at the same
+/// strength; spatial ops sample neighbours with the point
+/// ops before them in the stack applied (prefix), point ops
+/// after a spatial op apply to its result. Edge/blur ops are
+/// labelled approximations of FFmpeg edgedetect/gblur
+/// (Sobel magnitude / 13x13 Gaussian), measured in
+/// docs/PREVIEW_PARITY.md.
+enum LibraryPreviewOpKind {
+  none,
+  rgbSplit,
+  pixelate,
+  sketch,
+  neonEdges,
+  posterize,
+  invert,
+  thermal,
+  sharpenPop,
+  dreamGlow,
+  outlineGlow,
+  neonOutline,
+  aura,
+  silhouette,
+  edgePop,
+  spotlight,
+  rimLight,
+  contourLines,
+  backdropBlur,
+  colourCentre,
+  chromaPop,
+  fadedFilm,
+  sepia,
+  duotone,
+  instantFrame,
+  halftone,
+  crossProcess,
+  bwContrast,
+}
+
+extension LibraryPreviewOpKindX on LibraryPreviewOpKind {
+  /// True when the op samples neighbouring pixels.
+  bool get isSpatial => switch (this) {
+        LibraryPreviewOpKind.rgbSplit ||
+        LibraryPreviewOpKind.pixelate ||
+        LibraryPreviewOpKind.sketch ||
+        LibraryPreviewOpKind.neonEdges ||
+        LibraryPreviewOpKind.sharpenPop ||
+        LibraryPreviewOpKind.dreamGlow ||
+        LibraryPreviewOpKind.outlineGlow ||
+        LibraryPreviewOpKind.neonOutline ||
+        LibraryPreviewOpKind.aura ||
+        LibraryPreviewOpKind.edgePop ||
+        LibraryPreviewOpKind.rimLight ||
+        LibraryPreviewOpKind.contourLines ||
+        LibraryPreviewOpKind.backdropBlur ||
+        LibraryPreviewOpKind.chromaPop ||
+        LibraryPreviewOpKind.instantFrame ||
+        LibraryPreviewOpKind.halftone =>
+          true,
+        _ => false,
+      };
+}
+
+/// One library preset resolved for shader preview.
+class LibraryPreviewOp {
+  const LibraryPreviewOp(this.kind, this.strength, {this.param = 0});
+
+  final LibraryPreviewOpKind kind;
+
+  /// Preset strength 0..1 (same value export compiles).
+  final double strength;
+
+  /// Kind-specific parameter: dreamGlow variant (0 dream,
+  /// 1 soft glow), canvas aspect for radial/border ops.
+  final double param;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LibraryPreviewOp &&
+      other.kind == kind &&
+      other.strength == strength &&
+      other.param == param;
+
+  @override
+  int get hashCode => Object.hash(kind, strength, param);
+}
+
+/// Fixed shader capacity for one library stack.
+const int maxLibraryPreviewOps = 4;
+
+/// Why [ops] cannot preview in the shader, or null when it
+/// can (empty stack is carried trivially).
+String? libraryStackUnsupportedReason(List<LibraryPreviewOp> ops) {
+  if (ops.length > maxLibraryPreviewOps) {
+    return 'effect library stack of ${ops.length} exceeds the '
+        'shader capacity of $maxLibraryPreviewOps; the FFmpeg '
+        'graph still renders the identical stack';
+  }
+  final spatial = ops.where((op) => op.kind.isSpatial).length;
+  if (spatial > 1) {
+    return 'effect library stack with $spatial spatial effects '
+        'previews as the labelled FFmpeg graph still (shader '
+        'carries at most one spatial library effect per stack)';
+  }
+  return null;
+}
+
+double _libClamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
+
+List<double> _libClampRgb(List<double> rgb) =>
+    [for (final c in rgb) _libClamp01(c)];
+
+double _libLuma(List<double> rgb) =>
+    0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+
+/// Chroma-scale (FFmpeg `hue=s=factor`) on the BT.601 chroma
+/// vector, identical model to the colour-stage saturation.
+List<double> _libSaturation(List<double> rgb, double factor) {
+  if (factor == 1) return rgb;
+  final y = 16.0 / 255.0 + (219.0 / 255.0) * _libLuma(rgb);
+  var cb = 128.0 / 255.0 +
+      (224.0 / 255.0) * (-0.168736 * rgb[0] - 0.331264 * rgb[1] + 0.5 * rgb[2]);
+  var cr = 128.0 / 255.0 +
+      (224.0 / 255.0) * (0.5 * rgb[0] - 0.418688 * rgb[1] - 0.081312 * rgb[2]);
+  cb = 128.0 / 255.0 + (cb - 128.0 / 255.0) * factor;
+  cr = 128.0 / 255.0 + (cr - 128.0 / 255.0) * factor;
+  final yy = (y - 16.0 / 255.0) * (255.0 / 219.0);
+  final uu = (cb - 128.0 / 255.0) * (255.0 / 224.0);
+  final vv = (cr - 128.0 / 255.0) * (255.0 / 224.0);
+  return _libClampRgb([
+    yy + 1.402 * vv,
+    yy - 0.344136 * uu - 0.714136 * vv,
+    yy + 1.772 * uu,
+  ]);
+}
+
+/// Piecewise-linear tone curve through (xs[i], ys[i]) — the
+/// labelled approximation of export `curves` pchip for the
+/// library presets' three/four-point curves.
+
+List<double> _libToYuv(List<double> rgb) => [
+      16 / 255 + (219 / 255) * _libLuma(rgb),
+      128 / 255 +
+          (224 / 255) * (-0.168736 * rgb[0] - 0.331264 * rgb[1] + 0.5 * rgb[2]),
+      128 / 255 +
+          (224 / 255) * (0.5 * rgb[0] - 0.418688 * rgb[1] - 0.081312 * rgb[2]),
+    ];
+
+List<double> _libFromYuv(List<double> yuv) {
+  final yy = (yuv[0] - 16 / 255) * (255 / 219);
+  final uu = (yuv[1] - 128 / 255) * (255 / 224);
+  final vv = (yuv[2] - 128 / 255) * (255 / 224);
+  return _libClampRgb([
+    yy + 1.402 * vv,
+    yy - 0.344136 * uu - 0.714136 * vv,
+    yy + 1.772 * uu,
+  ]);
+}
+
+/// FFmpeg maskedmerge with a grey mask on yuv420p (measured
+/// slice H): luma merges by mask (white = centre), chroma
+/// planes average the two inputs.
+List<double> _libMaskedMerge(
+  List<double> surround,
+  List<double> centre,
+  double mask,
+) {
+  final a = _libToYuv(surround);
+  final b = _libToYuv(centre);
+  return _libFromYuv([
+    a[0] + (b[0] - a[0]) * mask,
+    (a[1] + b[1]) / 2,
+    (a[2] + b[2]) / 2,
+  ]);
+}
+
+double _libCurve(double v, List<double> xs, List<double> ys) {
+  final x = _libClamp01(v);
+  for (var i = 1; i < xs.length; i++) {
+    if (x <= xs[i]) {
+      final t = (x - xs[i - 1]) / (xs[i] - xs[i - 1]);
+      return ys[i - 1] + t * (ys[i] - ys[i - 1]);
+    }
+  }
+  return ys.last;
+}
+
+List<double> _libCurveAll(List<double> rgb, List<double> xs, List<double> ys) =>
+    [for (final c in rgb) _libCurve(c, xs, ys)];
+
+/// Measured FFmpeg `pseudocolor=preset=turbo` ramp on a
+/// yuv420p grey input (slice H, 17 points over luma 0..1,
+/// FFmpeg 9.1; the export stream format — pseudocolor maps
+/// the Y plane and ignores chroma); thermal preview
+/// interpolates it by luma.
+const List<List<double>> _thermalRamp = [
+  [47, 38, 132],
+  [54, 79, 196],
+  [46, 118, 226],
+  [34, 161, 223],
+  [26, 200, 196],
+  [33, 232, 154],
+  [54, 253, 116],
+  [90, 255, 81],
+  [134, 255, 56],
+  [176, 238, 42],
+  [207, 212, 38],
+  [224, 175, 32],
+  [223, 132, 25],
+  [211, 88, 13],
+  [194, 49, 1],
+  [172, 17, 0],
+  [150, 0, 0],
+];
+
+List<double> _libThermal(double t) {
+  final pos = _libClamp01(t) * 16;
+  final i = pos.floor().clamp(0, 15);
+  final f = pos - i;
+  return [
+    for (var c = 0; c < 3; c++)
+      (_thermalRamp[i][c] * (1 - f) + _thermalRamp[i + 1][c] * f) / 255,
+  ];
+}
+
+/// One point (non-spatial) library op. [frameU]/[frameV] are
+/// normalised frame coordinates (radial/border ops);
+/// [pixelX]/[pixelY] seed the faded-film grain hash.
+List<double> applyLibraryPointOp(
+  List<double> rgb,
+  LibraryPreviewOp op, {
+  double frameU = 0.5,
+  double frameV = 0.5,
+  int pixelX = 0,
+  int pixelY = 0,
+}) {
+  final s = op.strength.clamp(0.0, 1.0).toDouble();
+  switch (op.kind) {
+    case LibraryPreviewOpKind.posterize:
+      final step = (64 * s + 8).roundToDouble();
+      return [
+        for (final c in rgb)
+          ((c.clamp(0.0, 1.0) * 255 / step).floor() * step) / 255,
+      ];
+    case LibraryPreviewOpKind.invert:
+      return [for (final c in rgb) c + (1 - 2 * c) * s];
+    case LibraryPreviewOpKind.thermal:
+      final hot = _libThermal(_libLuma(rgb));
+      return [for (var c = 0; c < 3; c++) rgb[c] + (hot[c] - rgb[c]) * s];
+    case LibraryPreviewOpKind.silhouette:
+      final grey = _libLuma(rgb);
+      final threshold = (150 - 60 * s) / 255;
+      final tone = grey > threshold
+          ? const [232 / 255, 226 / 255, 119 / 255]
+          : const [24 / 255, 24 / 255, 28 / 255];
+      final opacity = 0.35 + 0.65 * s;
+      return [
+        for (var c = 0; c < 3; c++) rgb[c] + (tone[c] - rgb[c]) * opacity,
+      ];
+    case LibraryPreviewOpKind.spotlight:
+      var out = _libSaturation(rgb, 1 - 0.85 * s);
+      out = _libCurveAll(out, const [0, 0.5, 1], [0, 0.5 + 0.06 * s, 1]);
+      final aspect = op.param > 0 ? op.param : 16 / 9;
+      final angle = math.pi / (7 - 3.5 * s);
+      final dx = (frameU - 0.5) * aspect;
+      final dy = frameV - 0.5;
+      final corner = math.sqrt(aspect * aspect / 4 + 0.25);
+      final t = math.sqrt(dx * dx + dy * dy) / corner;
+      final c = math.cos(angle * t);
+      return applyVignetteRgb(out[0], out[1], out[2], c * c * c * c);
+    case LibraryPreviewOpKind.colourCentre:
+      final surround = _libSaturation(rgb, 1 - 0.92 * s);
+      final dx = (frameU - 0.5) / 0.40;
+      final dy = (frameV - 0.52) / 0.44;
+      final mask = (1.6 - 2.2 * math.sqrt(dx * dx + dy * dy)).clamp(0.0, 1.0);
+      final merged = _libMaskedMerge(surround, rgb, mask.toDouble());
+      final opacity = 0.35 + 0.65 * s;
+      return [
+        for (var c = 0; c < 3; c++) rgb[c] + (merged[c] - rgb[c]) * opacity,
+      ];
+    case LibraryPreviewOpKind.fadedFilm:
+      var out = _libCurveAll(
+        rgb,
+        const [0, 0.5, 1],
+        [0.16 * s, 0.5 + 0.04 * s, 1 - 0.08 * s],
+      );
+      // colorbalance shadows/highlights approximated as a
+      // lightness-weighted additive cast (labelled).
+      final lightness = (out.reduce(math.max) + out.reduce(math.min)) / 2;
+      final weight = 1 - (lightness - 0.5).abs();
+      out = _libClampRgb([
+        out[0] + 0.698 * 0.065 * s * weight,
+        out[1] + 0.698 * 0.015 * s * weight,
+        out[2] - 0.698 * 0.065 * s * weight,
+      ]);
+      final amp = (4 + 14 * s).round() / 255;
+      final delta = grainRgbDelta(pixelX, pixelY, 7, amp);
+      return _libClampRgb([for (var c = 0; c < 3; c++) out[c] + delta[c]]);
+    case LibraryPreviewOpKind.sepia:
+      return _libClampRgb([
+        (1 - 0.607 * s) * rgb[0] + 0.769 * s * rgb[1] + 0.189 * s * rgb[2],
+        0.349 * s * rgb[0] + (1 - 0.314 * s) * rgb[1] + 0.168 * s * rgb[2],
+        0.272 * s * rgb[0] + 0.534 * s * rgb[1] + (1 - 0.869 * s) * rgb[2],
+      ]);
+    case LibraryPreviewOpKind.duotone:
+      final grey = _libLuma(rgb);
+      final tone = [
+        24 / 255 + grey * 0.82,
+        24 / 255 + grey * 0.79,
+        28 / 255 + grey * 0.36,
+      ];
+      return [for (var c = 0; c < 3; c++) rgb[c] + (tone[c] - rgb[c]) * s];
+    case LibraryPreviewOpKind.crossProcess:
+      return [
+        _libCurve(rgb[0], const [0, 0.5, 1], [0.08 * s, 0.55, 1 - 0.05 * s]),
+        _libCurve(rgb[1], const [0, 0.5, 1], [0, 0.5 - 0.05 * s, 1]),
+        _libCurve(
+            rgb[2], const [0, 0.5, 1], [0.12 * s, 0.5 + 0.06 * s, 1 - 0.1 * s]),
+      ];
+    case LibraryPreviewOpKind.bwContrast:
+      final mono = _libSaturation(rgb, 1 - s);
+      return _libCurveAll(
+        mono,
+        const [0, 0.25, 0.75, 1],
+        [0, 0.25 - 0.09 * s, 0.75 + 0.09 * s, 1],
+      );
+    default:
+      return rgb;
+  }
+}
+
+/// Applies a whole library stack to [centre], sampling raw
+/// (pre-library) neighbours through [sampleRaw] at texel
+/// offsets for the spatial op. Identical math to the shader
+/// `applyLibrary` (base + whole-frame variants).
+List<double> applyLibraryOps(
+  List<LibraryPreviewOp> ops,
+  List<double> centre, {
+  required List<double> Function(int dx, int dy) sampleRaw,
+  double frameU = 0.5,
+  double frameV = 0.5,
+  int pixelX = 0,
+  int pixelY = 0,
+  int frameWidthPx = 320,
+  int frameHeightPx = 180,
+}) {
+  if (ops.isEmpty) return centre;
+  List<double> prefixAt(int dx, int dy, int upto) {
+    var rgb = sampleRaw(dx, dy);
+    for (var i = 0; i < upto; i++) {
+      if (!ops[i].kind.isSpatial) {
+        rgb = applyLibraryPointOp(
+          rgb,
+          ops[i],
+          frameU: frameU + dx / frameWidthPx,
+          frameV: frameV + dy / frameHeightPx,
+          pixelX: pixelX + dx,
+          pixelY: pixelY + dy,
+        );
+      }
+    }
+    return rgb;
+  }
+
+  List<double> gaussianAt(double sigma, int upto) {
+    if (sigma <= 0.01) return prefixAt(0, 0, upto);
+    final sum = [0.0, 0.0, 0.0];
+    var weightSum = 0.0;
+    for (var j = -6; j <= 6; j++) {
+      for (var i = -6; i <= 6; i++) {
+        final w = math.exp(-(i * i + j * j) / 8);
+        final tap = prefixAt(
+            (i * sigma * 0.5).round(), (j * sigma * 0.5).round(), upto);
+        for (var c = 0; c < 3; c++) {
+          sum[c] += w * tap[c];
+        }
+        weightSum += w;
+      }
+    }
+    return [for (var c = 0; c < 3; c++) sum[c] / weightSum];
+  }
+
+  // Sobel edge magnitude per channel over the prefix frame.
+  List<double> edgeAt(int upto) {
+    double lumaAt(int dx, int dy) => _libLuma(prefixAt(dx, dy, upto));
+    final gx = (lumaAt(1, -1) + 2 * lumaAt(1, 0) + lumaAt(1, 1)) -
+        (lumaAt(-1, -1) + 2 * lumaAt(-1, 0) + lumaAt(-1, 1));
+    final gy = (lumaAt(-1, 1) + 2 * lumaAt(0, 1) + lumaAt(1, 1)) -
+        (lumaAt(-1, -1) + 2 * lumaAt(0, -1) + lumaAt(1, -1));
+    final mag = math.sqrt(gx * gx + gy * gy) / 4;
+    final channels = [0.0, 0.0, 0.0];
+    for (var c = 0; c < 3; c++) {
+      double at(int dx, int dy) => prefixAt(dx, dy, upto)[c];
+      final cx = (at(1, -1) + 2 * at(1, 0) + at(1, 1)) -
+          (at(-1, -1) + 2 * at(-1, 0) + at(-1, 1));
+      final cy = (at(-1, 1) + 2 * at(0, 1) + at(1, 1)) -
+          (at(-1, -1) + 2 * at(0, -1) + at(1, -1));
+      channels[c] = math.sqrt(cx * cx + cy * cy) / 4;
+    }
+    return [mag, ...channels];
+  }
+
+  // Export screen presets: blend=all_mode=screen with
+  // all_opacity = 1 - effectShare on yuv420p; FFmpeg screens
+  // each YUV plane and all_opacity scales the screened
+  // result toward the original (measured slice H).
+  List<double> screenBlend(List<double> base, List<double> fx, double opacity) {
+    final a = _libToYuv(base);
+    final b = _libToYuv(_libClampRgb(fx));
+    return _libFromYuv([
+      for (var c = 0; c < 3; c++)
+        a[c] + ((1 - (1 - a[c]) * (1 - b[c])) - a[c]) * (1 - opacity),
+    ]);
+  }
+
+  var rgb = centre;
+  for (var index = 0; index < ops.length; index++) {
+    final op = ops[index];
+    final s = op.strength.clamp(0.0, 1.0).toDouble();
+    if (!op.kind.isSpatial) {
+      rgb = applyLibraryPointOp(rgb, op,
+          frameU: frameU, frameV: frameV, pixelX: pixelX, pixelY: pixelY);
+      continue;
+    }
+    final base = prefixAt(0, 0, index);
+    switch (op.kind) {
+      case LibraryPreviewOpKind.rgbSplit:
+        final dx = (14 * s).round();
+        rgb = [prefixAt(-dx, 0, index)[0], base[1], prefixAt(dx, 0, index)[2]];
+      case LibraryPreviewOpKind.pixelate:
+      case LibraryPreviewOpKind.halftone:
+        // FFmpeg pixelize box-averages the block (slice H);
+        // partial edge blocks average in-frame pixels only.
+        final block =
+            (op.kind == LibraryPreviewOpKind.pixelate ? 2 + 30 * s : 3 + 9 * s)
+                .round();
+        final originX = (pixelX ~/ block) * block;
+        final originY = (pixelY ~/ block) * block;
+        final cellSum = [0.0, 0.0, 0.0];
+        var cellCount = 0;
+        for (var j = 0; j < block; j++) {
+          final y = originY + j;
+          if (y >= frameHeightPx) break;
+          for (var i = 0; i < block; i++) {
+            final x = originX + i;
+            if (x >= frameWidthPx) break;
+            final tap = prefixAt(x - pixelX, y - pixelY, index);
+            for (var c = 0; c < 3; c++) {
+              cellSum[c] += tap[c];
+            }
+            cellCount++;
+          }
+        }
+        final cell = [
+          for (var c = 0; c < 3; c++) cellSum[c] / cellCount,
+        ];
+        if (op.kind == LibraryPreviewOpKind.pixelate) {
+          rgb = cell;
+          break;
+        }
+        final grey = _libLuma(cell);
+        final v = _libCurve(
+          grey,
+          const [0, 0.45, 0.55, 1],
+          [0, 0.45 - 0.2 * s, 0.55 + 0.2 * s, 1],
+        );
+        rgb = [v, v, v];
+      case LibraryPreviewOpKind.sketch:
+        final mag = edgeAt(index)[0];
+        final low = 0.12 - 0.08 * s;
+        final high = 0.35 - 0.2 * s;
+        final t = ((mag - low) / (high - low)).clamp(0.0, 1.0);
+        final edge = t * t * (3 - 2 * t);
+        rgb = [1 - edge, 1 - edge, 1 - edge];
+      case LibraryPreviewOpKind.neonEdges:
+        final e = edgeAt(index);
+        final low = 0.1 - 0.06 * s;
+        final high = 0.3 - 0.18 * s;
+        double gate(double mag) {
+          final t = ((mag - low) / (high - low)).clamp(0.0, 1.0);
+          return t * t * (3 - 2 * t);
+        }
+
+        rgb = _libClampRgb([
+          gate(e[1]) * (1 + 0.6 * s),
+          gate(e[2]) * (1 + 0.4 * s),
+          gate(e[3]) * (1 + 0.8 * s),
+        ]);
+      case LibraryPreviewOpKind.sharpenPop:
+        final blurred = gaussianAt(1, index);
+        rgb = _libClampRgb([
+          for (var c = 0; c < 3; c++)
+            base[c] + (0.4 + 1.6 * s) * (base[c] - blurred[c]),
+        ]);
+      case LibraryPreviewOpKind.dreamGlow:
+        final soft = op.param > 0.5;
+        final blurred = gaussianAt(soft ? 3 + 12 * s : 4 + 16 * s, index);
+        rgb =
+            screenBlend(base, blurred, soft ? 0.2 + 0.5 * s : 0.25 + 0.55 * s);
+      case LibraryPreviewOpKind.aura:
+        final blurred =
+            _libSaturation(gaussianAt(8 + 30 * s, index), 1 + 0.5 * s);
+        rgb = screenBlend(base, blurred, 0.2 + 0.5 * s);
+      case LibraryPreviewOpKind.outlineGlow:
+        final mag = edgeAt(index)[0];
+        final low = 0.1 - 0.06 * s;
+        final high = 0.3 - 0.18 * s;
+        final t = ((mag - low) / (high - low)).clamp(0.0, 1.0);
+        final edge = t * t * (3 - 2 * t) * (1 + 0.8 * s);
+        rgb = screenBlend(base, [edge, edge, edge], 0.35 + 0.6 * s);
+      case LibraryPreviewOpKind.neonOutline:
+        final mag = edgeAt(index)[0];
+        final low = 0.1 - 0.06 * s;
+        final high = 0.3 - 0.18 * s;
+        final t = ((mag - low) / (high - low)).clamp(0.0, 1.0);
+        final edge = t * t * (3 - 2 * t);
+        rgb = screenBlend(
+            base, [edge * 0.91, edge * 0.89, edge * 0.47], 0.4 + 0.6 * s);
+      case LibraryPreviewOpKind.edgePop:
+        final e = edgeAt(index);
+        rgb = screenBlend(
+            base, [e[1] * 1.5, e[2] * 1.5, e[3] * 1.5], 0.25 + 0.55 * s);
+      case LibraryPreviewOpKind.rimLight:
+        final e = edgeAt(index);
+        rgb = screenBlend(
+          base,
+          [
+            e[1] * (1 + 0.7 * s),
+            e[2] * (1 + 0.25 * s),
+            e[3] * (1 - 0.4 * s),
+          ],
+          0.3 + 0.6 * s,
+        );
+      case LibraryPreviewOpKind.contourLines:
+        final mag = edgeAt(index)[0];
+        final threshold = (90 - 60 * s) / 255;
+        final line = mag > threshold ? 1.0 : 0.0;
+        rgb = screenBlend(base, [line, line, line * 200 / 255], 0.35 + 0.6 * s);
+      case LibraryPreviewOpKind.backdropBlur:
+        final blurred = gaussianAt(4 + 16 * s, index);
+        final dx = (frameU - 0.5) / 0.42;
+        final dy = (frameV - 0.52) / 0.46;
+        final mask = (1.6 - 2.2 * math.sqrt(dx * dx + dy * dy)).clamp(0.0, 1.0);
+        final merged = _libMaskedMerge(blurred, base, mask.toDouble());
+        final opacity = 0.35 + 0.65 * s;
+        rgb = [
+          for (var c = 0; c < 3; c++) base[c] + (merged[c] - base[c]) * opacity,
+        ];
+      case LibraryPreviewOpKind.chromaPop:
+        var out = _libSaturation(base, 1 + 0.6 * s);
+        out = _libCurveAll(out, const [0, 0.25, 0.75, 1],
+            [0, 0.25 - 0.05 * s, 0.75 + 0.05 * s, 1]);
+        final blurred = gaussianAt(1, index);
+        final delta = 0.7 * s * (_libLuma(base) - _libLuma(blurred));
+        rgb = _libClampRgb([for (var c = 0; c < 3; c++) out[c] + delta]);
+      case LibraryPreviewOpKind.instantFrame:
+        // Export pads white (thicker bottom) then scales back:
+        // the picture occupies the inner rect below.
+        final left = 0.06 * s / (1 + 0.12 * s);
+        final right = (0.06 * s + 1) / (1 + 0.12 * s);
+        final top = 0.05 * s / (1 + 0.22 * s);
+        final bottom = (0.05 * s + 1) / (1 + 0.22 * s);
+        if (frameU < left ||
+            frameU > right ||
+            frameV < top ||
+            frameV > bottom) {
+          rgb = const [1, 1, 1];
+        } else {
+          final srcU = (frameU - left) / (right - left);
+          final srcV = (frameV - top) / (bottom - top);
+          rgb = prefixAt(
+            ((srcU - frameU) * frameWidthPx).round(),
+            ((srcV - frameV) * frameHeightPx).round(),
+            index,
+          );
+        }
+      default:
+        rgb = base;
+    }
+  }
+  return rgb;
+}
+
 /// Whole-frame post pass program: range/adjustment effects
 /// over the composited stage (base + transition + overlay/text)
 /// via [wholeFrameShaderSource] + `ui.ImageFilter.shader`,
@@ -2399,7 +4084,12 @@ class WholeFramePreviewProgram {
     required this.postSharpnessAmount,
     required this.canvasWidth,
     required this.canvasHeight,
+    this.rangeLibraryOps = const [],
   });
+
+  /// Effect-range library stack carried by this pass
+  /// (slice H).
+  final List<LibraryPreviewOp> rangeLibraryOps;
 
   /// Baked post point-operation group (range preset +
   /// adjustment layers), or null when the post group is
@@ -2420,12 +4110,15 @@ class WholeFramePreviewProgram {
       rangeDenoiseStrength > 0 ||
       postGrainAmplitude > 0 ||
       postVignetteAngle != 0 ||
-      postSharpnessAmount != 0;
+      postSharpnessAmount != 0 ||
+      rangeLibraryOps.isNotEmpty;
 
   /// Uniform floats in whole-frame shader declaration order:
-  /// uSize(2) uControl(4) uPost(4) uDenoise(4) = 14. The
+  /// uSize(2) uControl(4) uPost(4) uDenoise(4)
+  /// uLibraryControl(4) + 4 library ops x4 = 34. The
   /// engine overwrites uSize with the input size; the values
   /// here are the stage size for CPU/tests.
+  /// uLibraryControl = (rangeCount, postSplit, 0, 0).
   List<double> uniformFloatsForSize({
     required double targetWidth,
     required double targetHeight,
@@ -2442,17 +4135,30 @@ class WholeFramePreviewProgram {
       postVignetteAngle,
       postSharpnessAmount,
       scale,
-      bakedGradeLutSize.toDouble(),
+      (postLut?.size ?? bakedGradeLutSize).toDouble(),
       denoise.blend,
       denoise.rangeSigma,
       denoise.blend > 0 ? 1.0 : 0.0,
       0.0,
+      rangeLibraryOps.length.toDouble(),
+      (postLut?.split ?? false) ? 1.0 : 0.0,
+      0.0,
+      0.0,
+      for (var i = 0; i < maxLibraryPreviewOps; i++)
+        ...(i < rangeLibraryOps.length
+            ? [
+                rangeLibraryOps[i].kind.index.toDouble(),
+                rangeLibraryOps[i].strength,
+                rangeLibraryOps[i].param,
+                0.0,
+              ]
+            : const [0.0, 0.0, 0.0, 0.0]),
     ];
   }
 }
 
 /// Total float uniforms the whole-frame shader declares.
-const int wholeFrameUniformFloatCount = 14;
+const int wholeFrameUniformFloatCount = 34;
 
 /// Applies one colour stage to an RGB triple (0..1), with the exact
 /// formulas the shader uses. Public so tests and the parity tool can
@@ -2664,6 +4370,16 @@ List<double> applyColorBalanceRgb(
   required List<double> midtones,
   required List<double> highlights,
   required bool preserveLightness,
+
+  /// Slice H: false disables the pl=1 grey-collapse branch
+  /// (additive lightness restore + clamp instead), giving the
+  /// smooth extension baked as the second lattice half.
+  bool greyBranch = true,
+
+  /// Receives the signed margin to the grey-collapse
+  /// boundary (min channel distance inside 0..1 after the
+  /// offsets; negative = collapsed) for the split bake.
+  void Function(double margin)? onGreyMargin,
 }) {
   double clamp01(double x) => x < 0 ? 0 : (x > 1 ? 1 : x);
   final lightness =
@@ -2678,6 +4394,13 @@ List<double> applyColorBalanceRgb(
           0.698 * (shadows[c] * ws + midtones[c] * wm + highlights[c] * wh),
   ];
   if (preserveLightness) {
+    if (onGreyMargin != null) {
+      var margin = double.infinity;
+      for (final c in out) {
+        margin = math.min(margin, math.min(c, 1 - c));
+      }
+      onGreyMargin(margin);
+    }
     // Measured FFmpeg 9.1 behaviour (slice F): with pl=1, if
     // any channel leaves 0..1 after the offsets, the result
     // collapses to grey at the original lightness (e.g.
@@ -2686,7 +4409,7 @@ List<double> applyColorBalanceRgb(
     // just inside range the additive restore below applies).
     // Modelling the branch keeps preview = export at extreme
     // wheels/tint instead of showing colour export greys out.
-    if (out.any((c) => c < 0 || c > 1)) {
+    if (greyBranch && out.any((c) => c < 0 || c > 1)) {
       final grey = clamp01(lightness);
       return [grey, grey, grey];
     }
@@ -2703,8 +4426,10 @@ List<double> applyColourWheelsRgb(
   double r,
   double g,
   double b,
-  colour.ColourWheels wheels,
-) {
+  colour.ColourWheels wheels, {
+  bool greyBranch = true,
+  void Function(double margin)? onGreyMargin,
+}) {
   if (wheels.isIdentity) return [r, g, b];
   final lift = wheels.lift.rgbOffsets;
   final gamma = wheels.gamma.rgbOffsets;
@@ -2717,6 +4442,8 @@ List<double> applyColourWheelsRgb(
     midtones: [gamma.r, gamma.g, gamma.b],
     highlights: [gain.r, gain.g, gain.b],
     preserveLightness: wheels.preserveLightness,
+    greyBranch: greyBranch,
+    onGreyMargin: onGreyMargin,
   );
 }
 
@@ -2778,6 +4505,11 @@ List<double> applyColourGradeRgb(
   /// (the shader carries those as uniforms; the baked grade
   /// LUT is built from this form).
   bool pointOnly = false,
+
+  /// Slice H: false = smooth extension without the
+  /// colorbalance grey-collapse branch (two-lattice bake).
+  bool greyBranch = true,
+  void Function(double margin)? onGreyMargin,
 }) {
   double clamp01(double x) => x < 0 ? 0 : (x > 1 ? 1 : x);
   final adj = grade.adjustment;
@@ -2815,6 +4547,8 @@ List<double> applyColourGradeRgb(
       midtones: [0.25 * t, -0.5 * t, 0.25 * t],
       highlights: const [0, 0, 0],
       preserveLightness: true,
+      greyBranch: greyBranch,
+      onGreyMargin: onGreyMargin,
     );
   }
   // Highlights/shadows/fade: same master tone-curve points the
@@ -2884,7 +4618,8 @@ List<double> applyColourGradeRgb(
   }
   // Colour wheels (export `colorbalance`) after curves.
   if (!grade.wheels.isIdentity) {
-    rgb = applyColourWheelsRgb(rgb[0], rgb[1], rgb[2], grade.wheels);
+    rgb = applyColourWheelsRgb(rgb[0], rgb[1], rgb[2], grade.wheels,
+        greyBranch: greyBranch, onGreyMargin: onGreyMargin);
   }
   // LUT last, blended by intensity (export split/blend).
   if (grade.hasLut) {
@@ -3055,6 +4790,10 @@ RgbaImage renderCpuReference(
   );
   final sharpenSigmaPx = source.width / program.sourceWidth;
 
+  // Staged-colour cache keyed by half-texel sample position:
+  // spatial ops (blur/denoise/library) re-sample the same
+  // texels many times per output pixel.
+  final stagedCache = <(int, int), List<double>>{};
   List<double> stagedAt(
     double sampleU,
     double sampleV,
@@ -3063,8 +4802,24 @@ RgbaImage renderCpuReference(
     int px,
     int py,
   ) {
+    final cacheKey = (
+      (sampleU * source.width * 2).round(),
+      (sampleV * source.height * 2).round(),
+    );
+    final cached = stagedCache[cacheKey];
+    if (cached != null) return cached;
     final texel = sampleBilinear(sampleU, sampleV);
     var fg = [texel[0], texel[1], texel[2]];
+    // Slice H: when the pre group is baked, sample the
+    // lattice exactly as the shader does (split-aware), so
+    // the CPU reference and parity tool measure the real
+    // preview path including lattice interpolation, not the
+    // exact point math the shader cannot run.
+    if (program.preLut != null) {
+      final sampled = program.preLut!.sample(fg[0], fg[1], fg[2]);
+      stagedCache[cacheKey] = sampled;
+      return sampled;
+    }
     for (final stage in program.stages) {
       if (!stage.beforeTransform) break;
       fg = stage.grade != null
@@ -3078,6 +4833,7 @@ RgbaImage renderCpuReference(
             )
           : applyColourStageRgb(fg[0], fg[1], fg[2], stage.params);
     }
+    stagedCache[cacheKey] = fg;
     return fg;
   }
 
@@ -3205,6 +4961,28 @@ RgbaImage renderCpuReference(
             for (var c = 0; c < 3; c++) (fg[c] + delta[c]).clamp(0.0, 1.0),
           ];
         }
+        // Slice H library stack over the staged frame
+        // (neighbours are staged colour, as in the shader).
+        if (program.libraryOps.isNotEmpty) {
+          fg = applyLibraryOps(
+            program.libraryOps,
+            fg,
+            sampleRaw: (dx, dy) => stagedAt(
+              sampleU + dx / source.width,
+              sampleV + dy / source.height,
+              frameU,
+              frameV,
+              px + dx,
+              py + dy,
+            ),
+            frameU: frameU,
+            frameV: frameV,
+            pixelX: (frameU * source.width).round(),
+            pixelY: (frameV * source.height).round(),
+            frameWidthPx: source.width,
+            frameHeightPx: source.height,
+          );
+        }
         var alpha = texel[3] * program.opacity;
         if (program.mask != null) {
           alpha *= program.mask!.evaluateAlpha(
@@ -3232,7 +5010,14 @@ RgbaImage renderCpuReference(
         ];
       }
       var seenPre = 0;
+      if (!program.wholeFramePost && program.postLut != null) {
+        // Baked post group sampled as the shader samples it
+        // (slice H); stage loop below is for unbaked groups.
+        seenPre = program.preStageCount;
+        colour = program.postLut!.sample(colour[0], colour[1], colour[2]);
+      }
       for (final stage in program.stages) {
+        if (!program.wholeFramePost && program.postLut != null) break;
         if (stage.beforeTransform) {
           seenPre++;
           continue;
@@ -3437,8 +5222,9 @@ List<double> canvasBackgroundAt(
   }
 }
 
-/// Bilateral denoise over staged neighbours, identical math to
-/// the shader `bilateralStaged` (see [denoiseModelFor]).
+/// Cross-patch NLM denoise over staged neighbours, identical
+/// math to the shader `bilateralStaged` (see
+/// [denoiseModelFor]).
 List<double> bilateralStaged(
   GpuPreviewProgram program,
   List<double> Function(
@@ -3463,24 +5249,32 @@ List<double> bilateralStaged(
   if (model.blend <= 0) return centre;
   final stepU = 1.0 / source.width;
   final stepV = 1.0 / source.height;
-  final sum = [0.0, 0.0, 0.0];
-  var weightSum = 0.0;
-  for (var j = -6; j <= 6; j++) {
-    for (var i = -6; i <= 6; i++) {
-      final tap = stagedAt(
-        sampleU + i * stepU,
-        sampleV + j * stepV,
+  List<double> at(int dx, int dy) => stagedAt(
+        sampleU + dx * stepU,
+        sampleV + dy * stepV,
         frameU,
         frameV,
         px,
         py,
       );
+  final patchCentre = [centre, at(1, 0), at(-1, 0), at(0, 1), at(0, -1)];
+  const patchOffsets = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)];
+  final sum = [0.0, 0.0, 0.0];
+  var weightSum = 0.0;
+  for (var j = -6; j <= 6; j++) {
+    for (var i = -6; i <= 6; i++) {
+      final tap = at(i, j);
       var distSq = 0.0;
-      for (var c = 0; c < 3; c++) {
-        final d = tap[c] - centre[c];
-        distSq += d * d;
+      for (var k = 0; k < patchOffsets.length; k++) {
+        final (ox, oy) = patchOffsets[k];
+        final patchTap = k == 0 ? tap : at(i + ox, j + oy);
+        for (var c = 0; c < 3; c++) {
+          final d = patchTap[c] - patchCentre[k][c];
+          distSq += d * d;
+        }
       }
-      final w = math.exp(-(i * i + j * j) / 32.0) *
+      distSq /= patchOffsets.length;
+      final w = math.exp(-(i * i + j * j) / 72.0) *
           math.exp(-distSq / (6 * model.rangeSigma * model.rangeSigma));
       for (var c = 0; c < 3; c++) {
         sum[c] += w * tap[c];
@@ -3496,7 +5290,7 @@ List<double> bilateralStaged(
 
 /// CPU model of the whole-frame post pass over a composited
 /// stage frame (base + transition + overlay/text), identical
-/// math to [wholeFrameShaderSource]: range denoise (bilateral
+/// math to [wholeFrameShaderSource]: range denoise (cross-patch NLM
 /// model), range blur (13x13 Gaussian), post sharpen (luma
 /// unsharp), baked post grade LUT, post vignette, post grain.
 /// This is the measured-parity reference for whole-frame
@@ -3548,17 +5342,30 @@ RgbaImage renderWholeFrameCpuReference(
       var colour = texelAt(x, y);
       if (denoise.blend > 0) {
         final centre = colour;
+        final patchCentre = [
+          centre,
+          texelAt(x + 1, y),
+          texelAt(x - 1, y),
+          texelAt(x, y + 1),
+          texelAt(x, y - 1),
+        ];
+        const patchOffsets = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)];
         final sum = [0.0, 0.0, 0.0];
         var weightSum = 0.0;
         for (var j = -6; j <= 6; j++) {
           for (var i = -6; i <= 6; i++) {
             final tap = texelAt(x + i, y + j);
             var distSq = 0.0;
-            for (var c = 0; c < 3; c++) {
-              final d = tap[c] - centre[c];
-              distSq += d * d;
+            for (var k = 0; k < patchOffsets.length; k++) {
+              final (ox, oy) = patchOffsets[k];
+              final patchTap = k == 0 ? tap : texelAt(x + i + ox, y + j + oy);
+              for (var c = 0; c < 3; c++) {
+                final d = patchTap[c] - patchCentre[k][c];
+                distSq += d * d;
+              }
             }
-            final w = math.exp(-(i * i + j * j) / 32.0) *
+            distSq /= patchOffsets.length;
+            final w = math.exp(-(i * i + j * j) / 72.0) *
                 math.exp(
                   -distSq / (6 * denoise.rangeSigma * denoise.rangeSigma),
                 );
@@ -3588,6 +5395,23 @@ RgbaImage renderWholeFrameCpuReference(
       }
       if (program.postLut != null) {
         colour = program.postLut!.sample(colour[0], colour[1], colour[2]);
+      }
+      // Slice H range library stack over the composited
+      // stage (neighbours are stage pixels, as in the
+      // whole-frame shader; applied after the post grade,
+      // before post vignette/grain).
+      if (program.rangeLibraryOps.isNotEmpty) {
+        colour = applyLibraryOps(
+          program.rangeLibraryOps,
+          colour,
+          sampleRaw: (dx, dy) => texelAt(x + dx, y + dy),
+          frameU: (x + 0.5) / width,
+          frameV: (y + 0.5) / height,
+          pixelX: x,
+          pixelY: y,
+          frameWidthPx: width,
+          frameHeightPx: height,
+        );
       }
       if (program.postVignetteAngle != 0) {
         final factor = vignetteFactorAt(
@@ -3665,6 +5489,11 @@ List<String> validateShaderSource(String source) {
     'uniform vec4 uDenoise;',
     'uniform vec4 uCanvasBg;',
     'uniform vec4 uCanvasBgB;',
+    'uniform vec4 uLibraryControl;',
+    'uniform vec4 uLibrary0;',
+    'uniform vec4 uLibrary1;',
+    'uniform vec4 uLibrary2;',
+    'uniform vec4 uLibrary3;',
     'uniform sampler2D uTex0Source;',
     'uniform sampler2D uTex1PreLut;',
     'uniform sampler2D uTex2PostLut;',

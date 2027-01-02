@@ -94,9 +94,38 @@ release-build capture that was NOT RUN above:
   real-detector beauty harness
   (`integration_test/beauty_fps_test.dart`, detector must
   actually run — UNAVAILABLE fails the job) must show no
-  `*.googleapis.com` DNS/TLS-SNI/HTTP hostname
+  metrics/analytics DNS/TLS-SNI/HTTP hostname
   (`tools/beauty_metrics_pcap_check.py`, synthetic-pcap
-  self-test in the same workflow; empty capture fails).
+  self-test in the same workflow; an empty capture fails
+  unless capture liveness was verified externally — slice I:
+  emulator process alive with its `-tcpdump` argument, a
+  benign guest ping probe and the BEAUTY_FPS detector
+  marker on Android, tcpdump + probe marker on macOS — in
+  which case `--allow-empty` is passed and the
+  forbidden-host check is unchanged).
+  Slice K2 (PR #163 capture: packets=123, hosts
+  `remoteprovisioning.googleapis.com`,
+  `connectivitycheck.gstatic.com`, `www.google.com`): the
+  first two are AOSP emulator system services (Remote Key
+  Provisioning; captive-portal check) emitted regardless of
+  the app, which cannot emit them (release APK has no
+  INTERNET permission, asserted in-job and re-asserted
+  immediately before the capture). The Android checker
+  invocation therefore passes
+  `--allow-android-system-hosts`, classifying those two
+  EXACT hostnames as known system traffic (reported in the
+  checker output); `play.googleapis.com`, every other
+  `*.googleapis.com` host, analytics endpoints and
+  subdomains of the allowlisted hosts still fail, and the
+  macOS invocation never gets the system-host flag (its
+  `--allow-empty` is the slice I liveness rule above).
+  `www.google.com` is not
+  allowlisted and `google.com` is not blanket-allowed: no
+  code in this tree references it (the slice I guest probe
+  pings `example.com`), so it is system
+  connectivity-validation fallback traffic, visible in the
+  host summary; not being a googleapis/analytics host it
+  does not fail the metrics check, as before.
 - **macOS**: release `.app` entitlements must be sandboxed
   with no `com.apple.security.network.client` and the model
   inside the bundle; then a `tcpdump` capture (pcapng; the

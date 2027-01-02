@@ -1,0 +1,9 @@
+{
+  "id": "wipe-left-micro",
+  "kind": "transition",
+  "name": "Wipe Left Micro",
+  "xfade": "wipeleft",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "wipe"
+}

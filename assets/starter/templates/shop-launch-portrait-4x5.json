@@ -1,0 +1,39 @@
+{
+  "id": "shop-launch-portrait-4x5",
+  "kind": "template",
+  "name": "Shop Launch Portrait",
+  "canvas": "4:5",
+  "filterId": "amber-classic",
+  "textSlots": [
+    "product",
+    "offer"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.25,
+      "transitionIn": "blur-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.5,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.0,
+      "transitionIn": "fade-micro",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.75,
+  "category": "business",
+  "textStyleId": "shop-offer-text",
+  "tags": [
+    "business",
+    "portrait",
+    "parameterised"
+  ]
+}

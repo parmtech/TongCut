@@ -1,0 +1,14 @@
+{
+  "id": "emerald-classic",
+  "kind": "filter",
+  "name": "Emerald Classic",
+  "params": {
+    "redShift": -0.039,
+    "greenShift": 0.078,
+    "blueShift": -0.019,
+    "hueDegrees": 3,
+    "saturation": 1.13,
+    "gamma": 1.0
+  },
+  "category": "nature"
+}

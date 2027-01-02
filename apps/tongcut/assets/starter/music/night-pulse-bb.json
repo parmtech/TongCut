@@ -1,0 +1,42 @@
+{
+  "id": "night-pulse-bb",
+  "kind": "music",
+  "name": "Night Pulse in Bb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 114,
+  "mood": "night",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      69,
+      72,
+      76
+    ],
+    [
+      65,
+      69,
+      72
+    ],
+    [
+      62,
+      65,
+      69
+    ],
+    [
+      64,
+      67,
+      71
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "night",
+    "night-pulse",
+    "bb",
+    "parameterised"
+  ]
+}

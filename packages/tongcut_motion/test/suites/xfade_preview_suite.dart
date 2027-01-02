@@ -14,7 +14,7 @@ void runXfadePreviewSuite(Harness h) {
 
   h.test('xfade preview: every pack primitive is shaped', () {
     for (final name in kXfadePrimitiveNames) {
-      if (name == 'fade' || name == 'fadegrays') continue;
+      if (name == 'fade') continue;
       h.expectTrue(xfadePreviewIsShaped(name), name);
     }
   });
@@ -155,6 +155,34 @@ void runXfadePreviewSuite(Harness h) {
     // Fadegrays saturation dip.
     h.expectClose(fadegraysSaturationFactor(0.2), 0.02, 0.01);
     h.expectClose(fadegraysSaturationFactor(0.5), 0.34, 0.01);
+  });
+
+  h.test('xfade preview: slice H sampling terms measured', () {
+    // Fadegrays sides isolated (red<->grey): outgoing grey by
+    // p=0.2, incoming re-saturates sin^2 to full by p=0.8.
+    h.expectClose(fadegraysOutgoingSaturationFactor(0.1), 0.5, 0.01);
+    h.expectEq(fadegraysOutgoingSaturationFactor(0.2), 0);
+    h.expectClose(fadegraysIncomingSaturationFactor(0.5), 0.691, 0.01);
+    h.expectEq(fadegraysIncomingSaturationFactor(0.8), 1);
+    final grey = xfadePreviewAt('fadegrays', 0.5, 0.5, 0.5);
+    h.expectEq(grey.outgoingDesaturationFactor, 0);
+    h.expectClose(grey.desaturationFactor, 0.691, 0.01);
+    // Squeeze outgoing scaled into the centre band.
+    h.expectClose(
+        xfadePreviewAt('squeezeh', 0.5, 0.5, 0.5).outgoingScaleY, 0.5, 0.001);
+    h.expectClose(
+        xfadePreviewAt('squeezev', 0.25, 0.5, 0.5).outgoingScaleX, 0.75, 0.001);
+    // Zoomin outgoing magnifies 2x at p=0.25, matches the
+    // incoming scale under the second-half fade.
+    h.expectClose(
+        xfadePreviewAt('zoomin', 0.25, 0.5, 0.5).outgoingScaleX, 2, 0.001);
+    final zoomLate = xfadePreviewAt('zoomin', 0.75, 0.5, 0.5);
+    h.expectClose(zoomLate.outgoingScaleX, zoomLate.incomingScale, 0.001);
+    // Pixelize integer cell grid (64px: 27 cells at p=0.5,
+    // 53 at p=0.25, measured cell means on coordinate frame).
+    h.expectEq(pixelizeCellCount(64, 0.5), 27);
+    h.expectEq(pixelizeCellCount(64, 0.25), 53);
+    h.expectEq(pixelizeCellCount(320, 0.5), 27);
   });
 
   h.test('xfade preview: endpoints are exact for all primitives', () {

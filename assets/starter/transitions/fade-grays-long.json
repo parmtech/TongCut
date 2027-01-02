@@ -1,0 +1,9 @@
+{
+  "id": "fade-grays-long",
+  "kind": "transition",
+  "name": "Fade Grays Long",
+  "xfade": "fadegrays",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "classic"
+}

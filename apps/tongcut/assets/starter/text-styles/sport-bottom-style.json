@@ -1,0 +1,14 @@
+{
+  "id": "sport-bottom-style",
+  "kind": "textStyle",
+  "name": "Sport Bottom",
+  "category": "sport",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.081,
+  "x": 0.05,
+  "y": 0.8,
+  "color": "#FFFFFF",
+  "sampleText": "GAME DAY"
+}

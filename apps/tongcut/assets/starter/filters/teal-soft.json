@@ -1,0 +1,14 @@
+{
+  "id": "teal-soft",
+  "kind": "filter",
+  "name": "Teal Soft",
+  "params": {
+    "redShift": -0.028,
+    "greenShift": 0.021,
+    "blueShift": 0.035,
+    "hueDegrees": 2,
+    "saturation": 1.049,
+    "gamma": 1.0
+  },
+  "category": "travel"
+}

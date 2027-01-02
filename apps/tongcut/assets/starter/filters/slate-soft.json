@@ -1,0 +1,14 @@
+{
+  "id": "slate-soft",
+  "kind": "filter",
+  "name": "Slate Soft",
+  "params": {
+    "redShift": -0.007,
+    "greenShift": 0.0,
+    "blueShift": 0.025,
+    "hueDegrees": 0,
+    "saturation": 0.902,
+    "gamma": 1.007
+  },
+  "category": "city"
+}

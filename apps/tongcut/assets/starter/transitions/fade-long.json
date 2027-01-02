@@ -1,0 +1,9 @@
+{
+  "id": "fade-long",
+  "kind": "transition",
+  "name": "Fade Long",
+  "xfade": "fade",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "classic"
+}

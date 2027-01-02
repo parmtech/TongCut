@@ -1,0 +1,14 @@
+{
+  "id": "travel-banner-style",
+  "kind": "textStyle",
+  "name": "Travel Banner",
+  "category": "travel",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.0808,
+  "x": 0.05,
+  "y": 0.12,
+  "color": "#4ECDC4",
+  "sampleText": "TRAVEL DAY"
+}

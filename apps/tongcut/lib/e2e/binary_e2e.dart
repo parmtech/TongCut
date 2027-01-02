@@ -219,13 +219,15 @@ Future<int> _runBinaryE2eSelfTest({String? markerPathOverride}) async {
     // names where it stuck (planning vs encoding vs publish)
     // instead of just the last completed step. Diagnostics only;
     // the final marker still decides pass/fail.
+    final exportStartedAt = DateTime.now();
     final heartbeat = Timer.periodic(const Duration(seconds: 10), (_) {
       unawaited(
         progress(
           'exporting',
           'status=${controller.status} '
               'overall=${controller.exportOverallProgress} '
-              'active=${controller.exportQueueActive}',
+              'active=${controller.exportQueueActive} '
+              'elapsed=${DateTime.now().difference(exportStartedAt).inSeconds}s',
         ),
       );
     });

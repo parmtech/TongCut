@@ -1,0 +1,14 @@
+{
+  "id": "wedding-centre-style",
+  "kind": "textStyle",
+  "name": "Wedding Centre",
+  "category": "wedding",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": false,
+  "sizeFraction": 0.099,
+  "x": 0.08,
+  "y": 0.42,
+  "color": "#F26D9D",
+  "sampleText": "WEDDING DAY"
+}

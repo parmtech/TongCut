@@ -1,0 +1,42 @@
+{
+  "id": "celebration-dance-eb",
+  "kind": "music",
+  "name": "Celebration Dance in Eb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 136,
+  "mood": "celebration",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      55,
+      59,
+      62
+    ],
+    [
+      60,
+      64,
+      67
+    ],
+    [
+      62,
+      66,
+      69
+    ],
+    [
+      60,
+      64,
+      67
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "celebration",
+    "celebration-dance",
+    "eb",
+    "parameterised"
+  ]
+}

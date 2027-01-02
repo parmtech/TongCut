@@ -1,0 +1,42 @@
+{
+  "id": "festival-brass-bb",
+  "kind": "music",
+  "name": "Festival Brass in Bb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 126,
+  "mood": "celebration",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      62,
+      66,
+      69
+    ],
+    [
+      69,
+      73,
+      76
+    ],
+    [
+      67,
+      71,
+      74
+    ],
+    [
+      69,
+      73,
+      76
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "celebration",
+    "festival-brass",
+    "bb",
+    "parameterised"
+  ]
+}

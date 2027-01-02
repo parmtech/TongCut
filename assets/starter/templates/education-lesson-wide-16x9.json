@@ -1,0 +1,45 @@
+{
+  "id": "education-lesson-wide-16x9",
+  "kind": "template",
+  "name": "Education Lesson Wide",
+  "canvas": "16:9",
+  "filterId": "azure-classic",
+  "textSlots": [
+    "title",
+    "topic"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.25,
+      "transitionIn": "wipe-left-standard",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.5,
+      "transitionIn": "fade-long",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.0,
+      "transitionIn": "dissolve-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 4.25,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 17.0,
+  "category": "education",
+  "textStyleId": "lesson-title",
+  "tags": [
+    "education",
+    "wide",
+    "parameterised"
+  ]
+}

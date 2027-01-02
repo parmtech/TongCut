@@ -1,0 +1,42 @@
+{
+  "id": "festival-brass-f",
+  "kind": "music",
+  "name": "Festival Brass in F",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 120,
+  "mood": "celebration",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      57,
+      61,
+      64
+    ],
+    [
+      64,
+      68,
+      71
+    ],
+    [
+      62,
+      66,
+      69
+    ],
+    [
+      64,
+      68,
+      71
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "celebration",
+    "festival-brass",
+    "f",
+    "parameterised"
+  ]
+}

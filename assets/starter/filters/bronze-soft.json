@@ -1,0 +1,14 @@
+{
+  "id": "bronze-soft",
+  "kind": "filter",
+  "name": "Bronze Soft",
+  "params": {
+    "redShift": 0.045,
+    "greenShift": 0.017,
+    "blueShift": -0.045,
+    "hueDegrees": -2,
+    "saturation": 0.958,
+    "gamma": 0.993
+  },
+  "category": "vintage"
+}

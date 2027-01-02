@@ -1,0 +1,14 @@
+{
+  "id": "emerald-soft",
+  "kind": "filter",
+  "name": "Emerald Soft",
+  "params": {
+    "redShift": -0.021,
+    "greenShift": 0.042,
+    "blueShift": -0.01,
+    "hueDegrees": 2,
+    "saturation": 1.07,
+    "gamma": 1.0
+  },
+  "category": "nature"
+}

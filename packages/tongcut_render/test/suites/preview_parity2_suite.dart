@@ -1,6 +1,6 @@
 /// Preview parity slice 9: baked grade LUT (HSL/curves/wheels/
 /// LUT live in shader), canvas blur/image background, green
-/// despill, grain amplitude, bilateral denoise model, and the
+/// despill, grain amplitude, cross-patch NLM denoise model, and the
 /// whole-frame range/adjustment pass over overlay/text pixels.
 /// FFmpeg-vs-model numbers are measured by
 /// tool/preview_parity_check.dart and recorded in
@@ -103,17 +103,20 @@ void registerPreviewParity2Suite(Harness h) {
       }
     }
     final mean = sum / count;
-    // Stated bake tolerance (slice F): mean <= 2.5/255 for
-    // this strong combined grade at 49^3 (measured 2.17; 33^3
-    // measured 3.43). Max ~97.7/255 sits on the FFmpeg
-    // colorbalance pl=1 grey discontinuity: the exact point
-    // math jumps to grey when a channel leaves 0..1, the
-    // lattice interpolates across the jump over one cell.
-    // Recorded in docs/PREVIEW_PARITY.md, not hidden; the
-    // frame-level combined-grade parity case stays within
-    // the 4.0/255 budget. Typical grades measure far lower.
+    // Slice H split lattice: collapse-capable grades bake at
+    // 65^3 with exact/smooth/margin thirds, so interpolation
+    // no longer mixes across the FFmpeg colorbalance pl=1
+    // grey discontinuity. Mean must beat the slice-F single
+    // 49^3 tolerance (2.5/255); max remains the discontinuity
+    // jump itself for points inside the boundary cell whose
+    // interpolated margin sign is wrong, so it is recorded
+    // with a jump-sized bound, not hidden. Frame-level
+    // combined-grade parity is measured in the parity tool.
+    h.expectTrue(lut.split, 'collapse-capable grade must split-bake');
+    h.expectEq(lut.size, 65);
+    h.expectEq(lut.stripHeight, 195);
     h.expectTrue(mean <= 2.5, 'bake mean diff $mean/255');
-    h.expectTrue(maxDiff <= 110.0, 'bake max diff $maxDiff/255');
+    h.expectTrue(maxDiff <= 125.0, 'bake max diff $maxDiff/255');
   });
 
   h.test('identity bake is exact; hash is content-stable', () {
@@ -268,7 +271,7 @@ void registerPreviewParity2Suite(Harness h) {
     h.expectTrue(subject[0] > 190 && subject[1] > 90, 'subject $subject');
   });
 
-  h.test('bilateral denoise model smooths noise, keeps edges', () {
+  h.test('cross-patch NLM denoise model smooths noise, keeps edges', () {
     h.expectEq(denoiseModelFor(0).blend, 0);
     h.expectTrue(denoiseModelFor(3).blend < denoiseModelFor(6).blend);
     h.expectEq(denoiseModelFor(6).blend, 1.0);

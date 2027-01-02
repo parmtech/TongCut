@@ -1,0 +1,9 @@
+{
+  "id": "slice-up-long",
+  "kind": "transition",
+  "name": "Slice Up Long",
+  "xfade": "vuslice",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "slice"
+}

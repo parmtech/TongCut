@@ -1,0 +1,9 @@
+{
+  "id": "vert-open-long",
+  "kind": "transition",
+  "name": "Vertical Open Long",
+  "xfade": "vertopen",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "shape"
+}

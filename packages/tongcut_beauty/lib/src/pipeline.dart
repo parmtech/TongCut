@@ -180,9 +180,7 @@ class LandmarkSmoother {
         ),
     ];
     final out = FaceLandmarkSet(
-        points: pts,
-        confidence: next.confidence,
-        trackingId: next.trackingId);
+        points: pts, confidence: next.confidence, trackingId: next.trackingId);
     _prev = out;
     return out;
   }
@@ -243,8 +241,8 @@ RgbaImage syntheticFaceImage({
         cy + (nextRand() % 1000 / 1000 - 0.35) * 1.1 * ry,
       ),
   ];
-  bool inEllipse(double x, double y, double ex, double ey, double erx,
-          double ery) =>
+  bool inEllipse(
+          double x, double y, double ex, double ey, double erx, double ery) =>
       ((x - ex) / erx) * ((x - ex) / erx) +
           ((y - ey) / ery) * ((y - ey) / ery) <=
       1;
@@ -265,31 +263,45 @@ RgbaImage syntheticFaceImage({
         g += tex;
         b += tex;
         if (ny < cy - 0.62 * ry) {
-          r = 62; g = 44; b = 34; // hair band
+          r = 62;
+          g = 44;
+          b = 34; // hair band
         }
         for (final side in <double>[-0.38, 0.38]) {
-          if (inEllipse(nx, ny, cx + side * rx, cy - 0.28 * ry, 0.20 * rx,
-              0.09 * ry)) {
-            r = 245; g = 245; b = 242; // eye white
+          if (inEllipse(
+              nx, ny, cx + side * rx, cy - 0.28 * ry, 0.20 * rx, 0.09 * ry)) {
+            r = 245;
+            g = 245;
+            b = 242; // eye white
           }
-          if (inEllipse(nx, ny, cx + side * rx, cy - 0.28 * ry, 0.07 * rx,
-              0.07 * ry)) {
-            r = 40; g = 30; b = 26; // iris
+          if (inEllipse(
+              nx, ny, cx + side * rx, cy - 0.28 * ry, 0.07 * rx, 0.07 * ry)) {
+            r = 40;
+            g = 30;
+            b = 26; // iris
           }
-          if (inEllipse(nx, ny, cx + side * rx, cy - 0.48 * ry, 0.24 * rx,
-              0.045 * ry)) {
-            r = 70; g = 50; b = 38; // brow
+          if (inEllipse(
+              nx, ny, cx + side * rx, cy - 0.48 * ry, 0.24 * rx, 0.045 * ry)) {
+            r = 70;
+            g = 50;
+            b = 38; // brow
           }
         }
         if (inEllipse(nx, ny, cx, cy + 0.55 * ry, 0.34 * rx, 0.13 * ry)) {
-          r = 186; g = 96; b = 96; // lips
+          r = 186;
+          g = 96;
+          b = 96; // lips
         }
         if (inEllipse(nx, ny, cx, cy + 0.55 * ry, 0.22 * rx, 0.045 * ry)) {
-          r = 232; g = 224; b = 196; // teeth (slightly yellow)
+          r = 232;
+          g = 224;
+          b = 196; // teeth (slightly yellow)
         }
         for (final (bx, by) in blemishes) {
           if (inEllipse(nx, ny, bx, by, 0.016, 0.016)) {
-            r = 150; g = 84; b = 70;
+            r = 150;
+            g = 84;
+            b = 70;
           }
         }
       }
@@ -348,8 +360,8 @@ class BeautyPipeline {
       // Landmark-driven passes fail closed; frame-wide portrait light
       // and composite may still run.
       final dropped = passes
-          .where((p) =>
-              p != BeautyPass.portraitLight && p != BeautyPass.composite)
+          .where(
+              (p) => p != BeautyPass.portraitLight && p != BeautyPass.composite)
           .toList();
       if (dropped.isNotEmpty) {
         notes.add(face == null
@@ -358,8 +370,8 @@ class BeautyPipeline {
                 '$minFaceConfidence: ${dropped.map((p) => p.name).join(', ')} skipped');
       }
       passes = passes
-          .where((p) =>
-              p == BeautyPass.portraitLight || p == BeautyPass.composite)
+          .where(
+              (p) => p == BeautyPass.portraitLight || p == BeautyPass.composite)
           .toSet();
     }
     final uniforms = buildBeautyUniforms(settings,
@@ -388,8 +400,9 @@ class BeautyPipeline {
   /// CPU reference render. Covers warp (face/jaw/cheek slim), skin
   /// smooth/blemish/dark-circle, teeth/eye brighten, lipstick, blush,
   /// eyeshadow, hair tint, portrait light, before/after mix. Body
-  /// reshape and remaining makeup detail are shader/platform work and
-  /// are no-ops here (documented, not faked).
+  /// reshape is rendered by applyBodyReshape in the frame applier
+  /// (classic segmentation, slice I), not here; remaining makeup
+  /// detail is a no-op here (documented, not faked).
   RgbaImage applyCpu(
     RgbaImage image,
     BeautySettings settings, {
@@ -422,11 +435,11 @@ class BeautyPipeline {
     return out;
   }
 
-  double _mask(double nx, double ny, double cx, double cy, double rx,
-      double ry) {
+  double _mask(
+      double nx, double ny, double cx, double cy, double rx, double ry) {
     if (rx <= 0 || ry <= 0) return 0;
-    final d = math.sqrt(
-        ((nx - cx) / rx) * ((nx - cx) / rx) + ((ny - cy) / ry) * ((ny - cy) / ry));
+    final d = math.sqrt(((nx - cx) / rx) * ((nx - cx) / rx) +
+        ((ny - cy) / ry) * ((ny - cy) / ry));
     if (d >= 1) return 0;
     final t = 1 - d;
     return t * t * (3 - 2 * t); // smoothstep edge
@@ -533,15 +546,16 @@ class BeautyPipeline {
           // Edge guard: strong edges (eyes/lips/hairline) barely move.
           final edge = diff > 48 ? 0.15 : 1.0;
           var blend = smooth * 0.85 * faceMask * edge;
-          if (diff > 18) blend = math.max(blend, blemish * 0.9 * faceMask * edge);
+          if (diff > 18)
+            blend = math.max(blend, blemish * 0.9 * faceMask * edge);
           v = v + (blur[c] - v) * blend.clamp(0.0, 1.0);
           out.pixels[o + c] = v.round().clamp(0, 255);
         }
         // Dark circles: gentle lift under each eye.
         if (dark > 0) {
           for (final eye in <(double, double)>[leftEye, rightEye]) {
-            final m = _mask(nx, ny, eye.$1, eye.$2 + 0.16 * ry, 0.24 * rx,
-                0.13 * ry);
+            final m =
+                _mask(nx, ny, eye.$1, eye.$2 + 0.16 * ry, 0.24 * rx, 0.13 * ry);
             if (m > 0) _lift(out, o, dark * 26 * m);
           }
         }
@@ -554,8 +568,8 @@ class BeautyPipeline {
         }
         // Teeth: brighten + desaturate yellow inside inner-lips band.
         if (teeth > 0) {
-          final m = _mask(nx, ny, mouth.$1, mouth.$2 + 0.08 * ry, 0.24 * rx,
-              0.07 * ry);
+          final m = _mask(
+              nx, ny, mouth.$1, mouth.$2 + 0.08 * ry, 0.24 * rx, 0.07 * ry);
           if (m > 0) {
             final grey =
                 (out.pixels[o] + out.pixels[o + 1] + out.pixels[o + 2]) / 3;
@@ -613,8 +627,7 @@ class BeautyPipeline {
         final ny = (y + 0.5) / img.height;
         final o = (y * img.width + x) * 4;
         if (lip > 0) {
-          final m =
-              _mask(nx, ny, cx, cy + 0.55 * ry, 0.34 * rx, 0.13 * ry);
+          final m = _mask(nx, ny, cx, cy + 0.55 * ry, 0.34 * rx, 0.13 * ry);
           if (m > 0) _tint(out, o, lipColour, lip * 0.8 * m);
         }
         if (blush > 0) {
@@ -626,8 +639,8 @@ class BeautyPipeline {
         }
         if (shadow > 0) {
           for (final side in <double>[-0.38, 0.38]) {
-            final m = _mask(nx, ny, cx + side * rx, cy - 0.40 * ry,
-                0.24 * rx, 0.10 * ry);
+            final m = _mask(
+                nx, ny, cx + side * rx, cy - 0.40 * ry, 0.24 * rx, 0.10 * ry);
             if (m > 0) _tint(out, o, shadowColour, shadow * 0.5 * m);
           }
         }

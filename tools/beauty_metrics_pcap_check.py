@@ -17,20 +17,80 @@ it is not a real-device proof and does not re-prove the
 Windows block (slice C observed an external connection
 there despite the proxy block — disclosed, not hidden).
 
+Slice I parser hardening: DNS over TCP, IPv6 extension
+headers, double VLAN tags, IPv4 fragments, and TCP stream
+reassembly so a ClientHello/HTTP Host split across segments
+cannot hide its SNI/Host. Analytics endpoints
+(app-measurement.com, google-analytics.com) fail too.
+
+Android emulator system hosts (slice K2, PR #163 capture:
+packets=123, hosts remoteprovisioning.googleapis.com,
+connectivitycheck.gstatic.com, www.google.com): the AOSP
+emulator's own system services emit the first two regardless
+of the app — Remote Key Provisioning (keystore attestation
+key provisioning, a system UID service) and the captive-
+portal connectivity check. The shipped app cannot emit
+them: the release APK declares no INTERNET permission
+(asserted from the aapt2 permission dump in the same CI job
+before the capture, and re-asserted before the checker
+runs). With --allow-android-system-hosts (passed ONLY by
+the Android emulator job, never macOS) those two EXACT
+hostnames are classified as known system traffic and
+reported, not failed. Nothing else is allowlisted: every
+other *.googleapis.com host (play.googleapis.com included),
+analytics endpoints, and any subdomain of an allowlisted
+host still fail. www.google.com is deliberately NOT
+allowlisted and google.com is not blanket-allowed: no code
+in this tree references it (the slice I guest probe pings
+example.com, not google.com), so it is Android system
+connectivity-validation fallback traffic; it stays visible
+in the host summary for the record and, not being a
+googleapis/analytics host, does not fail the metrics check
+— exactly as before this change.
+
 Usage:
-  beauty_metrics_pcap_check.py CAPTURE.pcap
+  beauty_metrics_pcap_check.py CAPTURE.pcap [--allow-empty]
+      [--allow-android-system-hosts]
   beauty_metrics_pcap_check.py --selftest
-Exit 0 = no Google APIs hostname seen; 1 = seen / bad input.
+Exit 0 = no forbidden hostname seen; 1 = seen / bad input.
+--allow-empty is only for captures whose liveness was
+verified externally (macOS: tcpdump started + probe marker
+ok; Android: emulator process alive with its -tcpdump
+argument + guest probe + BEAUTY_FPS detector marker): a
+perfectly blocked app can legitimately produce zero
+packets (PR #161 Android AOSP capture: packets=0, no
+Google services and no INTERNET permission), and failing
+that would punish the block for working. It never weakens
+the forbidden-host check: a non-empty capture is scanned
+exactly the same with or without the flag, and an
+unreadable/truncated-header capture still fails.
 """
 import struct
 import sys
 from collections import Counter
 
-FORBIDDEN_SUFFIXES = (".googleapis.com", "googleapis.com")
+FORBIDDEN_SUFFIXES = (
+    ".googleapis.com", "googleapis.com",
+    ".app-measurement.com", "app-measurement.com",
+    ".google-analytics.com", "google-analytics.com",
+)
+
+# Exact Android system-service hostnames (see docstring).
+# Exact match only: subdomains are NOT covered.
+ANDROID_SYSTEM_HOSTS = frozenset({
+    "remoteprovisioning.googleapis.com",
+    "connectivitycheck.gstatic.com",
+})
 
 
-def _is_forbidden(host):
+def _is_android_system_host(host):
+    return host.rstrip(".").lower() in ANDROID_SYSTEM_HOSTS
+
+
+def _is_forbidden(host, allow_android_system=False):
     host = host.rstrip(".").lower()
+    if allow_android_system and host in ANDROID_SYSTEM_HOSTS:
+        return False
     return any(host == s or host.endswith(s) for s in FORBIDDEN_SUFFIXES)
 
 
@@ -67,6 +127,19 @@ def _dns_qnames(payload):
         if labels:
             names.append(".".join(labels))
         off = jump_off if jumped else off + 4  # qtype+qclass
+    return names
+
+
+def _dns_tcp_qnames(payload):
+    """QNAMEs from DNS-over-TCP (2-byte length-prefixed)."""
+    names = []
+    off = 0
+    while off + 2 <= len(payload):
+        msg_len = struct.unpack(">H", payload[off:off + 2])[0]
+        if msg_len < 12 or off + 2 + msg_len > len(payload):
+            break
+        names.extend(_dns_qnames(payload[off + 2:off + 2 + msg_len]))
+        off += 2 + msg_len
     return names
 
 
@@ -130,9 +203,9 @@ def _ip_payload(frame, linktype):
             return None
         ethertype = struct.unpack(">H", frame[12:14])[0]
         off = 14
-        if ethertype == 0x8100 and len(frame) >= 18:  # VLAN
-            ethertype = struct.unpack(">H", frame[16:18])[0]
-            off = 18
+        while ethertype in (0x8100, 0x88A8) and len(frame) >= off + 4:
+            ethertype = struct.unpack(">H", frame[off + 2:off + 4])[0]
+            off += 4
         if ethertype not in (0x0800, 0x86DD):
             return None
         packet = frame[off:]
@@ -155,6 +228,9 @@ def _ip_payload(frame, linktype):
         if len(packet) < 20:
             return None
         ihl = (packet[0] & 0x0F) * 4
+        frag_off = struct.unpack(">H", packet[6:8])[0] & 0x1FFF
+        if frag_off:
+            return None  # non-first fragment: no L4 header
         proto = packet[9]
         src = ".".join(str(b) for b in packet[12:16])
         dst = ".".join(str(b) for b in packet[16:20])
@@ -165,15 +241,41 @@ def _ip_payload(frame, linktype):
         proto = packet[6]
         src = packet[8:24].hex()
         dst = packet[24:40].hex()
-        return proto, src, dst, packet[40:]
+        off = 40
+        # Walk extension headers (hop-by-hop, routing,
+        # destination options, AH, fragment).
+        while proto in (0, 43, 60, 51, 44):
+            if proto == 44:  # fragment header, fixed 8 bytes
+                if off + 8 > len(packet):
+                    return None
+                frag = struct.unpack(">H", packet[off + 2:off + 4])[0]
+                if frag >> 3:  # non-first fragment
+                    return None
+                proto = packet[off]
+                off += 8
+            elif proto == 51:  # AH: length in 4-byte units - 2
+                if off + 2 > len(packet):
+                    return None
+                nxt, hdr_len = packet[off], (packet[off + 1] + 2) * 4
+                proto = nxt
+                off += hdr_len
+            else:
+                if off + 2 > len(packet):
+                    return None
+                nxt, hdr_len = packet[off], (packet[off + 1] + 1) * 8
+                proto = nxt
+                off += hdr_len
+            if off > len(packet):
+                return None
+        return proto, src, dst, packet[off:]
     return None
 
 
-def _process_frame(frame, linktype, hosts, dsts):
+def _process_frame(frame, linktype, hosts, dsts, flows=None):
     parsed = _ip_payload(frame, linktype)
     if parsed is None:
         return
-    proto, _src, dst, payload = parsed
+    proto, src, dst, payload = parsed
     if proto == 17 and len(payload) >= 8:  # UDP
         sport, dport = struct.unpack(">HH", payload[:4])
         body = payload[8:]
@@ -182,18 +284,55 @@ def _process_frame(frame, linktype, hosts, dsts):
                 hosts[name.lower()] += 1
         dsts[dst] += 1
     elif proto == 6 and len(payload) >= 20:  # TCP
+        sport, dport = struct.unpack(">HH", payload[:4])
+        seq = struct.unpack(">I", payload[4:8])[0]
         data_off = (payload[12] >> 4) * 4
         body = payload[data_off:]
         if body:
-            for name in _tls_sni(body) + _http_host(body):
+            names = _tls_sni(body) + _http_host(body)
+            if sport == 53 or dport == 53:
+                names += _dns_tcp_qnames(body)
+            for name in names:
                 hosts[name.lower()] += 1
+            if flows is not None:
+                flows.setdefault((src, dst, sport, dport),
+                                 []).append((seq, body))
         dsts[dst] += 1
 
 
-def _check_pcapng(data):
+def _reassembled_hosts(flows, hosts):
+    """Parse TLS SNI / HTTP Host / TCP-DNS on reassembled
+    streams: a ClientHello split across TCP segments must
+    not hide its SNI from the per-packet parse."""
+    for (src, dst, sport, dport), segments in flows.items():
+        if len(segments) < 2:
+            continue
+        segments.sort(key=lambda item: item[0])
+        stream = bytearray()
+        expected = None
+        for seq, body in segments:
+            if expected is None:
+                stream += body
+                expected = seq + len(body)
+            elif seq <= expected:
+                overlap = expected - seq
+                if overlap < len(body):
+                    stream += body[overlap:]
+                    expected += len(body) - overlap
+            else:
+                break  # gap: only the contiguous head is safe
+        names = _tls_sni(bytes(stream)) + _http_host(bytes(stream))
+        if sport == 53 or dport == 53:
+            names += _dns_tcp_qnames(bytes(stream))
+        for name in names:
+            hosts[name.lower()] += 1
+
+
+def _check_pcapng(data, allow_android_system=False):
     """pcapng (macOS tcpdump writes this by default)."""
     hosts = Counter()
     dsts = Counter()
+    flows = {}
     packets = 0
     truncated_tail = False
     endian = "<"
@@ -234,18 +373,24 @@ def _check_pcapng(data):
                 linktype = (linktypes[iface]
                             if iface < len(linktypes) else 1)
                 packets += 1
-                _process_frame(frame, linktype, hosts, dsts)
+                _process_frame(frame, linktype, hosts, dsts, flows)
         elif block_type == 0x00000003:  # Simple Packet
             if len(body) >= 4:
                 pkt_len = struct.unpack(endian + "I", body[:4])[0]
                 frame = body[4:4 + pkt_len]
                 linktype = linktypes[0] if linktypes else 1
                 packets += 1
-                _process_frame(frame, linktype, hosts, dsts)
+                _process_frame(frame, linktype, hosts, dsts, flows)
         off += total_len
-    forbidden = sorted(h for h in hosts if _is_forbidden(h))
+    _reassembled_hosts(flows, hosts)
+    forbidden = sorted(
+        h for h in hosts if _is_forbidden(h, allow_android_system))
     summary = {
         "packets": packets,
+        "allowed_system_hosts": (
+            {h: hosts[h] for h in sorted(hosts)
+             if _is_android_system_host(h)}
+            if allow_android_system else {}),
         "linktype": linktypes[0] if linktypes else None,
         "hosts": dict(hosts.most_common(20)),
         "dst_count": len(dsts),
@@ -254,13 +399,13 @@ def _check_pcapng(data):
     return forbidden, summary
 
 
-def check_pcap(data):
+def check_pcap(data, allow_android_system=False):
     """Returns (forbidden_hosts, summary_dict)."""
     if len(data) < 24:
         raise ValueError("pcap too short")
     magic = data[:4]
     if magic == b"\x0a\x0d\x0d\x0a":
-        return _check_pcapng(data)
+        return _check_pcapng(data, allow_android_system)
     if magic == b"\xd4\xc3\xb2\xa1":
         endian, _ns = "<", False
     elif magic == b"\xa1\xb2\xc3\xd4":
@@ -276,6 +421,7 @@ def check_pcap(data):
     packets = 0
     hosts = Counter()
     dsts = Counter()
+    flows = {}
     truncated_tail = False
     while off + 16 <= len(data):
         _ts, _us, incl, _orig = struct.unpack(
@@ -289,28 +435,16 @@ def check_pcap(data):
         frame = data[off:off + incl]
         off += incl
         packets += 1
-        parsed = _ip_payload(frame, linktype)
-        if parsed is None:
-            continue
-        proto, _src, dst, payload = parsed
-        if proto == 17 and len(payload) >= 8:  # UDP
-            sport, dport = struct.unpack(">HH", payload[:4])
-            body = payload[8:]
-            if sport == 53 or dport == 53:
-                for name in _dns_qnames(body):
-                    hosts[name.lower()] += 1
-            dsts[dst] += 1
-        elif proto == 6 and len(payload) >= 20:  # TCP
-            sport, dport = struct.unpack(">HH", payload[:4])
-            data_off = (payload[12] >> 4) * 4
-            body = payload[data_off:]
-            if body:
-                for name in _tls_sni(body) + _http_host(body):
-                    hosts[name.lower()] += 1
-            dsts[dst] += 1
-    forbidden = sorted(h for h in hosts if _is_forbidden(h))
+        _process_frame(frame, linktype, hosts, dsts, flows)
+    _reassembled_hosts(flows, hosts)
+    forbidden = sorted(
+        h for h in hosts if _is_forbidden(h, allow_android_system))
     summary = {
         "packets": packets,
+        "allowed_system_hosts": (
+            {h: hosts[h] for h in sorted(hosts)
+             if _is_android_system_host(h)}
+            if allow_android_system else {}),
         "linktype": linktype,
         "hosts": dict(hosts.most_common(20)),
         "dst_count": len(dsts),
@@ -334,6 +468,12 @@ def _synthetic_pcap(qname):
                          65535, 1)
     record = struct.pack("<IIII", 0, 0, len(frame), len(frame))
     return header + record + frame
+
+
+def _synthetic_pcap_multi(qnames):
+    """Classic pcap with one DNS query packet per qname."""
+    packets = [_synthetic_pcap(q) for q in qnames]
+    return packets[0] + b"".join(pkt[24:] for pkt in packets[1:])
 
 
 def selftest():
@@ -367,22 +507,167 @@ def selftest():
     bad_ng, summary_ng = check_pcap(shb + idb + epb)
     assert bad_ng == ["play.googleapis.com"], (bad_ng, summary_ng)
     assert summary_ng["packets"] == 1
+
+    # --- Slice I parser hardening cases -------------------
+    def _pcap_of(frames):
+        header = struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0,
+                             65535, 1)
+        out = header
+        for fr in frames:
+            out += struct.pack("<IIII", 0, 0, len(fr), len(fr)) + fr
+        return out
+
+    def _dns_msg(qname):
+        dns = struct.pack(">HHHHHH", 0x1234, 0x0100, 1, 0, 0, 0)
+        for label in qname.split("."):
+            dns += bytes([len(label)]) + label.encode()
+        return dns + b"\x00" + struct.pack(">HH", 1, 1)
+
+    def _tcp_frame(sport, dport, seq, body, ethertype=0x0800,
+                   vlan_tags=()):
+        tcp = struct.pack(">HHIIHHHH", sport, dport, seq, 0,
+                          5 << 12, 65535, 0, 0) + body
+        ip = struct.pack(">BBHHHBBH", 0x45, 0, 20 + len(tcp), 1,
+                         0, 64, 6, 0) + bytes([10, 0, 2, 15]) + \
+            bytes([10, 0, 2, 3]) + tcp
+        frame = b"\x00" * 12
+        for tag in vlan_tags:
+            frame += struct.pack(">HH", tag, 7)
+        return frame + struct.pack(">H", ethertype) + ip
+
+    # DNS over TCP (length-prefixed) must not hide the qname.
+    msg = _dns_msg("play.googleapis.com")
+    bad, _ = check_pcap(_pcap_of([
+        _tcp_frame(53000, 53, 100, struct.pack(">H", len(msg)) + msg)]))
+    assert bad == ["play.googleapis.com"], bad
+    # Analytics endpoint over UDP DNS.
+    bad, _ = check_pcap(_synthetic_pcap("app-measurement.com"))
+    assert bad == ["app-measurement.com"], bad
+    # Double VLAN tag around the DNS frame.
+    dns_frame = _synthetic_pcap("play.googleapis.com")[24 + 16:]
+    tagged = (dns_frame[:12] + struct.pack(">HHHH", 0x88A8, 7,
+                                           0x8100, 9)
+              + dns_frame[12:])
+    bad, _ = check_pcap(_pcap_of([tagged]))
+    assert bad == ["play.googleapis.com"], bad
+    # IPv6 with a hop-by-hop extension header before UDP DNS.
+    udp = struct.pack(">HHHH", 53000, 53, 8 + len(msg), 0) + msg
+    ext = bytes([17, 0]) + b"\x00" * 6  # next=UDP, 8 bytes total
+    ip6 = (struct.pack(">IHBB", 0x60000000, len(ext) + len(udp),
+                       0, 64)
+           + bytes(15) + b"\x01" + bytes(15) + b"\x02"
+           + ext + udp)
+    frame6 = b"\x00" * 12 + struct.pack(">H", 0x86DD) + ip6
+    bad, _ = check_pcap(_pcap_of([frame6]))
+    assert bad == ["play.googleapis.com"], bad
+
+    def _client_hello(host):
+        name = host.encode()
+        sni = struct.pack(">H", len(name) + 3) + b"\x00" + \
+            struct.pack(">H", len(name)) + name
+        exts = struct.pack(">HH", 0, len(sni)) + sni
+        hello = (b"\x03\x03" + bytes(32) + b"\x00"
+                 + struct.pack(">H", 2) + b"\x13\x01"
+                 + b"\x01\x00"
+                 + struct.pack(">H", len(exts)) + exts)
+        hs = b"\x01" + len(hello).to_bytes(3, "big") + hello
+        return b"\x16\x03\x01" + struct.pack(">H", len(hs)) + hs
+
+    # SNI split across two TCP segments: per-packet parse
+    # sees nothing, reassembly must catch it.
+    hello = _client_hello("play.googleapis.com")
+    cut = len(hello) // 2
+    bad, _ = check_pcap(_pcap_of([
+        _tcp_frame(53000, 443, 1000, hello[:cut]),
+        _tcp_frame(53000, 443, 1000 + cut, hello[cut:]),
+    ]))
+    assert bad == ["play.googleapis.com"], bad
+    # Clean split SNI passes.
+    hello = _client_hello("example.com")
+    cut = len(hello) // 2
+    clean, _ = check_pcap(_pcap_of([
+        _tcp_frame(53000, 443, 1000, hello[:cut]),
+        _tcp_frame(53000, 443, 1000 + cut, hello[cut:]),
+    ]))
+    assert clean == [], clean
+
+    # Slice K2 Android system-host allowlist: exact hosts only,
+    # only when explicitly allowed (Android emulator job).
+    system = _synthetic_pcap_multi([
+        "remoteprovisioning.googleapis.com",
+        "connectivitycheck.gstatic.com",
+        "www.google.com",
+    ])
+    # Without the flag the googleapis system host still fails
+    # (macOS/strict behaviour unchanged).
+    bad, summary = check_pcap(system)
+    assert bad == ["remoteprovisioning.googleapis.com"], (bad, summary)
+    assert summary["allowed_system_hosts"] == {}
+    # With the flag the PR #163 capture shape passes, both
+    # system hosts are reported, and www.google.com is neither
+    # allowlisted nor failed (visible in hosts only).
+    clean, summary = check_pcap(system, allow_android_system=True)
+    assert clean == [], (clean, summary)
+    assert summary["packets"] == 3
+    assert summary["allowed_system_hosts"] == {
+        "connectivitycheck.gstatic.com": 1,
+        "remoteprovisioning.googleapis.com": 1,
+    }, summary
+    assert "www.google.com" in summary["hosts"]
+    assert "www.google.com" not in ANDROID_SYSTEM_HOSTS
+    assert not _is_forbidden("www.google.com", True)
+    # The allowlist never covers metrics/analytics/app hosts,
+    # subdomains of allowlisted hosts, or google.com broadly.
+    for host in (
+        "play.googleapis.com",
+        "firebaseinstallations.googleapis.com",
+        "ssl.google-analytics.com",
+        "google-analytics.com",
+        "app-measurement.com",
+        "evil.remoteprovisioning.googleapis.com",
+        "remoteprovisioning.googleapis.com.evil.example",
+    ):
+        bad, _summary = check_pcap(
+            _synthetic_pcap(host), allow_android_system=True)
+        if host.endswith(".evil.example"):
+            # Not a googleapis/analytics hostname at all; the
+            # point is it is not classified as a system host.
+            assert bad == [] and not _is_android_system_host(host)
+        else:
+            assert bad == [host], (host, bad)
+    # A metrics host hiding among system hosts still fails.
+    mixed = _synthetic_pcap_multi([
+        "remoteprovisioning.googleapis.com",
+        "play.googleapis.com",
+    ])
+    bad, _summary = check_pcap(mixed, allow_android_system=True)
+    assert bad == ["play.googleapis.com"], bad
     print("beauty_metrics_pcap_check selftest PASS "
-          "(forbidden DNS detected, clean DNS passes, torn tail "
-          "tolerated)")
+          "(forbidden DNS/TCP-DNS/analytics detected, clean "
+          "passes, torn tail tolerated, pcapng, double VLAN, "
+          "IPv6 ext header, split-SNI reassembly, Android "
+          "system-host allowlist exact-only)")
     return 0
 
 
 def main(argv):
     if argv == ["--selftest"]:
         return selftest()
-    if len(argv) != 1:
+    allow_empty = "--allow-empty" in argv
+    allow_android_system = "--allow-android-system-hosts" in argv
+    paths = [a for a in argv if not a.startswith("--")]
+    unknown = [a for a in argv
+               if a.startswith("--")
+               and a not in ("--allow-empty",
+                             "--allow-android-system-hosts")]
+    if len(paths) != 1 or unknown:
         print(__doc__)
         return 2
-    with open(argv[0], "rb") as fh:
+    with open(paths[0], "rb") as fh:
         data = fh.read()
     try:
-        forbidden, summary = check_pcap(data)
+        forbidden, summary = check_pcap(
+            data, allow_android_system=allow_android_system)
     except ValueError as exc:
         print(f"METRICS_CAPTURE FAIL unreadable capture: {exc}")
         return 1
@@ -390,17 +675,29 @@ def main(argv):
           f"linktype={summary['linktype']} "
           f"dsts={summary['dst_count']} "
           f"truncated_tail={summary['truncated_tail']} "
-          f"hosts={summary['hosts']}")
+          f"hosts={summary['hosts']} "
+          f"allowed_system_hosts={summary['allowed_system_hosts']}")
     if summary["packets"] == 0:
+        if allow_empty:
+            print("METRICS_CAPTURE PASS empty capture accepted "
+                  "(--allow-empty: capture liveness verified "
+                  "externally; no packet matched the filter)")
+            return 0
         print("METRICS_CAPTURE FAIL empty capture: the capture "
               "did not run, so nothing was proven")
         return 1
     if forbidden:
-        print(f"METRICS_CAPTURE FAIL Google APIs hostname(s) "
+        print(f"METRICS_CAPTURE FAIL forbidden hostname(s) "
               f"seen during beauty run: {forbidden}")
         return 1
-    print("METRICS_CAPTURE PASS no *.googleapis.com DNS/TLS/HTTP "
-          "hostname during the beauty capture window")
+    if summary["allowed_system_hosts"]:
+        print("METRICS_CAPTURE PASS no metrics/analytics hostname "
+              "during the beauty capture window (exact Android "
+              "system hosts above are emulator system services; "
+              "release APK has no INTERNET permission)")
+    else:
+        print("METRICS_CAPTURE PASS no *.googleapis.com DNS/TLS/HTTP "
+              "hostname during the beauty capture window")
     return 0
 
 

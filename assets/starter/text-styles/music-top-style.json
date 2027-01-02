@@ -1,0 +1,14 @@
+{
+  "id": "music-top-style",
+  "kind": "textStyle",
+  "name": "Music Top",
+  "category": "music",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.095,
+  "x": 0.05,
+  "y": 0.08,
+  "color": "#E8E277",
+  "sampleText": "LIVE MUSIC"
+}

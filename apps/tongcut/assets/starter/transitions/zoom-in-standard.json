@@ -1,0 +1,9 @@
+{
+  "id": "zoom-in-standard",
+  "kind": "transition",
+  "name": "Zoom In Standard",
+  "xfade": "zoomin",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "zoom"
+}

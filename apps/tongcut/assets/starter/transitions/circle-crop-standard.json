@@ -1,0 +1,9 @@
+{
+  "id": "circle-crop-standard",
+  "kind": "transition",
+  "name": "Circle Crop Standard",
+  "xfade": "circlecrop",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "shape"
+}

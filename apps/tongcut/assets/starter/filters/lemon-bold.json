@@ -1,0 +1,14 @@
+{
+  "id": "lemon-bold",
+  "kind": "filter",
+  "name": "Lemon Bold",
+  "params": {
+    "redShift": 0.08,
+    "greenShift": 0.08,
+    "blueShift": -0.16,
+    "hueDegrees": -6,
+    "saturation": 1.12,
+    "gamma": 1.04
+  },
+  "category": "punjabi"
+}

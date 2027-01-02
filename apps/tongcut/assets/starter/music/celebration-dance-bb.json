@@ -1,0 +1,42 @@
+{
+  "id": "celebration-dance-bb",
+  "kind": "music",
+  "name": "Celebration Dance in Bb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 134,
+  "mood": "celebration",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      62,
+      66,
+      69
+    ],
+    [
+      67,
+      71,
+      74
+    ],
+    [
+      69,
+      73,
+      76
+    ],
+    [
+      67,
+      71,
+      74
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "celebration",
+    "celebration-dance",
+    "bb",
+    "parameterised"
+  ]
+}

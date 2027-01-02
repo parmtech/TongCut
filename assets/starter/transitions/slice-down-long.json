@@ -1,0 +1,9 @@
+{
+  "id": "slice-down-long",
+  "kind": "transition",
+  "name": "Slice Down Long",
+  "xfade": "vdslice",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "slice"
+}

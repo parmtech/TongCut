@@ -1,0 +1,42 @@
+{
+  "id": "sunrise-pop-a",
+  "kind": "music",
+  "name": "Sunrise Pop in A",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 128,
+  "mood": "energetic",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      68,
+      72,
+      75
+    ],
+    [
+      65,
+      68,
+      72
+    ],
+    [
+      61,
+      65,
+      68
+    ],
+    [
+      63,
+      67,
+      70
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "energetic",
+    "sunrise-pop",
+    "a",
+    "parameterised"
+  ]
+}

@@ -95,6 +95,24 @@ capture. Design + proof scope: docs/SLICE_E_IOS_TEXT_HANG.md.
 Simulator XCTest/binary-e2e proof is wired in CI; real device
 remains NOT RUN.
 
+Slice K2 (PR #163 simulator gate hung at exporting,
+overall=0.0, until the 240s e2e bound): the stall watchdog
+reset on any `-progress` callback, so non-advancing out_time
+masked a wedged encode, and exports queued FIFO behind
+background gateway runs (waveform decode, preview stills) on
+the serial in-process queue. Fixes: watchdog resets only on
+advancing out_time; exports jump queued background runs
+(zero-duration waveform decode stays background; a wedged
+gateway fails queued tasks fast); `-allow_sw 1` permits
+VideoToolbox software-encoder fallback where no hardware
+session exists (simulator — hardware still preferred on
+device); shape/image loop inputs are CFR at project fps like
+text/canvas inputs; preview decoder texture is released
+before encoding. XCTest
+`testPlannerShaped720pComplexGraphCompletes` pins the exact
+planner 720p shape below the app binary. NOT RUN on a
+simulator until ios-ffmpeg CI is green on that head.
+
 ## Picker import + Photos export
 
 Dart: `IosNativeBridge` / `IosMediaGateway`

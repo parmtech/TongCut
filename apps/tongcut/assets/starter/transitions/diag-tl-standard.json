@@ -1,0 +1,9 @@
+{
+  "id": "diag-tl-standard",
+  "kind": "transition",
+  "name": "Diagonal TL Standard",
+  "xfade": "diagtl",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "wipe"
+}

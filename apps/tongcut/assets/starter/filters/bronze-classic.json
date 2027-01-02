@@ -1,0 +1,14 @@
+{
+  "id": "bronze-classic",
+  "kind": "filter",
+  "name": "Bronze Classic",
+  "params": {
+    "redShift": 0.085,
+    "greenShift": 0.033,
+    "blueShift": -0.085,
+    "hueDegrees": -4,
+    "saturation": 0.922,
+    "gamma": 0.987
+  },
+  "category": "vintage"
+}

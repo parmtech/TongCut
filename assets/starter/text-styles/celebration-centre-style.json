@@ -1,0 +1,14 @@
+{
+  "id": "celebration-centre-style",
+  "kind": "textStyle",
+  "name": "Celebration Centre",
+  "category": "celebration",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": false,
+  "sizeFraction": 0.099,
+  "x": 0.08,
+  "y": 0.42,
+  "color": "#F26D9D",
+  "sampleText": "HAPPY NEW YEAR"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "lavender-classic",
+  "kind": "filter",
+  "name": "Lavender Classic",
+  "params": {
+    "redShift": 0.033,
+    "greenShift": 0.0,
+    "blueShift": 0.072,
+    "hueDegrees": 3,
+    "saturation": 0.974,
+    "gamma": 1.052
+  },
+  "category": "portrait"
+}

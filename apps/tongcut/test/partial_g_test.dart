@@ -15,9 +15,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('body effects depth (3.8)', () {
-    test('16 own body presets, new ids present + labelled', () {
+    test('19 own body presets (16 slice-G + 3 slice-I cutouts), ids present + labelled', () {
       final body = libraryEffectsIn(EffectCategory.body);
-      expect(body, hasLength(16));
+      expect(body, hasLength(19));
       final ids = body.map((e) => e.id).toSet();
       expect(
         ids,
@@ -86,8 +86,10 @@ void main() {
         enable: 'between(t,1,2)',
       ).join(';');
       expect(gated, contains("enable='between(t,1,2)'"));
-      // No GPL filter names anywhere in the body catalogue.
+      // No GPL filter names anywhere in the body catalogue
+      // (slice-I cutouts have no fragment; chains refuse).
       for (final preset in libraryEffectsIn(EffectCategory.body)) {
+        if (preset.segmentationPrerender) continue;
         final c = chains(preset.id);
         // GPL eq filter only (allowlisted geq= must not trip).
         expect(
@@ -168,10 +170,10 @@ void main() {
     }, timeout: const Timeout(Duration(minutes: 2)));
   });
 
-  group('library depth 3 (pack 1.6.0)', () {
-    test('72 transitions, all xfade primitives valid', () async {
+  group('library depth 3+4 (pack 1.7.0)', () {
+    test('190 transitions, all xfade primitives valid', () async {
       final transitions = await loadStarterTransitions();
-      expect(transitions, hasLength(72));
+      expect(transitions, hasLength(190));
       for (final t in transitions) {
         expect(
           t.ffmpegFilter(offsetSeconds: 1),
@@ -185,9 +187,9 @@ void main() {
       );
     });
 
-    test('48 music loops, new tracks licensed + metadata', () async {
+    test('144 music loops, new tracks licensed + metadata', () async {
       final tracks = await loadBundledMusic();
-      expect(tracks, hasLength(48));
+      expect(tracks, hasLength(144));
       final run = tracks.firstWhere((t) => t.id == 'music-morning-run');
       expect(run.mood, 'energetic');
       expect(run.bpm, 128);
@@ -200,9 +202,9 @@ void main() {
 
     test('new templates cross-reference real pack ids', () async {
       final templates = await loadStarterTemplates();
-      expect(templates, hasLength(72));
+      expect(templates, hasLength(168));
       final filters = (await loadStarterFilters()).map((f) => f.id).toSet();
-      expect(filters, hasLength(80));
+      expect(filters, hasLength(160));
       final transitionIds = (await loadStarterTransitions())
           .map((t) => t.id)
           .toSet();

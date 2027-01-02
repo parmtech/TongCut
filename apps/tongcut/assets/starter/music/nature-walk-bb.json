@@ -1,0 +1,42 @@
+{
+  "id": "nature-walk-bb",
+  "kind": "music",
+  "name": "Nature Walk in Bb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 94,
+  "mood": "nature",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      67,
+      71,
+      74
+    ],
+    [
+      69,
+      72,
+      76
+    ],
+    [
+      64,
+      67,
+      71
+    ],
+    [
+      62,
+      66,
+      69
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "nature",
+    "nature-walk",
+    "bb",
+    "parameterised"
+  ]
+}

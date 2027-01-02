@@ -1,0 +1,42 @@
+{
+  "id": "morning-focus-d",
+  "kind": "music",
+  "name": "Morning Focus in D",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 80,
+  "mood": "focus",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      59,
+      63,
+      66
+    ],
+    [
+      61,
+      64,
+      68
+    ],
+    [
+      54,
+      58,
+      61
+    ],
+    [
+      52,
+      56,
+      59
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "focus",
+    "morning-focus",
+    "d",
+    "parameterised"
+  ]
+}

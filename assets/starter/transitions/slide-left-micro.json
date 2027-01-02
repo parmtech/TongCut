@@ -1,0 +1,9 @@
+{
+  "id": "slide-left-micro",
+  "kind": "transition",
+  "name": "Slide Left Micro",
+  "xfade": "slideleft",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "slide"
+}

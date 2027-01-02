@@ -1,0 +1,42 @@
+{
+  "id": "calm-river-g",
+  "kind": "music",
+  "name": "Calm River in G",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 74,
+  "mood": "calm",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      66,
+      70,
+      73
+    ],
+    [
+      61,
+      65,
+      68
+    ],
+    [
+      63,
+      66,
+      70
+    ],
+    [
+      59,
+      63,
+      66
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "calm",
+    "calm-river",
+    "g",
+    "parameterised"
+  ]
+}

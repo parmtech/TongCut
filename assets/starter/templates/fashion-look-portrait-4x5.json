@@ -1,0 +1,39 @@
+{
+  "id": "fashion-look-portrait-4x5",
+  "kind": "template",
+  "name": "Fashion Look Portrait",
+  "canvas": "4:5",
+  "filterId": "lavender-classic",
+  "textSlots": [
+    "title",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "blur-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.25,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.5,
+      "transitionIn": "fade-micro",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.75,
+  "category": "fashion",
+  "textStyleId": "fashion-look",
+  "tags": [
+    "fashion",
+    "portrait",
+    "parameterised"
+  ]
+}

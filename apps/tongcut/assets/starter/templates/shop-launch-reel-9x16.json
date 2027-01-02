@@ -1,0 +1,45 @@
+{
+  "id": "shop-launch-reel-9x16",
+  "kind": "template",
+  "name": "Shop Launch Reel",
+  "canvas": "9:16",
+  "filterId": "amber-classic",
+  "textSlots": [
+    "product",
+    "offer"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.0,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.25,
+      "transitionIn": "fade-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.5,
+      "transitionIn": "dip-white",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 2.0,
+      "transitionIn": "wipe-left-standard",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 8.75,
+  "category": "business",
+  "textStyleId": "shop-offer-text",
+  "tags": [
+    "business",
+    "reel",
+    "parameterised"
+  ]
+}

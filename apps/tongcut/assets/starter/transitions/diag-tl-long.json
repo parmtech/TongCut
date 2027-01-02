@@ -1,0 +1,9 @@
+{
+  "id": "diag-tl-long",
+  "kind": "transition",
+  "name": "Diagonal TL Long",
+  "xfade": "diagtl",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "wipe"
+}

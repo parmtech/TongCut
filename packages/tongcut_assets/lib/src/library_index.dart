@@ -102,7 +102,12 @@ class LibraryPage {
 /// category would give for the current text+tag query.
 class LibraryFacets {
   /// Creates facets.
-  const LibraryFacets({required this.kinds, required this.categories});
+  const LibraryFacets({
+    required this.kinds,
+    required this.categories,
+    this.tags = const {},
+    this.canvases = const {},
+  });
 
   /// Kind name -> match count (only kinds with matches).
   final Map<String, int> kinds;
@@ -110,6 +115,14 @@ class LibraryFacets {
   /// Category -> match count (only categories with matches;
   /// uncategorised entries are not counted here).
   final Map<String, int> categories;
+
+  /// Lower-cased tag -> match count (slice J: tag chips at
+  /// library scale; an entry counts once per distinct tag).
+  final Map<String, int> tags;
+
+  /// Canvas ratio -> match count (templates; entries without a
+  /// canvas are not counted here).
+  final Map<String, int> canvases;
 }
 
 final _tokenSplit = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
@@ -246,7 +259,13 @@ class LibraryIndex {
     Set<String>? kinds,
     Set<String>? categories,
     Set<String>? tags,
+    Set<String>? canvases,
   }) {
+    if (canvases != null &&
+        canvases.isNotEmpty &&
+        !canvases.contains(entry.canvas)) {
+      return false;
+    }
     if (kinds != null && kinds.isNotEmpty && !kinds.contains(entry.kind)) {
       return false;
     }
@@ -274,6 +293,7 @@ class LibraryIndex {
     Set<String>? kinds,
     Set<String>? categories,
     Set<String>? tags,
+    Set<String>? canvases,
     int offset = 0,
     int limit = 60,
   }) {
@@ -288,7 +308,11 @@ class LibraryIndex {
     final ranked = <(int, int)>[]; // (score, entry index)
     matched.forEach((i, score) {
       final entry = entries[i];
-      if (!_passes(entry, kinds: kinds, categories: categories, tags: tags)) {
+      if (!_passes(entry,
+          kinds: kinds,
+          categories: categories,
+          tags: tags,
+          canvases: canvases)) {
         return;
       }
       var rank = score * 10;
@@ -329,6 +353,8 @@ class LibraryIndex {
     final matched = _match(text);
     final kinds = <String, int>{};
     final categories = <String, int>{};
+    final tagCounts = <String, int>{};
+    final canvases = <String, int>{};
     for (final i in matched.keys) {
       final entry = entries[i];
       if (!_passes(entry, tags: tags)) continue;
@@ -336,7 +362,18 @@ class LibraryIndex {
       if (entry.category.isNotEmpty) {
         categories[entry.category] = (categories[entry.category] ?? 0) + 1;
       }
+      for (final tag in entry.tags.map((t) => t.toLowerCase()).toSet()) {
+        tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
+      }
+      if (entry.canvas.isNotEmpty) {
+        canvases[entry.canvas] = (canvases[entry.canvas] ?? 0) + 1;
+      }
     }
-    return LibraryFacets(kinds: kinds, categories: categories);
+    return LibraryFacets(
+      kinds: kinds,
+      categories: categories,
+      tags: tagCounts,
+      canvases: canvases,
+    );
   }
 }

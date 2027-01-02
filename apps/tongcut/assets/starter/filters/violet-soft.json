@@ -1,0 +1,14 @@
+{
+  "id": "violet-soft",
+  "kind": "filter",
+  "name": "Violet Soft",
+  "params": {
+    "redShift": 0.014,
+    "greenShift": -0.014,
+    "blueShift": 0.049,
+    "hueDegrees": 3,
+    "saturation": 1.056,
+    "gamma": 0.99
+  },
+  "category": "city"
+}

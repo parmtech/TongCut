@@ -1,0 +1,39 @@
+{
+  "id": "health-journey-portrait-4x5",
+  "kind": "template",
+  "name": "Health Journey Portrait",
+  "canvas": "4:5",
+  "filterId": "jade-classic",
+  "textSlots": [
+    "title",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.5,
+      "transitionIn": "blur-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.0,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.25,
+      "transitionIn": "fade-micro",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.75,
+  "category": "health",
+  "textStyleId": "health-title",
+  "tags": [
+    "health",
+    "portrait",
+    "parameterised"
+  ]
+}

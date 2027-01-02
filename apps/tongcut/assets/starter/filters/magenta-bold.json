@@ -1,0 +1,14 @@
+{
+  "id": "magenta-bold",
+  "kind": "filter",
+  "name": "Magenta Bold",
+  "params": {
+    "redShift": 0.1,
+    "greenShift": -0.06,
+    "blueShift": 0.1,
+    "hueDegrees": 7,
+    "saturation": 1.28,
+    "gamma": 0.97
+  },
+  "category": "music"
+}

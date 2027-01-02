@@ -1,0 +1,14 @@
+{
+  "id": "peach-soft",
+  "kind": "filter",
+  "name": "Peach Soft",
+  "params": {
+    "redShift": 0.042,
+    "greenShift": 0.014,
+    "blueShift": -0.014,
+    "hueDegrees": -1,
+    "saturation": 1.007,
+    "gamma": 1.028
+  },
+  "category": "portrait"
+}

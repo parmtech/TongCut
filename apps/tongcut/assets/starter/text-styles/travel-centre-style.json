@@ -1,0 +1,14 @@
+{
+  "id": "travel-centre-style",
+  "kind": "textStyle",
+  "name": "Travel Centre",
+  "category": "travel",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": false,
+  "sizeFraction": 0.0935,
+  "x": 0.08,
+  "y": 0.42,
+  "color": "#F26D9D",
+  "sampleText": "TRAVEL DAY"
+}

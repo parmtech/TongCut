@@ -40,6 +40,14 @@ import 'template_catalog.dart';
 /// }
 /// ```
 ///
+/// Licence records may instead be deduplicated like the starter
+/// manifest: a top-level `"licenceRecords": [{...complete...}]`
+/// table plus `"licenceRef": <index>` per asset. Both encodings
+/// import (old inline packs keep working); an unknown
+/// `licenceRef`, or a record given both ways, is refused by name.
+/// [encodeLibraryPack] still writes the inline encoding, so packs
+/// exported here also import into older TongCut builds.
+///
 /// Asset ids/files follow the starter-pack conventions
 /// (`filter-<id>` in `filters/<id>.json`, `sticker-word-<id>` in
 /// `stickers/word-<id>.json`, `lut-<id>` in `luts/lut-<id>.cube`,
@@ -178,6 +186,10 @@ int comparePackVersions(String a, String b) {
     (packassets.AssetKind.sticker, 'animated') => (
       'sticker-anim-$docId',
       'stickers/anim-$docId.json',
+    ),
+    (packassets.AssetKind.music, 'parameterised') => (
+      'music-$docId',
+      'music/$docId.json',
     ),
     (packassets.AssetKind.music, _) => ('music-$docId', 'music/$docId.wav'),
     (packassets.AssetKind.sfx, _) => ('sfx-$docId', 'sfx/$docId.wav'),
@@ -345,7 +357,30 @@ void _validateAssetContent(
         }
       case packassets.AssetKind.music:
         final track = BundledMusicTrack.fromPackAsset(asset);
-        verifyMusicWav(track, bytes);
+        if (track.isParameterised) {
+          // Parameterised loop definition (slice J): parse through
+          // the same model install synthesises with, require the
+          // definition to agree with the manifest metadata, and
+          // prove the synthesised WAV verifies — a pack cannot
+          // advertise one loop and synthesise another.
+          final doc = _jsonObject(bytes, where);
+          final preset = packassets.MusicLoopPreset.fromJson(doc);
+          if (preset.id != docId) {
+            throw LibraryPackException(
+              '$where: document id "${preset.id}" does not match "$docId"',
+            );
+          }
+          final problems = preset.metaProblems(asset.meta);
+          if (problems.isNotEmpty) {
+            throw LibraryPackException(
+              '$where: definition/manifest mismatch: '
+              '${problems.join('; ')}',
+            );
+          }
+          verifyMusicWav(track, preset.synthesizeWav());
+        } else {
+          verifyMusicWav(track, bytes);
+        }
       case packassets.AssetKind.sfx:
         final effect = BundledSfx.fromPackAsset(asset);
         verifySfxWav(effect, bytes);
@@ -404,6 +439,7 @@ ParsedLibraryPack parseLibraryPack(
     'packId',
     'name',
     'version',
+    'licenceRecords',
     'assets',
   };
   for (final key in doc.keys) {
@@ -454,6 +490,16 @@ ParsedLibraryPack parseLibraryPack(
     );
   }
 
+  // Deduplicated licence table (new encoding) or empty when every
+  // asset carries its record inline (old packs). Malformed table
+  // or an unknown licenceRef below refuses the whole pack.
+  final List<packassets.LicenceRecord> licenceRecords;
+  try {
+    licenceRecords = packassets.licenceRecordsFromJson(doc['licenceRecords']);
+  } on Object catch (e) {
+    throw LibraryPackException('Pack file refused: $e');
+  }
+
   final parsedAssets = <packassets.PackAsset>[];
   final bytesByFile = <String, Uint8List>{};
   final seenIds = <String>{};
@@ -468,6 +514,7 @@ ParsedLibraryPack parseLibraryPack(
     'bytes',
     'meta',
     'licenceRecord',
+    'licenceRef',
     'dataBase64',
   };
   for (final raw in rawAssets) {
@@ -484,7 +531,10 @@ ParsedLibraryPack parseLibraryPack(
     }
     final packassets.PackAsset asset;
     try {
-      asset = packassets.PackAsset.fromJson(entry);
+      asset = packassets.PackAsset.fromJson(
+        entry,
+        licenceRecords: licenceRecords,
+      );
     } on Object catch (e) {
       throw LibraryPackException('Pack asset refused: $e');
     }
@@ -656,19 +706,6 @@ Uint8List encodeLibraryPack({
   required String version,
   required List<({packassets.PackAsset asset, Uint8List bytes})> entries,
 }) {
-  Map<String, Object?> licenceJson(packassets.LicenceRecord r) => {
-    'creator': r.creator,
-    'source': r.source,
-    'licence': r.licence,
-    'licenceText': r.licenceText,
-    'redistributeInApp': r.redistributeInApp,
-    'useInUserExports': r.useInUserExports,
-    'attribution': r.attribution,
-    'commercialUse': r.commercialUse,
-    'expiry': r.expiry,
-    'addedBy': r.addedBy,
-    'date': r.date,
-  };
   return utf8.encode(
     jsonEncode({
       'format': kLibraryPackFormat,
@@ -686,7 +723,7 @@ Uint8List encodeLibraryPack({
             'sha256': e.asset.sha256,
             'bytes': e.asset.bytes,
             'meta': e.asset.meta,
-            'licenceRecord': licenceJson(e.asset.licenceRecord),
+            'licenceRecord': e.asset.licenceRecord.toJson(),
             'dataBase64': base64Encode(e.bytes),
           },
       ],
@@ -779,14 +816,31 @@ class LibraryPackStore {
         rawAssets is! List) {
       throw LibraryPackException('pack.json identity fields invalid');
     }
+    // Installed packs are written with inline licence records;
+    // the deduplicated table encoding is accepted too, and an
+    // unknown licenceRef fails closed naming the pack.
+    final List<packassets.LicenceRecord> licenceRecords;
+    try {
+      licenceRecords = packassets.licenceRecordsFromJson(doc['licenceRecords']);
+    } on Object catch (e) {
+      throw LibraryPackException('Installed pack ${dir.path} refused: $e');
+    }
     final parsed = <packassets.PackAsset>[];
     for (final raw in rawAssets) {
       if (raw is! Map) {
         throw LibraryPackException('pack.json asset entry invalid');
       }
-      final asset = packassets.PackAsset.fromJson(
-        raw.map((k, v) => MapEntry(k.toString(), v)),
-      );
+      final packassets.PackAsset asset;
+      try {
+        asset = packassets.PackAsset.fromJson(
+          raw.map((k, v) => MapEntry(k.toString(), v)),
+          licenceRecords: licenceRecords,
+        );
+      } on Object catch (e) {
+        throw LibraryPackException(
+          'Installed pack ${dir.path} asset refused: $e',
+        );
+      }
       if (asset.file.startsWith('/') ||
           asset.file.contains('\\') ||
           asset.file.split('/').contains('..')) {
@@ -842,9 +896,23 @@ class LibraryPackStore {
         'refusing',
       );
     }
+    return importPackBytes(await file.readAsBytes(), bundle: bundle);
+  }
+
+  /// Imports pack [fileBytes] already in hand (a user-picked file
+  /// read by the caller, or a reassembled QR/share code — slice J).
+  /// Same fail-closed validation and atomic install as
+  /// [importPackFile]; there is deliberately no URL/network import:
+  /// TongCut is offline-first with no account or server, so a pack
+  /// arrives as a file or a scanned/pasted code the user chose,
+  /// never as a fetch the app makes.
+  Future<InstalledLibraryPack> importPackBytes(
+    Uint8List fileBytes, {
+    AssetBundle? bundle,
+  }) async {
     final bundled = await loadStarterManifest(bundle: bundle);
     final parsed = parseLibraryPack(
-      await file.readAsBytes(),
+      fileBytes,
       bundledFilterIds: {
         for (final a in bundled.ofKind(packassets.AssetKind.filter))
           a.id.substring('filter-'.length),
@@ -936,19 +1004,7 @@ class LibraryPackStore {
               'sha256': a.sha256,
               'bytes': a.bytes,
               'meta': a.meta,
-              'licenceRecord': {
-                'creator': a.licenceRecord.creator,
-                'source': a.licenceRecord.source,
-                'licence': a.licenceRecord.licence,
-                'licenceText': a.licenceRecord.licenceText,
-                'redistributeInApp': a.licenceRecord.redistributeInApp,
-                'useInUserExports': a.licenceRecord.useInUserExports,
-                'attribution': a.licenceRecord.attribution,
-                'commercialUse': a.licenceRecord.commercialUse,
-                'expiry': a.licenceRecord.expiry,
-                'addedBy': a.licenceRecord.addedBy,
-                'date': a.licenceRecord.date,
-              },
+              'licenceRecord': a.licenceRecord.toJson(),
             },
         ],
       };
@@ -978,6 +1034,47 @@ class LibraryPackStore {
     return _readInstalled(_packDir(parsed.packId));
   }
 
+  /// Imports a pack from share-code [text] (scanned QR lines or a
+  /// pasted code, slice J). Reassembly is hash-verified and the
+  /// pack then passes the same fail-closed validation as a file
+  /// import; no network is involved.
+  Future<InstalledLibraryPack> importPackShareCode(
+    String text, {
+    AssetBundle? bundle,
+  }) async {
+    final bytes = decodeLibraryPackQr(text.split('\n'));
+    return importPackBytes(bytes, bundle: bundle);
+  }
+
+  /// Share-code lines for installed pack [packId], so it can be
+  /// shown as QR codes / copied to another device offline. Throws
+  /// naming the file route when the pack is too large for a code.
+  Future<List<String>> exportPackShareCode(String packId) async {
+    InstalledLibraryPack? found;
+    for (final pack in await listInstalled()) {
+      if (pack.packId == packId) found = pack;
+    }
+    if (found == null) {
+      throw LibraryPackException('Pack "$packId" is not installed');
+    }
+    final pack = found;
+    final entries = <({packassets.PackAsset asset, Uint8List bytes})>[];
+    for (final asset in pack.assets) {
+      entries.add((
+        asset: asset,
+        bytes: await pack.fileFor(asset).readAsBytes(),
+      ));
+    }
+    return encodeLibraryPackQr(
+      encodeLibraryPack(
+        packId: pack.packId,
+        name: pack.name,
+        version: pack.version,
+        entries: entries,
+      ),
+    );
+  }
+
   /// Removes an installed pack. Projects that already used its
   /// assets keep their recorded ids/paths; catalogue entries from
   /// the pack disappear (an export that still needs a removed
@@ -993,6 +1090,151 @@ class LibraryPackStore {
     }
     dir.deleteSync(recursive: true);
   }
+}
+
+/// QR/share-code pack transfer (slice J, tally 8.5).
+///
+/// URL import is deliberately not offered: TongCut is offline-first
+/// (no account, no network, no server), and fetching a pack from a
+/// URL would break that rule and add a tracking/availability
+/// dependency. Instead a small pack (parameterised presets are
+/// kilobytes) travels as chunked share-code lines the user can
+/// show as QR codes, paste, or send through any channel they
+/// choose; larger packs keep using the user-picked file import.
+/// Each line is:
+///
+/// `TONGCUT-PACK-QR/1 <sha256-of-pack> <index>/<total> <base64url>`
+///
+/// Reassembly is fail-closed: every chunk must name the same pack
+/// hash and total, indices must be complete with no conflicting
+/// duplicate, the decoded bytes must hash to the named SHA-256,
+/// and the pack then goes through the exact same validation as a
+/// file import. Nothing is installed from a partial code.
+const String kLibraryPackQrPrefix = 'TONGCUT-PACK-QR/1';
+
+/// Largest pack (decoded bytes) a share code may carry. QR codes
+/// hold a few kilobytes each; beyond this the file import is the
+/// honest route and the refusal says so.
+const int kLibraryPackQrMaxBytes = 256 * 1024;
+
+/// Base64url characters per share-code line (one QR code).
+const int kLibraryPackQrChunkChars = 900;
+
+/// Encodes pack [fileBytes] as share-code lines (one per QR code).
+/// Throws [LibraryPackException] when the pack is too large for a
+/// code; use the `.tongcut-pack.json` file for those.
+List<String> encodeLibraryPackQr(Uint8List fileBytes) {
+  if (fileBytes.isEmpty) {
+    throw LibraryPackException('Pack is empty; nothing to share');
+  }
+  if (fileBytes.length > kLibraryPackQrMaxBytes) {
+    throw LibraryPackException(
+      'Pack is ${fileBytes.length} bytes, over the '
+      '$kLibraryPackQrMaxBytes-byte share-code limit; '
+      'share the .tongcut-pack.json file instead',
+    );
+  }
+  final hash = packassets.sha256Hex(fileBytes);
+  final encoded = base64UrlEncode(fileBytes).replaceAll('=', '');
+  final total =
+      (encoded.length + kLibraryPackQrChunkChars - 1) ~/
+      kLibraryPackQrChunkChars;
+  return [
+    for (var i = 0; i < total; i++)
+      '$kLibraryPackQrPrefix $hash ${i + 1}/$total '
+          '${encoded.substring(i * kLibraryPackQrChunkChars, (i + 1) * kLibraryPackQrChunkChars > encoded.length ? encoded.length : (i + 1) * kLibraryPackQrChunkChars)}',
+  ];
+}
+
+/// Reassembles pack bytes from share-code [lines] (any order,
+/// blank lines ignored, an identical duplicate line tolerated).
+/// Throws [LibraryPackException] naming the exact problem on a
+/// malformed, mixed, incomplete or hash-mismatched code.
+Uint8List decodeLibraryPackQr(Iterable<String> lines) {
+  final pattern = RegExp(
+    r'^TONGCUT-PACK-QR/1 ([0-9a-f]{64}) (\d+)/(\d+) ([A-Za-z0-9_-]+)$',
+  );
+  String? hash;
+  int? total;
+  final chunks = <int, String>{};
+  for (final rawLine in lines) {
+    final line = rawLine.trim();
+    if (line.isEmpty) continue;
+    final match = pattern.firstMatch(line);
+    if (match == null) {
+      throw LibraryPackException(
+        'Share-code line is not a TongCut pack code: "$line"',
+      );
+    }
+    final lineHash = match.group(1)!;
+    final index = int.parse(match.group(2)!);
+    final lineTotal = int.parse(match.group(3)!);
+    final chunk = match.group(4)!;
+    if (lineTotal < 1 || lineTotal > 512 || index < 1 || index > lineTotal) {
+      throw LibraryPackException(
+        'Share-code chunk $index/$lineTotal is out of range; refusing',
+      );
+    }
+    if (chunk.length > kLibraryPackQrChunkChars) {
+      throw LibraryPackException(
+        'Share-code chunk $index is over $kLibraryPackQrChunkChars '
+        'characters; refusing',
+      );
+    }
+    hash ??= lineHash;
+    total ??= lineTotal;
+    if (lineHash != hash || lineTotal != total) {
+      throw LibraryPackException(
+        'Share-code lines mix different packs; refusing',
+      );
+    }
+    final existing = chunks[index];
+    if (existing != null && existing != chunk) {
+      throw LibraryPackException(
+        'Share-code chunk $index appears twice with different '
+        'content; refusing',
+      );
+    }
+    chunks[index] = chunk;
+  }
+  if (hash == null || total == null) {
+    throw LibraryPackException('No TongCut pack share code found');
+  }
+  final missing = [
+    for (var i = 1; i <= total; i++)
+      if (!chunks.containsKey(i)) i,
+  ];
+  if (missing.isNotEmpty) {
+    throw LibraryPackException(
+      'Share code is incomplete: missing chunk(s) '
+      '${missing.join(', ')} of $total; nothing installed',
+    );
+  }
+  final encoded = [for (var i = 1; i <= total; i++) chunks[i]!].join();
+  final padded = encoded.padRight(
+    encoded.length + (4 - encoded.length % 4) % 4,
+    '=',
+  );
+  final Uint8List bytes;
+  try {
+    bytes = base64Url.decode(padded);
+  } on Object {
+    throw LibraryPackException('Share code is not valid base64url; refusing');
+  }
+  if (bytes.length > kLibraryPackQrMaxBytes) {
+    throw LibraryPackException(
+      'Share-code pack is ${bytes.length} bytes, over the '
+      '$kLibraryPackQrMaxBytes-byte limit; refusing',
+    );
+  }
+  final actual = packassets.sha256Hex(bytes);
+  if (actual != hash) {
+    throw LibraryPackException(
+      'Share-code SHA-256 mismatch (code names $hash, '
+      'decoded $actual); refusing',
+    );
+  }
+  return bytes;
 }
 
 Future<LibraryPackStore> _resolveStore(LibraryPackStore? store) async =>

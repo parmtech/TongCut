@@ -1,0 +1,14 @@
+{
+  "id": "amber-bold",
+  "kind": "filter",
+  "name": "Amber Bold",
+  "params": {
+    "redShift": 0.16,
+    "greenShift": 0.06,
+    "blueShift": -0.18,
+    "hueDegrees": -7,
+    "saturation": 1.18,
+    "gamma": 0.99
+  },
+  "category": "travel"
+}

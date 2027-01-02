@@ -1,0 +1,45 @@
+{
+  "id": "fashion-look-reel-9x16",
+  "kind": "template",
+  "name": "Fashion Look Reel",
+  "canvas": "9:16",
+  "filterId": "lavender-classic",
+  "textSlots": [
+    "title",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.5,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.0,
+      "transitionIn": "fade-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.25,
+      "transitionIn": "dip-white",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 2.5,
+      "transitionIn": "wipe-left-standard",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.25,
+  "category": "fashion",
+  "textStyleId": "fashion-look",
+  "tags": [
+    "fashion",
+    "reel",
+    "parameterised"
+  ]
+}

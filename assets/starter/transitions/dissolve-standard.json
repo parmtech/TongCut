@@ -1,0 +1,9 @@
+{
+  "id": "dissolve-standard",
+  "kind": "transition",
+  "name": "Dissolve Standard",
+  "xfade": "dissolve",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "classic"
+}

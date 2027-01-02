@@ -1,0 +1,42 @@
+{
+  "id": "calm-river-bb",
+  "kind": "music",
+  "name": "Calm River in Bb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 78,
+  "mood": "calm",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      69,
+      73,
+      76
+    ],
+    [
+      64,
+      68,
+      71
+    ],
+    [
+      66,
+      69,
+      73
+    ],
+    [
+      62,
+      66,
+      69
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "calm",
+    "calm-river",
+    "bb",
+    "parameterised"
+  ]
+}

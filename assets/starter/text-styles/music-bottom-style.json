@@ -1,0 +1,14 @@
+{
+  "id": "music-bottom-style",
+  "kind": "textStyle",
+  "name": "Music Bottom",
+  "category": "music",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.0855,
+  "x": 0.05,
+  "y": 0.8,
+  "color": "#FFFFFF",
+  "sampleText": "LIVE MUSIC"
+}

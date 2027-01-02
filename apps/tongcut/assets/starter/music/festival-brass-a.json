@@ -1,0 +1,42 @@
+{
+  "id": "festival-brass-a",
+  "kind": "music",
+  "name": "Festival Brass in A",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 124,
+  "mood": "celebration",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      61,
+      65,
+      68
+    ],
+    [
+      68,
+      72,
+      75
+    ],
+    [
+      66,
+      70,
+      73
+    ],
+    [
+      68,
+      72,
+      75
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "celebration",
+    "festival-brass",
+    "a",
+    "parameterised"
+  ]
+}

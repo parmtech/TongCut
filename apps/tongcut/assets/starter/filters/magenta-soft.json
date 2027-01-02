@@ -1,0 +1,14 @@
+{
+  "id": "magenta-soft",
+  "kind": "filter",
+  "name": "Magenta Soft",
+  "params": {
+    "redShift": 0.035,
+    "greenShift": -0.021,
+    "blueShift": 0.035,
+    "hueDegrees": 2,
+    "saturation": 1.098,
+    "gamma": 0.99
+  },
+  "category": "music"
+}

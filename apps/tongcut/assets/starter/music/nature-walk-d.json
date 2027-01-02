@@ -1,0 +1,42 @@
+{
+  "id": "nature-walk-d",
+  "kind": "music",
+  "name": "Nature Walk in D",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 84,
+  "mood": "nature",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      59,
+      63,
+      66
+    ],
+    [
+      61,
+      64,
+      68
+    ],
+    [
+      56,
+      59,
+      63
+    ],
+    [
+      54,
+      58,
+      61
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "nature",
+    "nature-walk",
+    "d",
+    "parameterised"
+  ]
+}

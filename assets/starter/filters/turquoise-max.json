@@ -1,0 +1,14 @@
+{
+  "id": "turquoise-max",
+  "kind": "filter",
+  "name": "Turquoise Max",
+  "params": {
+    "redShift": -0.098,
+    "greenShift": 0.112,
+    "blueShift": 0.126,
+    "hueDegrees": 8,
+    "saturation": 1.252,
+    "gamma": 1.028
+  },
+  "category": "travel"
+}

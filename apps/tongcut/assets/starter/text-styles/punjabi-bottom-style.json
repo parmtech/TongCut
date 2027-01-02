@@ -1,0 +1,14 @@
+{
+  "id": "punjabi-bottom-style",
+  "kind": "textStyle",
+  "name": "Punjabi Bottom",
+  "category": "punjabi",
+  "fontId": "noto-sans-gurmukhi",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.0675,
+  "x": 0.05,
+  "y": 0.8,
+  "color": "#FFFFFF",
+  "sampleText": "ਪੰਜਾਬੀ ਸਿਰਲੇਖ"
+}

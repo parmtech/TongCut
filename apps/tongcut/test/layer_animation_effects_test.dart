@@ -293,7 +293,7 @@ void main() {
   group('effect library catalogue', () {
     test('categories, stack round-trip, unknown id throws', () {
       expect(libraryEffectsIn(EffectCategory.video).length, 14);
-      expect(libraryEffectsIn(EffectCategory.body).length, 16);
+      expect(libraryEffectsIn(EffectCategory.body).length, 19);
       expect(libraryEffectsIn(EffectCategory.photo).length, 8);
       final ids = effectLibrary.map((e) => e.id).toSet();
       expect(ids.length, effectLibrary.length);
@@ -320,8 +320,25 @@ void main() {
         },
       );
       expect(() => libraryEffectsForClip(bad), throwsFormatException);
-      // Every preset compiles to chains with no GPL filter names.
+      // Every fragment preset compiles to chains with no GPL
+      // filter names. Slice-I cutout presets have no fragment:
+      // chains refuse naming the pre-render requirement.
       for (final preset in effectLibrary) {
+        if (preset.segmentationPrerender) {
+          expect(
+            () => libraryEffectChains(
+              [AppliedLibraryEffect(id: preset.id, strength: 0.7)],
+              inputLabel: 'in',
+              outputLabel: 'out',
+              scratchPrefix: 'x',
+              width: 320,
+              height: 240,
+            ),
+            throwsStateError,
+            reason: preset.id,
+          );
+          continue;
+        }
         final chains = libraryEffectChains(
           [AppliedLibraryEffect(id: preset.id, strength: 0.7)],
           inputLabel: 'in',
@@ -351,6 +368,7 @@ void main() {
       return;
     }
     for (final preset in effectLibrary) {
+      if (preset.segmentationPrerender) continue; // pre-render, no fragment
       final chains = libraryEffectChains(
         [AppliedLibraryEffect(id: preset.id, strength: 0.7)],
         inputLabel: '0:v',

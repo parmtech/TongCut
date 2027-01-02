@@ -1,0 +1,39 @@
+{
+  "id": "kids-party-portrait-4x5",
+  "kind": "template",
+  "name": "Kids Party Portrait",
+  "canvas": "4:5",
+  "filterId": "magenta-classic",
+  "textSlots": [
+    "name",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "dissolve-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.25,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.5,
+      "transitionIn": "zoom-in-micro",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.75,
+  "category": "kids",
+  "textStyleId": "kids-title",
+  "tags": [
+    "kids",
+    "portrait",
+    "parameterised"
+  ]
+}

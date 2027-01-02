@@ -19,7 +19,7 @@ import 'package:tongcut/settings/app_settings.dart';
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 
-/// Slice 16 + D + G: library content depth (pack 1.6.0) + downloadable
+/// Slice 16 + D + G: library content depth (pack 1.7.0) + downloadable
 /// library-pack import. Counts are exact before/after; every new
 /// category is spot-checked through the same apply path preview
 /// and export use. Device rendering/export: NOT RUN here.
@@ -245,21 +245,21 @@ Future<Uint8List> _samplePack({
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('library depth counts + spot wiring (pack 1.6.0)', () {
+  group('library depth counts + spot wiring (pack 1.7.0)', () {
     test('exact counts per category', () async {
       final manifest = await loadStarterManifest();
-      expect(manifest.version, '1.6.0');
-      expect(manifest.assets, hasLength(528));
-      expect(manifest.ofKind(assets.AssetKind.music), hasLength(48));
+      expect(manifest.version, '1.7.0');
+      expect(manifest.assets, hasLength(1014));
+      expect(manifest.ofKind(assets.AssetKind.music), hasLength(144));
       expect(manifest.ofKind(assets.AssetKind.sfx), hasLength(72));
-      expect(manifest.ofKind(assets.AssetKind.filter), hasLength(80));
-      expect(manifest.ofKind(assets.AssetKind.transition), hasLength(72));
-      expect(manifest.ofKind(assets.AssetKind.sticker), hasLength(128));
-      expect(manifest.ofKind(assets.AssetKind.textStyle), hasLength(36));
+      expect(manifest.ofKind(assets.AssetKind.filter), hasLength(160));
+      expect(manifest.ofKind(assets.AssetKind.transition), hasLength(190));
+      expect(manifest.ofKind(assets.AssetKind.sticker), hasLength(176));
+      expect(manifest.ofKind(assets.AssetKind.textStyle), hasLength(84));
       expect(manifest.ofKind(assets.AssetKind.lut), hasLength(20));
-      expect(manifest.ofKind(assets.AssetKind.template), hasLength(72));
+      expect(manifest.ofKind(assets.AssetKind.template), hasLength(168));
       expect(await loadLibraryLuts(), hasLength(20));
-      expect(await loadStarterStickerShapeIds(), hasLength(60));
+      expect(await loadStarterStickerShapeIds(), hasLength(108));
     });
 
     test('new filter/transition/template/style apply paths', () async {
@@ -318,7 +318,7 @@ void main() {
 
     test('new music mood/beat metadata + verified install', () async {
       final tracks = await loadBundledMusic();
-      expect(tracks, hasLength(48));
+      expect(tracks, hasLength(144));
       final run = tracks.firstWhere((t) => t.id == 'music-sunrise-run');
       expect(run.mood, 'energetic');
       expect(run.bpm, 132);
@@ -547,6 +547,118 @@ void main() {
       await refuse(shadow, 'already exists in the bundled pack', 'shadow.json');
     });
 
+    test('licenceRecords table pack imports; unknown licenceRef '
+        'refused; old inline pack still imports', () async {
+      Map<String, Object?> decode(Uint8List b) =>
+          jsonDecode(utf8.decode(b)) as Map<String, Object?>;
+      Uint8List encode(Map<String, Object?> d) => utf8.encode(jsonEncode(d));
+
+      // Old encoding: inline licenceRecord per asset (what
+      // encodeLibraryPack writes and pre-fix packs carry).
+      final inline = await _samplePack();
+      final inlineDoc = decode(inline);
+      expect(inlineDoc.containsKey('licenceRecords'), isFalse);
+      expect(
+        ((inlineDoc['assets']! as List).first as Map).containsKey(
+          'licenceRecord',
+        ),
+        isTrue,
+      );
+
+      // New encoding: same pack, records deduplicated into a
+      // shared table (all sample assets share one record) and
+      // referenced by licenceRef, like the starter manifest.
+      final tableDoc = decode(inline);
+      final table = <Object?>[];
+      for (final raw in tableDoc['assets']! as List) {
+        final entry = (raw as Map).cast<String, Object?>();
+        final record = entry.remove('licenceRecord');
+        var ref = table.indexWhere((r) => jsonEncode(r) == jsonEncode(record));
+        if (ref < 0) {
+          table.add(record);
+          ref = table.length - 1;
+        }
+        entry['licenceRef'] = ref;
+      }
+      tableDoc['licenceRecords'] = table;
+      expect(table, hasLength(1));
+
+      // Parse level: every licenceRef resolves to the table record.
+      final parsed = parseLibraryPack(
+        encode(tableDoc),
+        bundledFilterIds: const {},
+        bundledTransitionIds: const {},
+        bundledTextStyleIds: const {},
+      );
+      expect(parsed.assets, hasLength(10));
+      for (final asset in parsed.assets) {
+        expect(asset.licenceRef, 0, reason: asset.id);
+        expect(asset.licenceRecord.licence, 'MIT', reason: asset.id);
+        expect(
+          asset.licenceRecord.problems(asset.id),
+          isEmpty,
+          reason: asset.id,
+        );
+      }
+
+      final pack = await store.importPackFile(
+        (await writePack(encode(tableDoc), 'table.json')).path,
+      );
+      expect(pack.assets, hasLength(10));
+      for (final asset in pack.assets) {
+        expect(asset.licenceRecord.licence, 'MIT', reason: asset.id);
+        expect(
+          asset.licenceRecord.problems(asset.id),
+          isEmpty,
+          reason: asset.id,
+        );
+      }
+      // Installed pack.json is written inline (older builds can
+      // re-read it), so installed assets carry no licenceRef.
+      expect(pack.assets.every((a) => a.licenceRef == null), isTrue);
+      expect(await store.listInstalled(), hasLength(1));
+      await store.uninstall(pack.packId);
+      expect(await store.listInstalled(), isEmpty);
+
+      // Old inline pack imports into the same store unchanged.
+      final oldPack = await store.importPackFile(
+        (await writePack(inline, 'inline.json')).path,
+      );
+      expect(oldPack.assets, hasLength(10));
+      expect(oldPack.assets.every((a) => a.licenceRef == null), isTrue);
+      await store.uninstall(oldPack.packId);
+
+      // Unknown licenceRef: refused by name, nothing installed.
+      final unknownRef = decode(encode(tableDoc));
+      ((unknownRef['assets']! as List).first as Map)['licenceRef'] = 7;
+      await expectLater(
+        store.importPackFile(
+          (await writePack(encode(unknownRef), 'badref.json')).path,
+        ),
+        throwsA(
+          predicate(
+            (e) => '$e'.contains('unknown licenceRef 7'),
+            'names the unknown licenceRef',
+          ),
+        ),
+      );
+      expect(await store.listInstalled(), isEmpty);
+
+      // Both inline and by reference: ambiguous, refused.
+      final both = decode(encode(tableDoc));
+      ((both['assets']! as List).first as Map)['licenceRecord'] = table.single;
+      await expectLater(
+        store.importPackFile((await writePack(encode(both), 'both.json')).path),
+        throwsA(
+          predicate(
+            (e) => '$e'.contains('both inline'),
+            'names the ambiguous licence',
+          ),
+        ),
+      );
+      expect(await store.listInstalled(), isEmpty);
+    });
+
     testWidgets('settings: import by path, list, uninstall', (tester) async {
       final file = await tester.runAsync(
         () async => writePack(await _samplePack()),
@@ -582,7 +694,7 @@ void main() {
       );
       await tester.pump();
       expect(find.byKey(const Key('settings-bundled-library')), findsOneWidget);
-      expect(find.textContaining('528 own assets'), findsOneWidget);
+      expect(find.textContaining('1014 own assets'), findsOneWidget);
       await tester.enterText(
         find.byKey(const Key('settings-pack-path')),
         file!.path,
@@ -688,7 +800,7 @@ void main() {
       );
       expect(pack.assets, hasLength(1500));
       final templates = await loadLibraryTemplates(store: store);
-      expect(templates, hasLength(72 + 1500));
+      expect(templates, hasLength(168 + 1500));
       final index = assets.LibraryIndex([
         for (final t in templates)
           assets.LibraryEntry(
@@ -704,7 +816,7 @@ void main() {
       expect(index.query(tags: {'batch3'}).total, 150);
       expect(index.facets(text: 'scale').categories['kids'], 750);
       await store.uninstall('scale-pack');
-      expect(await loadLibraryTemplates(store: store), hasLength(72));
+      expect(await loadLibraryTemplates(store: store), hasLength(168));
     });
 
     test('over-cap pack refused by count before content work', () {
@@ -740,6 +852,273 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  group('library scale parameterised + share code (slice J)', () {
+    test('parameterised bundled loop installs synthesised WAV', () async {
+      final tracks = await loadBundledMusic();
+      final parameterised = tracks.where((t) => t.isParameterised).toList();
+      expect(parameterised, hasLength(96));
+      expect(tracks.where((t) => !t.isParameterised), hasLength(48));
+      final track = parameterised.firstWhere(
+        (t) => t.id == 'music-sunrise-pop-c',
+      );
+      expect(track.mood, 'energetic');
+      expect(track.bytes, lessThan(1024));
+      expect(track.installedBytes, 44 + 4 * 22050 * 2);
+      expect(track.installedFileName, 'sunrise-pop-c.wav');
+      final dir = await Directory.systemTemp.createTemp('tc-j-music-');
+      addTearDown(() => dir.delete(recursive: true));
+      final installed = await installBundledMusic(track, musicDirectory: dir);
+      expect(installed.path, endsWith('sunrise-pop-c.wav'));
+      final wav = File(installed.path).readAsBytesSync();
+      expect(wav.length, track.installedBytes);
+      verifyMusicWav(track, wav);
+      // Non-silent: peak sample clearly audible.
+      final view = ByteData.sublistView(wav);
+      var peak = 0;
+      for (var i = 44; i + 1 < wav.length; i += 2) {
+        final sample = view.getInt16(i, Endian.little).abs();
+        if (sample > peak) peak = sample;
+      }
+      expect(peak, greaterThan(4000));
+      final probed = probedMusicAsset(
+        track,
+        id: 'probe-1',
+        path: installed.path,
+      );
+      expect(probed.probe.sizeBytes, track.installedBytes);
+    });
+
+    Map<String, Object?> loopDoc({int bpm = 118}) => {
+      'id': 'pack-loop',
+      'kind': 'music',
+      'name': 'Pack Loop',
+      'format': 'parameterised',
+      'synthVersion': 1,
+      'bpm': bpm,
+      'mood': 'calm',
+      'seconds': 4.0,
+      'sampleRate': 22050,
+      'channels': 1,
+      'chordsMidi': [
+        [57, 60, 64],
+        [53, 57, 60],
+        [48, 52, 55],
+        [55, 59, 62],
+      ],
+      'beatsPerBar': 4,
+      'firstBeatOffsetSeconds': 0.0,
+      'tags': ['calm', 'parameterised'],
+    };
+
+    Uint8List parameterisedPack({int metaBpm = 118}) => encodeLibraryPack(
+      packId: 'loop-pack',
+      name: 'Loop Pack',
+      version: '1.0.0',
+      entries: [
+        _entry(
+          'music-pack-loop',
+          assets.AssetKind.music,
+          'Pack Loop',
+          'music/pack-loop.json',
+          _json(loopDoc()),
+          meta: {
+            'format': 'parameterised',
+            'synthVersion': 1,
+            'bpm': metaBpm,
+            'mood': 'calm',
+            'seconds': 4.0,
+            'sampleRate': 22050,
+            'channels': 1,
+            'chordsMidi': [
+              [57, 60, 64],
+              [53, 57, 60],
+              [48, 52, 55],
+              [55, 59, 62],
+            ],
+            'beatsPerBar': 4,
+            'beatIntervalSeconds': 60.0 / metaBpm,
+            'firstBeatOffsetSeconds': 0.0,
+            'tags': ['calm', 'parameterised'],
+          },
+        ),
+      ],
+    );
+
+    test('parameterised pack imports, merges, installs, uninstalls', () async {
+      final root = await Directory.systemTemp.createTemp('tc-j-pack-');
+      addTearDown(() => root.delete(recursive: true));
+      final store = LibraryPackStore(Directory('${root.path}/library-packs'));
+      final pack = await store.importPackBytes(parameterisedPack());
+      expect(pack.assets, hasLength(1));
+      final tracks = await loadLibraryMusic(store: store);
+      expect(tracks, hasLength(145));
+      final track = tracks.firstWhere((t) => t.id == 'music-pack-loop');
+      expect(track.isParameterised, isTrue);
+      final dir = await Directory.systemTemp.createTemp('tc-j-pack-music-');
+      addTearDown(() => dir.delete(recursive: true));
+      final installed = await installBundledMusic(track, musicDirectory: dir);
+      expect(File(installed.path).lengthSync(), track.installedBytes);
+      await store.uninstall('loop-pack');
+      expect(await loadLibraryMusic(store: store), hasLength(144));
+    });
+
+    test('definition/manifest mismatch pack refused by name', () async {
+      final root = await Directory.systemTemp.createTemp('tc-j-bad-');
+      addTearDown(() => root.delete(recursive: true));
+      final store = LibraryPackStore(Directory('${root.path}/library-packs'));
+      await expectLater(
+        store.importPackBytes(parameterisedPack(metaBpm: 90)),
+        throwsA(
+          isA<LibraryPackException>().having(
+            (e) => e.message,
+            'message',
+            contains('definition/manifest mismatch'),
+          ),
+        ),
+      );
+      expect(await store.listInstalled(), isEmpty);
+    });
+
+    test('share code round-trips; tamper/incomplete/mixed refused', () async {
+      final root = await Directory.systemTemp.createTemp('tc-j-qr-');
+      addTearDown(() => root.delete(recursive: true));
+      final store = LibraryPackStore(Directory('${root.path}/library-packs'));
+      final bytes = parameterisedPack();
+      final lines = encodeLibraryPackQr(bytes);
+      expect(lines.length, greaterThan(1));
+      for (final line in lines) {
+        expect(line, startsWith('TONGCUT-PACK-QR/1 '));
+      }
+      // Any order + blank lines + identical duplicate tolerated.
+      final shuffled = [...lines.reversed, '', lines.first];
+      expect(decodeLibraryPackQr(shuffled), bytes);
+      final pack = await store.importPackShareCode(lines.join('\n'));
+      expect(pack.packId, 'loop-pack');
+      // Export back to a code and re-import into a fresh store.
+      final exported = await store.exportPackShareCode('loop-pack');
+      final store2 = LibraryPackStore(Directory('${root.path}/packs2'));
+      final pack2 = await store2.importPackShareCode(exported.join('\n'));
+      expect(pack2.assets.single.id, 'music-pack-loop');
+
+      void refuses(List<String> code, String needle) {
+        expect(
+          () => decodeLibraryPackQr(code),
+          throwsA(
+            isA<LibraryPackException>().having(
+              (e) => e.message,
+              'message',
+              contains(needle),
+            ),
+          ),
+          reason: needle,
+        );
+      }
+
+      refuses(lines.sublist(1), 'incomplete');
+      final tampered = [...lines];
+      final last = tampered.last;
+      tampered[tampered.length - 1] =
+          '${last.substring(0, last.length - 1)}${last.endsWith('A') ? 'B' : 'A'}';
+      refuses(tampered, 'SHA-256 mismatch');
+      final other = encodeLibraryPackQr(
+        encodeLibraryPack(
+          packId: 'other-pack',
+          name: 'Other Pack',
+          version: '1.0.0',
+          entries: [
+            _entry(
+              'filter-other-look',
+              assets.AssetKind.filter,
+              'Other Look',
+              'filters/other-look.json',
+              _json({
+                'id': 'other-look',
+                'kind': 'filter',
+                'name': 'Other Look',
+                'category': 'travel',
+                'params': {'saturation': 1.2},
+              }),
+            ),
+          ],
+        ),
+      );
+      refuses([lines.first, ...other.skip(1)], 'mix different packs');
+      refuses(['https://example.invalid/pack.json'], 'not a TongCut pack code');
+      expect(
+        () => encodeLibraryPackQr(Uint8List(kLibraryPackQrMaxBytes + 1)),
+        throwsA(
+          isA<LibraryPackException>().having(
+            (e) => e.message,
+            'message',
+            contains('share the .tongcut-pack.json file instead'),
+          ),
+        ),
+      );
+    });
+
+    testWidgets('settings share-code import installs the pack', (tester) async {
+      // Real IO must start in the real-async zone (testWidgets
+      // body is fake-async; a bare createTemp would hang).
+      final root = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('tc-j-ui-'),
+      );
+      addTearDown(() => root!.delete(recursive: true));
+      final store = LibraryPackStore(Directory('${root!.path}/library-packs'));
+      final locale = AppLocaleController();
+      final settings = AppSettingsController();
+      addTearDown(locale.dispose);
+      addTearDown(settings.dispose);
+      Future<void> settleIo() async {
+        for (var i = 0; i < 30; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 100)),
+          );
+          await tester.pump();
+        }
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: tongCutTheme(),
+          home: SettingsScreen(
+            localeController: locale,
+            settingsController: settings,
+            libraryPackStore: store,
+          ),
+        ),
+      );
+      await settleIo();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('settings-pack-code')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      expect(
+        find.textContaining('never fetches packs from a URL'),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const Key('settings-pack-code')),
+        encodeLibraryPackQr(parameterisedPack()).join('\n'),
+      );
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      await tester.ensureVisible(
+        find.byKey(const Key('settings-pack-code-import')),
+      );
+      await tester.pump();
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const Key('settings-pack-code-import')));
+        await Future<void>.delayed(const Duration(seconds: 2));
+      });
+      await settleIo();
+      final installed = await tester.runAsync(store.listInstalled);
+      expect(installed, hasLength(1));
+      expect(installed!.single.packId, 'loop-pack');
     });
   });
 }

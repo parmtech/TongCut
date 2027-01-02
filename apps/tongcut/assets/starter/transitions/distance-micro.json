@@ -1,0 +1,9 @@
+{
+  "id": "distance-micro",
+  "kind": "transition",
+  "name": "Distance Micro",
+  "xfade": "distance",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "zoom"
+}

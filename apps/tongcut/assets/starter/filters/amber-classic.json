@@ -1,0 +1,14 @@
+{
+  "id": "amber-classic",
+  "kind": "filter",
+  "name": "Amber Classic",
+  "params": {
+    "redShift": 0.104,
+    "greenShift": 0.039,
+    "blueShift": -0.117,
+    "hueDegrees": -5,
+    "saturation": 1.117,
+    "gamma": 0.994
+  },
+  "category": "travel"
+}

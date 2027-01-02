@@ -1,0 +1,14 @@
+{
+  "id": "kids-centre-style",
+  "kind": "textStyle",
+  "name": "Kids Centre",
+  "category": "kids",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": false,
+  "sizeFraction": 0.1045,
+  "x": 0.08,
+  "y": 0.42,
+  "color": "#F26D9D",
+  "sampleText": "PLAY TIME"
+}

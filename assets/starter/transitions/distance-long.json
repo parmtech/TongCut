@@ -1,0 +1,9 @@
+{
+  "id": "distance-long",
+  "kind": "transition",
+  "name": "Distance Long",
+  "xfade": "distance",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "zoom"
+}

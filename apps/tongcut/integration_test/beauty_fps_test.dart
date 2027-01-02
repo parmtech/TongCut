@@ -20,7 +20,9 @@ import 'package:tongcut_beauty/tongcut_beauty.dart';
 /// (adaptive strength labelled), and detector runs on blank +
 /// low-light synthetic frames (faces count labelled — a
 /// synthetic drawing is not a real face, so 0 faces there is
-/// an honest result, not a failure). The metrics-capture CI
+/// an honest result, not a failure). Slice I adds body
+/// reshape + segmentation/cutout workloads (IoU vs exact
+/// synthetic ground truth). The metrics-capture CI
 /// (.github/workflows/beauty-metrics-capture.yml) packet-
 /// captures around this test on Android emulator + macOS.
 /// Asserts completion + sane stats only; no fps threshold gate
@@ -179,6 +181,101 @@ void main() {
           'ms=${sw.elapsedMilliseconds} [synthetic fixture]',
         );
       }
+      // 7. Slice I: body reshape CPU apply (face-seeded
+      // classic segmentation warp on the moving-subject
+      // fixture; applied + confidence labelled).
+      final bodyFrame = syntheticMovingSubjectFrame(
+        width: 640,
+        height: 480,
+        t: 0.5,
+      );
+      final bodyBackground = [
+        syntheticMovingSubjectFrame(width: 640, height: 480, t: 0),
+        syntheticMovingSubjectFrame(width: 640, height: 480, t: 1),
+      ];
+      final bodyPrevious = syntheticMovingSubjectFrame(
+        width: 640,
+        height: 480,
+        t: 0.38,
+      );
+      final bodyCx = syntheticSubjectCentreX(0.5);
+      final bodyFaceBox = (
+        left: bodyCx - 0.055,
+        top: 0.115,
+        right: bodyCx + 0.055,
+        bottom: 0.285,
+      );
+      final bodySettings = BeautySettings(
+        strengths: const {
+          BeautyParameter.bodySlim: 60,
+          BeautyParameter.waistReshape: 60,
+        },
+      );
+      final bodyDurations = <Duration>[];
+      var bodyApplied = false;
+      double? bodyConfidence;
+      for (var i = 0; i < frames; i++) {
+        final sw = Stopwatch()..start();
+        final r = applyBodyReshape(
+          bodyFrame,
+          bodySettings,
+          faceBox: bodyFaceBox,
+          backgroundFrames: bodyBackground,
+          previousFrame: bodyPrevious,
+        );
+        sw.stop();
+        bodyDurations.add(sw.elapsed);
+        bodyApplied = r.applied;
+        bodyConfidence = r.mask?.confidence;
+      }
+      expect(bodyApplied, isTrue);
+      // ignore: avoid_print
+      print(
+        'BEAUTY_FPS cpu-body-reshape 640x480 applied=$bodyApplied '
+        'conf=${bodyConfidence?.toStringAsFixed(2)} '
+        '${beautyFpsStats(bodyDurations)} [emulator/device as '
+        'run, synthetic fixture]',
+      );
+
+      // 8. Slice I: segmentation + cutout composite, IoU vs
+      // exact ground truth printed with the timing.
+      final seed = bodySeedFromFaceBox(
+        faceLeft: bodyFaceBox.left,
+        faceTop: bodyFaceBox.top,
+        faceRight: bodyFaceBox.right,
+        faceBottom: bodyFaceBox.bottom,
+      );
+      final segDurations = <Duration>[];
+      var iou = 0.0;
+      for (var i = 0; i < frames; i++) {
+        final sw = Stopwatch()..start();
+        final mask = segmentBodyClassicCv(
+          bodyFrame,
+          backgroundFrames: bodyBackground,
+          previousFrame: bodyPrevious,
+          seed: seed,
+        );
+        applyBodyCutoutEffect(
+          bodyFrame,
+          mask,
+          BodyCutoutEffect.backdropBlur,
+          0.8,
+        );
+        sw.stop();
+        segDurations.add(sw.elapsed);
+        iou = bodyMaskIou(
+          mask,
+          syntheticSubjectGroundTruth(width: 640, height: 480, t: 0.5),
+        );
+      }
+      expect(iou, greaterThan(0.8));
+      // ignore: avoid_print
+      print(
+        'BEAUTY_FPS cpu-body-segmentation 640x480 '
+        'iou=${iou.toStringAsFixed(3)} '
+        '${beautyFpsStats(segDurations)} [emulator/device as '
+        'run, synthetic fixture]',
+      );
       await sharedBeautyDetector.dispose();
     });
   }, timeout: const Timeout(Duration(minutes: 5)));

@@ -80,7 +80,8 @@ void main() {
     syntheticMediaPipeFace(confidence: 0.2),
   ).face;
   final low = applyBeautyToFrame(image, landmarkOnly, faces: [lowFace]);
-  check('low-confidence outcome', low.outcome == BeautyApplyOutcome.noUsableFace);
+  check(
+      'low-confidence outcome', low.outcome == BeautyApplyOutcome.noUsableFace);
   check('low-confidence no distortion', diffCount(image, low.image) == 0);
 
   // Detector unavailable: labelled saved-not-applied.
@@ -112,15 +113,24 @@ void main() {
   check('multi-face counted', multi.facesApplied == 2);
   check('multi-face changes pixels', diffCount(image, multi.image) > 0);
 
-  // Body reshape is labelled not-rendered, never faked.
+  // Slice I: body reshape renders via classic segmentation
+  // (face-seeded) or refuses labelled — never faked, and
+  // the old not-rendered note is gone. Full pixel proof on
+  // the moving-subject fixture: run_slice_i_tests.dart.
   final body = applyBeautyToFrame(
     image,
     BeautySettings(strengths: const {BeautyParameter.bodySlim: 50}),
     faces: [face],
   );
   check(
-    'body labelled',
-    body.notes.any((n) => n.contains('Body reshape is not rendered')),
+    'body rendered or labelled refusal',
+    body.bodyReshapeApplied ||
+        body.notes.any((n) => n.contains('not rendered')),
+  );
+  check(
+    'body approximation labelled',
+    body.notes.any((n) => n.contains('no body model')) ||
+        body.notes.any((n) => n.contains('not rendered')),
   );
 
   // Approved gate + bundled record + platform floors.

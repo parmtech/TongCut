@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -10,13 +11,16 @@ import '../home/template_catalog.dart' show loadStarterManifest;
 
 /// Bundled own music library (music browser/bundling slice).
 ///
-/// The 48 loops (pack 1.6.0) are TongCut's own generated assets from the
-/// starter pack (canonical `assets/starter/music/*.wav`, generated
-/// in-house by `generate_assets.py`, MIT licence record per track in
-/// the pack manifest — no third-party music). This slice bundles
-/// byte-identical copies in the app (`assets/starter/music/`,
-/// drift-checked by test/asset_pack_test.dart) and wires the Audio
-/// sheet browser: preview-play a loop and add it to the timeline.
+/// The 144 loops (pack 1.7.0) are TongCut's own generated assets from
+/// the starter pack (generated in-house by `generate_assets.py`, MIT
+/// licence record per track in the pack manifest — no third-party
+/// music): 48 bundled WAV loops plus 96 parameterised definitions
+/// (`music/<id>.json`, slice J) synthesised to WAV on install by
+/// [assets.MusicLoopPreset], so the library scales without bundling
+/// a WAV binary per loop. Bundled copies are byte-identical in the
+/// app (`assets/starter/music/`, drift-checked by
+/// test/asset_pack_test.dart); the Audio sheet browser preview-plays
+/// a loop and adds it to the timeline.
 ///
 /// A track is only offered when its manifest licence record is
 /// complete and allows redistribution in the app + use in user
@@ -40,13 +44,16 @@ class BundledMusicTrack {
     this.beatsPerBar = 4,
     this.beatIntervalSeconds = 0,
     this.sourcePath,
+    this.isParameterised = false,
   });
 
   /// Manifest asset id, e.g. `music-matte-morning`.
   final String id;
   final String name;
 
-  /// Bundled file name, e.g. `matte-morning.wav`.
+  /// Pack file name: `matte-morning.wav` for a WAV loop,
+  /// `sunrise-pop-c.json` for a parameterised definition (the
+  /// installed file is always `<id>.wav`; see [installedFileName]).
   final String fileName;
   final int bpm;
   final double seconds;
@@ -74,7 +81,25 @@ class BundledMusicTrack {
   /// (slice 16); null for a bundled starter-pack track.
   final String? sourcePath;
 
+  /// True when the pack asset is a parameterised definition
+  /// synthesised to WAV on install (slice J), false for a bundled
+  /// or pack-supplied WAV file.
+  final bool isParameterised;
+
   String get assetPath => 'assets/starter/music/$fileName';
+
+  /// Installed WAV file name (parameterised definitions install
+  /// under their loop id, never as JSON).
+  String get installedFileName => isParameterised
+      ? '${fileName.substring(0, fileName.length - 5)}.wav'
+      : fileName;
+
+  /// Size of the installed WAV in bytes. For a WAV loop this is
+  /// [bytes]; for a parameterised definition [bytes] is the small
+  /// JSON definition and the synthesised WAV is this size.
+  int get installedBytes => isParameterised
+      ? 44 + (seconds * sampleRate).round() * channels * 2
+      : bytes;
   Duration get duration => Duration(
     microseconds: (seconds * Duration.microsecondsPerSecond).round(),
   );
@@ -96,8 +121,19 @@ class BundledMusicTrack {
       );
     }
     final fileName = asset.file.split('/').last;
-    if (!asset.file.startsWith('music/') || !fileName.endsWith('.wav')) {
+    final isParameterised = asset.meta['format'] == 'parameterised';
+    if (!asset.file.startsWith('music/') ||
+        !(isParameterised
+            ? fileName.endsWith('.json')
+            : fileName.endsWith('.wav'))) {
       throw FormatException('${asset.id}: unexpected music file ${asset.file}');
+    }
+    if (!isParameterised &&
+        asset.meta['format'] != null &&
+        asset.meta['format'] != 'wav') {
+      throw FormatException(
+        '${asset.id}: unknown music format "${asset.meta['format']}"',
+      );
     }
     double metaNum(String key) {
       final value = asset.meta[key];
@@ -125,6 +161,7 @@ class BundledMusicTrack {
           ? (asset.meta['beatIntervalSeconds'] as num).toDouble()
           : 60.0 / metaNum('bpm'),
       sourcePath: sourcePath,
+      isParameterised: isParameterised,
     );
   }
 }
@@ -230,35 +267,67 @@ Future<InstalledMusic> installBundledMusic(
   required Directory musicDirectory,
   AssetBundle? bundle,
 }) async {
-  final Uint8List bytes;
+  final Uint8List packBytes;
   if (track.sourcePath != null) {
-    // Installed library-pack track: re-verify size/hash/WAV below
+    // Installed library-pack track: re-verify size/hash below
     // against its pack manifest record before preview/export.
-    bytes = await File(track.sourcePath!).readAsBytes();
+    packBytes = await File(track.sourcePath!).readAsBytes();
   } else {
     final assetBundle = bundle ?? rootBundle;
     final data = await assetBundle.load(track.assetPath);
-    bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    packBytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
   }
-  if (bytes.length != track.bytes) {
+  if (packBytes.length != track.bytes) {
     throw FormatException(
-      '${track.id}: bundled size ${bytes.length} != manifest ${track.bytes}',
+      '${track.id}: bundled size ${packBytes.length} != manifest ${track.bytes}',
     );
   }
-  final hash = assets.sha256Hex(bytes);
+  final hash = assets.sha256Hex(packBytes);
   if (hash != track.sha256) {
     throw FormatException(
       '${track.id}: bundled SHA-256 does not match manifest',
     );
   }
+  final Uint8List bytes;
+  if (track.isParameterised) {
+    // Parameterised definition (slice J): parse fail-closed, check
+    // it agrees with the manifest metadata, then synthesise the
+    // WAV that preview/export actually play. An unverified or
+    // inconsistent definition is never synthesised.
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(packBytes));
+    } on Object catch (e) {
+      throw FormatException('${track.id}: definition is not JSON ($e)');
+    }
+    if (decoded is! Map) {
+      throw FormatException('${track.id}: definition is not a JSON object');
+    }
+    final preset = assets.MusicLoopPreset.fromJson(
+      decoded.map((k, v) => MapEntry(k.toString(), v)),
+    );
+    if ('music-${preset.id}' != track.id ||
+        preset.bpm != track.bpm ||
+        preset.mood != track.mood ||
+        preset.seconds != track.seconds ||
+        preset.sampleRate != track.sampleRate ||
+        preset.channels != track.channels) {
+      throw FormatException(
+        '${track.id}: definition does not match its manifest record',
+      );
+    }
+    bytes = preset.synthesizeWav();
+  } else {
+    bytes = packBytes;
+  }
   verifyMusicWav(track, bytes);
   if (!musicDirectory.existsSync()) {
     musicDirectory.createSync(recursive: true);
   }
-  final target = File('${musicDirectory.path}/${track.fileName}');
+  final target = File('${musicDirectory.path}/${track.installedFileName}');
   if (!target.existsSync() ||
       target.lengthSync() != bytes.length ||
-      assets.sha256Hex(target.readAsBytesSync()) != track.sha256) {
+      assets.sha256Hex(target.readAsBytesSync()) != assets.sha256Hex(bytes)) {
     await target.writeAsBytes(bytes, flush: true);
   }
   return InstalledMusic(track: track, path: target.path);
@@ -281,7 +350,7 @@ media.ProbedMediaAsset probedMusicAsset(
       kind: media.MediaKind.audio,
       containerFormat: 'wav',
       duration: track.duration,
-      sizeBytes: track.bytes,
+      sizeBytes: track.installedBytes,
       audio: media.AudioStreamInfo(
         index: 0,
         codec: 'pcm_s16le',
@@ -292,7 +361,7 @@ media.ProbedMediaAsset probedMusicAsset(
       ),
     ),
     fingerprint: media.SourceFingerprint(
-      sizeBytes: track.bytes,
+      sizeBytes: track.installedBytes,
       contentHash: 'sha256:${track.sha256}',
     ),
     importedAt: importedAt,
