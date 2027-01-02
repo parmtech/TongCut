@@ -23,11 +23,38 @@ Future<int> runBeautyMetricsProbe() async {
   final markerPath = Platform.environment['TONGCUT_E2E_MARKER_FILE'];
   var faces = -1;
   String? unavailable;
+  var bodyReshapeApplied = false;
+  double? segmentationConfidence;
+  var segmentationIou = 0.0;
   try {
     final frame = syntheticFaceImage(width: 320, height: 320);
     final detection = await sharedBeautyDetector.detect(frame);
     faces = detection.faces.length;
     unavailable = detection.unavailableReason;
+    // Slice I: exercise the classic segmentation + body
+    // reshape path inside the capture window too (pure
+    // Dart, no model/network types; the marker proves it
+    // ran, the capture proves nothing left the process).
+    final bodyFrame = syntheticMovingSubjectFrame(t: 0.5);
+    final cx = syntheticSubjectCentreX(0.5);
+    final reshape = applyBodyReshape(
+      bodyFrame,
+      BeautySettings(strengths: const {BeautyParameter.bodySlim: 60}),
+      faceBox: (left: cx - 0.055, top: 0.115, right: cx + 0.055, bottom: 0.285),
+      backgroundFrames: [
+        syntheticMovingSubjectFrame(t: 0),
+        syntheticMovingSubjectFrame(t: 1),
+      ],
+      previousFrame: syntheticMovingSubjectFrame(t: 0.38),
+    );
+    bodyReshapeApplied = reshape.applied;
+    segmentationConfidence = reshape.mask?.confidence;
+    if (reshape.mask != null) {
+      segmentationIou = bodyMaskIou(
+        reshape.mask!,
+        syntheticSubjectGroundTruth(t: 0.5),
+      );
+    }
     // Give any metrics client a chance to attempt its connection
     // while the capture is watching; blocked attempts hit the
     // dead loopback proxy and fail fast.
@@ -36,12 +63,15 @@ Future<int> runBeautyMetricsProbe() async {
   } on Object catch (e) {
     unavailable = '$e';
   }
-  final ok = unavailable == null;
+  final ok = unavailable == null && bodyReshapeApplied;
   final payload = jsonEncode({
     'ok': ok,
     'probe': 'beauty-metrics',
     'faces': faces,
     'unavailableReason': unavailable,
+    'bodyReshapeApplied': bodyReshapeApplied,
+    'segmentationConfidence': segmentationConfidence,
+    'segmentationIou': double.parse(segmentationIou.toStringAsFixed(3)),
     'platform': Platform.operatingSystem,
   });
   stdout.writeln('TONGCUT_BEAUTY_METRICS_PROBE $payload');

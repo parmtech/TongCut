@@ -15,9 +15,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('body effects depth (3.8)', () {
-    test('16 own body presets, new ids present + labelled', () {
+    test('19 own body presets (16 slice-G + 3 slice-I cutouts), ids present + labelled', () {
       final body = libraryEffectsIn(EffectCategory.body);
-      expect(body, hasLength(16));
+      expect(body, hasLength(19));
       final ids = body.map((e) => e.id).toSet();
       expect(
         ids,
@@ -86,8 +86,10 @@ void main() {
         enable: 'between(t,1,2)',
       ).join(';');
       expect(gated, contains("enable='between(t,1,2)'"));
-      // No GPL filter names anywhere in the body catalogue.
+      // No GPL filter names anywhere in the body catalogue
+      // (slice-I cutouts have no fragment; chains refuse).
       for (final preset in libraryEffectsIn(EffectCategory.body)) {
+        if (preset.segmentationPrerender) continue;
         final c = chains(preset.id);
         // GPL eq filter only (allowlisted geq= must not trip).
         expect(

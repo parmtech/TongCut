@@ -326,13 +326,16 @@ class _EffectLibrarySectionState extends State<EffectLibrarySection> {
         const _Note(
           'Own video / body / photo presets, stackable on the '
           'selected clip or added as a timed range. Body '
-          'effects are classic edge/glow/trail/motion looks — '
-          'no segmentation model (AI skipped), so they follow '
-          'subject edges and motion, not a body mask; motion '
-          'looks light up whatever moves, and backdrop blur / '
-          'colour centre are centre-weighted, so keep the '
-          'subject centred. Temporal effects show their '
-          'first-frame state in a preview still.',
+          'effects are classic edge/glow/trail/motion looks '
+          'plus cutout looks from classic on-device '
+          'segmentation (no segmentation model, AI skipped): '
+          'cutouts are an approximation, render in export '
+          'pre-render on the base clip, and preview labels '
+          'them export-applied; motion looks light up '
+          'whatever moves, and backdrop blur / colour centre '
+          'are centre-weighted, so keep the subject centred. '
+          'Temporal effects show their first-frame state in '
+          'a preview still.',
         ),
         Wrap(
           spacing: TcSpacing.xs,

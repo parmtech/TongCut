@@ -9,8 +9,8 @@ import 'package:tongcut_render/tongcut_render.dart';
 /// and fadegrays channel-average desaturation.
 void main() {
   group('library shader mapping', () {
-    test('28 of 38 presets are shader-carried, temporal are not', () {
-      expect(effectLibrary.length, 38);
+    test('28 of 41 presets are shader-carried, temporal are not', () {
+      expect(effectLibrary.length, 41);
       final carried = effectLibrary.where(libraryPresetShaderCarried).toList();
       expect(carried.length, 28);
       for (final preset in effectLibrary) {

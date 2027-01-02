@@ -465,10 +465,10 @@ const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
   'Blush': (pa: 'ਬਲਸ਼', hi: 'ब्लश'),
   'Body': (pa: 'ਸਰੀਰ', hi: 'शरीर'),
   'Body effects': (pa: 'ਸਰੀਰ ਦੇ ਇਫੈਕਟ', hi: 'शरीर के इफ़ेक्ट'),
-  'Body reshape needs a body-landmark model; the CPU reference does not apply it yet.':
+  'Body reshape uses classic on-device segmentation (no body model) — an approximation, best with the whole body visible against a different background.':
       (
-        pa: 'ਸਰੀਰ ਦੀ ਮੁੜ-ਆਕਾਰਬੰਦੀ ਲਈ ਬਾਡੀ-ਲੈਂਡਮਾਰਕ ਮਾਡਲ ਚਾਹੀਦਾ ਹੈ; CPU ਰੈਫਰੈਂਸ ਹਾਲੇ ਇਸਨੂੰ ਲਾਗੂ ਨਹੀਂ ਕਰਦਾ।',
-        hi: 'शरीर को फिर से आकार देने के लिए बॉडी-लैंडमार्क मॉडल चाहिए; CPU रेफ़रेंस अभी इसे लागू नहीं करता।',
+        pa: 'ਸਰੀਰ ਦੀ ਮੁੜ-ਆਕਾਰਬੰਦੀ ਕਲਾਸਿਕ ਆਨ-ਡਿਵਾਈਸ ਸੈਗਮੈਂਟੇਸ਼ਨ ਵਰਤਦੀ ਹੈ (ਕੋਈ ਬਾਡੀ ਮਾਡਲ ਨਹੀਂ) — ਇਹ ਅੰਦਾਜ਼ਾ ਹੈ, ਸਭ ਤੋਂ ਵਧੀਆ ਜਦੋਂ ਪੂਰਾ ਸਰੀਰ ਵੱਖਰੇ ਬੈਕਗ੍ਰਾਊਂਡ ਸਾਹਮਣੇ ਦਿਖੇ।',
+        hi: 'शरीर को फिर से आकार देना क्लासिक ऑन-डिवाइस सेगमेंटेशन का उपयोग करता है (कोई बॉडी मॉडल नहीं) — यह एक अनुमान है, सबसे अच्छा जब पूरा शरीर अलग बैकग्राउंड के सामने दिखे।',
       ),
   'Boing': (pa: 'ਬੋਇੰਗ', hi: 'बोइंग'),
   'Bold': (pa: 'ਬੋਲਡ', hi: 'बोल्ड'),
@@ -1850,6 +1850,13 @@ const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
   'Colour centre': (pa: 'ਰੰਗ ਕੇਂਦਰ', hi: 'रंग केंद्र'),
   'Chroma pop': (pa: 'ਰੰਗ ਪੌਪ', hi: 'रंग पॉप'),
   'Strobe trail': (pa: 'ਸਟ੍ਰੋਬ ਨਿਸ਼ਾਨ', hi: 'स्ट्रोब निशान'),
+  // Slice I cutout labels (native-speaker review NOT RUN).
+  'Cutout backdrop blur': (
+    pa: 'ਕਟਆਊਟ ਪਿਛੋਕੜ ਬਲਰ',
+    hi: 'कटआउट पृष्ठभूमि ब्लर',
+  ),
+  'Cutout colour pop': (pa: 'ਕਟਆਊਟ ਰੰਗ ਪੌਪ', hi: 'कटआउट रंग पॉप'),
+  'Cutout silhouette': (pa: 'ਕਟਆਊਟ ਸਿਲੂਏਟ', hi: 'कटआउट सिलुएट'),
   'New Video': (pa: 'ਨਵੀਂ ਵੀਡੀਓ', hi: 'नया वीडियो'),
   'New project': (pa: 'ਨਵਾਂ ਪ੍ਰੋਜੈਕਟ', hi: 'नया प्रोजेक्ट'),
   'Newsprint dot-screen approximation.': (
@@ -2110,10 +2117,10 @@ const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
     hi: 'अपने पैक के शब्द स्टिकर',
   ),
   'Own sound effects': (pa: 'ਆਪਣੇ ਧੁਨੀ ਪ੍ਰਭਾਵ', hi: 'अपने ध्वनि प्रभाव'),
-  'Own video / body / photo presets, stackable on the selected clip or added as a timed range. Body effects are classic edge/glow/trail/motion looks — no segmentation model (AI skipped), so they follow subject edges and motion, not a body mask; motion looks light up whatever moves, and backdrop blur / colour centre are centre-weighted, so keep the subject centred. Temporal effects show their first-frame state in a preview still.':
+  'Own video / body / photo presets, stackable on the selected clip or added as a timed range. Body effects are classic edge/glow/trail/motion looks plus cutout looks from classic on-device segmentation (no segmentation model, AI skipped): cutouts are an approximation, render in export pre-render on the base clip, and preview labels them export-applied; motion looks light up whatever moves, and backdrop blur / colour centre are centre-weighted, so keep the subject centred. Temporal effects show their first-frame state in a preview still.':
       (
-        pa: 'ਆਪਣੇ ਵੀਡੀਓ / ਬਾਡੀ / ਫੋਟੋ ਪ੍ਰੀਸੈੱਟ, ਚੁਣੀ ਕਲਿੱਪ ਉੱਤੇ ਸਟੈਕ ਹੋਣ ਵਾਲੇ ਜਾਂ ਸਮੇਂ ਵਾਲੀ ਰੇਂਜ ਵਜੋਂ ਜੁੜਨ ਵਾਲੇ। ਬਾਡੀ ਇਫੈਕਟ ਕਲਾਸਿਕ ਕਿਨਾਰਾ/ਚਮਕ/ਨਿਸ਼ਾਨ/ਗਤੀ ਲੁੱਕ ਹਨ — ਕੋਈ ਸੈਗਮੈਂਟੇਸ਼ਨ ਮਾਡਲ ਨਹੀਂ (AI ਛੱਡਿਆ), ਇਸ ਲਈ ਇਹ ਵਿਸ਼ੇ ਦੇ ਕਿਨਾਰਿਆਂ ਅਤੇ ਗਤੀ ਪਿੱਛੇ ਜਾਂਦੇ ਹਨ, ਬਾਡੀ ਮਾਸਕ ਨਹੀਂ; ਗਤੀ ਲੁੱਕ ਜੋ ਵੀ ਹਿੱਲਦਾ ਹੈ ਉਸਨੂੰ ਚਮਕਾਉਂਦੇ ਹਨ, ਅਤੇ ਬੈਕਡ੍ਰੌਪ ਬਲਰ / ਰੰਗ ਕੇਂਦਰ ਕੇਂਦਰ-ਭਾਰ ਵਾਲੇ ਹਨ, ਇਸ ਲਈ ਵਿਸ਼ੇ ਨੂੰ ਕੇਂਦਰ ਵਿੱਚ ਰੱਖੋ। ਸਮੇਂ ਵਾਲੇ ਇਫੈਕਟ ਪੂਰਵ-ਝਲਕ ਸਟਿਲ ਵਿੱਚ ਆਪਣੀ ਪਹਿਲੀ-ਫ੍ਰੇਮ ਹਾਲਤ ਦਿਖਾਉਂਦੇ ਹਨ।',
-        hi: 'अपने वीडियो / बॉडी / फ़ोटो प्रीसेट, चुनी क्लिप पर स्टैक होने वाले या समय वाली रेंज के रूप में जुड़ने वाले। बॉडी इफ़ेक्ट क्लासिक किनारा/चमक/निशान/गति लुक हैं — कोई सेगमेंटेशन मॉडल नहीं (AI छोड़ा), इसलिए ये विषय के किनारों और गति के पीछे जाते हैं, बॉडी मास्क नहीं; गति लुक जो भी हिलता है उसे चमकाते हैं, और बैकड्रॉप ब्लर / रंग केंद्र केंद्र-भार वाले हैं, इसलिए विषय को केंद्र में रखें। समय वाले इफ़ेक्ट पूर्वावलोकन स्टिल में अपनी पहली-फ़्रेम हालत दिखाते हैं।',
+        pa: 'ਆਪਣੇ ਵੀਡੀਓ / ਬਾਡੀ / ਫੋਟੋ ਪ੍ਰੀਸੈੱਟ, ਚੁਣੀ ਕਲਿੱਪ ਉੱਤੇ ਸਟੈਕ ਹੋਣ ਵਾਲੇ ਜਾਂ ਸਮੇਂ ਵਾਲੀ ਰੇਂਜ ਵਜੋਂ ਜੁੜਨ ਵਾਲੇ। ਬਾਡੀ ਇਫੈਕਟ ਕਲਾਸਿਕ ਕਿਨਾਰਾ/ਚਮਕ/ਨਿਸ਼ਾਨ/ਗਤੀ ਲੁੱਕ ਹਨ ਅਤੇ ਕਲਾਸਿਕ ਆਨ-ਡਿਵਾਈਸ ਸੈਗਮੈਂਟੇਸ਼ਨ ਵਾਲੇ ਕਟਆਊਟ ਲੁੱਕ (ਕੋਈ ਸੈਗਮੈਂਟੇਸ਼ਨ ਮਾਡਲ ਨਹੀਂ, AI ਛੱਡਿਆ): ਕਟਆਊਟ ਅੰਦਾਜ਼ਾ ਹਨ, ਬੇਸ ਕਲਿੱਪ ਉੱਤੇ ਐਕਸਪੋਰਟ ਪ੍ਰੀ-ਰੈਂਡਰ ਵਿੱਚ ਬਣਦੇ ਹਨ, ਅਤੇ ਪੂਰਵ-ਝਲਕ ਉਹਨਾਂ ਨੂੰ ਐਕਸਪੋਰਟ-ਲਾਗੂ ਦੱਸਦੀ ਹੈ; ਗਤੀ ਲੁੱਕ ਜੋ ਵੀ ਹਿੱਲਦਾ ਹੈ ਉਸਨੂੰ ਚਮਕਾਉਂਦੇ ਹਨ, ਅਤੇ ਬੈਕਡ੍ਰੌਪ ਬਲਰ / ਰੰਗ ਕੇਂਦਰ ਕੇਂਦਰ-ਭਾਰ ਵਾਲੇ ਹਨ, ਇਸ ਲਈ ਵਿਸ਼ੇ ਨੂੰ ਕੇਂਦਰ ਵਿੱਚ ਰੱਖੋ। ਸਮੇਂ ਵਾਲੇ ਇਫੈਕਟ ਪੂਰਵ-ਝਲਕ ਸਟਿਲ ਵਿੱਚ ਆਪਣੀ ਪਹਿਲੀ-ਫ੍ਰੇਮ ਹਾਲਤ ਦਿਖਾਉਂਦੇ ਹਨ।',
+        hi: 'अपने वीडियो / बॉडी / फ़ोटो प्रीसेट, चुनी क्लिप पर स्टैक होने वाले या समय वाली रेंज के रूप में जुड़ने वाले। बॉडी इफ़ेक्ट क्लासिक किनारा/चमक/निशान/गति लुक हैं और क्लासिक ऑन-डिवाइस सेगमेंटेशन वाले कटआउट लुक (कोई सेगमेंटेशन मॉडल नहीं, AI छोड़ा): कटआउट अनुमान हैं, बेस क्लिप पर एक्सपोर्ट प्री-रेंडर में बनते हैं, और पूर्वावलोकन उन्हें एक्सपोर्ट-लागू बताता है; गति लुक जो भी हिलता है उसे चमकाते हैं, और बैकड्रॉप ब्लर / रंग केंद्र केंद्र-भार वाले हैं, इसलिए विषय को केंद्र में रखें। समय वाले इफ़ेक्ट पूर्वावलोकन स्टिल में अपनी पहली-फ़्रेम हालत दिखाते हैं।',
       ),
   'Pack filters failed to load: {0}': (
     pa: 'ਪੈਕ ਫਿਲਟਰ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੇ: {0}',
