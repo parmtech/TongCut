@@ -3854,6 +3854,10 @@ const Map<String, UiStringEntry> uiStringCatalog = <String, UiStringEntry>{
     pa: 'ਸੰਭਾਲੀਆਂ ਕ੍ਰੈਸ਼ ਰਿਪੋਰਟਾਂ: {0}',
     hi: 'सहेजी गई क्रैश रिपोर्टें: {0}',
   ),
+  'Distinct crashes: {0} (seen {1} times in total).': (
+    pa: 'ਵੱਖਰੇ ਕ੍ਰੈਸ਼: {0} (ਕੁੱਲ {1} ਵਾਰ ਵੇਖੇ ਗਏ)।',
+    hi: 'अलग क्रैश: {0} (कुल {1} बार देखे गए)।',
+  ),
   'No crash reports saved.': (
     pa: 'ਕੋਈ ਕ੍ਰੈਸ਼ ਰਿਪੋਰਟ ਸੰਭਾਲੀ ਨਹੀਂ ਗਈ।',
     hi: 'कोई क्रैश रिपोर्ट सहेजी नहीं गई।',

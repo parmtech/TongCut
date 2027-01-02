@@ -402,12 +402,43 @@ class MainActivity : FlutterActivity() {
      * crash-log directory only when the user opted in. Captures
      * uncaught Kotlin/Java exceptions: writes one bounded raw
      * file, then chains to the previous handler so crash
-     * behaviour is unchanged. NDK signal crashes are NOT captured
-     * (no NDK code ships); Dart redacts/bounds at next launch.
+     * behaviour is unchanged. Slice K adds NDK signal capture
+     * (libtongcut_crash.so) for native crashes under the same
+     * consent; Dart redacts/bounds/groups at next launch.
      */
     @Volatile private var nativeCrashDir: File? = null
     @Volatile private var nativeCrashArmed: Boolean = false
     private var previousCrashHandler: Thread.UncaughtExceptionHandler? = null
+
+    // Slice K (9.4) NDK signal handler (cpp/tongcut_crash.cpp).
+    // Loaded lazily and guarded: if the .so is missing for this
+    // ABI/build, Java-exception capture still works and the
+    // install result stays honest (Dart labels native capture
+    // unavailable only when the whole install fails).
+    private external fun nativeCrashInstall(
+        directory: String,
+        enabled: Boolean,
+    ): Boolean
+
+    private var nativeCrashLibLoaded: Boolean? = null
+
+    private fun armNdkCrashHandler(directory: String, enabled: Boolean) {
+        try {
+            if (nativeCrashLibLoaded == null) {
+                nativeCrashLibLoaded = try {
+                    System.loadLibrary("tongcut_crash")
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            if (nativeCrashLibLoaded == true) {
+                nativeCrashInstall(directory, enabled)
+            }
+        } catch (_: Throwable) {
+            // Capture must never break startup or the toggle.
+        }
+    }
 
     private fun registerNativeCrash(flutterEngine: FlutterEngine) {
         MethodChannel(
@@ -422,6 +453,7 @@ class MainActivity : FlutterActivity() {
             val enabled = call.argument<Boolean>("enabled") ?: false
             if (!enabled) {
                 nativeCrashArmed = false
+                armNdkCrashHandler(directory ?: "", false)
                 result.success(true)
                 return@setMethodCallHandler
             }
@@ -472,6 +504,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 nativeCrashArmed = true
+                armNdkCrashHandler(dir.absolutePath, true)
                 result.success(true)
             } catch (_: Exception) {
                 result.success(false)

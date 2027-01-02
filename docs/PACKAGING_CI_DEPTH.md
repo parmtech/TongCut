@@ -43,6 +43,36 @@ states Intel unsupported. Row 9.5 stays PARTIAL; a universal
 app without beauty would need a forked mediapipe_vision hook.
 Detail: docs/SLICE_E_IOS_TEXT_HANG.md.
 
+### Slice K update (9.5 Intel fallback, universal without beauty)
+
+The forked-hook route slice E deferred is implemented as a
+pinned build-time patch, not a vendored fork:
+`tools/patch_mediapipe_macos_x64.py` runs after `flutter pub get`
+in every CI job that builds macOS release (`flutter-ci`,
+`release-builds`, `beauty-metrics-capture`), verifies
+mediapipe_vision is exactly 0.7.0 with the exact pinned
+`hook/build.dart` SHA-256, and inserts
+`if (target == 'macos/x64') return;` so the universal build
+bundles the MediaPipe library for arm64 only instead of
+throwing. Unknown version/hash fails closed — an upgrade must
+re-pin deliberately. `AppInfo.xcconfig` is
+`ARCHS = arm64 x86_64` again; without the patch a release build
+fails closed in the hook (never a silent single-arch ship), so
+local universal builds run the patcher after `pub get` (debug
+builds are host-arch only and do not need it). Beauty on Intel
+stays labelled unavailable via the Dart Abi gate; editing and
+export work. `verify-universal-macos.sh` asserts every Mach-O
+universal **except** the MediaPipe library, which must be
+present and arm64-only (an x86_64 MediaPipe slice or a missing
+arm64 one fails closed). Release artifact/DMG are named
+`universal`; `package-dmg.sh` refuses non-universal apps.
+Honest scope unchanged: CI executes only the host (arm64)
+slice; the Intel slice is compile/link/arch-asserted, **not
+executed** — no Intel runner, no real Intel Mac run (NOT RUN),
+signed/notarized still owner-gated. Row 9.5 stays PARTIAL until
+the universal build runs green in CI and an Intel execution
+proof exists.
+
 ## 9.6 Linux pinned-deps source build
 
 - New `native/ffmpeg/scripts/build-deps-linux.sh`: freetype,

@@ -619,11 +619,12 @@ jobs:
       # single-arch file), staged into Contents/Resources/ffmpeg
       # by the Runner "Bundle FFmpeg" build phase;
       # TONGCUT_REQUIRE_BUNDLED_FFMPEG=true fails the build closed
-      # if staging was skipped. Slice 18: the APP is arm64-only
-      # (AppInfo.xcconfig ARCHS=arm64; mediapipe_vision ships no
-      # macos/x64 library), FFmpeg stays universal for now (its
-      # x86_64 slice is inert). verify-macos-arm64.sh asserts
-      # arm64-only app/frameworks + arm64 present in FFmpeg.
+      # if staging was skipped. Slice K (9.5): the APP is universal
+      # (AppInfo.xcconfig ARCHS=arm64 x86_64); mediapipe_vision
+      # ships no macos/x64 library, so the pinned hook patch below
+      # bundles beauty for arm64 only and Dart Abi-gates it off on
+      # Intel. verify-universal-macos.sh asserts every Mach-O is
+      # universal except the arm64-only MediaPipe library.
       # Only the host arch executes in CI (in-bundle encodes +
       # launch smoke below). Same recipe as release-builds.yml.
       - uses: actions/cache@v4
@@ -660,13 +661,23 @@ jobs:
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::stage: $(tail -15 /tmp/stage-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
+      # Slice K (9.5) Intel fallback: patch the pinned
+      # mediapipe_vision hook (hash-verified, fail-closed) so the
+      # universal build bundles no beauty library for macos/x64
+      # instead of throwing; beauty is Abi-gated off on Intel.
+      - name: Patch mediapipe hook for universal macOS (no beauty on Intel)
+        run: |
+          python3 tools/patch_mediapipe_macos_x64.py --self-test
+          (cd apps/tongcut && flutter pub get)
+          python3 tools/patch_mediapipe_macos_x64.py
+          python3 tools/patch_mediapipe_macos_x64.py --check
       - working-directory: apps/tongcut
         env:
           TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
         run: |
           flutter build macos --release 2>&1 | tee /tmp/flutter-macos.log
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE' /tmp/flutter-macos.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/flutter-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
-      - name: Prove arm64-only macOS app + bundled FFmpeg encodes
+      - name: Prove universal macOS app (beauty arm64-only) + bundled FFmpeg encodes
         run: |
           # pipefail would exit at the pipeline before the
           # ::error:: annotation below can name the failure
@@ -674,9 +685,9 @@ jobs:
           set +o pipefail
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
           test -d "$APP" || { echo "::error::macOS app missing at $APP: $(ls apps/tongcut/build/macos/Build/Products/Release/ 2>&1 | tr '\n' '|')"; exit 1; }
-          native/ffmpeg/scripts/verify-macos-arm64.sh "$APP" \
-            2>&1 | tee /tmp/verify-macos-arm64.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::verify-macos-arm64: $(tail -12 /tmp/verify-macos-arm64.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/verify-universal-macos.sh "$APP" \
+            2>&1 | tee /tmp/verify-universal-macos.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::verify-universal-macos: $(tail -12 /tmp/verify-universal-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           # Software encoder from the pinned deps + VideoToolbox
           # hardware encoder: both must encode in-bundle (host arch).
           native/ffmpeg/scripts/verify-desktop-bundle.sh \

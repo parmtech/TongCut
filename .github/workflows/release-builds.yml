@@ -261,13 +261,23 @@ jobs:
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::stage: $(tail -15 /tmp/stage-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
-      # Slice E (9.5): arm64-only app (Intel Macs unsupported;
-      # mediapipe_vision has no macos/x64 library, beauty labelled
-      # unavailable on Intel). Artifact name says arm64 so it is
-      # never mistaken for a universal build.
+      # Slice K (9.5): universal app; mediapipe_vision has no
+      # macos/x64 library, so beauty is arm64-only and labelled
+      # unavailable on Intel (Abi gate). Artifact name says
+      # universal; release notes must state the beauty limit.
       # Unsigned CI build for inspection. Signed + notarized DMG is made
       # on the owner's Mac (release/macos/package-dmg.sh) until Developer
       # ID secrets are deliberately added — see release/SIGNING.md.
+      # Slice K (9.5) Intel fallback: patch the pinned
+      # mediapipe_vision hook (hash-verified, fail-closed) so the
+      # universal build bundles no beauty library for macos/x64
+      # instead of throwing; beauty is Abi-gated off on Intel.
+      - name: Patch mediapipe hook for universal macOS (no beauty on Intel)
+        run: |
+          python3 tools/patch_mediapipe_macos_x64.py --self-test
+          (cd apps/tongcut && flutter pub get)
+          python3 tools/patch_mediapipe_macos_x64.py
+          python3 tools/patch_mediapipe_macos_x64.py --check
       - working-directory: apps/tongcut
         env:
           TONGCUT_REQUIRE_BUNDLED_FFMPEG: 'true'
@@ -279,23 +289,23 @@ jobs:
         run: |
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
           test -d "$APP"
-          native/ffmpeg/scripts/verify-macos-arm64.sh "$APP" \
-            2>&1 | tee /tmp/verify-macos-arm64.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/verify-macos-arm64.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          native/ffmpeg/scripts/verify-universal-macos.sh "$APP" \
+            2>&1 | tee /tmp/verify-universal-macos.log
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/verify-universal-macos.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           # Software encoder from the pinned deps + VideoToolbox
           # hardware encoder: both must encode in-bundle (host arch).
-          # App is arm64-only since slice 18; FFmpeg stays universal.
+          # App is universal since slice K; beauty arm64-only.
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
             "$APP/Contents/Resources/ffmpeg" libopenh264 h264
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
             "$APP/Contents/Resources/ffmpeg" h264_videotoolbox h264
       - run: |
-          ditto -c -k --keepParent apps/tongcut/build/macos/Build/Products/Release/tongcut.app "$RUNNER_TEMP/tongcut-macos-arm64-UNSIGNED.zip"
-          shasum -a 256 "$RUNNER_TEMP/tongcut-macos-arm64-UNSIGNED.zip"
+          ditto -c -k --keepParent apps/tongcut/build/macos/Build/Products/Release/tongcut.app "$RUNNER_TEMP/tongcut-macos-universal-UNSIGNED.zip"
+          shasum -a 256 "$RUNNER_TEMP/tongcut-macos-universal-UNSIGNED.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: tongcut-macos-arm64-UNSIGNED-${{ inputs.build_name }}+${{ inputs.build_number }}
-          path: ${{ runner.temp }}/tongcut-macos-arm64-UNSIGNED.zip
+          name: tongcut-macos-universal-UNSIGNED-${{ inputs.build_name }}+${{ inputs.build_number }}
+          path: ${{ runner.temp }}/tongcut-macos-universal-UNSIGNED.zip
           if-no-files-found: error
   windows:
     if: inputs.platform == 'windows'

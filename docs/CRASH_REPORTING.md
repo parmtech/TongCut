@@ -1,6 +1,6 @@
 # Crash reporting (opt-in, local only)
 
-Slice 14, blueprint 9.4. Code:
+Slice 14 + C + K, blueprint 9.4. Code:
 `apps/tongcut/lib/settings/crash_reports.dart`, Settings →
 Privacy, next-launch notice in the app shell.
 
@@ -38,6 +38,38 @@ locations, not user data.
 Bounds: max 10 reports kept (oldest rotated out), each file
 ≤ 32 KiB (error ≤ 2k chars, stack ≤ 16k chars, hard-trimmed).
 
+## Grouping, dedupe, symbolication-ready format (slice K)
+
+Format v2 (v1 files still parse; fingerprint/frames recomputed):
+
+- **Fingerprint/grouping is local and deterministic**:
+  `crashFingerprint` = FNV-1a over the normalised error (hex
+  addresses and long digit runs collapsed) + top-5 frame
+  signatures. Source hook, timestamp, OS and app version are
+  excluded, so the same crash via different hooks groups
+  together. `CrashReportStore.groups()` is the whole grouping
+  backend — there is still no server, no upload, no triage
+  service.
+- **Dedupe**: a repeat of a stored fingerprint writes no new
+  file; it increments `occurrences`, refreshes `lastSeen`, and
+  re-arms the next-launch notice. The 10-report bound therefore
+  bounds distinct crashes. Settings → Privacy and the notice
+  banner show distinct-crash and total-occurrence counts; the
+  report text shows group id + seen count + first/last seen.
+- **Symbolication-ready**: every report carries `buildId`
+  (`--dart-define=TONGCUT_BUILD_ID=<commit-or-build>` in
+  CI/release builds; otherwise `tongcut-<version>-<abi>`, which
+  cannot distinguish two builds of one version), `abi`, and
+  structured `frames[]`. Native frames are `module + offset`
+  (PC relative to module load base, ASLR-independent); Dart
+  frames are symbol + `package:` location; Apple NSException
+  call-stack lines and Java frames are parsed too. Offline
+  symbolication = match `buildId` to the archived dSYM / ELF
+  symbols / Dart snapshot for that build and resolve
+  module+offset. **Gap**: no symbol archive is produced or
+  retained by CI yet, so symbolication is format-ready, not
+  operational, until release builds archive symbols per buildId.
+
 ## User controls
 
 - Settings → Privacy → **Save crash reports on this device**
@@ -62,12 +94,31 @@ Handlers write one bounded raw `native-crash-*.txt` file and
 re-raise/chain so OS crash behaviour is unchanged. Next launch
 ingests it redacted/bounded as source `native` (notice shown),
 deletes the raw file, or deletes it uncaptured if consent is
-off. Android NDK signal crashes are not captured (no NDK code
-ships).
+off.
+
+Slice K: Android NDK signal capture ships
+(`android/app/src/main/cpp/tongcut_crash.cpp` →
+`libtongcut_crash.so`, armed only under the same consent, guarded
+load so Java capture still works if the .so is absent).
+Android/Linux handlers emit `signal=`, `fault=0x…` and
+`frame=<module>+0x<offset>` (module table parsed from
+`/proc/self/maps` at arm time; the handler itself uses only
+async-signal-safe calls); Windows emits `fault=` +
+`frame=<module>+0x<offset>` from the SEH exception address.
+Apple signal capture records kind/signal only (no fault/frame —
+Swift signal-handler limits); NSExceptions carry call-stack
+symbols. One native frame (the faulting PC) is captured, not a
+full unwind — no minidump.
 
 ## Not done / NOT RUN
 
-- No symbolication service, grouping, minidumps, or triage
-  backend.
+- No symbolication service, minidumps, or triage backend;
+  grouping/dedupe is local only (above). No per-build symbol
+  archive is retained yet, so module+offset frames cannot be
+  resolved until release builds archive symbols by buildId.
+- Apple signal crashes carry no fault address/frame; native
+  capture is one faulting-PC frame, not a full stack unwind.
 - Real-device crash → relaunch → notice → share flow: NOT RUN
-  (host/unit tests + CI builds only).
+  (host/unit tests + CI builds only). Android NDK handler is
+  compile/packaging evidence only until an emulator/device
+  signal-crash run is recorded.

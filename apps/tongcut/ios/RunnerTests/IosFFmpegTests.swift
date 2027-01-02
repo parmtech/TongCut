@@ -282,6 +282,67 @@ final class IosFFmpegTests: XCTestCase {
     XCTAssertEqual(reuse.exitCode, 0, reuse.stderr)
   }
 
+  /// Slice K (9.7): the exact PR #152 hang sequence in one
+  /// process — sample generate, ffprobe, complex-graph export,
+  /// then the SAME complex export again. The second run proves
+  /// the in-process front-end resets after a complex graph (not
+  /// just after a simple transcode); each wait is bounded so a
+  /// hang fails this test instead of the whole CI job.
+  /// Simulator evidence only; real iPhone NOT RUN.
+  func testComplexGraphRepeatAfterProbe() throws {
+    try requireFramework()
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let sample = try generateSample(in: dir)
+    let probe = try runFfmpeg(
+      [
+        "-v", "error", "-show_format", "-show_streams", "-of", "json",
+        sample,
+      ], ffprobe: true
+    )
+    XCTAssertEqual(probe.exitCode, 0, probe.stderr)
+    let png = dir.appendingPathComponent("text-0.png").path
+    var result = try runFfmpeg([
+      "-y", "-v", "error",
+      "-f", "lavfi", "-i", "color=c=white@0.9:size=160x40:rate=1",
+      "-frames:v", "1", png,
+    ])
+    XCTAssertEqual(result.exitCode, 0, result.stderr)
+    let graph =
+      "[1:v]trim=0:0.8,setpts=PTS-STARTPTS+1.2/TB,scale=160:120,"
+      + "format=rgba,setpts=PTS-1.2/TB,"
+      + "tpad=start_mode=add:start_duration=1.2:color=black@0,"
+      + "tpad=stop_mode=add:stop_duration=0.0:color=black@0,fps=30[ov];"
+      + "[0:v][ov]overlay=x=10:y=10:enable='between(t,1.2,2)'"
+      + ":eof_action=pass[vc0];"
+      + "[2:v]format=rgba,fps=30[txt0];"
+      + "[vc0][txt0]overlay=x='16':y='16'"
+      + ":enable='between(t,0.2,1.8)':eof_action=pass[vfinal];"
+      + "[0:a]aresample=48000[afinal]"
+    for run in 1...2 {
+      let exported = dir.appendingPathComponent("complex-\(run).mp4").path
+      result = try runFfmpeg([
+        "-hide_banner", "-nostats",
+        "-filter_threads", "2", "-filter_complex_threads", "2",
+        "-y",
+        "-threads", "2", "-i", sample,
+        "-threads", "2", "-i", sample,
+        "-loop", "1", "-t", "2", "-framerate", "30", "-i", png,
+        "-filter_complex", graph,
+        "-map", "[vfinal]", "-map", "[afinal]",
+        "-t", "2",
+        "-c:v", "h264_videotoolbox", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-movflags", "+faststart", exported,
+      ])
+      XCTAssertEqual(
+        result.exitCode, 0, "complex run \(run): \(result.stderr)"
+      )
+      let size = try FileManager.default
+        .attributesOfItem(atPath: exported)[.size] as? Int ?? 0
+      XCTAssertGreaterThan(size, 1024, "complex run \(run) too small")
+    }
+  }
+
   /// Slice E: cancelling twice must not kill the app (second
   /// SIGINT would exit() in-process) and the next run must work.
   func testDoubleCancelDoesNotKillApp() throws {

@@ -13,23 +13,25 @@ VERSION="${2:?version required}"
 : "${ASC_KEY_ID:?set ASC_KEY_ID}"
 : "${ASC_ISSUER_ID:?set ASC_ISSUER_ID}"
 : "${ASC_KEY_PATH:?set ASC_KEY_PATH (path to .p8 outside repo)}"
-# Slice E (9.5) honest arch gate: the macOS app is arm64-only
-# (mediapipe_vision ships no macos/x64 library; Intel Macs are
-# unsupported and beauty is labelled unavailable there). Refuse
-# to package anything that is not arm64-only, and name the DMG
-# so nobody downloads it for an Intel Mac by mistake.
+# Slice K (9.5) honest arch gate: the macOS app is universal
+# (arm64 + x86_64); beauty exists only in the arm64 slice
+# (mediapipe_vision ships no macos/x64 library) and is labelled
+# unavailable on Intel. Refuse to package anything that is not
+# universal, and name the DMG universal so the beauty limit is
+# stated in the release notes, not discovered by Intel users.
 APP_BIN="$(find "$APP/Contents/MacOS" -type f | head -1)"
 [ -n "$APP_BIN" ] || { echo "ERROR: no app executable in $APP" >&2; exit 1; }
 ARCHS="$(lipo -archs "$APP_BIN")"
 case " $ARCHS " in
-  *" x86_64 "*) echo "ERROR: app contains x86_64 slice ($ARCHS); TongCut macOS is arm64-only (Intel unsupported, beauty unavailable on Intel)" >&2; exit 1 ;;
-esac
-case " $ARCHS " in
   *" arm64 "*) ;;
   *) echo "ERROR: app has no arm64 slice (archs: $ARCHS)" >&2; exit 1 ;;
 esac
-echo "Arch gate OK: arm64-only ($ARCHS); Intel Macs unsupported."
-DMG="TongCut-${VERSION}-arm64.dmg"
+case " $ARCHS " in
+  *" x86_64 "*) ;;
+  *) echo "ERROR: app has no x86_64 slice (archs: $ARCHS); universal build required (tools/patch_mediapipe_macos_x64.py + flutter build macos --release)" >&2; exit 1 ;;
+esac
+echo "Arch gate OK: universal ($ARCHS); beauty unavailable on Intel Macs (labelled in app)."
+DMG="TongCut-${VERSION}-universal.dmg"
 codesign --force --deep --options runtime --timestamp \
   --sign "$TONGCUT_DEVELOPER_ID" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"

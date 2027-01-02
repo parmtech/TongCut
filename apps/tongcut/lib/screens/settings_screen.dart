@@ -788,6 +788,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 key: const Key('settings-crash-count'),
                                 style: TcType.caption,
                               ),
+                              if (count > 0)
+                                Text(
+                                  context.t(
+                                    'Distinct crashes: {0} (seen {1} times in total).',
+                                    [
+                                      store.groups().length,
+                                      store.totalOccurrences,
+                                    ],
+                                  ),
+                                  key: const Key('settings-crash-groups'),
+                                  style: TcType.caption,
+                                ),
                               Wrap(
                                 spacing: TcSpacing.xs,
                                 children: [

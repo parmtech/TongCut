@@ -147,6 +147,16 @@ jobs:
         with: {channel: stable, cache: true}
       - working-directory: apps/tongcut
         run: flutter pub get
+      # Slice K (9.5) Intel fallback: patch the pinned
+      # mediapipe_vision hook (hash-verified, fail-closed) so the
+      # universal build bundles no beauty library for macos/x64
+      # instead of throwing; beauty is Abi-gated off on Intel.
+      - name: Patch mediapipe hook for universal macOS (no beauty on Intel)
+        run: |
+          python3 tools/patch_mediapipe_macos_x64.py --self-test
+          (cd apps/tongcut && flutter pub get)
+          python3 tools/patch_mediapipe_macos_x64.py
+          python3 tools/patch_mediapipe_macos_x64.py --check
       - name: Build macOS release app
         working-directory: apps/tongcut
         run: |
