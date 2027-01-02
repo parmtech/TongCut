@@ -385,8 +385,20 @@ List<String> _postEffectChains(
   required int width,
   required int height,
   String? enable,
+  Set<String> segmentationPrerenderedClipIds = const {},
 }) {
-  final library = _libraryFor(clip);
+  var library = _libraryFor(clip);
+  // Slice I cutouts: stripped only when this base clip was
+  // segmentation pre-rendered (the intermediate already
+  // carries them). Otherwise libraryEffectChains refuses
+  // naming the effect — export never silently drops one,
+  // and overlay/range cutouts refuse (base clip only).
+  if (segmentationPrerenderedClipIds.contains(clip.id)) {
+    library = [
+      for (final e in library)
+        if (!e.preset.segmentationPrerender) e,
+    ];
+  }
   final resolutions = pluginResolutionsForClip(clip);
   if (library.isEmpty && resolutions.isEmpty) {
     return ['[$inputLabel]null[$outputLabel]'];
@@ -1210,6 +1222,12 @@ ExportPlan planExport({
   /// Those clips do not get the saved-not-applied warning.
   Set<String> beautyPrerenderedClipIds = const {},
 
+  /// Base clips whose cutout effects were segmentation
+  /// pre-rendered into an intermediate (slice I,
+  /// body_cutout_prerender.dart). Cutout effects on any
+  /// other clip refuse the export naming the effect.
+  Set<String> segmentationPrerenderedClipIds = const {},
+
   /// Text burn-in mode (slice E). iOS passes
   /// [TextBurnInMode.prerenderedOverlay] because its bundled
   /// FFmpeg has no drawtext filter; every other platform keeps
@@ -1921,6 +1939,7 @@ ExportPlan planExport({
           scratchPrefix: 'baselib$segment',
           width: width,
           height: height,
+          segmentationPrerenderedClipIds: segmentationPrerenderedClipIds,
         ),
       );
       chains.addAll(extraAudioChains);
@@ -3905,6 +3924,7 @@ ExportPlan planCoverExport({
   /// intermediate source (slice 18, beauty_export_prerender.dart).
   /// Those clips do not get the saved-not-applied warning.
   Set<String> beautyPrerenderedClipIds = const {},
+  Set<String> segmentationPrerenderedClipIds = const {},
   TextBurnInMode textBurnInMode = TextBurnInMode.drawtext,
   String? textOverlayDir,
 }) {
@@ -3936,6 +3956,7 @@ ExportPlan planCoverExport({
     stickerPngPaths: stickerPngPaths,
     animatedStickerSequences: animatedStickerSequences,
     beautyPrerenderedClipIds: beautyPrerenderedClipIds,
+    segmentationPrerenderedClipIds: segmentationPrerenderedClipIds,
     textBurnInMode: textBurnInMode,
     textOverlayDir: textOverlayDir,
   );

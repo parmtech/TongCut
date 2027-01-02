@@ -21,13 +21,16 @@
 /// Body effects are classic-CV outline/glow/trail/motion looks
 /// built from edge detection, frame differencing (tblend),
 /// temporal mixing and centre-weighted radial masks
-/// (geq + maskedmerge) — there is no segmentation model (AI
-/// is skipped), so they react to the subject's edges and
-/// motion, or to the frame centre, not a body mask. Motion
-/// looks light up whatever moves (a moving background moves
-/// too) and the backdrop/colour-centre looks assume the
-/// subject is near the centre; the sheet labels this
-/// honestly and nothing here fakes a cutout.
+/// (geq + maskedmerge), plus slice-I cutout looks driven by
+/// classic on-device segmentation (tongcut_beauty
+/// segmentBodyClassicCv: background-model/motion/colour,
+/// NO segmentation model — AI is skipped). Motion looks
+/// light up whatever moves (a moving background moves too)
+/// and the backdrop/colour-centre looks assume the subject
+/// is near the centre; cutouts are an approximation that
+/// renders in export pre-render on the base clip (preview
+/// labels them export-applied, never a fake still). The
+/// sheet labels all of this honestly.
 ///
 /// Every preset compiles to LGPL core FFmpeg filters only
 /// (never GPL eq/boxblur/hqdn3d); the filters used are in the
@@ -59,6 +62,7 @@ class LibraryEffectPreset {
     required this.category,
     required this.description,
     this.temporal = false,
+    this.segmentationPrerender = false,
   });
 
   final String id;
@@ -70,6 +74,14 @@ class LibraryEffectPreset {
   /// scroll): a single preview still shows its first-frame
   /// state, labelled in the sheet.
   final bool temporal;
+
+  /// True for slice-I cutout looks: no FFmpeg fragment can
+  /// segment, so these render frame-by-frame in export
+  /// pre-render (body_cutout_prerender.dart) on the base
+  /// clip only. [libraryEffectChains] refuses them; the
+  /// planner strips them only for pre-rendered clips and
+  /// refuses otherwise (never silently dropped).
+  final bool segmentationPrerender;
 }
 
 /// The own catalogue. Ids are stable (stored in projects).
@@ -274,6 +286,39 @@ const List<LibraryEffectPreset> effectLibrary = [
     description: 'Banded colour trail behind movement.',
     temporal: true,
   ),
+  // Slice I cutouts: classic-CV segmentation mask (no
+  // model), rendered in export pre-render; approximation
+  // labelled in the sheet + descriptions.
+  LibraryEffectPreset(
+    id: 'body-cutout-blur',
+    label: 'Cutout backdrop blur',
+    category: EffectCategory.body,
+    description:
+        'Segmented subject stays sharp, background blurs '
+        '(classic segmentation, no model; export pre-render '
+        'on the base clip, preview labels it export-applied).',
+    segmentationPrerender: true,
+  ),
+  LibraryEffectPreset(
+    id: 'body-cutout-colour',
+    label: 'Cutout colour pop',
+    category: EffectCategory.body,
+    description:
+        'Segmented subject in colour, background mono '
+        '(classic segmentation, no model; export pre-render '
+        'on the base clip, preview labels it export-applied).',
+    segmentationPrerender: true,
+  ),
+  LibraryEffectPreset(
+    id: 'body-cutout-silhouette',
+    label: 'Cutout silhouette',
+    category: EffectCategory.body,
+    description:
+        'Segmented subject matte-lemon on carbon (classic '
+        'segmentation, no model; export pre-render on the '
+        'base clip, preview labels it export-applied).',
+    segmentationPrerender: true,
+  ),
   // --- Photo ---------------------------------------------------
   LibraryEffectPreset(
     id: 'photo-faded-film',
@@ -429,8 +474,23 @@ Map<String, Object?> libraryEffectsProperties(
 };
 
 /// Short labels for preview layers, e.g. `fx:RGB split+Trail`.
-String describeLibraryEffects(List<AppliedLibraryEffect> stack) =>
-    stack.isEmpty ? '' : 'fx:${stack.map((e) => e.preset.label).join('+')}';
+/// Cutout presets carry an `[export-prerender]` marker: the
+/// preview still does not show them (labelled, not faked).
+String describeLibraryEffects(List<AppliedLibraryEffect> stack) => stack.isEmpty
+    ? ''
+    : 'fx:${stack.map((e) => e.preset.segmentationPrerender ? '${e.preset.label}[export-prerender]' : e.preset.label).join('+')}';
+
+/// True when [id] is a segmentation cutout preset.
+bool isSegmentationPrerenderEffect(String id) =>
+    libraryEffectById(id)?.segmentationPrerender ?? false;
+
+/// Cutout effects in [stack], in stack order.
+List<AppliedLibraryEffect> segmentationEffectsIn(
+  List<AppliedLibraryEffect> stack,
+) => [
+  for (final e in stack)
+    if (e.preset.segmentationPrerender) e,
+];
 
 /// Slice H shader-preview mapping: preset id -> shader op.
 /// Temporal presets (trail/echo/scroll/motion/pulse/strobe/
@@ -838,6 +898,15 @@ List<String> libraryEffectChains(
   String? enable,
 }) {
   if (stack.isEmpty) return ['[$inputLabel]null[$outputLabel]'];
+  for (final effect in stack) {
+    if (effect.preset.segmentationPrerender) {
+      throw StateError(
+        'Effect "${effect.preset.label}" renders by classic '
+        'segmentation in export pre-render, not as an FFmpeg '
+        'fragment; it needs a pre-rendered base clip.',
+      );
+    }
+  }
   final chains = <String>[];
   var current = inputLabel;
   for (var i = 0; i < stack.length; i++) {

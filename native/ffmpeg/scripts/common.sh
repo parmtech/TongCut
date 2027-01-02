@@ -250,7 +250,23 @@ tc_configure_and_build() {
   # build, before compiling.
   "$TC_SCRIPT_DIR/check-no-gpl.sh" "$build"
   tc_assert_components "$build"
-  make -C "$build" -j"$jobs"
+  # Parallel-build generated-file race (FFmpeg 9.1, PR #161
+  # analyze-test shard 24: "cc1: fatal error:
+  # libswscale/x86/uops_macros.gen.asm: No such file or
+  # directory" while sibling shards built the same tree
+  # clean). Pre-generate that file serially where the target
+  # exists (x86 only; a no-op failure elsewhere), then retry
+  # the parallel make once: the retry reuses completed
+  # objects and fails again on any genuine compile error, so
+  # it cannot mask a real failure -- it only lets a
+  # generated file that lost the race exist on the rerun.
+  make -C "$build" libswscale/x86/uops_macros.gen.asm \
+    >/dev/null 2>&1 || true
+  make -C "$build" -j"$jobs" || {
+    echo "notice: parallel make failed; retrying once" \
+      "(generated-file race guard, see common.sh)"
+    make -C "$build" -j"$jobs"
+  }
   make -C "$build" install
   # Record exactly what was built, for notices/SBOM/reproducibility.
   {

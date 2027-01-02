@@ -321,7 +321,7 @@ class _BeautyPanelState extends State<BeautyPanel> {
                       padding: EdgeInsets.only(top: TcSpacing.sm),
                       child: Text(
                         context.t(
-                          'Body reshape needs a body-landmark model; the CPU reference does not apply it yet.',
+                          'Body reshape uses classic on-device segmentation (no body model) — an approximation, best with the whole body visible against a different background.',
                         ),
                         key: Key('beauty-body-note'),
                         style: TcType.caption,

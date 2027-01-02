@@ -27,6 +27,8 @@ library;
 export 'src/beauty_fps.dart';
 export 'src/beauty_params.dart';
 export 'src/before_after.dart';
+export 'src/body_reshape.dart';
+export 'src/body_segmentation.dart';
 export 'src/frame_applier.dart';
 export 'src/frame_quality.dart';
 export 'src/landmarks.dart';

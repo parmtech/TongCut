@@ -45,6 +45,7 @@ import 'template_slots.dart';
 import 'text_decoration.dart';
 import 'track_effects.dart';
 import '../beauty/beauty_export_prerender.dart';
+import '../beauty/body_cutout_prerender.dart';
 import '../beauty/beauty_preview.dart' show uiImageToRgba;
 import '../beauty/face_landmarker_service.dart';
 import '../preview/frame_source.dart';
@@ -7819,6 +7820,22 @@ class EditorController extends ChangeNotifier {
         },
       );
       beautyWarnings = beautyResult.warnings;
+      // Slice I: cutout effects segmentation pre-render on
+      // the beauty result (base clips only); unrenderable
+      // cutouts keep the planner's named refusal.
+      final cutoutResult = await prerenderBodyCutoutClips(
+        project: beautyResult.project,
+        bin: beautyResult.bin,
+        gateway: gateway,
+        workDir: Directory(
+          '${Directory.systemTemp.path}/tongcut-cutout-${job.id}',
+        ),
+        onStatus: (status) {
+          _setStatus(status);
+          _notifyExport();
+        },
+      );
+      beautyWarnings = [...beautyWarnings, ...cutoutResult.warnings];
       // Slice E: gateways without drawtext (iOS in-process
       // FFmpeg has no libfreetype) pre-render text as overlay
       // PNGs; segment paths are planned under a per-job dir and
@@ -7839,8 +7856,8 @@ class EditorController extends ChangeNotifier {
       }
       plan = entry.coverAt != null
           ? planCoverExport(
-              project: beautyResult.project,
-              bin: beautyResult.bin,
+              project: cutoutResult.project,
+              bin: cutoutResult.bin,
               preset: preset,
               tempOutputPath: job.tempOutputPath,
               at: entry.coverAt!,
@@ -7848,12 +7865,13 @@ class EditorController extends ChangeNotifier {
               stickerPngPaths: stickerPngPaths,
               animatedStickerSequences: animatedStickerSequences,
               beautyPrerenderedClipIds: beautyResult.prerenderedClipIds,
+              segmentationPrerenderedClipIds: cutoutResult.prerenderedClipIds,
               textBurnInMode: textBurnInMode,
               textOverlayDir: textOverlayDir,
             )
           : planExport(
-              project: beautyResult.project,
-              bin: beautyResult.bin,
+              project: cutoutResult.project,
+              bin: cutoutResult.bin,
               preset: preset,
               tempOutputPath: job.tempOutputPath,
               videoEncoder:
@@ -7864,6 +7882,7 @@ class EditorController extends ChangeNotifier {
               stickerPngPaths: stickerPngPaths,
               animatedStickerSequences: animatedStickerSequences,
               beautyPrerenderedClipIds: beautyResult.prerenderedClipIds,
+              segmentationPrerenderedClipIds: cutoutResult.prerenderedClipIds,
               textBurnInMode: textBurnInMode,
               textOverlayDir: textOverlayDir,
             );

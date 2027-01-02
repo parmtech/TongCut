@@ -50,7 +50,9 @@ apply unchanged once a model is approved. The export planner warns
 per clip that beauty is saved but not applied; nothing is silently
 dropped. Body-reshape sliders save values but the CPU reference
 does not apply them (needs a body-landmark model) — the panel says
-so when they are active.
+so when they are active. (Superseded by slice I: body reshape
+renders via classic-CV segmentation, no body model — see
+`docs/BODY_SEGMENTATION_RESHAPE.md`.)
 
 Model decision: `docs/BEAUTY_MODEL_LICENCES.md` evaluates
 code+weights licences; MediaPipe Face Landmarker (Apache-2.0 code
@@ -100,7 +102,8 @@ scan of `lib/`.
   (see `docs/DEVICE_MATRIX.md`).
 - Body reshape, hair segmentation, lashes/lenses/brows detail: model
   parameters exist; CPU reference no-ops them, platform passes pending.
-  Not faked in UI copy.
+  Not faked in UI copy. (Body reshape superseded by slice I classic
+  segmentation; hair/lashes/lenses/brows still pending.)
 - Makeup assets are colour tints only — no third-party assets, nothing
   from any other editor.
 
@@ -141,3 +144,11 @@ scan of `lib/`.
 
 NOT RUN: real-face accuracy, real-device fps/thermals, GPU
 shader on a physical device.
+
+## Slice I: body segmentation / cutouts / body reshape
+
+Classic-CV segmentation (no model), mask-driven cutout
+presets in export pre-render, and body reshape rendered in
+the shared frame path. Method, limits, synthetic IoU proof
+and per-row remaining gaps: `docs/BODY_SEGMENTATION_RESHAPE.md`.
+Real-face/real-footage/device NOT RUN.
