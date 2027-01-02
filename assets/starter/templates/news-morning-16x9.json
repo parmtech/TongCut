@@ -1,0 +1,39 @@
+{
+  "id": "news-morning-16x9",
+  "kind": "template",
+  "name": "News Morning",
+  "canvas": "16:9",
+  "filterId": "news-crisp",
+  "textSlots": [
+    "headline",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "wipe-up-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.0,
+      "transitionIn": "fade-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.5,
+      "transitionIn": "dip-black-quick",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 10.5,
+  "category": "news",
+  "textStyleId": "news-banner",
+  "tags": [
+    "news",
+    "morning",
+    "report"
+  ]
+}

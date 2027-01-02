@@ -1,0 +1,39 @@
+{
+  "id": "city-vlog-9x16",
+  "kind": "template",
+  "name": "City Vlog",
+  "canvas": "9:16",
+  "filterId": "city-night",
+  "textSlots": [
+    "title",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.0,
+      "transitionIn": "slide-left-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.0,
+      "transitionIn": "fade-snap",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.4,
+      "transitionIn": "zoom-quick",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 6.4,
+  "category": "travel",
+  "textStyleId": "travel-lower-third",
+  "tags": [
+    "city",
+    "vlog",
+    "travel"
+  ]
+}

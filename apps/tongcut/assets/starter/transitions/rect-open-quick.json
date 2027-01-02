@@ -1,0 +1,9 @@
+{
+  "id": "rect-open-quick",
+  "kind": "transition",
+  "name": "Rect Open Quick",
+  "xfade": "rectcrop",
+  "defaultDurationSeconds": 0.35,
+  "easing": "easeOut",
+  "category": "shape"
+}

@@ -1,0 +1,39 @@
+{
+  "id": "harvest-festival-16x9",
+  "kind": "template",
+  "name": "Harvest Festival",
+  "canvas": "16:9",
+  "filterId": "harvest-gold",
+  "textSlots": [
+    "title",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.5,
+      "transitionIn": "circle-close-slow",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.5,
+      "transitionIn": "fade-gentle",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.0,
+      "transitionIn": "dip-white-quick",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 11.0,
+  "category": "punjabi",
+  "textStyleId": "punjabi-lower-third",
+  "tags": [
+    "punjabi",
+    "harvest",
+    "festival"
+  ]
+}

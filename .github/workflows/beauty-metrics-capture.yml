@@ -1,0 +1,230 @@
+name: beauty-metrics-capture
+# Slice G (blueprint 4.5): MediaPipe metrics capture for the
+# two platforms whose block is structural — Android (no
+# INTERNET permission) and macOS (sandbox, no network-client
+# entitlement + dead-proxy). Until this workflow, capture on
+# macOS/Android release builds was NOT RUN
+# (docs/BEAUTY_METRICS_CAPTURE.md); Linux capture is verified,
+# Windows is NOT proven blocked (slice C observed an external
+# connection; disclosed) and iOS has no block (disclosed).
+#
+# What each job proves, exactly:
+# - android-release: the RELEASE APK's merged permissions
+#   contain no INTERNET (aapt2 dump), the pinned model asset
+#   is inside the APK, and an AOSP emulator packet capture
+#   (-tcpdump, no Google services in the image) around the
+#   real-detector beauty harness shows no *.googleapis.com
+#   DNS/TLS/HTTP hostname (tools/beauty_metrics_pcap_check.py).
+#   The capture run itself is the integration-test build on
+#   an emulator — emulator proof, NOT a real-device proof.
+#   The release APK here is debug-signed (no signing secrets
+#   in this workflow) and must never be shipped; signing is
+#   release-builds.yml on owner go-ahead.
+# - macos-release: the RELEASE .app's entitlements are
+#   sandboxed with no network-client entitlement, the pinned
+#   model is in the bundle, and a tcpdump capture around the
+#   real-detector beauty harness (macOS desktop device) shows
+#   no *.googleapis.com hostname. Runner proof, NOT a
+#   real-device proof.
+# A clean capture proves no metrics hostname left during that
+# window on that runner/emulator; it does not prove a
+# physical device, and a single clean run does not change
+# the Windows/iOS disclosure.
+on:
+  pull_request:
+    paths:
+      - 'packages/tongcut_beauty/**'
+      - 'apps/tongcut/lib/beauty/**'
+      - 'apps/tongcut/integration_test/beauty_fps_test.dart'
+      - 'apps/tongcut/android/**'
+      - 'apps/tongcut/macos/**'
+      - 'tools/beauty_metrics_pcap_check.py'
+      - 'tools/fetch_beauty_model.py'
+      - '.github/workflows/beauty-metrics-capture.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/tongcut_beauty/**'
+      - 'apps/tongcut/lib/beauty/**'
+      - 'apps/tongcut/integration_test/beauty_fps_test.dart'
+      - 'tools/beauty_metrics_pcap_check.py'
+      - '.github/workflows/beauty-metrics-capture.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pcap-checker:
+    name: pcap checker self-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/beauty_metrics_pcap_check.py --selftest
+
+  android-release:
+    name: Android release manifest + emulator metrics capture
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '17'}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - working-directory: apps/tongcut
+        run: flutter pub get
+      - name: Build release APK (x86_64, debug-signed CI artefact)
+        working-directory: apps/tongcut
+        env:
+          TONGCUT_ABIS: x86_64
+          # CI-only manifest/model/capture artefact, never
+          # shipped: bundled FFmpeg is not staged in this job
+          # (android-ffmpeg proves that packaging), and release
+          # builds otherwise fail closed on missing FFmpeg.
+          TONGCUT_ALLOW_MISSING_FFMPEG: 'true'
+        run: |
+          set -o pipefail
+          flutter build apk --release --target-platform android-x64 2>&1 | tee /tmp/flutter-apk-release.log || { echo "::error::release apk: $(grep -E -A3 'error:|FAILURE|What went wrong' /tmp/flutter-apk-release.log | head -20 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - name: Release APK has no INTERNET permission + model inside
+        run: |
+          set -e
+          APK=apps/tongcut/build/app/outputs/flutter-apk/app-release.apk
+          test -f "$APK"
+          AAPT2="$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1)"
+          echo "aapt2: $AAPT2"
+          "$AAPT2" dump permissions "$APK" | tee /tmp/apk-permissions.txt
+          if grep -q 'android.permission.INTERNET' /tmp/apk-permissions.txt; then
+            echo "::error::release APK declares INTERNET permission; Android metrics block broken"
+            exit 1
+          fi
+          echo "OK release APK permissions contain no INTERNET"
+          unzip -l "$APK" | grep -q 'face_landmarker.task' || { echo "::error::face_landmarker.task missing from release APK"; exit 1; }
+          echo "OK pinned beauty model inside release APK"
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # AOSP (default) image: no Google services, so a
+      # *.googleapis.com hostname in the capture can only be
+      # the app/runtime under test, not Play services.
+      - name: Emulator metrics capture around real-detector beauty harness
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TONGCUT_ABIS: x86_64
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -tcpdump /tmp/beauty-metrics.pcap
+          script: |
+            echo "::notice::STAGE metrics-capture start $(date -u +%H:%M:%S)"; t0=$(date +%s); set -o pipefail; cd "$GITHUB_WORKSPACE/apps/tongcut" && { timeout -s KILL 420 flutter test integration_test/beauty_fps_test.dart -d emulator-5554 > /tmp/beauty-fps-capture.log 2>&1; rc=$?; if [ $rc -ne 0 ]; then echo "::notice::STAGE metrics-capture attempt1 rc=$rc, retrying once after uninstall"; cat /tmp/beauty-fps-capture.log; timeout -s KILL 60 adb uninstall au.parmtech.tongcut || true; timeout -s KILL 420 flutter test integration_test/beauty_fps_test.dart -d emulator-5554 > /tmp/beauty-fps-capture.log 2>&1; rc=$?; fi; }; cat /tmp/beauty-fps-capture.log; echo "::notice::STAGE metrics-capture end rc=$rc dur=$(( $(date +%s) - t0 ))s"; test $rc -eq 0 || { echo "::error::beauty-fps-capture: $({ grep -E 'BEAUTY_FPS|FAILED|FAILURE|error:|Exception|Expected|Actual|No tests' /tmp/beauty-fps-capture.log; tail -12 /tmp/beauty-fps-capture.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            grep BEAUTY_FPS /tmp/beauty-fps-capture.log | while IFS= read -r l; do echo "::notice::$l"; done; test "$(grep -c BEAUTY_FPS /tmp/beauty-fps-capture.log)" -ge 7; grep -E 'BEAUTY_FPS mediapipe-detect' /tmp/beauty-fps-capture.log | grep -qv UNAVAILABLE || { echo "::error::real detector did not run on the emulator; capture proves nothing"; exit 1; }; ls -la /tmp/beauty-metrics.pcap || { echo "::error::android pcap missing: $(ls /tmp/*.pcap 2>&1 | tr '\n' '|') home=$(find $HOME -maxdepth 3 -name '*.pcap' 2>/dev/null | tr '\n' '|')"; exit 1; }; python3 "$GITHUB_WORKSPACE/tools/beauty_metrics_pcap_check.py" /tmp/beauty-metrics.pcap > /tmp/metrics-capture-check.log 2>&1; crc=$?; cat /tmp/metrics-capture-check.log; test $crc -eq 0 || { echo "::error::metrics capture check failed rc=$crc: $(tail -5 /tmp/metrics-capture-check.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tongcut-android-metrics-capture
+          path: |
+            /tmp/beauty-metrics.pcap
+            /tmp/metrics-capture-check.log
+            /tmp/apk-permissions.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  macos-release:
+    name: macOS release entitlements + metrics capture
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned beauty model (build-time, SHA-256 verified)
+        run: python3 tools/fetch_beauty_model.py
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - working-directory: apps/tongcut
+        run: flutter pub get
+      - name: Build macOS release app
+        working-directory: apps/tongcut
+        run: |
+          set -o pipefail
+          flutter build macos --release 2>&1 | tee /tmp/flutter-macos-release.log || { echo "::error::macos release: $(grep -E 'error:|Error|FAILURE' /tmp/flutter-macos-release.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - name: Release entitlements sandboxed, no network client, model inside
+        run: |
+          set -e
+          APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
+          test -d "$APP"
+          codesign -d --entitlements - "$APP" > /tmp/macos-entitlements.plist 2>/tmp/macos-codesign.log || true
+          cat /tmp/macos-entitlements.plist
+          grep -q 'com.apple.security.app-sandbox' /tmp/macos-entitlements.plist || { echo "::error::release app is not sandboxed: $(cat /tmp/macos-codesign.log | tr '\n' '|')"; exit 1; }
+          if grep -q 'com.apple.security.network.client' /tmp/macos-entitlements.plist; then
+            echo "::error::release app has network-client entitlement; macOS metrics block broken"
+            exit 1
+          fi
+          echo "OK release entitlements: sandboxed, no network-client"
+          find "$APP" -name 'face_landmarker.task' | grep -q . || { echo "::error::face_landmarker.task missing from macOS release bundle"; exit 1; }
+          echo "OK pinned beauty model inside macOS release bundle"
+      # Capture around the RELEASE app binary running the
+      # beauty metrics probe (real detector, synthetic frame),
+      # not the flutter-test harness: the harness app is not
+      # sandboxed and its MediaPipe runtime emitted
+      # play.googleapis.com DNS in CI (2027-01-02, PR #159);
+      # the shipped release app is sandboxed with no
+      # network-client entitlement, which is the block under
+      # test. Marker must live in the app container.
+      - name: Metrics capture around release-app beauty probe (macOS)
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          trap 'echo "::error::macos capture failed line $LINENO: $BASH_COMMAND"' ERR
+          APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
+          BIN="$(find "$APP/Contents/MacOS" -type f | head -1)"
+          test -n "$BIN" && test -x "$BIN"
+          WORK="$HOME/Library/Containers/au.parmtech.tongcut/Data/Documents/tongcut-metrics-probe"
+          mkdir -p "$WORK"
+          rm -f "$WORK/marker.json"
+          xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+          sudo tcpdump -U -w /tmp/beauty-metrics-macos.pcap 'udp port 53 or tcp port 443 or tcp port 80' > /tmp/tcpdump.log 2>&1 &
+          TCPDUMP_PID=$!
+          sleep 2
+          ps -p $TCPDUMP_PID >/dev/null 2>&1 || { echo "::error::tcpdump did not start: $(cat /tmp/tcpdump.log | tr '\n' '|') ifaces=$(ifconfig -l)"; exit 1; }
+          # No gtimeout/timeout on this runner image: manual
+          # background + poll with a 180s cap.
+          set +e
+          TONGCUT_BEAUTY_METRICS_PROBE=1 \
+          TONGCUT_E2E_MARKER_FILE="$WORK/marker.json" \
+            "$BIN" > /tmp/beauty-probe-macos.log 2>&1 &
+          BIN_PID=$!
+          rc=124
+          for i in $(seq 1 180); do
+            if ! ps -p $BIN_PID >/dev/null 2>&1; then
+              wait $BIN_PID; rc=$?; break
+            fi
+            sleep 1
+          done
+          if [ $rc -eq 124 ]; then kill -9 $BIN_PID 2>/dev/null; fi
+          set -e
+          sleep 2
+          sudo kill -INT $TCPDUMP_PID || true
+          sleep 2
+          cat /tmp/tcpdump.log || true
+          cat /tmp/beauty-probe-macos.log
+          cat "$WORK/marker.json" || true
+          test $rc -eq 0 || { echo "::error::beauty probe rc=$rc: $(tail -12 /tmp/beauty-probe-macos.log | cut -c1-300 | tr '\n' '|')"; exit 1; }
+          grep -q '"ok":true' "$WORK/marker.json" || { echo "::error::beauty probe marker not ok (detector did not run; capture proves nothing): $(cat "$WORK/marker.json" 2>&1)"; exit 1; }
+          echo "::notice::beauty probe marker $(cat "$WORK/marker.json")"
+          ls -la /tmp/beauty-metrics-macos.pcap || { echo "::error::macos pcap missing: tcpdump=$(cat /tmp/tcpdump.log | tr '\n' '|')"; exit 1; }
+          crc=0; python3 "$GITHUB_WORKSPACE/tools/beauty_metrics_pcap_check.py" /tmp/beauty-metrics-macos.pcap > /tmp/metrics-capture-macos-check.log 2>&1 || crc=$?; cat /tmp/metrics-capture-macos-check.log; test $crc -eq 0 || { echo "::error::macOS metrics capture check failed rc=$crc: $(tail -5 /tmp/metrics-capture-macos-check.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tongcut-macos-metrics-capture
+          path: |
+            /tmp/beauty-metrics-macos.pcap
+            /tmp/metrics-capture-macos-check.log
+            /tmp/macos-entitlements.plist
+          if-no-files-found: ignore
+          retention-days: 14

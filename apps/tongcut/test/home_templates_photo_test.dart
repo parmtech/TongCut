@@ -72,19 +72,19 @@ void main() {
     });
 
     test(
-      'all 64 templates + 72 filters load via rootBundle and parse',
+      'all 72 templates + 80 filters load via rootBundle and parse',
       () async {
         TestWidgetsFlutterBinding.ensureInitialized();
         final templates = await loadStarterTemplates();
         // Slice D: manifest-driven loaders; starter IDs are the
         // display-order prefix, depth assets follow.
-        expect(templates, hasLength(64));
+        expect(templates, hasLength(72));
         expect(
           templates.map((t) => t.id).take(kStarterTemplateIds.length),
           kStarterTemplateIds,
         );
         final filters = await loadStarterFilters();
-        expect(filters, hasLength(72));
+        expect(filters, hasLength(80));
         expect(
           filters.map((f) => f.id).take(kStarterFilterIds.length),
           kStarterFilterIds,

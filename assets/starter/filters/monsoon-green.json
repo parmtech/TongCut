@@ -1,0 +1,14 @@
+{
+  "id": "monsoon-green",
+  "kind": "filter",
+  "name": "Monsoon Green",
+  "params": {
+    "redShift": -0.04,
+    "greenShift": 0.08,
+    "blueShift": -0.02,
+    "hueDegrees": -3,
+    "saturation": 1.22,
+    "gamma": 1.0
+  },
+  "category": "nature"
+}

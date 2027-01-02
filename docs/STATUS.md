@@ -114,6 +114,7 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | Slice B queue/link/photo/share | #151 | Head `090de655`, CI 52/52 exact head, merged main `26165d97`. Rows 1.5/1.11/3.9/6.11/6.13/9.10 DONE-wired. Real-device grants/bookmarks, Windows suspension, iOS checkpoint, Linux portal NOT RUN |
 | Slice C hardening | #152 | Head `1c6d5535`, CI 47/47 exact head, merged main `b9e4ebfb`. Beauty hardening + GPU shader preview (approximation), native crash capture, Linux/Windows/macOS binary e2e. Windows metrics block NOT proven (external connection observed; disclosed). iOS text burn-in refused (no drawtext); iOS app-binary edit/export NOT RUN (in-process export hang). Rows stay PARTIAL |
 | Slice D library/goldens/l10n | #153 | Head `e7168402`, CI 46/46 exact head, merged main `71b4edff`. Pack 1.5.0 480 own assets, 10k-ready catalogue architecture (no 10k catalogue bundled), full-screen goldens row 9.8 DONE-wired, semantics traversal, l10n catalog 1,927 merged entries. Native-speaker review + device screen-reader NOT RUN |
+| Slice G body/beauty/library | staged | Base main `b3fb9271`, stage-only (no push/PR at staging). Body effects 8->16 classic-CV segmentation-free (motion differencing, centre-weighted masks; labelled). Beauty: anchor-geometry gate, lighting on largest face, low-light/overexposed adaptive strength, temporal landmark smoothing in export pre-render, synthetic multi-face/low-light/fps harness extended. Metrics: macOS/Android release capture CI + pcap checker (result NOT RUN until workflow runs green; Windows/iOS disclosure unchanged). Library pack 1.6.0: 528 own assets (72 transitions, 48 music, 80 filters, 72 templates). Rows 3.8/3.11/4.2/4.3/4.4/4.5/6.2/8.5/8.9 stay PARTIAL; percentage not re-credited here. Real-face/device/store NOT RUN |
 | Recount docs | this change | FEATURE_MATRIX/STATUS recount at main `71b4edff`: DONE-wired 85, PARTIAL 16, MISSING 0, EXCLUDED 1; code 92.1% basis below; device/store 0% proven. Docs only |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
@@ -154,7 +155,7 @@ Windows/iOS MediaPipe metrics disclosed, block not proven
 accuracy/fps/thermals; physical GPU shader proof;
 native-speaker PA/HI review; device TalkBack/VoiceOver;
 signed/notarized/store/beta builds (owner go-ahead);
-10,000+ template catalogue not bundled (480 own assets +
+10,000+ template catalogue not bundled (528 own assets, pack 1.6.0 slice G +
 10k-ready architecture only).
 
 ## Remaining work after slice 17

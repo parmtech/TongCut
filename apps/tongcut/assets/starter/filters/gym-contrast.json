@@ -1,0 +1,14 @@
+{
+  "id": "gym-contrast",
+  "kind": "filter",
+  "name": "Gym Contrast",
+  "params": {
+    "redShift": 0.02,
+    "greenShift": 0.01,
+    "blueShift": 0.02,
+    "hueDegrees": 0,
+    "saturation": 1.28,
+    "gamma": 0.96
+  },
+  "category": "sport"
+}

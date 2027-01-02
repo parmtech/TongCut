@@ -1,0 +1,14 @@
+{
+  "id": "cafe-warm",
+  "kind": "filter",
+  "name": "Cafe Warm",
+  "params": {
+    "redShift": 0.12,
+    "greenShift": 0.05,
+    "blueShift": -0.1,
+    "hueDegrees": -4,
+    "saturation": 1.04,
+    "gamma": 1.04
+  },
+  "category": "food"
+}

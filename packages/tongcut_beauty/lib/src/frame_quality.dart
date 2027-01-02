@@ -13,7 +13,16 @@
 ///   dropped with counted reasons, survivors are ordered largest
 ///   first and capped, so a multi-face frame is deterministic and
 ///   bounded in cost (fps protection) instead of applying passes to
-///   every spurious detection.
+///   every spurious detection. Slice G adds anchor-geometry
+///   plausibility ([beautyFaceGeometryProblem]: eye/nose/mouth
+///   ordering, inter-eye ratio, box aspect) when a topology is
+///   supplied, so a geometrically impossible detection (mirrored
+///   anchors, collapsed mesh) is skipped labelled instead of
+///   warping the wrong place.
+/// - [BeautyTemporalSmoother] (slice G) EMA-smooths landmarks
+///   across video frames, matched by face centre, so export
+///   pre-render does not jitter frame to frame; a scene cut
+///   (no centre matches) passes through unsmoothed.
 ///
 /// No model, no network, no synthetic landmarks: this only judges
 /// frames/faces the platform detector actually returned. Real-face
@@ -54,14 +63,14 @@ class BeautyFrameQuality {
 
   /// Honest user-facing label, or null when lighting is normal.
   String? get label => switch (lighting) {
-    BeautyFrameLighting.normal => null,
-    BeautyFrameLighting.lowLight =>
-      'Low light in this frame: face detection and beauty may be '
-          'less reliable. Brighter, even light works best.',
-    BeautyFrameLighting.overexposed =>
-      'This frame looks overexposed: beauty may look washed out '
-          'on bright skin.',
-  };
+        BeautyFrameLighting.normal => null,
+        BeautyFrameLighting.lowLight =>
+          'Low light in this frame: face detection and beauty may be '
+              'less reliable. Brighter, even light works best.',
+        BeautyFrameLighting.overexposed =>
+          'This frame looks overexposed: beauty may look washed out '
+              'on bright skin.',
+      };
 }
 
 /// Thresholds are deliberately conservative: only clearly dark /
@@ -94,8 +103,7 @@ BeautyFrameQuality assessBeautyFrameQuality(
   for (var y = y0; y < y1; y += stepY) {
     for (var x = x0; x < x1; x += stepX) {
       final i = (y * image.width + x) * 4;
-      final luma =
-          (0.299 * image.pixels[i] +
+      final luma = (0.299 * image.pixels[i] +
               0.587 * image.pixels[i + 1] +
               0.114 * image.pixels[i + 2]) /
           255.0;
@@ -120,8 +128,8 @@ BeautyFrameQuality assessBeautyFrameQuality(
   final lighting = (mean < 0.18 || darkF > 0.60)
       ? BeautyFrameLighting.lowLight
       : (mean > 0.92 || brightF > 0.70)
-      ? BeautyFrameLighting.overexposed
-      : BeautyFrameLighting.normal;
+          ? BeautyFrameLighting.overexposed
+          : BeautyFrameLighting.normal;
   return BeautyFrameQuality(
     meanLuma: mean,
     darkFraction: darkF,
@@ -183,17 +191,17 @@ class BeautyFaceSelection {
 
   /// Honest labels for anything skipped; empty when nothing was.
   List<String> get notes => [
-    if (skippedDuplicate > 0)
-      '$skippedDuplicate duplicate face detection(s) ignored.',
-    if (skippedTiny > 0)
-      '$skippedTiny face(s) too small in frame for beauty; skipped.',
-    if (skippedInvalid > 0)
-      '$skippedInvalid invalid face detection(s) ignored.',
-    if (skippedOverCap > 0)
-      'Beauty applied to the ${selected.length} largest faces; '
-          '$skippedOverCap more face(s) skipped to keep preview '
-          'responsive.',
-  ];
+        if (skippedDuplicate > 0)
+          '$skippedDuplicate duplicate face detection(s) ignored.',
+        if (skippedTiny > 0)
+          '$skippedTiny face(s) too small in frame for beauty; skipped.',
+        if (skippedInvalid > 0)
+          '$skippedInvalid invalid face detection(s) ignored.',
+        if (skippedOverCap > 0)
+          'Beauty applied to the ${selected.length} largest faces; '
+              '$skippedOverCap more face(s) skipped to keep preview '
+              'responsive.',
+      ];
 }
 
 /// Default per-frame face cap: matches the detector's maxFaces=4 and
@@ -213,6 +221,7 @@ BeautyFaceSelection selectBeautyFaces(
   double minConfidence = minFaceConfidence,
   double minFaceWidth = kBeautyMinFaceWidth,
   double duplicateIou = 0.60,
+  LandmarkTopology? topology,
 }) {
   var lowConf = 0, invalid = 0, tiny = 0, duplicate = 0, overCap = 0;
   final usable = <FaceLandmarkSet>[];
@@ -241,6 +250,14 @@ BeautyFaceSelection selectBeautyFaces(
     }
     if (b.width < minFaceWidth) {
       tiny++;
+      continue;
+    }
+    // Slice G: anchor geometry must be face-shaped. Only when
+    // the caller supplies the topology its faces use (the
+    // production MediaPipe topology); synthetic-fixture faces
+    // in unit tests keep the topology-free behaviour.
+    if (topology != null && beautyFaceGeometryProblem(face, topology) != null) {
+      invalid++;
       continue;
     }
     usable.add(face);
@@ -282,4 +299,141 @@ BeautyFaceSelection selectBeautyFaces(
     skippedDuplicate: duplicate,
     skippedOverCap: overCap,
   );
+}
+
+/// Why [face]'s anchor geometry is not face-shaped, or null
+/// when it is plausible (slice G). Conservative bounds only:
+/// a real face in profile, tilted, or partially out of frame
+/// must still pass; a mirrored/collapsed detection must not.
+/// Image-left convention matches [LandmarkTopology] anchors
+/// (left eye is on the left of the image).
+String? beautyFaceGeometryProblem(
+  FaceLandmarkSet face,
+  LandmarkTopology topology,
+) {
+  if (!topology.isConfigured) return null;
+  final b = face.boundingBox;
+  if (b.width <= 0 || b.height <= 0) return 'degenerate face box';
+  final aspect = b.width / b.height;
+  if (aspect < 0.30 || aspect > 1.60) {
+    return 'face box aspect ${aspect.toStringAsFixed(2)} is not '
+        'face-shaped';
+  }
+  final leftEye = face.anchor(FaceAnchor.leftEyeCentre, topology);
+  final rightEye = face.anchor(FaceAnchor.rightEyeCentre, topology);
+  final nose = face.anchor(FaceAnchor.noseTip, topology);
+  final chin = face.anchor(FaceAnchor.chinTip, topology);
+  final leftMouth = face.anchor(FaceAnchor.leftMouthCorner, topology);
+  final rightMouth = face.anchor(FaceAnchor.rightMouthCorner, topology);
+  if (leftEye.x >= rightEye.x) return 'eye anchors mirrored/collapsed';
+  final interEye = face.interEyeDistance(topology);
+  final ratio = interEye / b.width;
+  if (ratio < 0.12 || ratio > 0.80) {
+    return 'inter-eye distance is implausible for the face box';
+  }
+  final eyeY = (leftEye.y + rightEye.y) / 2;
+  if (!(eyeY < nose.y && nose.y < chin.y)) {
+    return 'eye/nose/chin anchors out of order';
+  }
+  if (leftMouth.x > rightMouth.x) return 'mouth anchors mirrored';
+  // Nose roughly between the eyes (profile faces shift it, so
+  // allow a generous margin beyond the eye span).
+  final margin = interEye * 0.9;
+  if (nose.x < leftEye.x - margin || nose.x > rightEye.x + margin) {
+    return 'nose anchor outside the eye span';
+  }
+  return null;
+}
+
+/// Temporal EMA smoothing of multi-face landmarks across video
+/// frames (slice G), for export pre-render: detector jitter
+/// between frames otherwise makes reshape/makeup crawl.
+/// Faces are matched to the previous frame by nearest box
+/// centre within [maxCentreJump]; unmatched faces (new face,
+/// scene cut) pass through unsmoothed, and a frame with no
+/// matches at all resets the history. Deterministic for equal
+/// input sequences. Confidence/tracking id come from the
+/// current frame; only point positions are smoothed.
+class BeautyTemporalSmoother {
+  BeautyTemporalSmoother({this.alpha = 0.45, this.maxCentreJump = 0.22}) {
+    if (alpha.isNaN || alpha <= 0 || alpha > 1) {
+      throw ArgumentError.value(alpha, 'alpha', 'must be (0, 1]');
+    }
+    if (maxCentreJump.isNaN || maxCentreJump <= 0) {
+      throw ArgumentError.value(
+        maxCentreJump,
+        'maxCentreJump',
+        'must be positive',
+      );
+    }
+  }
+
+  /// Weight of the current frame (1 = no smoothing).
+  final double alpha;
+
+  /// Largest centre movement (normalised) still treated as
+  /// the same face; beyond it the face is new / a scene cut.
+  final double maxCentreJump;
+
+  List<FaceLandmarkSet> _prev = const [];
+
+  void reset() => _prev = const [];
+
+  List<FaceLandmarkSet> smooth(List<FaceLandmarkSet> faces) {
+    if (faces.isEmpty) {
+      _prev = const [];
+      return faces;
+    }
+    if (_prev.isEmpty || alpha >= 1) {
+      _prev = faces;
+      return faces;
+    }
+    final used = <int>{};
+    final out = <FaceLandmarkSet>[];
+    var matched = 0;
+    for (final face in faces) {
+      final c = face.boundingBox;
+      var best = -1;
+      var bestDist = double.infinity;
+      for (var i = 0; i < _prev.length; i++) {
+        if (used.contains(i)) continue;
+        final p = _prev[i].boundingBox;
+        final dx = c.centreX - p.centreX;
+        final dy = c.centreY - p.centreY;
+        final d = math.sqrt(dx * dx + dy * dy);
+        if (d < bestDist) {
+          bestDist = d;
+          best = i;
+        }
+      }
+      if (best < 0 || bestDist > maxCentreJump) {
+        out.add(face);
+        continue;
+      }
+      used.add(best);
+      matched++;
+      final prev = _prev[best];
+      out.add(
+        FaceLandmarkSet(
+          points: [
+            for (var i = 0; i < face.points.length; i++)
+              LandmarkPoint(
+                prev.points[i].x +
+                    (face.points[i].x - prev.points[i].x) * alpha,
+                prev.points[i].y +
+                    (face.points[i].y - prev.points[i].y) * alpha,
+                prev.points[i].z +
+                    (face.points[i].z - prev.points[i].z) * alpha,
+              ),
+          ],
+          confidence: face.confidence,
+          trackingId: face.trackingId,
+        ),
+      );
+    }
+    // No matches at all = scene cut: keep the raw frame as
+    // the new history instead of dragging old landmarks in.
+    _prev = matched == 0 ? faces : out;
+    return matched == 0 ? faces : out;
+  }
 }

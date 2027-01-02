@@ -16,6 +16,13 @@ import 'package:tongcut_beauty/tongcut_beauty.dart';
 ///    fallback if the shader cannot load on this target),
 /// 3. Real MediaPipe detection on the synthetic fixture frame
 ///    (labelled unavailable if the runtime cannot start here).
+/// Slice G adds: multi-face (4) CPU apply, low-light CPU apply
+/// (adaptive strength labelled), and detector runs on blank +
+/// low-light synthetic frames (faces count labelled — a
+/// synthetic drawing is not a real face, so 0 faces there is
+/// an honest result, not a failure). The metrics-capture CI
+/// (.github/workflows/beauty-metrics-capture.yml) packet-
+/// captures around this test on Android emulator + macOS.
 /// Asserts completion + sane stats only; no fps threshold gate
 /// (emulator/host variance), numbers are printed as BEAUTY_FPS
 /// lines for the record with their environment label.
@@ -107,6 +114,69 @@ void main() {
         print(
           'BEAUTY_FPS mediapipe-detect 640x360 faces=$faces '
           '${beautyFpsStats(detectDurations)} [synthetic fixture]',
+        );
+      }
+      // 4. Slice G: multi-face CPU apply (4 synthetic faces).
+      final multiFaces = [
+        for (final cx in [0.22, 0.42, 0.62, 0.82])
+          convertMediaPipeFace(
+            syntheticMediaPipeFace(cx: cx, rx: 0.11, ry: 0.2),
+          ).face,
+      ];
+      final multiDurations = <Duration>[];
+      for (var i = 0; i < frames; i++) {
+        final sw = Stopwatch()..start();
+        final r = applyBeautyToFrame(image, settings, faces: multiFaces);
+        sw.stop();
+        expect(r.facesApplied, 4);
+        multiDurations.add(sw.elapsed);
+      }
+      // ignore: avoid_print
+      print(
+        'BEAUTY_FPS cpu-multiface-4 640x360 '
+        '${beautyFpsStats(multiDurations)} [emulator/device as '
+        'run, synthetic fixture]',
+      );
+
+      // 5. Slice G: low-light CPU apply (darkened fixture;
+      // adaptive strength must engage and be labelled).
+      final darkPixels = [
+        for (var i = 0; i < image.pixels.length; i++)
+          i % 4 == 3 ? 255 : (image.pixels[i] * 0.16).round(),
+      ];
+      final darkImage = RgbaImage(image.width, image.height, darkPixels);
+      final darkResult = applyBeautyToFrame(darkImage, settings, faces: [face]);
+      expect(darkResult.lighting, BeautyFrameLighting.lowLight);
+      expect(darkResult.strengthScale, lessThan(1.0));
+      final darkDurations = <Duration>[];
+      for (var i = 0; i < frames; i++) {
+        final sw = Stopwatch()..start();
+        applyBeautyToFrame(darkImage, settings, faces: [face]);
+        sw.stop();
+        darkDurations.add(sw.elapsed);
+      }
+      // ignore: avoid_print
+      print(
+        'BEAUTY_FPS cpu-lowlight 640x360 '
+        'strengthScale=${darkResult.strengthScale.toStringAsFixed(2)} '
+        '${beautyFpsStats(darkDurations)} [synthetic fixture]',
+      );
+
+      // 6. Slice G: detector on blank + low-light frames.
+      // Synthetic drawings: faces=0 is honest, unavailable is
+      // labelled; neither is a real-face accuracy claim.
+      for (final (label, frame) in [
+        ('blank', RgbaImage(320, 240, List<int>.filled(320 * 240 * 4, 128))),
+        ('lowlight', darkImage),
+      ]) {
+        final sw = Stopwatch()..start();
+        final d = await sharedBeautyDetector.detect(frame);
+        sw.stop();
+        // ignore: avoid_print
+        print(
+          'BEAUTY_FPS mediapipe-$label faces=${d.faces.length} '
+          'unavailable=${d.unavailableReason} '
+          'ms=${sw.elapsedMilliseconds} [synthetic fixture]',
         );
       }
       await sharedBeautyDetector.dispose();

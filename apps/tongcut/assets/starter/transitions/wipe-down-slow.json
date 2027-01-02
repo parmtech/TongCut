@@ -1,0 +1,9 @@
+{
+  "id": "wipe-down-slow",
+  "kind": "transition",
+  "name": "Wipe Down Slow",
+  "xfade": "wipedown",
+  "defaultDurationSeconds": 0.75,
+  "easing": "easeInOut",
+  "category": "wipe"
+}

@@ -81,13 +81,52 @@ process environment ships as
 dead proxy, reads it back via libc `getenv`, bypass list
 cleared, disclosure wording asserted).
 
+### Slice G capture CI (macOS + Android release)
+
+`.github/workflows/beauty-metrics-capture.yml` adds the
+release-build capture that was NOT RUN above:
+
+- **Android**: release APK (x86_64, debug-signed CI artefact,
+  never shipped) permission dump must contain no
+  `android.permission.INTERNET` and the pinned model must be
+  inside the APK; then an AOSP emulator (no Google services
+  in the image) packet capture (`-tcpdump`) around the
+  real-detector beauty harness
+  (`integration_test/beauty_fps_test.dart`, detector must
+  actually run — UNAVAILABLE fails the job) must show no
+  `*.googleapis.com` DNS/TLS-SNI/HTTP hostname
+  (`tools/beauty_metrics_pcap_check.py`, synthetic-pcap
+  self-test in the same workflow; empty capture fails).
+- **macOS**: release `.app` entitlements must be sandboxed
+  with no `com.apple.security.network.client` and the model
+  inside the bundle; then a `tcpdump` capture (pcapng; the
+  checker parses both formats) around the **release app
+  binary** running the beauty metrics probe
+  (`TONGCUT_BEAUTY_METRICS_PROBE=1`, real detector on a
+  synthetic frame, marker asserted), same checker. The
+  capture deliberately does not use the flutter-test harness:
+  that app is unsandboxed and its MediaPipe runtime emitted
+  `play.googleapis.com` DNS in CI (2027-01-02, PR #159) —
+  the sandbox entitlement is the block under test, and only
+  the shipped binary carries it.
+
+Until that workflow has run green, macOS/Android release
+capture remains **NOT RUN** and the per-platform status
+below is unchanged. A green run proves no metrics hostname
+left during that capture window on that emulator/runner —
+not a physical device, and it does not change the
+Windows/iOS disclosure.
+
 ## Per-platform status
 
-- **Android**: blocked — no `INTERNET` permission. Verify on
-  the release build's merged manifest before submission.
+- **Android**: blocked — no `INTERNET` permission. Release
+  APK permission dump + emulator capture CI added in slice G
+  (above); verify on the submitted AAB's merged manifest
+  before submission regardless.
 - **macOS**: blocked — release sandbox has no network-client
-  entitlement, plus the desktop proxy block. Capture NOT RUN
-  on macOS.
+  entitlement, plus the desktop proxy block. Release
+  entitlements + capture CI added in slice G (above);
+  capture result NOT RUN until that workflow runs green.
 - **Linux**: blocked by the proxy mechanism, capture-verified
   on a Linux test build (above).
 - **Windows**: NOT proven blocked. The same proxy mechanism is
@@ -130,9 +169,11 @@ cleared, disclosure wording asserted).
 
 ## NOT RUN / not claimed
 
-- Metrics capture on macOS/iOS/Android release builds and on a
-  real Windows machine; Linux host test-build capture (above)
-  plus the Windows CI capture record (slice C: external
-  connection observed, block not proven).
+- Metrics capture result on macOS/Android release builds
+  (slice G CI added, not yet run green at staging time),
+  iOS capture, and capture on a real Windows machine; Linux
+  host test-build capture (above) plus the Windows CI
+  capture record (slice C: external connection observed,
+  block not proven).
 - Real-face accuracy, real-device runs, real-time fps.
 - Store submission/signing (owner go-ahead).

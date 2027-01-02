@@ -1,0 +1,14 @@
+{
+  "id": "kids-candy",
+  "kind": "filter",
+  "name": "Kids Candy",
+  "params": {
+    "redShift": 0.06,
+    "greenShift": 0.02,
+    "blueShift": 0.05,
+    "hueDegrees": 3,
+    "saturation": 1.38,
+    "gamma": 1.05
+  },
+  "category": "kids"
+}

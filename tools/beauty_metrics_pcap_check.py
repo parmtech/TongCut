@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+"""MediaPipe metrics capture checker (slice G, blueprint 4.5).
+
+Reads a classic pcap (emulator `-tcpdump` file) or pcapng
+(macOS `tcpdump` default format) taken while the real Face Landmarker ran
+(integration_test/beauty_fps_test.dart) and fails if any DNS
+query, TLS SNI or HTTP Host names a Google APIs host — the
+metrics endpoint observed unblocked on Linux was
+play.googleapis.com:443 (docs/BEAUTY_METRICS_CAPTURE.md).
+
+Narrow on purpose: an emulator/runner generates unrelated
+system traffic (connectivity checks, NTP, the CI harness
+itself), so only *.googleapis.com hostnames fail the check.
+Everything else is summarised for the record. A clean run
+proves no metrics DNS/TLS left during that capture window;
+it is not a real-device proof and does not re-prove the
+Windows block (slice C observed an external connection
+there despite the proxy block — disclosed, not hidden).
+
+Usage:
+  beauty_metrics_pcap_check.py CAPTURE.pcap
+  beauty_metrics_pcap_check.py --selftest
+Exit 0 = no Google APIs hostname seen; 1 = seen / bad input.
+"""
+import struct
+import sys
+from collections import Counter
+
+FORBIDDEN_SUFFIXES = (".googleapis.com", "googleapis.com")
+
+
+def _is_forbidden(host):
+    host = host.rstrip(".").lower()
+    return any(host == s or host.endswith(s) for s in FORBIDDEN_SUFFIXES)
+
+
+def _dns_qnames(payload):
+    """QNAMEs from a DNS message (queries and responses)."""
+    names = []
+    if len(payload) < 12:
+        return names
+    qdcount = struct.unpack(">H", payload[4:6])[0]
+    off = 12
+    for _ in range(min(qdcount, 16)):
+        labels = []
+        jumped = False
+        jump_off = None
+        while off < len(payload):
+            length = payload[off]
+            if length == 0:
+                off += 1
+                break
+            if length & 0xC0 == 0xC0:
+                if off + 1 >= len(payload):
+                    return names
+                if not jumped:
+                    jump_off = off + 2
+                off = ((length & 0x3F) << 8) | payload[off + 1]
+                jumped = True
+                continue
+            off += 1
+            if off + length > len(payload):
+                return names
+            labels.append(
+                payload[off:off + length].decode("ascii", "replace"))
+            off += length
+        if labels:
+            names.append(".".join(labels))
+        off = jump_off if jumped else off + 4  # qtype+qclass
+    return names
+
+
+def _tls_sni(payload):
+    """SNI hostnames from a TLS ClientHello record, if present."""
+    names = []
+    try:
+        if len(payload) < 5 or payload[0] != 0x16:  # handshake
+            return names
+        rec_len = struct.unpack(">H", payload[3:5])[0]
+        body = payload[5:5 + rec_len]
+        if len(body) < 4 or body[0] != 0x01:  # ClientHello
+            return names
+        hs_len = int.from_bytes(body[1:4], "big")
+        hello = body[4:4 + hs_len]
+        off = 2 + 32  # version + random
+        off += 1 + hello[off]  # session id
+        cipher_len = struct.unpack(">H", hello[off:off + 2])[0]
+        off += 2 + cipher_len
+        off += 1 + hello[off]  # compression methods
+        ext_total = struct.unpack(">H", hello[off:off + 2])[0]
+        off += 2
+        end = min(len(hello), off + ext_total)
+        while off + 4 <= end:
+            ext_type, ext_len = struct.unpack(
+                ">HH", hello[off:off + 4])
+            ext = hello[off + 4:off + 4 + ext_len]
+            if ext_type == 0 and len(ext) >= 5:  # server_name
+                list_len = struct.unpack(">H", ext[0:2])[0]
+                pos = 2
+                limit = min(len(ext), 2 + list_len)
+                while pos + 3 <= limit:
+                    name_type = ext[pos]
+                    name_len = struct.unpack(
+                        ">H", ext[pos + 1:pos + 3])[0]
+                    name = ext[pos + 3:pos + 3 + name_len]
+                    if name_type == 0 and name:
+                        names.append(name.decode("ascii", "replace"))
+                    pos += 3 + name_len
+            off += 4 + ext_len
+    except (IndexError, struct.error):
+        return names
+    return names
+
+
+def _http_host(payload):
+    try:
+        head = payload[:2048].decode("ascii", "replace")
+    except Exception:
+        return []
+    for line in head.split("\r\n"):
+        if line.lower().startswith("host:"):
+            return [line[5:].strip().split(":")[0]]
+    return []
+
+
+def _ip_payload(frame, linktype):
+    """(protocol, src, dst, payload) for IPv4/IPv6, else None."""
+    if linktype == 1:  # Ethernet
+        if len(frame) < 14:
+            return None
+        ethertype = struct.unpack(">H", frame[12:14])[0]
+        off = 14
+        if ethertype == 0x8100 and len(frame) >= 18:  # VLAN
+            ethertype = struct.unpack(">H", frame[16:18])[0]
+            off = 18
+        if ethertype not in (0x0800, 0x86DD):
+            return None
+        packet = frame[off:]
+    elif linktype == 101:  # raw IP
+        packet = frame
+    elif linktype == 113:  # Linux cooked v1
+        if len(frame) < 16:
+            return None
+        packet = frame[16:]
+    elif linktype == 276:  # Linux cooked v2
+        if len(frame) < 20:
+            return None
+        packet = frame[20:]
+    else:
+        return None
+    if not packet:
+        return None
+    version = packet[0] >> 4
+    if version == 4:
+        if len(packet) < 20:
+            return None
+        ihl = (packet[0] & 0x0F) * 4
+        proto = packet[9]
+        src = ".".join(str(b) for b in packet[12:16])
+        dst = ".".join(str(b) for b in packet[16:20])
+        return proto, src, dst, packet[ihl:]
+    if version == 6:
+        if len(packet) < 40:
+            return None
+        proto = packet[6]
+        src = packet[8:24].hex()
+        dst = packet[24:40].hex()
+        return proto, src, dst, packet[40:]
+    return None
+
+
+def _process_frame(frame, linktype, hosts, dsts):
+    parsed = _ip_payload(frame, linktype)
+    if parsed is None:
+        return
+    proto, _src, dst, payload = parsed
+    if proto == 17 and len(payload) >= 8:  # UDP
+        sport, dport = struct.unpack(">HH", payload[:4])
+        body = payload[8:]
+        if sport == 53 or dport == 53:
+            for name in _dns_qnames(body):
+                hosts[name.lower()] += 1
+        dsts[dst] += 1
+    elif proto == 6 and len(payload) >= 20:  # TCP
+        data_off = (payload[12] >> 4) * 4
+        body = payload[data_off:]
+        if body:
+            for name in _tls_sni(body) + _http_host(body):
+                hosts[name.lower()] += 1
+        dsts[dst] += 1
+
+
+def _check_pcapng(data):
+    """pcapng (macOS tcpdump writes this by default)."""
+    hosts = Counter()
+    dsts = Counter()
+    packets = 0
+    truncated_tail = False
+    endian = "<"
+    linktypes = []
+    off = 0
+    while off + 12 <= len(data):
+        block_type_raw = data[off:off + 4]
+        if block_type_raw == b"\x0a\x0d\x0d\x0a":
+            # Section Header: byte-order magic at offset 8
+            # decides the section endianness.
+            bom = data[off + 8:off + 12]
+            if bom == b"\x1a\x2b\x3c\x4d":
+                endian = ">"
+            elif bom == b"\x4d\x3c\x2b\x1a":
+                endian = "<"
+            else:
+                raise ValueError("pcapng bad byte-order magic")
+            linktypes = []
+            block_type = 0x0A0D0D0A
+        else:
+            block_type = struct.unpack(
+                endian + "I", block_type_raw)[0]
+        total_len = struct.unpack(
+            endian + "I", data[off + 4:off + 8])[0]
+        if total_len < 12 or off + total_len > len(data):
+            truncated_tail = True
+            break
+        body = data[off + 8:off + total_len - 4]
+        if block_type == 0x00000001:  # Interface Description
+            if len(body) >= 2:
+                linktypes.append(
+                    struct.unpack(endian + "H", body[:2])[0])
+        elif block_type == 0x00000006:  # Enhanced Packet
+            if len(body) >= 20:
+                iface, _th, _tl, cap_len, _pkt_len = struct.unpack(
+                    endian + "IIIII", body[:20])
+                frame = body[20:20 + cap_len]
+                linktype = (linktypes[iface]
+                            if iface < len(linktypes) else 1)
+                packets += 1
+                _process_frame(frame, linktype, hosts, dsts)
+        elif block_type == 0x00000003:  # Simple Packet
+            if len(body) >= 4:
+                pkt_len = struct.unpack(endian + "I", body[:4])[0]
+                frame = body[4:4 + pkt_len]
+                linktype = linktypes[0] if linktypes else 1
+                packets += 1
+                _process_frame(frame, linktype, hosts, dsts)
+        off += total_len
+    forbidden = sorted(h for h in hosts if _is_forbidden(h))
+    summary = {
+        "packets": packets,
+        "linktype": linktypes[0] if linktypes else None,
+        "hosts": dict(hosts.most_common(20)),
+        "dst_count": len(dsts),
+        "truncated_tail": truncated_tail,
+    }
+    return forbidden, summary
+
+
+def check_pcap(data):
+    """Returns (forbidden_hosts, summary_dict)."""
+    if len(data) < 24:
+        raise ValueError("pcap too short")
+    magic = data[:4]
+    if magic == b"\x0a\x0d\x0d\x0a":
+        return _check_pcapng(data)
+    if magic == b"\xd4\xc3\xb2\xa1":
+        endian, _ns = "<", False
+    elif magic == b"\xa1\xb2\xc3\xd4":
+        endian, _ns = ">", False
+    elif magic == b"\x4d\x3c\xb2\xa1":
+        endian, _ns = "<", True
+    elif magic == b"\xa1\xb2\x3c\x4d":
+        endian, _ns = ">", True
+    else:
+        raise ValueError(f"not a classic pcap (magic {magic.hex()})")
+    linktype = struct.unpack(endian + "I", data[20:24])[0]
+    off = 24
+    packets = 0
+    hosts = Counter()
+    dsts = Counter()
+    truncated_tail = False
+    while off + 16 <= len(data):
+        _ts, _us, incl, _orig = struct.unpack(
+            endian + "IIII", data[off:off + 16])
+        off += 16
+        if off + incl > len(data):
+            # Emulator killed mid-write: tolerate a torn tail,
+            # everything before it was still checked.
+            truncated_tail = True
+            break
+        frame = data[off:off + incl]
+        off += incl
+        packets += 1
+        parsed = _ip_payload(frame, linktype)
+        if parsed is None:
+            continue
+        proto, _src, dst, payload = parsed
+        if proto == 17 and len(payload) >= 8:  # UDP
+            sport, dport = struct.unpack(">HH", payload[:4])
+            body = payload[8:]
+            if sport == 53 or dport == 53:
+                for name in _dns_qnames(body):
+                    hosts[name.lower()] += 1
+            dsts[dst] += 1
+        elif proto == 6 and len(payload) >= 20:  # TCP
+            sport, dport = struct.unpack(">HH", payload[:4])
+            data_off = (payload[12] >> 4) * 4
+            body = payload[data_off:]
+            if body:
+                for name in _tls_sni(body) + _http_host(body):
+                    hosts[name.lower()] += 1
+            dsts[dst] += 1
+    forbidden = sorted(h for h in hosts if _is_forbidden(h))
+    summary = {
+        "packets": packets,
+        "linktype": linktype,
+        "hosts": dict(hosts.most_common(20)),
+        "dst_count": len(dsts),
+        "truncated_tail": truncated_tail,
+    }
+    return forbidden, summary
+
+
+def _synthetic_pcap(qname):
+    """One Ethernet/IPv4/UDP DNS query packet for qname."""
+    dns = struct.pack(">HHHHHH", 0x1234, 0x0100, 1, 0, 0, 0)
+    for label in qname.split("."):
+        dns += bytes([len(label)]) + label.encode()
+    dns += b"\x00" + struct.pack(">HH", 1, 1)
+    udp = struct.pack(">HHHH", 53000, 53, 8 + len(dns), 0) + dns
+    ip = struct.pack(">BBHHHBBH", 0x45, 0, 20 + len(udp), 1, 0,
+                     64, 17, 0) + bytes([10, 0, 2, 15]) + \
+        bytes([10, 0, 2, 3]) + udp
+    frame = b"\x00" * 12 + struct.pack(">H", 0x0800) + ip
+    header = struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0,
+                         65535, 1)
+    record = struct.pack("<IIII", 0, 0, len(frame), len(frame))
+    return header + record + frame
+
+
+def selftest():
+    bad, summary = check_pcap(_synthetic_pcap("play.googleapis.com"))
+    assert bad == ["play.googleapis.com"], (bad, summary)
+    clean, summary = check_pcap(
+        _synthetic_pcap("connectivitycheck.gstatic.com"))
+    assert clean == [], (clean, summary)
+    assert summary["packets"] == 1
+    # Torn tail tolerated, earlier packet still checked.
+    torn = (_synthetic_pcap("play.googleapis.com")
+            + struct.pack("<IIII", 0, 0, 500, 500) + b"\x00" * 10)
+    bad, summary = check_pcap(torn)
+    assert bad == ["play.googleapis.com"] and summary["truncated_tail"]
+    # pcapng wrapping the same DNS frame (macOS tcpdump format).
+    classic = _synthetic_pcap("play.googleapis.com")
+    frame = classic[24 + 16:]
+    def _block(btype, body):
+        pad = (-len(body)) % 4
+        total = 12 + len(body) + pad
+        return (struct.pack("<II", btype, total) + body
+                + b"\x00" * pad + struct.pack("<I", total))
+    shb = (b"\x0a\x0d\x0d\x0a"
+           + struct.pack("<I", 28)
+           + struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1)
+           + struct.pack("<I", 28))
+    idb = _block(0x00000001, struct.pack("<HHI", 1, 0, 65535))
+    epb = _block(0x00000006,
+                 struct.pack("<IIIII", 0, 0, 0, len(frame),
+                             len(frame)) + frame)
+    bad_ng, summary_ng = check_pcap(shb + idb + epb)
+    assert bad_ng == ["play.googleapis.com"], (bad_ng, summary_ng)
+    assert summary_ng["packets"] == 1
+    print("beauty_metrics_pcap_check selftest PASS "
+          "(forbidden DNS detected, clean DNS passes, torn tail "
+          "tolerated)")
+    return 0
+
+
+def main(argv):
+    if argv == ["--selftest"]:
+        return selftest()
+    if len(argv) != 1:
+        print(__doc__)
+        return 2
+    with open(argv[0], "rb") as fh:
+        data = fh.read()
+    try:
+        forbidden, summary = check_pcap(data)
+    except ValueError as exc:
+        print(f"METRICS_CAPTURE FAIL unreadable capture: {exc}")
+        return 1
+    print(f"METRICS_CAPTURE packets={summary['packets']} "
+          f"linktype={summary['linktype']} "
+          f"dsts={summary['dst_count']} "
+          f"truncated_tail={summary['truncated_tail']} "
+          f"hosts={summary['hosts']}")
+    if summary["packets"] == 0:
+        print("METRICS_CAPTURE FAIL empty capture: the capture "
+              "did not run, so nothing was proven")
+        return 1
+    if forbidden:
+        print(f"METRICS_CAPTURE FAIL Google APIs hostname(s) "
+              f"seen during beauty run: {forbidden}")
+        return 1
+    print("METRICS_CAPTURE PASS no *.googleapis.com DNS/TLS/HTTP "
+          "hostname during the beauty capture window")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -1,0 +1,9 @@
+{
+  "id": "dissolve-gentle",
+  "kind": "transition",
+  "name": "Dissolve Gentle",
+  "xfade": "dissolve",
+  "defaultDurationSeconds": 0.7,
+  "easing": "easeInOut",
+  "category": "classic"
+}

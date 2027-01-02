@@ -17,8 +17,8 @@ void check(String name, bool ok) {
 }
 
 RgbaImage solid(int w, int h, int r, int g, int b) => RgbaImage(w, h, [
-  for (var i = 0; i < w * h; i++) ...[r, g, b, 255],
-]);
+      for (var i = 0; i < w * h; i++) ...[r, g, b, 255],
+    ]);
 
 void main() {
   // Lighting classification.
@@ -101,10 +101,17 @@ void main() {
       BeautyParameter.lipstick: 60,
     },
   );
+  // applyBeautyToFrame faces are MediaPipe-topology sets
+  // (slice G geometry gate); syntheticFace() above is the
+  // synthetic-topology fixture for selection-only checks.
   final multi = applyBeautyToFrame(
     syntheticFaceImage(width: 96, height: 96),
     settings,
-    faces: [big, second, dup],
+    faces: [
+      convertMediaPipeFace(syntheticMediaPipeFace(cx: 0.35, rx: 0.25)).face,
+      convertMediaPipeFace(syntheticMediaPipeFace(cx: 0.78, rx: 0.16)).face,
+      convertMediaPipeFace(syntheticMediaPipeFace(cx: 0.36, rx: 0.25)).face,
+    ],
   );
   check('multi applied 2', multi.facesApplied == 2);
   check('multi skipped dup', multi.facesSkipped == 1);

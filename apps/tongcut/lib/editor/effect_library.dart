@@ -15,11 +15,16 @@
 /// - a timed effect-range clip (whole frame for its range;
 ///   preview graph still at the playhead).
 ///
-/// Body effects are classic-CV outline/glow/trail looks built
-/// from edge detection and temporal mixing — there is no
-/// segmentation model (AI is skipped), so they react to the
-/// subject's edges and motion, not a body mask. The sheet
-/// labels this honestly; nothing here fakes a cutout.
+/// Body effects are classic-CV outline/glow/trail/motion looks
+/// built from edge detection, frame differencing (tblend),
+/// temporal mixing and centre-weighted radial masks
+/// (geq + maskedmerge) — there is no segmentation model (AI
+/// is skipped), so they react to the subject's edges and
+/// motion, or to the frame centre, not a body mask. Motion
+/// looks light up whatever moves (a moving background moves
+/// too) and the backdrop/colour-centre looks assume the
+/// subject is near the centre; the sheet labels this
+/// honestly and nothing here fakes a cutout.
 ///
 /// Every preset compiles to LGPL core FFmpeg filters only
 /// (never GPL eq/boxblur/hqdn3d); the filters used are in the
@@ -201,6 +206,65 @@ const List<LibraryEffectPreset> effectLibrary = [
     label: 'Spotlight',
     category: EffectCategory.body,
     description: 'Mono frame, lit centre, dark corners.',
+  ),
+  // Slice G: segmentation-free classic-CV depth (motion
+  // differencing + centre-weighted masks), labelled as such.
+  LibraryEffectPreset(
+    id: 'body-motion-glow',
+    label: 'Motion glow',
+    category: EffectCategory.body,
+    description: 'Moving edges glow (frame difference, not a body mask).',
+    temporal: true,
+  ),
+  LibraryEffectPreset(
+    id: 'body-motion-silhouette',
+    label: 'Motion silhouette',
+    category: EffectCategory.body,
+    description:
+        'Whatever moves turns lemon on carbon (motion, not a '
+        'body mask).',
+    temporal: true,
+  ),
+  LibraryEffectPreset(
+    id: 'body-rim-light',
+    label: 'Rim light',
+    category: EffectCategory.body,
+    description: 'Warm light traced along subject edges.',
+  ),
+  LibraryEffectPreset(
+    id: 'body-contour-lines',
+    label: 'Contour lines',
+    category: EffectCategory.body,
+    description: 'Hard contour lines over the frame.',
+  ),
+  LibraryEffectPreset(
+    id: 'body-backdrop-blur',
+    label: 'Backdrop blur',
+    category: EffectCategory.body,
+    description:
+        'Centre stays sharp, edges blur (centre-weighted, not '
+        'segmentation — keep the subject centred).',
+  ),
+  LibraryEffectPreset(
+    id: 'body-colour-centre',
+    label: 'Colour centre',
+    category: EffectCategory.body,
+    description:
+        'Colour centre, mono surround (centre-weighted, not '
+        'segmentation).',
+  ),
+  LibraryEffectPreset(
+    id: 'body-chroma-pop',
+    label: 'Chroma pop',
+    category: EffectCategory.body,
+    description: 'Saturation and edge pop for the subject.',
+  ),
+  LibraryEffectPreset(
+    id: 'body-strobe-trail',
+    label: 'Strobe trail',
+    category: EffectCategory.body,
+    description: 'Banded colour trail behind movement.',
+    temporal: true,
   ),
   // --- Photo ---------------------------------------------------
   LibraryEffectPreset(
@@ -430,6 +494,20 @@ List<String>? _linearFilters(
     'curves=all=\'0/0 0.5/${_n(0.5 + 0.06 * s)} 1/1\'',
     "vignette=angle='PI/${_n(7 - 3.5 * s)}'",
   ],
+  'body-chroma-pop' => [
+    'hue=s=${_n(1 + 0.6 * s)}',
+    'curves=all=\'0/0 0.25/${_n(0.25 - 0.05 * s)} '
+        '0.75/${_n(0.75 + 0.05 * s)} 1/1\'',
+    'unsharp=lx=3:ly=3:la=${_n(0.7 * s)}',
+  ],
+  'body-strobe-trail' => [
+    'lagfun=decay=${_n(0.6 + 0.35 * s)}:planes=7',
+    // Posterised bands shrink as strength rises.
+    "lutrgb=r='floor(val/${(64 - 36 * s).round()})*${(64 - 36 * s).round()}'"
+        ":g='floor(val/${(64 - 36 * s).round()})*${(64 - 36 * s).round()}'"
+        ":b='floor(val/${(64 - 36 * s).round()})*${(64 - 36 * s).round()}'",
+    'hue=h=${_n(24 * s)}',
+  ],
   'photo-faded-film' => [
     'curves=all=\'0/${_n(0.16 * s)} 0.5/${_n(0.5 + 0.04 * s)} '
         '1/${_n(1 - 0.08 * s)}\'',
@@ -489,6 +567,40 @@ List<String> _fragmentChains(
   final fxIn = '${scratch}fxin';
   final fxOut = '${scratch}fxout';
   final enableArg = enable == null ? '' : ":enable='$enable'";
+  // Slice G centre-weighted masks (geq radial ellipse +
+  // maskedmerge): NOT segmentation — the sharp/colour region
+  // is a fixed centre ellipse, labelled in the sheet. The
+  // final blend carries strength + the range enable gate
+  // (maskedmerge itself is not timeline-gated here), exactly
+  // like the split/blend fragments below: original on top,
+  // all_opacity is the original's share.
+  if (id == 'body-backdrop-blur' || id == 'body-colour-centre') {
+    final centre = '${scratch}centre';
+    final surroundIn = '${scratch}surrin';
+    final surround = '${scratch}surr';
+    final maskIn = '${scratch}maskin';
+    final mask = '${scratch}mask';
+    final merged = '${scratch}merged';
+    final rx = id == 'body-backdrop-blur' ? 0.42 : 0.40;
+    final ry = id == 'body-backdrop-blur' ? 0.46 : 0.44;
+    final surroundFilters = id == 'body-backdrop-blur'
+        ? 'gblur=sigma=${_n(4 + 16 * s)}'
+        : 'hue=s=${_n(1 - 0.92 * s)}';
+    final opacity = 0.35 + 0.65 * s;
+    return [
+      '[$input]split=4[$orig][$centre][$surroundIn][$maskIn]',
+      '[$surroundIn]$surroundFilters[$surround]',
+      '[$maskIn]format=gray,'
+          "geq=lum='255*clip(1.6-2.2*sqrt(pow((X/W-0.5)/$rx,2)"
+          "+pow((Y/H-0.52)/$ry,2)),0,1)'[$mask]",
+      // maskedmerge: mask white takes the second input
+      // (centre), black takes the first (surround).
+      '[$surround][$centre][$mask]maskedmerge[$merged]',
+      '[$orig][$merged]blend=all_mode=normal'
+          ':all_opacity=${_n((1 - opacity).clamp(0, 1).toDouble())}'
+          '$enableArg[$output]',
+    ];
+  }
   // (processed-branch filters, blend mode, blend opacity).
   final (List<String> branch, String mode, double opacity) = switch (id) {
     'video-invert' => (['lutrgb=r=negval:g=negval:b=negval'], 'normal', s),
@@ -545,6 +657,63 @@ List<String> _fragmentChains(
       ],
       'screen',
       0.25 + 0.55 * s,
+    ),
+    // Slice G motion differencing: tblend difference lights
+    // whatever changed since the previous frame. Static
+    // background stays dark; a panning camera lights the
+    // whole frame — labelled motion, never a body mask.
+    'body-motion-glow' => (
+      [
+        'tblend=all_mode=difference',
+        "lutrgb=r='min(val*${_n(1.5 + 2.5 * s)},255)'"
+            ":g='min(val*${_n(1.5 + 2.5 * s)},255)'"
+            ":b='min(val*${_n(1 + 1.5 * s)},255)'",
+        'gblur=sigma=${_n(0.8 + 2.2 * s)}',
+      ],
+      'screen',
+      0.35 + 0.6 * s,
+    ),
+    'body-motion-silhouette' => (
+      [
+        'tblend=all_mode=difference',
+        'format=gray',
+        // Threshold falls as strength rises: subtler motion
+        // joins the silhouette. Lemon (232,226,119) on
+        // carbon (24,24,28), same palette as body-silhouette.
+        "lutrgb=r='if(gt(val,${(42 - 30 * s).round()}),232,24)'"
+            ":g='if(gt(val,${(42 - 30 * s).round()}),226,24)'"
+            ":b='if(gt(val,${(42 - 30 * s).round()}),119,28)'",
+        'gblur=sigma=${_n(0.5 + 1.0 * s)}',
+        'format=yuv420p',
+      ],
+      'normal',
+      0.3 + 0.7 * s,
+    ),
+    'body-rim-light' => (
+      [
+        'edgedetect=mode=colormix:low=${_n(0.1 - 0.06 * s)}'
+            ':high=${_n(0.3 - 0.18 * s)}',
+        // Warm the traced edges (rim-light colour cast).
+        'colorchannelmixer=rr=${_n(1 + 0.7 * s)}'
+            ':gg=${_n(1 + 0.25 * s)}:bb=${_n(1 - 0.4 * s)}',
+        'unsharp=lx=3:ly=3:la=${_n(0.5 + 0.8 * s)}',
+      ],
+      'screen',
+      0.3 + 0.6 * s,
+    ),
+    'body-contour-lines' => (
+      [
+        'format=gray',
+        'edgedetect=low=${_n(0.09 - 0.05 * s)}'
+            ':high=${_n(0.28 - 0.16 * s)}',
+        // Hard threshold: contour lines, no soft glow.
+        "lutrgb=r='if(gt(val,${(90 - 60 * s).round()}),255,0)'"
+            ":g='if(gt(val,${(90 - 60 * s).round()}),255,0)'"
+            ":b='if(gt(val,${(90 - 60 * s).round()}),200,0)'",
+        'format=yuv420p',
+      ],
+      'screen',
+      0.35 + 0.6 * s,
     ),
     'photo-duotone' => (
       [

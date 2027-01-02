@@ -1,0 +1,39 @@
+{
+  "id": "cafe-day-4x5",
+  "kind": "template",
+  "name": "Cafe Day",
+  "canvas": "4:5",
+  "filterId": "cafe-warm",
+  "textSlots": [
+    "title",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "fade-gentle",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.0,
+      "transitionIn": "dissolve-gentle",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.5,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.5,
+  "category": "food",
+  "textStyleId": "food-menu",
+  "tags": [
+    "cafe",
+    "food",
+    "day"
+  ]
+}

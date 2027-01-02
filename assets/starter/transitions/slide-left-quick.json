@@ -1,0 +1,9 @@
+{
+  "id": "slide-left-quick",
+  "kind": "transition",
+  "name": "Slide Left Quick",
+  "xfade": "slideleft",
+  "defaultDurationSeconds": 0.3,
+  "easing": "easeOut",
+  "category": "slide"
+}

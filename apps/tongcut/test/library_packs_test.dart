@@ -19,7 +19,7 @@ import 'package:tongcut/settings/app_settings.dart';
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_colour/tongcut_colour.dart' as colour;
 
-/// Slice 16 + D: library content depth (pack 1.5.0) + downloadable
+/// Slice 16 + D + G: library content depth (pack 1.6.0) + downloadable
 /// library-pack import. Counts are exact before/after; every new
 /// category is spot-checked through the same apply path preview
 /// and export use. Device rendering/export: NOT RUN here.
@@ -245,19 +245,19 @@ Future<Uint8List> _samplePack({
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('library depth counts + spot wiring (pack 1.5.0)', () {
+  group('library depth counts + spot wiring (pack 1.6.0)', () {
     test('exact counts per category', () async {
       final manifest = await loadStarterManifest();
-      expect(manifest.version, '1.5.0');
-      expect(manifest.assets, hasLength(480));
-      expect(manifest.ofKind(assets.AssetKind.music), hasLength(32));
+      expect(manifest.version, '1.6.0');
+      expect(manifest.assets, hasLength(528));
+      expect(manifest.ofKind(assets.AssetKind.music), hasLength(48));
       expect(manifest.ofKind(assets.AssetKind.sfx), hasLength(72));
-      expect(manifest.ofKind(assets.AssetKind.filter), hasLength(72));
-      expect(manifest.ofKind(assets.AssetKind.transition), hasLength(56));
+      expect(manifest.ofKind(assets.AssetKind.filter), hasLength(80));
+      expect(manifest.ofKind(assets.AssetKind.transition), hasLength(72));
       expect(manifest.ofKind(assets.AssetKind.sticker), hasLength(128));
       expect(manifest.ofKind(assets.AssetKind.textStyle), hasLength(36));
       expect(manifest.ofKind(assets.AssetKind.lut), hasLength(20));
-      expect(manifest.ofKind(assets.AssetKind.template), hasLength(64));
+      expect(manifest.ofKind(assets.AssetKind.template), hasLength(72));
       expect(await loadLibraryLuts(), hasLength(20));
       expect(await loadStarterStickerShapeIds(), hasLength(60));
     });
@@ -318,7 +318,7 @@ void main() {
 
     test('new music mood/beat metadata + verified install', () async {
       final tracks = await loadBundledMusic();
-      expect(tracks, hasLength(32));
+      expect(tracks, hasLength(48));
       final run = tracks.firstWhere((t) => t.id == 'music-sunrise-run');
       expect(run.mood, 'energetic');
       expect(run.bpm, 132);
@@ -582,7 +582,7 @@ void main() {
       );
       await tester.pump();
       expect(find.byKey(const Key('settings-bundled-library')), findsOneWidget);
-      expect(find.textContaining('480 own assets'), findsOneWidget);
+      expect(find.textContaining('528 own assets'), findsOneWidget);
       await tester.enterText(
         find.byKey(const Key('settings-pack-path')),
         file!.path,
@@ -688,7 +688,7 @@ void main() {
       );
       expect(pack.assets, hasLength(1500));
       final templates = await loadLibraryTemplates(store: store);
-      expect(templates, hasLength(64 + 1500));
+      expect(templates, hasLength(72 + 1500));
       final index = assets.LibraryIndex([
         for (final t in templates)
           assets.LibraryEntry(
@@ -704,7 +704,7 @@ void main() {
       expect(index.query(tags: {'batch3'}).total, 150);
       expect(index.facets(text: 'scale').categories['kids'], 750);
       await store.uninstall('scale-pack');
-      expect(await loadLibraryTemplates(store: store), hasLength(64));
+      expect(await loadLibraryTemplates(store: store), hasLength(72));
     });
 
     test('over-cap pack refused by count before content work', () {

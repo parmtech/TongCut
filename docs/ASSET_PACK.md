@@ -302,3 +302,29 @@ performance of the new content and imported packs,
 native-speaker review of new strings, shaped-transition
 preview remains generic/labelled (export shape exact via
 xfade), and any store/server download (none exists).
+
+## Library depth 3 (pack 1.6.0, slice G)
+
+Pack 1.5.0 (480 assets) -> 1.6.0 (528 assets, 12,500,521
+asset bytes): 48 further own/generated assets from
+`generate_assets.py` with per-asset MIT licence records
+(`addedBy: TongCut slice G (library depth 3)`), bundled
+byte-identical into the app and drift-tested; the previous
+480 asset files and licence records are unchanged.
+Generator `--check` PASS 528.
+
+| Kind | Before | Now |
+|---|---:|---:|
+| Templates | 64 | 72 (city vlog, morning run, cafe, monsoon, harvest festival, wedding soft, kids candy, news morning; search tags) |
+| Transitions | 56 | 72 (gentle/snap fades, wipe/slide/smooth variants, shape variants, dip-black quick, blur quick; own timing/easing over generic xfade primitives) |
+| Filters | 72 | 80 (city night, monsoon green, cafe warm, gym contrast, wedding soft, kids candy, news crisp, harvest gold) |
+| Music loops | 32 | 48 (mood/beat metadata + search tags on every new loop) |
+| Stickers / text styles / SFX / LUTs | 128 / 36 / 72 / 20 | unchanged |
+
+NOT RUN / not claimed: real-device rendering/export/search
+performance of the new content, native-speaker review of
+new asset names (PA/HI first pass in the l10n catalog),
+shaped-transition preview remains generic/labelled (export
+shape exact via xfade), and any store/server download
+(none exists). Still below premium library scale; the
+10,000+ template catalogue remains owner-later.

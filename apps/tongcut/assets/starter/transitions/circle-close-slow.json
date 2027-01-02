@@ -1,0 +1,9 @@
+{
+  "id": "circle-close-slow",
+  "kind": "transition",
+  "name": "Circle Close Slow",
+  "xfade": "circleclose",
+  "defaultDurationSeconds": 0.85,
+  "easing": "easeInOut",
+  "category": "shape"
+}

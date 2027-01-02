@@ -1,0 +1,9 @@
+{
+  "id": "slide-right-slow",
+  "kind": "transition",
+  "name": "Slide Right Slow",
+  "xfade": "slideright",
+  "defaultDurationSeconds": 0.7,
+  "easing": "easeInOut",
+  "category": "slide"
+}

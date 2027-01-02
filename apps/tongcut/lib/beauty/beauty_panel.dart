@@ -145,7 +145,10 @@ class _BeautyPanelState extends State<BeautyPanel> {
           _realFaces = detection.faces;
           // Slice C: label multi-face / skipped / low-light
           // honestly instead of a generic success note.
-          final selection = selectBeautyFaces(detection.faces);
+          final selection = selectBeautyFaces(
+            detection.faces,
+            topology: mediaPipeTopology(),
+          );
           final quality = assessBeautyFrameQuality(
             frame,
             face: selection.selected.isEmpty ? null : selection.selected.first,

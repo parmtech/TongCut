@@ -10,6 +10,15 @@
 /// distortion and never synthetic landmarks on a real frame.
 /// Frame-wide portrait light still applies without a face, exactly
 /// as [BeautyPipeline.plan] documents.
+///
+/// Slice G accuracy hardening: anchor-geometry plausibility in
+/// face selection (mirrored/collapsed detections skipped
+/// labelled), lighting assessed on the largest selected face
+/// (not whichever the detector listed first), and low-light /
+/// overexposed frames scale makeup/reshape/hair strengths down
+/// (labelled in notes, [BeautyFrameResult.strengthScale]) so
+/// noisy dark landmarks do not blotch — skin smoothing and
+/// portrait light keep full strength, they help in low light.
 library;
 
 import 'beauty_params.dart';
@@ -45,6 +54,7 @@ class BeautyFrameResult {
     required this.notes,
     this.facesSkipped = 0,
     this.lighting = BeautyFrameLighting.normal,
+    this.strengthScale = 1.0,
   });
 
   final RgbaImage image;
@@ -67,6 +77,11 @@ class BeautyFrameResult {
   /// Lighting classification of the frame/face region. Slice C:
   /// low-light / overexposed frames are labelled in [notes].
   final BeautyFrameLighting lighting;
+
+  /// Slice G: factor applied to makeup/reshape/hair strengths
+  /// for this frame's lighting (1.0 normal; <1 low-light /
+  /// overexposed, labelled in [notes]).
+  final double strengthScale;
 
   bool get landmarkPassesApplied =>
       outcome == BeautyApplyOutcome.appliedToFaces;
@@ -101,12 +116,9 @@ BeautyFrameResult applyBeautyToFrame(
       'face/skin/makeup passes still apply.',
     );
   }
-  final quality = assessBeautyFrameQuality(
-    image,
-    face: faces.isEmpty ? null : faces.first,
-  );
-  final qualityNotes = [if (quality.label != null) quality.label!];
   if (detectorUnavailableReason != null) {
+    final quality = assessBeautyFrameQuality(image);
+    final qualityNotes = [if (quality.label != null) quality.label!];
     final out = const BeautyPipeline().applyCpu(image, settings);
     return BeautyFrameResult(
       image: out,
@@ -125,8 +137,23 @@ BeautyFrameResult applyBeautyToFrame(
   }
   // Slice C: sanitise detector output (multi-face cap, duplicates,
   // tiny/invalid/low-confidence) with counted, labelled skips.
-  final selection = selectBeautyFaces(faces);
+  // Slice G: anchor-geometry plausibility under the MediaPipe
+  // topology these faces use.
+  final selection = selectBeautyFaces(
+    faces,
+    topology: mediaPipeTopology(),
+  );
   final usable = selection.selected;
+  // Slice G: lighting is judged on the largest selected face
+  // (selection order), not the detector's first listing — a
+  // small background face must not label the subject low-light
+  // or hide that the subject is.
+  final quality = assessBeautyFrameQuality(
+    image,
+    face: usable.isEmpty ? null : usable.first,
+  );
+  final qualityNotes = [if (quality.label != null) quality.label!];
+  final strengthScale = beautyLightingStrengthScale(quality);
   if (usable.isEmpty) {
     final out = const BeautyPipeline().applyCpu(image, settings);
     return BeautyFrameResult(
@@ -137,10 +164,10 @@ BeautyFrameResult applyBeautyToFrame(
       notes: [
         faces.isEmpty
             ? 'No face detected in this frame; beauty landmark '
-                  'passes skipped, frame unchanged by them.'
+                'passes skipped, frame unchanged by them.'
             : 'No usable face (confidence below $minFaceConfidence, '
-                  'too small, or invalid); beauty landmark passes '
-                  'skipped.',
+                'too small, or invalid); beauty landmark passes '
+                'skipped.',
         ...selection.notes,
         ...qualityNotes,
         ...notes,
@@ -151,20 +178,21 @@ BeautyFrameResult applyBeautyToFrame(
   }
   var work = image;
   final topology = mediaPipeTopology();
+  final effective = scaleBeautySettingsForLighting(settings, strengthScale);
   for (var i = 0; i < usable.length; i++) {
     // Portrait light is frame-wide: apply it once (first face),
     // not once per face.
     final s = i == 0
-        ? settings
+        ? effective
         : BeautySettings(
             strengths: {
-              for (final e in settings.strengths.entries)
+              for (final e in effective.strengths.entries)
                 if (e.key != BeautyParameter.portraitLight) e.key: e.value,
             },
-            colours: settings.colours,
-            portraitLightStyle: settings.portraitLightStyle,
-            blushStyle: settings.blushStyle,
-            lensStyle: settings.lensStyle,
+            colours: effective.colours,
+            portraitLightStyle: effective.portraitLightStyle,
+            blushStyle: effective.blushStyle,
+            lensStyle: effective.lensStyle,
           );
     work = const BeautyPipeline().applyCpu(
       work,
@@ -181,11 +209,59 @@ BeautyFrameResult applyBeautyToFrame(
     notes: [
       if (usable.length > 1)
         'Beauty applied to ${usable.length} faces in this frame.',
+      if (strengthScale < 1)
+        'Makeup/reshape strength reduced to '
+            '${(strengthScale * 100).round()}% for this '
+            '${quality.lighting == BeautyFrameLighting.lowLight ? 'low-light' : 'overexposed'} '
+            'frame; skin smoothing unchanged.',
       ...selection.notes,
       ...qualityNotes,
       ...notes,
     ],
     facesSkipped: selection.skippedTotal,
     lighting: quality.lighting,
+    strengthScale: strengthScale,
+  );
+}
+
+/// Slice G: makeup/reshape/hair strength factor for a frame's
+/// lighting. Normal light is 1.0; low light scales down with
+/// darkness (0.45 floor, 0.80 at the low-light threshold) and
+/// overexposure is a flat 0.70, because landmark noise and
+/// blown skin make full-strength tint/warp blotch. Pure and
+/// deterministic; synthetic-fixture tested, real-face effect
+/// NOT RUN.
+double beautyLightingStrengthScale(BeautyFrameQuality quality) =>
+    switch (quality.lighting) {
+      BeautyFrameLighting.normal => 1.0,
+      BeautyFrameLighting.overexposed => 0.70,
+      BeautyFrameLighting.lowLight =>
+        (0.45 + quality.meanLuma * 1.9).clamp(0.45, 0.80).toDouble(),
+    };
+
+/// [settings] with makeup/reshape/hair strengths scaled by
+/// [scale] (rounded, clamped 0..100). Skin and portrait-light
+/// strengths are untouched. Identity at scale 1.
+BeautySettings scaleBeautySettingsForLighting(
+  BeautySettings settings,
+  double scale,
+) {
+  if (scale >= 1) return settings;
+  const scaledCategories = {
+    BeautyCategory.faceReshape,
+    BeautyCategory.makeup,
+    BeautyCategory.hair,
+  };
+  return BeautySettings(
+    strengths: {
+      for (final e in settings.strengths.entries)
+        e.key: scaledCategories.contains(e.key.category)
+            ? (e.value * scale).round().clamp(0, 100)
+            : e.value,
+    },
+    colours: settings.colours,
+    portraitLightStyle: settings.portraitLightStyle,
+    blushStyle: settings.blushStyle,
+    lensStyle: settings.lensStyle,
   );
 }
