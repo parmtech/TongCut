@@ -668,11 +668,15 @@ jobs:
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'error:|Error|FAILURE' /tmp/flutter-macos.log | head -15 | sed 's/%/%25/g' | tr '\n' '|')"; echo "::error::tail: $(tail -15 /tmp/flutter-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - name: Prove arm64-only macOS app + bundled FFmpeg encodes
         run: |
+          # pipefail would exit at the pipeline before the
+          # ::error:: annotation below can name the failure
+          # (slice E CI: instant failure, no annotation).
+          set +o pipefail
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
-          test -d "$APP" || { echo "::error::macOS app missing at $APP"; exit 1; }
+          test -d "$APP" || { echo "::error::macOS app missing at $APP: $(ls apps/tongcut/build/macos/Build/Products/Release/ 2>&1 | tr '\n' '|')"; exit 1; }
           native/ffmpeg/scripts/verify-macos-arm64.sh "$APP" \
             2>&1 | tee /tmp/verify-macos-arm64.log
-          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::$(grep -E 'FAIL|ERROR' /tmp/verify-macos-arm64.log | tail -12 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          test ${PIPESTATUS[0]} -eq 0 || { echo "::error::verify-macos-arm64: $(tail -12 /tmp/verify-macos-arm64.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
           # Software encoder from the pinned deps + VideoToolbox
           # hardware encoder: both must encode in-bundle (host arch).
           native/ffmpeg/scripts/verify-desktop-bundle.sh \

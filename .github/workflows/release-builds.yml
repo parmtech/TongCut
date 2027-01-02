@@ -261,6 +261,10 @@ jobs:
           test ${PIPESTATUS[0]} -eq 0 || { echo "::error::stage: $(tail -15 /tmp/stage-macos.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
+      # Slice E (9.5): arm64-only app (Intel Macs unsupported;
+      # mediapipe_vision has no macos/x64 library, beauty labelled
+      # unavailable on Intel). Artifact name says arm64 so it is
+      # never mistaken for a universal build.
       # Unsigned CI build for inspection. Signed + notarized DMG is made
       # on the owner's Mac (release/macos/package-dmg.sh) until Developer
       # ID secrets are deliberately added — see release/SIGNING.md.
@@ -286,12 +290,12 @@ jobs:
           native/ffmpeg/scripts/verify-desktop-bundle.sh \
             "$APP/Contents/Resources/ffmpeg" h264_videotoolbox h264
       - run: |
-          ditto -c -k --keepParent apps/tongcut/build/macos/Build/Products/Release/tongcut.app "$RUNNER_TEMP/tongcut-macos-UNSIGNED.zip"
-          shasum -a 256 "$RUNNER_TEMP/tongcut-macos-UNSIGNED.zip"
+          ditto -c -k --keepParent apps/tongcut/build/macos/Build/Products/Release/tongcut.app "$RUNNER_TEMP/tongcut-macos-arm64-UNSIGNED.zip"
+          shasum -a 256 "$RUNNER_TEMP/tongcut-macos-arm64-UNSIGNED.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: tongcut-macos-UNSIGNED-${{ inputs.build_name }}+${{ inputs.build_number }}
-          path: ${{ runner.temp }}/tongcut-macos-UNSIGNED.zip
+          name: tongcut-macos-arm64-UNSIGNED-${{ inputs.build_name }}+${{ inputs.build_number }}
+          path: ${{ runner.temp }}/tongcut-macos-arm64-UNSIGNED.zip
           if-no-files-found: error
   windows:
     if: inputs.platform == 'windows'

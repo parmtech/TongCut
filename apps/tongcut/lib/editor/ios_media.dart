@@ -347,11 +347,40 @@ class IosFfmpegResult {
 /// override is what makes iOS export possible; the capability probe
 /// recognises it.
 ///
+/// Bounds FFmpeg thread use for the in-process iOS encoder
+/// (slice E complex-timeline hang): by default every input
+/// decoder, the filtergraph and each filter spawn core-count
+/// threads, so a many-input timeline multiplies threads and
+/// frame queues until iOS jetsam/watchdog territory. Cap decoder
+/// threads per input and filter/filtergraph threads globally.
+/// VideoToolbox hardware encode is unaffected. Pure function so
+/// the exact transform is unit-tested.
+List<String> iosBoundedThreadArgs(List<String> args) {
+  final out = <String>['-filter_threads', '2', '-filter_complex_threads', '2'];
+  for (final arg in args) {
+    if (arg == '-i') out.addAll(['-threads', '2']);
+    out.add(arg);
+  }
+  return out;
+}
+
 /// FFmpeg's command-line front-end keeps global state and is not
 /// re-entrant, so every invocation is serialised through one queue
 /// here (and again on the Swift side). Concurrent exports queue
 /// instead of corrupting each other.
+///
+/// Slice E hang hardening: every run is watchdog-bounded. An
+/// export that makes no `-progress` for [stallTimeout] (or runs
+/// past a generous overall cap) is cancelled once via SIGINT;
+/// if the native run still does not return within the grace
+/// period the gateway is marked wedged and later calls fail fast
+/// with a restart message instead of queueing silently behind a
+/// dead in-process encoder forever. Non-export runs get plain
+/// timeouts with the same cancel-once path.
 class IosMediaGateway extends MediaGateway {
+  @override
+  bool get supportsDrawtext => false;
+
   /// iOS FFmpeg runs in-process: the encoder cannot be
   /// suspended in place without freezing the app. Running
   /// pause is therefore the honest checkpoint mechanism —
@@ -363,12 +392,32 @@ class IosMediaGateway extends MediaGateway {
   @override
   ExportPauseMode get exportPauseMode => ExportPauseMode.checkpointRestart;
 
-  IosMediaGateway({IosNativeBridge? bridge})
-    : _bridge = bridge ?? IosNativeBridge();
+  IosMediaGateway({
+    IosNativeBridge? bridge,
+    this.stallTimeout = const Duration(seconds: 90),
+    this.cancelGrace = const Duration(seconds: 15),
+    this.overallTimeoutOverride,
+  }) : _bridge = bridge ?? IosNativeBridge();
 
   final IosNativeBridge _bridge;
+
+  /// No-progress window after which an export is declared stalled.
+  final Duration stallTimeout;
+
+  /// How long to wait for a cancelled native run to return
+  /// before declaring the gateway wedged.
+  final Duration cancelGrace;
+
+  /// Test seam: replaces the computed overall export cap.
+  final Duration? overallTimeoutOverride;
+
   Future<void> _queue = Future.value();
   int _runCounter = 0;
+  bool _wedged = false;
+
+  /// True after a native run ignored cancellation: the
+  /// in-process encoder cannot be trusted again this launch.
+  bool get isWedged => _wedged;
 
   @override
   String? get exportVideoEncoder => 'h264_videotoolbox';
@@ -377,6 +426,15 @@ class IosMediaGateway extends MediaGateway {
   Future<String> pickH264Encoder() async => 'h264_videotoolbox';
 
   Future<T> _serial<T>(Future<T> Function() task, {Duration? timeout}) {
+    if (_wedged) {
+      return Future.error(
+        MediaGatewayException(
+          'The in-process FFmpeg encoder stopped responding and '
+          'did not stop when cancelled. Restart TongCut to export '
+          'again; your draft is saved.',
+        ),
+      );
+    }
     final result = _queue.then((_) => task());
     // Keep the queue alive across failures.
     _queue = result.then((_) {}, onError: (_) {});
@@ -412,24 +470,54 @@ class IosMediaGateway extends MediaGateway {
     // reads stdin, so it must not be passed there.
     return _bridge.runFfmpeg(
       id ?? _nextId(),
-      ffprobe ? args : ['-nostdin', ...args],
+      ffprobe ? args : ['-nostdin', ...iosBoundedThreadArgs(args)],
       ffprobe: ffprobe,
       onProgressUs: onProgressUs,
     );
   }
 
+  /// Runs one native invocation with a hard timeout: on expiry
+  /// the run is cancelled exactly once (a second SIGINT would
+  /// make FFmpeg's handler exit the whole app in-process) and
+  /// the caller gets a named [MediaGatewayException] instead of
+  /// hanging. If the native side still has not returned after
+  /// [cancelGrace], the gateway wedges (see class doc).
+  Future<IosFfmpegResult> _runBounded(
+    List<String> args, {
+    bool ffprobe = false,
+    required Duration timeout,
+    required String what,
+  }) async {
+    final id = _nextId();
+    final run = _run(args, ffprobe: ffprobe, id: id);
+    try {
+      return await run.timeout(timeout);
+    } on TimeoutException {
+      unawaited(_bridge.cancelFfmpeg(id));
+      try {
+        await run.timeout(cancelGrace);
+      } on TimeoutException {
+        _wedged = true;
+      } on Object {
+        // Cancelled run errored: encoder stopped, not wedged.
+      }
+      throw MediaGatewayException(
+        '$what did not finish within ${timeout.inSeconds}s on the '
+        'in-process iOS encoder and was cancelled.'
+        '${_wedged ? ' It did not stop; restart TongCut to export again.' : ''}',
+      );
+    }
+  }
+
   @override
   Future<String> probeJson(String path) {
     return _serial(() async {
-      final result = await _run([
-        '-v',
-        'error',
-        '-show_format',
-        '-show_streams',
-        '-of',
-        'json',
-        path,
-      ], ffprobe: true);
+      final result = await _runBounded(
+        ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', path],
+        ffprobe: true,
+        timeout: const Duration(seconds: 30),
+        what: 'ffprobe of "$path"',
+      );
       if (result.exitCode != 0) {
         throw MediaGatewayException(
           'ffprobe could not read "$path".',
@@ -449,23 +537,27 @@ class IosMediaGateway extends MediaGateway {
     return _serial(() async {
       final seconds = at.inMicroseconds / 1e6;
       try {
-        final result = await _run([
-          '-v',
-          'error',
-          '-ss',
-          seconds.toStringAsFixed(3),
-          '-i',
-          path,
-          '-frames:v',
-          '1',
-          '-vf',
-          'scale=$maxWidth:-2',
-          '-f',
-          'image2',
-          '-vcodec',
-          'png',
-          '-',
-        ]);
+        final result = await _runBounded(
+          [
+            '-v',
+            'error',
+            '-ss',
+            seconds.toStringAsFixed(3),
+            '-i',
+            path,
+            '-frames:v',
+            '1',
+            '-vf',
+            'scale=$maxWidth:-2',
+            '-f',
+            'image2',
+            '-vcodec',
+            'png',
+            '-',
+          ],
+          timeout: const Duration(seconds: 30),
+          what: 'Preview frame extract',
+        );
         if (result.exitCode != 0 || result.stdout.isEmpty) return null;
         return result.stdout;
       } on MediaGatewayException {
@@ -478,7 +570,11 @@ class IosMediaGateway extends MediaGateway {
   Future<Uint8List?> extractGraphFrame(List<String> args) {
     return _serial(() async {
       try {
-        final result = await _run(args);
+        final result = await _runBounded(
+          args,
+          timeout: const Duration(seconds: 60),
+          what: 'Preview graph frame',
+        );
         if (result.exitCode != 0 || result.stdout.isEmpty) return null;
         return result.stdout;
       } on MediaGatewayException {
@@ -497,27 +593,31 @@ class IosMediaGateway extends MediaGateway {
   }) {
     return _serial(() async {
       final seconds = duration.inMicroseconds / 1e6;
-      final result = await _run([
-        '-y',
-        '-v',
-        'error',
-        '-f',
-        'lavfi',
-        '-i',
-        'testsrc2=size=${width}x$height:rate=$fps:duration=$seconds',
-        '-f',
-        'lavfi',
-        '-i',
-        'sine=frequency=440:sample_rate=48000:duration=$seconds',
-        '-c:v',
-        'h264_videotoolbox',
-        '-pix_fmt',
-        'yuv420p',
-        '-c:a',
-        'aac',
-        '-shortest',
-        outputPath,
-      ]);
+      final result = await _runBounded(
+        [
+          '-y',
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc2=size=${width}x$height:rate=$fps:duration=$seconds',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:sample_rate=48000:duration=$seconds',
+          '-c:v',
+          'h264_videotoolbox',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-shortest',
+          outputPath,
+        ],
+        timeout: const Duration(seconds: 120),
+        what: 'Sample clip generation',
+      );
       if (result.exitCode != 0) {
         throw MediaGatewayException(
           'Could not generate the sample clip.',
@@ -562,7 +662,11 @@ class IosMediaGateway extends MediaGateway {
   @override
   Future<({int exitCode, String stderr})> runFfmpegCapture(List<String> args) {
     return _serial(() async {
-      final result = await _run(args);
+      final result = await _runBounded(
+        args,
+        timeout: const Duration(seconds: 180),
+        what: 'FFmpeg capture run',
+      );
       return (exitCode: result.exitCode, stderr: result.stderr);
     });
   }
@@ -577,15 +681,70 @@ class IosMediaGateway extends MediaGateway {
     var cancelled = false;
     final done = _serial(() async {
       if (cancelled) return -1;
-      final result = await _run(
+      // Watchdog (slice E): progress resets the stall clock; a
+      // complex graph that wedges the in-process encoder is
+      // cancelled once and reported by name instead of spinning
+      // forever with the whole serial queue behind it.
+      var lastProgressAt = DateTime.now();
+      var sawProgress = false;
+      final startedAt = DateTime.now();
+      final overallCap =
+          overallTimeoutOverride ??
+          Duration(microseconds: totalDuration.inMicroseconds * 30) +
+              const Duration(minutes: 10);
+      final run = _run(
         ['-hide_banner', '-nostats', '-progress', 'pipe:1', ...args],
         id: id,
         onProgressUs: (outTimeUs) {
+          sawProgress = true;
+          lastProgressAt = DateTime.now();
           if (onProgress == null || totalDuration <= Duration.zero) return;
           final fraction = outTimeUs / totalDuration.inMicroseconds;
           onProgress(fraction.clamp(0.0, 1.0));
         },
       );
+      var finished = false;
+      unawaited(
+        run.then((_) => finished = true, onError: (_) => finished = true),
+      );
+      String? stallReason;
+      while (!finished) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        if (finished || cancelled) break;
+        final now = DateTime.now();
+        if (now.difference(lastProgressAt) > stallTimeout) {
+          stallReason =
+              'FFmpeg export stalled: no progress for '
+              '${stallTimeout.inSeconds}s'
+              '${sawProgress ? '' : ' (no progress at all)'} on the '
+              'in-process iOS encoder. The export was cancelled; '
+              'try a lower resolution or fewer overlay/text layers.';
+          break;
+        }
+        if (now.difference(startedAt) > overallCap) {
+          stallReason =
+              'FFmpeg export exceeded its overall time cap '
+              '(${overallCap.inMinutes} min) on the in-process iOS '
+              'encoder and was cancelled.';
+          break;
+        }
+      }
+      if (stallReason != null) {
+        // Exactly one SIGINT (see _runBounded doc).
+        unawaited(_bridge.cancelFfmpeg(id));
+        try {
+          await run.timeout(cancelGrace);
+        } on TimeoutException {
+          _wedged = true;
+          stallReason =
+              '$stallReason It did not stop when cancelled; '
+              'restart TongCut to export again.';
+        } on Object {
+          // Cancelled run errored: encoder stopped, not wedged.
+        }
+        throw MediaGatewayException(stallReason);
+      }
+      final result = await run;
       if (cancelled) {
         return result.exitCode == 0 ? -1 : result.exitCode;
       }

@@ -81,6 +81,20 @@ the app carries its own privacy manifest (no tracking, no data
 collection) and `NSPhotoLibraryAddUsageDescription` /
 `NSPhotoLibraryUsageDescription` strings.
 
+## Text burn-in + complex-graph hang hardening (slice E)
+
+This build has no `drawtext`/`subtitles`/`ass` filter (no
+external deps), so text/caption/word-sticker clips burn in as
+pre-rendered transparent overlay PNGs painted in-app with the
+bundled OFL fonts (planner `TextBurnInMode.prerenderedOverlay`,
+`text_overlay_raster.dart`) — no libass build needed, and Indic
+shaping comes from Flutter's text engine. Complex timelines are
+hang-hardened: tpad-ed overlay secondaries, bounded loop
+inputs, thread caps, stall watchdog with cancel-once, bounded
+capture. Design + proof scope: docs/SLICE_E_IOS_TEXT_HANG.md.
+Simulator XCTest/binary-e2e proof is wired in CI; real device
+remains NOT RUN.
+
 ## Picker import + Photos export
 
 Dart: `IosNativeBridge` / `IosMediaGateway`

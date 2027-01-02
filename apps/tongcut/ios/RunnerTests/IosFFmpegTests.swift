@@ -196,6 +196,124 @@ final class IosFFmpegTests: XCTestCase {
     XCTAssertEqual(reuse.exitCode, 0, reuse.stderr)
   }
 
+  /// Slice E: the bundled iOS build has NO drawtext/subtitles
+  /// filter (no libfreetype/libass deps) — pin that fact so the
+  /// Dart planner's pre-rendered text overlay mode stays the
+  /// only text path on iOS, and a future deps change is a
+  /// deliberate, visible decision.
+  func testNoDrawtextFilterInBundledBuild() throws {
+    try requireFramework()
+    let result = try runFfmpeg(["-hide_banner", "-filters"])
+    XCTAssertEqual(result.exitCode, 0, result.stderr)
+    let text = String(data: result.stdout, encoding: .utf8) ?? ""
+    XCTAssertFalse(
+      text.contains(" drawtext "),
+      "drawtext appeared in the iOS build; revisit slice E text mode"
+    )
+    XCTAssertTrue(text.contains(" overlay "), text)
+    XCTAssertTrue(text.contains(" tpad "), text)
+  }
+
+  /// Slice E complex-timeline graph: base + late overlay
+  /// (tpad-ed secondary) + looped transparent PNG text overlay
+  /// (the pre-rendered text shape) + audio mix, thread-capped,
+  /// must complete in-process with progress — the hang shape.
+  /// Simulator evidence only; real iPhone NOT RUN.
+  func testComplexTimelineGraphCompletes() throws {
+    try requireFramework()
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let sample = try generateSample(in: dir)
+    // Transparent PNG standing in for a pre-rendered text segment.
+    let png = dir.appendingPathComponent("text-0.png").path
+    var result = try runFfmpeg([
+      "-y", "-v", "error",
+      "-f", "lavfi", "-i", "color=c=white@0.9:size=160x40:rate=1",
+      "-frames:v", "1", png,
+    ])
+    XCTAssertEqual(result.exitCode, 0, result.stderr)
+    let exported = dir.appendingPathComponent("complex.mp4").path
+    var sawProgress = false
+    let done = expectation(description: "complex export done")
+    var outcome: Result<TongCutFFmpegRunner.Result, Error>?
+    // Sample is 2s; overlay + text are late (1.2s-2s) secondaries.
+    let graph =
+      "[1:v]trim=0:0.8,setpts=PTS-STARTPTS+1.2/TB,scale=160:120,"
+      // setpts to zero before tpad: tpad re-bases at first PTS.
+      + "format=rgba,setpts=PTS-1.2/TB,"
+      + "tpad=start_mode=add:start_duration=1.2:color=black@0,"
+      + "tpad=stop_mode=add:stop_duration=0.0:color=black@0,fps=30[ov];"
+      + "[0:v][ov]overlay=x=10:y=10:enable='between(t,1.2,2)'"
+      + ":eof_action=pass[vc0];"
+      + "[2:v]format=rgba,fps=30[txt0];"
+      + "[vc0][txt0]overlay=x='16':y='16'"
+      + ":enable='between(t,0.2,1.8)':eof_action=pass[vfinal];"
+      + "[0:a]aresample=48000[afinal]"
+    TongCutFFmpegRunner.shared.run(
+      id: "xctest-complex",
+      args: [
+        "-nostdin", "-hide_banner", "-nostats", "-progress", "pipe:1",
+        "-filter_threads", "2", "-filter_complex_threads", "2",
+        "-y",
+        "-threads", "2", "-i", sample,
+        "-threads", "2", "-i", sample,
+        "-loop", "1", "-t", "2", "-framerate", "30", "-i", png,
+        "-filter_complex", graph,
+        "-map", "[vfinal]", "-map", "[afinal]",
+        "-t", "2",
+        "-c:v", "h264_videotoolbox", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-movflags", "+faststart", exported,
+      ],
+      ffprobe: false,
+      onProgressUs: { _ in sawProgress = true }
+    ) { result in
+      outcome = result
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 90)
+    result = try XCTUnwrap(outcome).get()
+    XCTAssertEqual(result.exitCode, 0, result.stderr)
+    XCTAssertTrue(sawProgress, "no progress during complex export")
+    let size = try FileManager.default
+      .attributesOfItem(atPath: exported)[.size] as? Int ?? 0
+    XCTAssertGreaterThan(size, 1024, "complex export too small")
+    // Encoder still reusable after the complex graph.
+    let reuse = try runFfmpeg(["-hide_banner", "-encoders"])
+    XCTAssertEqual(reuse.exitCode, 0, reuse.stderr)
+  }
+
+  /// Slice E: cancelling twice must not kill the app (second
+  /// SIGINT would exit() in-process) and the next run must work.
+  func testDoubleCancelDoesNotKillApp() throws {
+    try requireFramework()
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let out = dir.appendingPathComponent("long.mp4").path
+    let done = expectation(description: "cancelled export done")
+    var outcome: Result<TongCutFFmpegRunner.Result, Error>?
+    TongCutFFmpegRunner.shared.run(
+      id: "xctest-double-cancel",
+      args: [
+        "-nostdin", "-y", "-v", "error",
+        "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=120",
+        "-c:v", "h264_videotoolbox", "-pix_fmt", "yuv420p", out,
+      ],
+      ffprobe: false, onProgressUs: nil
+    ) { result in
+      outcome = result
+      done.fulfill()
+    }
+    // Let it get going, then cancel twice (watchdog + user race).
+    Thread.sleep(forTimeInterval: 1.0)
+    TongCutFFmpegRunner.shared.cancel(id: "xctest-double-cancel")
+    TongCutFFmpegRunner.shared.cancel(id: "xctest-double-cancel")
+    wait(for: [done], timeout: 60)
+    let result = try XCTUnwrap(outcome).get()
+    XCTAssertNotEqual(result.exitCode, 0, "cancelled encode reported success")
+    let reuse = try runFfmpeg(["-hide_banner", "-encoders"])
+    XCTAssertEqual(reuse.exitCode, 0, reuse.stderr)
+  }
+
   func testPhotosSave() throws {
     try requireFramework()
     let dir = try makeTempDir()

@@ -12,9 +12,13 @@ import '../editor/editor_controller.dart';
 ///
 /// Slice 15 proved iOS-sim/macOS/Windows binaries *launch*; this
 /// proves those same binaries can *edit and export*: sample-clip
-/// generate (bundled FFmpeg) -> split/trim -> text clip -> export
-/// 720p MP4 -> ffprobe asserts (h264 1280x720 + AAC, duration
-/// matches the trim). Driven only when CI sets
+/// generate (bundled FFmpeg) -> split/trim -> complex timeline
+/// (text + late caption + word sticker + shape sticker, slice E)
+/// -> export 720p MP4 -> ffprobe asserts (h264 1280x720 + AAC,
+/// duration matches the trim) + burned-text frame check. On iOS
+/// this is the simulator proof that text burns in without
+/// drawtext (pre-rendered overlay) and that a complex graph does
+/// not hang the in-process encoder. Driven only when CI sets
 /// `TONGCUT_BINARY_E2E=1` (plus `TONGCUT_E2E_MARKER_FILE` and
 /// `TONGCUT_E2E_WORK_DIR`); unset in every normal launch, no
 /// behaviour change otherwise. The marker file gets one JSON line:
@@ -101,17 +105,10 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
     steps.add('split-trim');
     await progress('split-trim');
 
+    // Complex timeline (slice E): text early, caption + stickers
+    // late — late secondaries are the framesync/hang shape.
     controller.setPlayhead(const Duration(milliseconds: 200));
-    if (Platform.isIOS) {
-      // The bundled iOS FFmpeg has no libass/freetype deps yet, so
-      // it has no drawtext filter: text burn-in export is refused
-      // honestly in enqueueExports instead of hanging in-process
-      // (PR #152 simulator evidence). The iOS binary e2e proves
-      // sample -> split/trim -> export -> probe; text burn-in on
-      // iOS remains NOT RUN until the ass deps are built for iOS.
-      steps.add('text-skipped-ios-no-drawtext');
-      await progress('text-skipped-ios-no-drawtext');
-    } else if (controller.addTextClip(
+    if (controller.addTextClip(
           'TONGCUT BINARY E2E',
           duration: const Duration(milliseconds: 1600),
           bold: true,
@@ -119,10 +116,42 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
         null) {
       return await finish(false, 'addTextClip: ${controller.status}');
     }
-    if (!Platform.isIOS) {
-      steps.add('text');
-      await progress('text');
+    steps.add('text');
+    await progress('text');
+    controller.setPlayhead(const Duration(milliseconds: 3400));
+    if (controller.addCaptionClip(
+          'Late caption',
+          duration: const Duration(milliseconds: 1400),
+        ) ==
+        null) {
+      return await finish(false, 'addCaptionClip: ${controller.status}');
     }
+    steps.add('caption-late');
+    await progress('caption-late');
+    // Word + shape stickers share one sticker track, so they must
+    // not overlap: placement appends after an occupied range,
+    // which would extend the timeline past the 5s trim (the
+    // first CI run exported 5.8s for exactly that reason).
+    controller.setPlayhead(const Duration(milliseconds: 2800));
+    controller.addShapeStickerClip(
+      shapeId: 'burst',
+      duration: const Duration(milliseconds: 1000),
+    );
+    controller.setPlayhead(const Duration(milliseconds: 3900));
+    controller.addStickerClip(
+      stickerId: 'word-wow',
+      content: 'WOW',
+      fontId: 'bebas-neue',
+      duration: const Duration(milliseconds: 1000),
+    );
+    if (controller.timeline.duration != const Duration(seconds: 5)) {
+      return await finish(
+        false,
+        'complex timeline duration ${controller.timeline.duration} != 5s',
+      );
+    }
+    steps.add('stickers-late');
+    await progress('stickers-late');
 
     final outPath = '${workDir.path}/binary-e2e-export.mp4';
     // While the export runs, keep refreshing the progress marker
@@ -179,6 +208,23 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
       return await finish(false, 'probe duration ${seconds}s != 5s');
     }
     steps.add('probe-assert');
+    // Burned-text frame check: extract a frame inside the text
+    // window; it must be a real PNG of non-trivial size. (Pixel
+    // text assertion lives in the host slice-E test; here the
+    // proof is the complex export completing + probing clean on
+    // the real binary/simulator.)
+    final frame = await controller.gateway.extractFrame(
+      outPath,
+      at: const Duration(seconds: 1),
+      maxWidth: 640,
+    );
+    if (frame == null || frame.length < 2000) {
+      return await finish(
+        false,
+        'text-window frame extract failed (${frame?.length} bytes)',
+      );
+    }
+    steps.add('text-frame');
     return await finish(true);
   } on Object catch (e) {
     return await finish(false, '$e');

@@ -119,3 +119,4 @@ grep -q "archs=" "$FFDIR/tongcut-ffmpeg-build-info.txt" || {
   exit 1; }
 echo "OK arm64 macOS bundle: $checked Mach-O files checked (app/frameworks arm64-only, FFmpeg has arm64)"
 echo "note: execution proof is host-arch only (verify-desktop-bundle.sh)"
+echo "note: Intel Macs are unsupported (arm64-only app; beauty labelled unavailable on Intel — slice E 9.5)"
