@@ -278,7 +278,15 @@ void main() {
 
   test('real FFmpeg complex export with overlay text completes '
       '(host encoder; graph has no drawtext)', () async {
-    final enc = Process.runSync('ffmpeg', ['-hide_banner', '-encoders']);
+    final ProcessResult enc;
+    try {
+      enc = Process.runSync('ffmpeg', ['-hide_banner', '-encoders']);
+    } on ProcessException {
+      // Shard runners without ffmpeg on PATH: skip like the
+      // other real-FFmpeg suites (binary e2e jobs prove export).
+      markTestSkipped('host ffmpeg unavailable');
+      return;
+    }
     if (enc.exitCode != 0) {
       markTestSkipped('host ffmpeg unavailable');
       return;
