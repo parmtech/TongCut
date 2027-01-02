@@ -1,0 +1,9 @@
+{
+  "id": "fade-snap",
+  "kind": "transition",
+  "name": "Fade Snap",
+  "xfade": "fade",
+  "defaultDurationSeconds": 0.18,
+  "easing": "linear",
+  "category": "classic"
+}

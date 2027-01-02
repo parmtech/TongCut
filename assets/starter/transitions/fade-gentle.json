@@ -1,0 +1,9 @@
+{
+  "id": "fade-gentle",
+  "kind": "transition",
+  "name": "Fade Gentle",
+  "xfade": "fade",
+  "defaultDurationSeconds": 0.65,
+  "easing": "easeInOut",
+  "category": "classic"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "harvest-gold",
+  "kind": "filter",
+  "name": "Harvest Gold",
+  "params": {
+    "redShift": 0.14,
+    "greenShift": 0.07,
+    "blueShift": -0.15,
+    "hueDegrees": -5,
+    "saturation": 1.2,
+    "gamma": 1.0
+  },
+  "category": "punjabi"
+}

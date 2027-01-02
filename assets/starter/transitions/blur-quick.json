@@ -1,0 +1,9 @@
+{
+  "id": "blur-quick",
+  "kind": "transition",
+  "name": "Blur Quick",
+  "xfade": "hblur",
+  "defaultDurationSeconds": 0.35,
+  "easing": "easeOut",
+  "category": "classic"
+}

@@ -103,3 +103,41 @@ scan of `lib/`.
   Not faked in UI copy.
 - Makeup assets are colour tints only — no third-party assets, nothing
   from any other editor.
+
+## Slice G accuracy hardening (synthetic proof only)
+
+- **Anchor-geometry plausibility**
+  (`beautyFaceGeometryProblem` in `frame_quality.dart`):
+  selection under the MediaPipe topology rejects mirrored
+  eyes/mouth, eye/nose/chin disorder, implausible inter-eye
+  ratio and non-face box aspect, counted + labelled like
+  other skips. Bounds are conservative (profile/tilted
+  faces pass).
+- **Lighting judged on the largest selected face**, not the
+  detector's first listing.
+- **Low-light / overexposed adaptive strength**
+  (`beautyLightingStrengthScale`): makeup/reshape/hair
+  strengths scale down (low light 0.45-0.80 by mean luma,
+  overexposed 0.70), labelled in result notes with
+  `strengthScale` recorded; skin smoothing and portrait
+  light keep full strength.
+- **Temporal landmark smoothing**
+  (`BeautyTemporalSmoother`): centre-matched EMA across
+  frames in video export pre-render; scene cuts and new
+  faces pass through unsmoothed. Preview (single frame) is
+  unsmoothed; settings/passes identical.
+- **Harness**: `integration_test/beauty_fps_test.dart` adds
+  multi-face (4) CPU, low-light CPU and detector
+  blank/low-light lines (synthetic fixture; faces=0 on a
+  drawing is honest, not a failure). Package proof:
+  `packages/tongcut_beauty/test/run_slice_g_tests.dart`.
+- **Metrics capture CI**:
+  `.github/workflows/beauty-metrics-capture.yml` (Android
+  release manifest + AOSP emulator packet capture, macOS
+  release entitlements + tcpdump capture, pcap checker
+  `tools/beauty_metrics_pcap_check.py` self-tested). Until
+  that workflow runs green, macOS/Android release capture
+  remains NOT RUN — see docs/BEAUTY_METRICS_CAPTURE.md.
+
+NOT RUN: real-face accuracy, real-device fps/thermals, GPU
+shader on a physical device.

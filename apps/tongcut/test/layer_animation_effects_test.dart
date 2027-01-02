@@ -293,7 +293,7 @@ void main() {
   group('effect library catalogue', () {
     test('categories, stack round-trip, unknown id throws', () {
       expect(libraryEffectsIn(EffectCategory.video).length, 14);
-      expect(libraryEffectsIn(EffectCategory.body).length, 8);
+      expect(libraryEffectsIn(EffectCategory.body).length, 16);
       expect(libraryEffectsIn(EffectCategory.photo).length, 8);
       final ids = effectLibrary.map((e) => e.id).toSet();
       expect(ids.length, effectLibrary.length);
@@ -330,7 +330,14 @@ void main() {
           width: 320,
           height: 240,
         ).join(';');
-        for (final gpl in ['eq=', 'boxblur', 'hqdn3d']) {
+        // GPL eq filter only; allowlisted geq= (slice G centre
+        // masks) must not trip the substring check.
+        expect(
+          RegExp(r'(^|[,;\]])eq=').hasMatch(chains),
+          isFalse,
+          reason: '${preset.id} eq',
+        );
+        for (final gpl in ['boxblur', 'hqdn3d']) {
           expect(chains, isNot(contains(gpl)), reason: '${preset.id} $gpl');
         }
         expect(chains, contains('[out]'), reason: preset.id);

@@ -16,13 +16,13 @@ void registerLibraryIndexSuite(Harness h) {
   final index = LibraryIndex.fromManifest(manifest);
 
   h.test('index covers the whole bundled pack', () {
-    h.expectEq(index.length, 480);
+    h.expectEq(index.length, 528);
     h.expectTrue(index.categories.contains('kids'));
     h.expectTrue(index.categories.contains('wedding'));
     h.expectTrue(index.kinds.contains('template'));
     final page = index.query(kinds: {'template'}, limit: 200);
-    h.expectEq(page.total, 64);
-    h.expectEq(page.entries.length, 64);
+    h.expectEq(page.total, 72);
+    h.expectEq(page.entries.length, 72);
     h.expectFalse(page.hasMore);
   });
 
@@ -60,7 +60,7 @@ void registerLibraryIndexSuite(Harness h) {
     final all = index.facets();
     var kindTotal = 0;
     all.kinds.forEach((_, count) => kindTotal += count);
-    h.expectEq(kindTotal, 480);
+    h.expectEq(kindTotal, 528);
   });
 
   h.test('pagination is stable, complete and safe past the end', () {
@@ -68,17 +68,17 @@ void registerLibraryIndexSuite(Harness h) {
     var offset = 0;
     while (true) {
       final page = index.query(kinds: {'filter'}, offset: offset, limit: 10);
-      h.expectEq(page.total, 72);
+      h.expectEq(page.total, 80);
       for (final e in page.entries) {
         h.expectTrue(seen.add(e.id), 'duplicate across pages: ${e.id}');
       }
       if (!page.hasMore) break;
       offset += page.entries.length;
     }
-    h.expectEq(seen.length, 72);
+    h.expectEq(seen.length, 80);
     final past = index.query(offset: 99999, limit: 10);
     h.expectEq(past.entries.length, 0);
-    h.expectEq(past.total, 480);
+    h.expectEq(past.total, 528);
     var threw = false;
     try {
       index.query(limit: 0);

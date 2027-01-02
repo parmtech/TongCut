@@ -1,0 +1,14 @@
+{
+  "id": "news-crisp",
+  "kind": "filter",
+  "name": "News Crisp",
+  "params": {
+    "redShift": 0.0,
+    "greenShift": 0.01,
+    "blueShift": 0.03,
+    "hueDegrees": 0,
+    "saturation": 0.96,
+    "gamma": 1.04
+  },
+  "category": "news"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "smooth-down-slow",
+  "kind": "transition",
+  "name": "Smooth Down Slow",
+  "xfade": "smoothdown",
+  "defaultDurationSeconds": 0.8,
+  "easing": "easeInOut",
+  "category": "slide"
+}

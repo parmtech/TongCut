@@ -174,14 +174,14 @@ void main() {
     var nodes = _traverse(tester);
     _expectTraversalSound(nodes, 'templates');
     expect(find.byKey(const Key('templates-search')), findsOneWidget);
-    expect(find.textContaining('64 of 64 templates shown'), findsOneWidget);
+    expect(find.textContaining('72 of 72 templates shown'), findsOneWidget);
     // Search through the catalogue index (name + tag + canvas).
     await tester.enterText(
       find.byKey(const Key('templates-search')),
       'kids birthday',
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('1 of 64 templates shown'), findsOneWidget);
+    expect(find.textContaining('1 of 72 templates shown'), findsOneWidget);
     expect(find.text('Kids Birthday'), findsWidgets);
     await tester.enterText(
       find.byKey(const Key('templates-search')),
@@ -189,14 +189,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('templates-no-matches')), findsOneWidget);
-    expect(find.textContaining('0 of 64 templates shown'), findsOneWidget);
+    expect(find.textContaining('0 of 72 templates shown'), findsOneWidget);
     await tester.tap(find.byKey(const Key('templates-search-clear')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('64 of 64 templates shown'), findsOneWidget);
+    expect(find.textContaining('72 of 72 templates shown'), findsOneWidget);
     // Category facet chip carries its count and filters.
     await tester.tap(find.byKey(const Key('templates-category-kids')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('2 of 64 templates shown'), findsOneWidget);
+    expect(find.textContaining('3 of 72 templates shown'), findsOneWidget);
     nodes = _traverse(tester);
     _expectTraversalSound(nodes, 'templates filtered');
     handle.dispose();

@@ -32,6 +32,14 @@ jobs:
         run: dart test/run_tests.dart
       - working-directory: packages/tongcut_beauty
         run: dart test/run_pipeline_tests.dart
+      - working-directory: packages/tongcut_beauty
+        run: dart test/run_landmark_adapter_tests.dart
+      - working-directory: packages/tongcut_beauty
+        run: dart test/run_frame_applier_tests.dart
+      - working-directory: packages/tongcut_beauty
+        run: dart test/run_frame_quality_tests.dart
+      - working-directory: packages/tongcut_beauty
+        run: dart test/run_slice_g_tests.dart
   release-configs:
     runs-on: ubuntu-latest
     steps:

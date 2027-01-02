@@ -1,0 +1,14 @@
+{
+  "id": "city-night",
+  "kind": "filter",
+  "name": "City Night",
+  "params": {
+    "redShift": -0.03,
+    "greenShift": 0.0,
+    "blueShift": 0.1,
+    "hueDegrees": 2,
+    "saturation": 1.16,
+    "gamma": 0.94
+  },
+  "category": "travel"
+}

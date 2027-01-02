@@ -25,6 +25,12 @@ import 'face_landmarker_service.dart';
 /// the set of pre-rendered clip ids so it does not warn
 /// saved-not-applied for them.
 ///
+/// Slice G: landmarks are temporally smoothed across frames
+/// ([beauty.BeautyTemporalSmoother], centre-matched EMA, scene
+/// cuts pass through) so reshape/makeup does not jitter with
+/// per-frame detector noise. Preview is a single frame and is
+/// unsmoothed; the settings/passes are identical.
+///
 /// Honest limits, all labelled in [BeautyPrerenderResult.warnings]
 /// and never silent: detector unavailable (platform floor/arch)
 /// or a clip longer than [maxBeautyPrerenderFrames] leaves that
@@ -190,6 +196,7 @@ Future<BeautyPrerenderResult> prerenderBeautyClips({
     var noFaceFrames = 0;
     var appliedFrames = 0;
     String? unavailable;
+    final smoother = beauty.BeautyTemporalSmoother();
     for (final file in frameFiles) {
       final codec = await ui.instantiateImageCodec(await file.readAsBytes());
       final frame = await codec.getNextFrame();
@@ -212,7 +219,7 @@ Future<BeautyPrerenderResult> prerenderBeautyClips({
       final result = beauty.applyBeautyToFrame(
         rgba,
         settings,
-        faces: detection.faces,
+        faces: smoother.smooth(detection.faces),
       );
       if (result.landmarkPassesApplied) {
         appliedFrames++;

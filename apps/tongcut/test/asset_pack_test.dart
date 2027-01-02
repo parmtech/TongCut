@@ -18,7 +18,7 @@ import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 import 'package:tongcut_export/tongcut_export.dart';
 
-/// Own asset pack (pack 1.5.0, 480 assets incl. 72 own SFX + 20 own animated stickers): bundled copies
+/// Own asset pack (pack 1.6.0, 528 assets incl. 72 own SFX + 20 own animated stickers): bundled copies
 /// drift-checked against the canonical pack + licence manifest,
 /// every catalogue loads/parses, cross-references resolve, and the
 /// new templates/filters/transitions/word stickers/text styles are
@@ -153,8 +153,8 @@ void main() {
       final manifest = assets.AssetPackManifest.parse(
         File('../../assets/starter/manifest.json').readAsStringSync(),
       );
-      expect(manifest.version, '1.5.0');
-      expect(manifest.assets, hasLength(480));
+      expect(manifest.version, '1.6.0');
+      expect(manifest.assets, hasLength(528));
       expect(manifest.validate(), isEmpty);
       expect(
         File(starterManifestAssetPath).readAsBytesSync(),
@@ -172,17 +172,17 @@ void main() {
         );
         bundled++;
       }
-      // All 480 bundled, including the 32 own music loops, the
+      // All 528 bundled, including the 48 own music loops, the
       // 72 own sound effects and the 20 own animated stickers
       // (byte-identical + licence-checked above).
-      expect(bundled, 480);
+      expect(bundled, 528);
       expect(
         Directory('assets/starter/sfx').listSync().whereType<File>().length,
         72,
       );
       expect(
         Directory('assets/starter/music').listSync().whereType<File>().length,
-        32,
+        48,
       );
       // No unrecorded bundled files in the pack directories.
       final recorded = {
@@ -239,7 +239,7 @@ void main() {
         kStarterTextStyleIds,
       );
       expect(await loadStarterStickerShapeIds(), hasLength(60));
-      expect(manifest.assets, hasLength(480));
+      expect(manifest.assets, hasLength(528));
       expect(
         manifest.ofKind(assets.AssetKind.textStyle),
         hasLength(styles.length),
@@ -291,9 +291,9 @@ void main() {
           'news',
         ]),
       );
-      expect(templates, hasLength(64));
-      expect(filters, hasLength(72));
-      expect(transitions, hasLength(56));
+      expect(templates, hasLength(72));
+      expect(filters, hasLength(80));
+      expect(transitions, hasLength(72));
       expect(words, hasLength(48));
       expect(styles, hasLength(36));
       expect(words.where((w) => w.category == 'punjabi'), hasLength(11));

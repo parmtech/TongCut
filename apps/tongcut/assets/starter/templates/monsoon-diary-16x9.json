@@ -1,0 +1,39 @@
+{
+  "id": "monsoon-diary-16x9",
+  "kind": "template",
+  "name": "Monsoon Diary",
+  "canvas": "16:9",
+  "filterId": "monsoon-green",
+  "textSlots": [
+    "title",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.0,
+      "transitionIn": "fade-gentle",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.5,
+      "transitionIn": "blur-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 12.5,
+  "category": "nature",
+  "textStyleId": "travel-lower-third",
+  "tags": [
+    "monsoon",
+    "nature",
+    "diary"
+  ]
+}

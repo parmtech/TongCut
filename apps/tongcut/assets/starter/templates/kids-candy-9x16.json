@@ -1,0 +1,39 @@
+{
+  "id": "kids-candy-9x16",
+  "kind": "template",
+  "name": "Kids Candy",
+  "canvas": "9:16",
+  "filterId": "kids-candy",
+  "textSlots": [
+    "name",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.0,
+      "transitionIn": "squeeze-tall-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.0,
+      "transitionIn": "rect-open-quick",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.4,
+      "transitionIn": "fade-snap",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 6.4,
+  "category": "kids",
+  "textStyleId": "kids-title",
+  "tags": [
+    "kids",
+    "candy",
+    "party"
+  ]
+}

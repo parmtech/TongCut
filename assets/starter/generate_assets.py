@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PACK_ID = "tongcut-starter"
-PACK_VERSION = "1.5.0"
+PACK_VERSION = "1.6.0"
 CREATED = "2026-12-26"
 LICENCE = {
     "creator": "TongCut (Parmtech)",
@@ -72,6 +72,14 @@ LICENCE_LIBRARY = dict(
 LICENCE_DEPTH = dict(
     LICENCE, addedBy="TongCut slice D (library depth 2)",
     date="2027-01-01")
+
+# Library depth 3 (pack 1.6.0, slice G): transitions/music/
+# filters/templates depth for blueprint 3.11/6.2/8.5. Same MIT
+# terms, own addedBy/date record per asset. The previous 480
+# asset files and licence records are unchanged.
+LICENCE_DEPTH3 = dict(
+    LICENCE, addedBy="TongCut slice G (library depth 3)",
+    date="2027-01-02")
 
 # Matte Lemon brand palette + own supporting colours (hex, no artwork).
 PALETTES = [
@@ -1476,6 +1484,94 @@ TEMPLATES_DEPTH = [
 ]
 
 
+# --- Library depth 3 (pack 1.6.0, slice G) --------------------------
+# +48 own/generated assets (480 -> 528): 16 transitions, 16 music
+# loops, 8 filters, 8 templates. Every definition is TongCut's own
+# numeric/word choice; no third-party or other-editor content.
+# Templates reference only transition/filter/text-style ids that
+# exist in the pack (checked by the app library tests).
+
+TRANSITIONS_DEPTH3 = [
+    # id, name, category, xfade, duration, easing, tags
+    ("fade-gentle", "Fade Gentle", "classic", "fade", 0.65, "easeInOut", ["fade", "gentle", "classic"]),
+    ("fade-snap", "Fade Snap", "classic", "fade", 0.18, "linear", ["fade", "snap", "reel"]),
+    ("dissolve-gentle", "Dissolve Gentle", "classic", "dissolve", 0.70, "easeInOut", ["dissolve", "gentle"]),
+    ("wipe-up-quick", "Wipe Up Quick", "wipe", "wipeup", 0.30, "easeOut", ["wipe", "up", "quick"]),
+    ("wipe-down-slow", "Wipe Down Slow", "wipe", "wipedown", 0.75, "easeInOut", ["wipe", "down", "slow"]),
+    ("slide-left-quick", "Slide Left Quick", "slide", "slideleft", 0.30, "easeOut", ["slide", "left", "quick", "reel"]),
+    ("slide-right-slow", "Slide Right Slow", "slide", "slideright", 0.70, "easeInOut", ["slide", "right", "slow"]),
+    ("smooth-right-quick", "Smooth Right Quick", "slide", "smoothright", 0.35, "easeOut", ["smooth", "right", "quick"]),
+    ("smooth-down-slow", "Smooth Down Slow", "slide", "smoothdown", 0.80, "easeInOut", ["smooth", "down", "slow"]),
+    ("circle-close-slow", "Circle Close Slow", "shape", "circleclose", 0.85, "easeInOut", ["circle", "close", "slow", "shape"]),
+    ("rect-open-quick", "Rect Open Quick", "shape", "rectcrop", 0.35, "easeOut", ["rect", "shape", "quick"]),
+    ("vert-open-slow", "Vertical Open Slow", "shape", "vertopen", 0.75, "easeInOut", ["vertical", "open", "slow", "shape"]),
+    ("horz-close-quick", "Horizontal Close Quick", "shape", "horzclose", 0.35, "easeOut", ["horizontal", "close", "quick", "shape"]),
+    ("squeeze-tall-quick", "Squeeze Tall Quick", "shape", "squeezev", 0.30, "easeOut", ["squeeze", "tall", "quick", "shape"]),
+    ("dip-black-quick", "Dip Black Quick", "classic", "fadeblack", 0.40, "easeInOut", ["dip", "black", "quick"]),
+    ("blur-quick", "Blur Quick", "classic", "hblur", 0.35, "easeOut", ["blur", "quick", "dream"]),
+]
+
+MUSIC_DEPTH3 = [
+    # id, name, bpm, mood, chords, tags
+    ("morning-run", "Morning Run", 128, "energetic", [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]], ["run", "morning", "energy"]),
+    ("cafe-window", "Cafe Window", 82, "calm", [[53, 57, 60], [50, 53, 57], [46, 50, 53], [48, 52, 55]], ["cafe", "calm", "home"]),
+    ("city-vlog", "City Vlog", 112, "energetic", [[57, 60, 64], [55, 59, 62], [53, 57, 60], [55, 59, 62]], ["city", "vlog", "travel"]),
+    ("monsoon-evening", "Monsoon Evening", 72, "night", [[50, 53, 57], [48, 52, 55], [45, 48, 52], [47, 50, 53]], ["monsoon", "rain", "night"]),
+    ("harvest-dance", "Harvest Dance", 120, "celebration", [[62, 66, 69], [59, 62, 66], [57, 61, 64], [59, 62, 66]], ["harvest", "dance", "punjabi"]),
+    ("wedding-piano", "Wedding Piano", 76, "wedding", [[60, 64, 67], [55, 59, 62], [57, 60, 64], [53, 57, 60]], ["wedding", "piano", "romantic"]),
+    ("kids-parade", "Kids Parade", 132, "kids", [[65, 69, 72], [62, 65, 69], [60, 64, 67], [62, 65, 69]], ["kids", "parade", "happy"]),
+    ("deep-focus", "Deep Focus", 64, "focus", [[48, 51, 55], [46, 50, 53], [43, 46, 50], [45, 48, 51]], ["focus", "study", "calm"]),
+    ("product-launch", "Product Launch", 118, "focus", [[55, 59, 62], [53, 57, 60], [50, 53, 57], [52, 55, 59]], ["product", "business", "launch"]),
+    ("beach-walk", "Beach Walk", 96, "nature", [[59, 62, 66], [57, 60, 64], [52, 55, 59], [54, 57, 61]], ["beach", "walk", "nature"]),
+    ("gym-circuit", "Gym Circuit", 144, "energetic", [[50, 53, 57], [50, 53, 57], [48, 51, 55], [51, 55, 58]], ["gym", "workout", "energy"]),
+    ("family-picnic", "Family Picnic", 104, "celebration", [[57, 61, 64], [54, 57, 61], [52, 56, 59], [54, 57, 61]], ["family", "picnic", "happy"]),
+    ("night-market", "Night Market", 108, "night", [[52, 55, 59], [50, 53, 57], [48, 52, 55], [50, 53, 57]], ["market", "night", "city"]),
+    ("mountain-camp", "Mountain Camp", 80, "nature", [[52, 55, 59], [48, 52, 55], [45, 48, 52], [47, 50, 53]], ["mountain", "camp", "nature"]),
+    ("news-morning", "News Morning", 102, "focus", [[53, 57, 60], [51, 55, 58], [48, 51, 55], [50, 53, 57]], ["news", "morning", "report"]),
+    ("celebration-brass", "Celebration Brass", 126, "celebration", [[58, 62, 65], [55, 58, 62], [53, 57, 60], [55, 58, 62]], ["celebration", "brass", "party"]),
+]
+
+FILTERS_DEPTH3 = [
+    # id, name, category, rs, gs, bs, hueDeg, saturation, gamma, tags
+    ("city-night", "City Night", "travel", -0.03, 0.0, 0.10, 2, 1.16, 0.94, ["city", "night", "travel"]),
+    ("monsoon-green", "Monsoon Green", "nature", -0.04, 0.08, -0.02, -3, 1.22, 1.0, ["monsoon", "green", "nature"]),
+    ("cafe-warm", "Cafe Warm", "food", 0.12, 0.05, -0.10, -4, 1.04, 1.04, ["cafe", "warm", "food"]),
+    ("gym-contrast", "Gym Contrast", "sport", 0.02, 0.01, 0.02, 0, 1.28, 0.96, ["gym", "sport", "contrast"]),
+    ("wedding-soft", "Wedding Soft", "wedding", 0.08, 0.03, -0.05, -2, 0.94, 1.10, ["wedding", "soft", "romantic"]),
+    ("kids-candy", "Kids Candy", "kids", 0.06, 0.02, 0.05, 3, 1.38, 1.05, ["kids", "candy", "party"]),
+    ("news-crisp", "News Crisp", "news", 0.0, 0.01, 0.03, 0, 0.96, 1.04, ["news", "crisp", "report"]),
+    ("harvest-gold", "Harvest Gold", "punjabi", 0.14, 0.07, -0.15, -5, 1.20, 1.0, ["punjabi", "harvest", "gold"]),
+]
+
+TEMPLATES_DEPTH3 = [
+    # id, name, category, canvas, slots, filterId, textSlots, styleId, tags
+    ("city-vlog-9x16", "City Vlog", "travel", "9:16",
+     [(2.0, "slide-left-quick"), (2.0, "fade-snap"), (2.4, "zoom-quick")],
+     "city-night", ["title", "place"], "travel-lower-third", ["city", "vlog", "travel"]),
+    ("morning-run-9x16", "Morning Run", "sport", "9:16",
+     [(1.8, "fade-snap"), (1.8, "smooth-right-quick"), (2.2, "dip-black-quick")],
+     "gym-contrast", ["title", "distance-note"], "sports-score", ["run", "sport", "morning"]),
+    ("cafe-day-4x5", "Cafe Day", "food", "4:5",
+     [(3.0, "fade-gentle"), (3.0, "dissolve-gentle"), (3.5, "fade-soft")],
+     "cafe-warm", ["title", "note"], "food-menu", ["cafe", "food", "day"]),
+    ("monsoon-diary-16x9", "Monsoon Diary", "nature", "16:9",
+     [(4.0, "fade-gentle"), (4.5, "blur-quick"), (4.0, "fade-soft")],
+     "monsoon-green", ["title", "place"], "travel-lower-third", ["monsoon", "nature", "diary"]),
+    ("harvest-festival-16x9", "Harvest Festival", "punjabi", "16:9",
+     [(3.5, "circle-close-slow"), (3.5, "fade-gentle"), (4.0, "dip-white-quick")],
+     "harvest-gold", ["title", "place"], "punjabi-lower-third", ["punjabi", "harvest", "festival"]),
+    ("wedding-soft-9x16", "Wedding Soft", "wedding", "9:16",
+     [(3.5, "dissolve-gentle"), (3.5, "fade-gentle"), (4.0, "dip-white-quick")],
+     "wedding-soft", ["names", "date"], "wedding-gold-title", ["wedding", "soft", "film"]),
+    ("kids-candy-9x16", "Kids Candy", "kids", "9:16",
+     [(2.0, "squeeze-tall-quick"), (2.0, "rect-open-quick"), (2.4, "fade-snap")],
+     "kids-candy", ["name", "note"], "kids-title", ["kids", "candy", "party"]),
+    ("news-morning-16x9", "News Morning", "news", "16:9",
+     [(3.0, "wipe-up-quick"), (4.0, "fade-quick"), (3.5, "dip-black-quick")],
+     "news-crisp", ["headline", "place"], "news-banner", ["news", "morning", "report"]),
+]
+
+
 def build_files():
     """Return {relative_path: bytes} for every asset file (no manifest)."""
     files, assets = {}, []
@@ -1506,7 +1602,9 @@ def build_files():
         [(f[0], f[1], f[2]) + f[3:9] + (LICENCE_LIBRARY,)
          for f in FILTERS_LIBRARY] + \
         [(f[0], f[1], f[2]) + f[3:9] + (LICENCE_DEPTH,)
-         for f in FILTERS_DEPTH]
+         for f in FILTERS_DEPTH] + \
+        [(f[0], f[1], f[2]) + f[3:9] + (LICENCE_DEPTH3,)
+         for f in FILTERS_DEPTH3]
     for fid, name, category, rs, gs, bs, hue, sat, gamma, \
             filter_licence in filter_rows:
         doc = {"id": fid, "kind": "filter", "name": name,
@@ -1527,7 +1625,9 @@ def build_files():
         [(t[0], t[1], t[2]) + t[3:6] + (LICENCE_LIBRARY,)
          for t in TRANSITIONS_LIBRARY] + \
         [(t[0], t[1], t[2]) + t[3:6] + (LICENCE_DEPTH,)
-         for t in TRANSITIONS_DEPTH]
+         for t in TRANSITIONS_DEPTH] + \
+        [(t[0], t[1], t[2]) + t[3:6] + (LICENCE_DEPTH3,)
+         for t in TRANSITIONS_DEPTH3]
     for tid, name, category, xfade, dur, easing, \
             transition_licence in transition_rows:
         doc = {"id": tid, "kind": "transition", "name": name,
@@ -1548,7 +1648,9 @@ def build_files():
         [(t[0], t[1], t[2]) + t[3:8] + (LICENCE_LIBRARY,)
          for t in TEMPLATES_LIBRARY] + \
         [(t[0], t[1], t[2]) + t[3:8] + (LICENCE_DEPTH,)
-         for t in TEMPLATES_DEPTH]
+         for t in TEMPLATES_DEPTH] + \
+        [(t[0], t[1], t[2]) + t[3:8] + (LICENCE_DEPTH3,)
+         for t in TEMPLATES_DEPTH3]
     for tid, name, category, canvas, slots, fid, texts, style_id, \
             template_licence in template_rows:
         doc = {"id": tid, "kind": "template", "name": name, "canvas": canvas,
@@ -1564,7 +1666,8 @@ def build_files():
             doc["textStyleId"] = style_id
             meta["category"] = category
             meta["textStyleId"] = style_id
-        depth_tags = next((t[8] for t in TEMPLATES_DEPTH
+        depth_tags = next((t[8] for t in
+                           TEMPLATES_DEPTH + TEMPLATES_DEPTH3
                            if t[0] == tid), None)
         if depth_tags:
             doc["tags"] = depth_tags
@@ -1610,7 +1713,8 @@ def build_files():
              "chordsMidi": chords})
     for mid, name, bpm, mood, chords in \
             [(m[0], m[1], m[2], m[3], m[4]) for m in MUSIC_LIBRARY] + \
-            [(m[0], m[1], m[2], m[3], m[4]) for m in MUSIC_DEPTH]:
+            [(m[0], m[1], m[2], m[3], m[4]) for m in MUSIC_DEPTH] + \
+            [(m[0], m[1], m[2], m[3], m[4]) for m in MUSIC_DEPTH3]:
         add("music", f"music-{mid}", name, f"music/{mid}.wav",
             music_wav(chords),
             {"bpm": bpm, "seconds": MUSIC_SECONDS,
@@ -1619,7 +1723,9 @@ def build_files():
              "beatsPerBar": 4,
              "beatIntervalSeconds": round(60.0 / bpm, 6),
              "firstBeatOffsetSeconds": 0.0},
-            licence=(LICENCE_DEPTH if any(
+            licence=(LICENCE_DEPTH3 if any(
+                m[0] == mid for m in MUSIC_DEPTH3)
+                else LICENCE_DEPTH if any(
                 m[0] == mid for m in MUSIC_DEPTH) else LICENCE_LIBRARY))
     sfx_rows = [(s + (1.0, LICENCE_SFX)) for s in SFX] + \
         [(s + (LICENCE_LIBRARY,)) for s in SFX_LIBRARY] + \
@@ -1671,6 +1777,14 @@ def build_files():
         depth_tags[f"sfx-{x[0]}"] = x[6]
     for lid, _name, _fn, tags in LUTS_DEPTH:
         depth_tags[lid] = tags
+    for f in FILTERS_DEPTH3:
+        depth_tags[f"filter-{f[0]}"] = f[9]
+    for t in TRANSITIONS_DEPTH3:
+        depth_tags[f"transition-{t[0]}"] = t[6]
+    for t in TEMPLATES_DEPTH3:
+        depth_tags[f"template-{t[0]}"] = t[8]
+    for m in MUSIC_DEPTH3:
+        depth_tags[f"music-{m[0]}"] = m[5]
     for a in assets:
         if a["id"] in depth_tags:
             a["meta"]["tags"] = depth_tags[a["id"]]
