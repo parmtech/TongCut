@@ -1,0 +1,9 @@
+{
+  "id": "diag-tr-standard",
+  "kind": "transition",
+  "name": "Diagonal TR Standard",
+  "xfade": "diagtr",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "wipe"
+}

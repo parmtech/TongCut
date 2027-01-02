@@ -1,0 +1,42 @@
+{
+  "id": "nature-walk-e",
+  "kind": "music",
+  "name": "Nature Walk in E",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 86,
+  "mood": "nature",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      61,
+      65,
+      68
+    ],
+    [
+      63,
+      66,
+      70
+    ],
+    [
+      58,
+      61,
+      65
+    ],
+    [
+      56,
+      60,
+      63
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "nature",
+    "nature-walk",
+    "e",
+    "parameterised"
+  ]
+}

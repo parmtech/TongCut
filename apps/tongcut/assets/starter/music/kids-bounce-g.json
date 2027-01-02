@@ -1,0 +1,42 @@
+{
+  "id": "kids-bounce-g",
+  "kind": "music",
+  "name": "Kids Bounce in G",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 134,
+  "mood": "kids",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      57,
+      61,
+      64
+    ],
+    [
+      64,
+      68,
+      71
+    ],
+    [
+      66,
+      69,
+      73
+    ],
+    [
+      64,
+      68,
+      71
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "kids",
+    "kids-bounce",
+    "g",
+    "parameterised"
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "id": "nature-escape-portrait-4x5",
+  "kind": "template",
+  "name": "Nature Escape Portrait",
+  "canvas": "4:5",
+  "filterId": "emerald-classic",
+  "textSlots": [
+    "title",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "slide-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.25,
+      "transitionIn": "slide-left-standard",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.5,
+      "transitionIn": "circle-open",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.75,
+  "category": "nature",
+  "textStyleId": "nature-caption",
+  "tags": [
+    "nature",
+    "portrait",
+    "parameterised"
+  ]
+}

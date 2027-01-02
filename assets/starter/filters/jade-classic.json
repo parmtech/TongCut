@@ -1,0 +1,14 @@
+{
+  "id": "jade-classic",
+  "kind": "filter",
+  "name": "Jade Classic",
+  "params": {
+    "redShift": -0.033,
+    "greenShift": 0.072,
+    "blueShift": 0.013,
+    "hueDegrees": 3,
+    "saturation": 1.104,
+    "gamma": 0.994
+  },
+  "category": "nature"
+}

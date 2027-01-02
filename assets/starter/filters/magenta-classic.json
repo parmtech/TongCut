@@ -1,0 +1,14 @@
+{
+  "id": "magenta-classic",
+  "kind": "filter",
+  "name": "Magenta Classic",
+  "params": {
+    "redShift": 0.065,
+    "greenShift": -0.039,
+    "blueShift": 0.065,
+    "hueDegrees": 5,
+    "saturation": 1.182,
+    "gamma": 0.98
+  },
+  "category": "music"
+}

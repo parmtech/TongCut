@@ -1,0 +1,14 @@
+{
+  "id": "slate-bold",
+  "kind": "filter",
+  "name": "Slate Bold",
+  "params": {
+    "redShift": -0.02,
+    "greenShift": 0.0,
+    "blueShift": 0.07,
+    "hueDegrees": 1,
+    "saturation": 0.72,
+    "gamma": 1.02
+  },
+  "category": "city"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "dip-black-micro",
+  "kind": "transition",
+  "name": "Dip Black Micro",
+  "xfade": "fadeblack",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "classic"
+}

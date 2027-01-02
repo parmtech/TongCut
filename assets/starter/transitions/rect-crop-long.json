@@ -1,0 +1,9 @@
+{
+  "id": "rect-crop-long",
+  "kind": "transition",
+  "name": "Rect Crop Long",
+  "xfade": "rectcrop",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "shape"
+}

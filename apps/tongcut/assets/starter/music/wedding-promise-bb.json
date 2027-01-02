@@ -1,0 +1,42 @@
+{
+  "id": "wedding-promise-bb",
+  "kind": "music",
+  "name": "Wedding Promise in Bb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 82,
+  "mood": "wedding",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      67,
+      71,
+      74
+    ],
+    [
+      62,
+      66,
+      69
+    ],
+    [
+      69,
+      72,
+      76
+    ],
+    [
+      60,
+      64,
+      67
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "wedding",
+    "wedding-promise",
+    "bb",
+    "parameterised"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "jade-soft",
+  "kind": "filter",
+  "name": "Jade Soft",
+  "params": {
+    "redShift": -0.017,
+    "greenShift": 0.038,
+    "blueShift": 0.007,
+    "hueDegrees": 2,
+    "saturation": 1.056,
+    "gamma": 0.997
+  },
+  "category": "nature"
+}

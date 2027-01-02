@@ -1,0 +1,39 @@
+{
+  "id": "education-lesson-portrait-4x5",
+  "kind": "template",
+  "name": "Education Lesson Portrait",
+  "canvas": "4:5",
+  "filterId": "azure-classic",
+  "textSlots": [
+    "title",
+    "topic"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.5,
+      "transitionIn": "dissolve-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.0,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.25,
+      "transitionIn": "zoom-in-micro",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.75,
+  "category": "education",
+  "textStyleId": "lesson-title",
+  "tags": [
+    "education",
+    "portrait",
+    "parameterised"
+  ]
+}

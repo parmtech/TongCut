@@ -1,0 +1,42 @@
+{
+  "id": "focus-flow-g",
+  "kind": "music",
+  "name": "Focus Flow in G",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 70,
+  "mood": "focus",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      66,
+      69,
+      73
+    ],
+    [
+      64,
+      68,
+      71
+    ],
+    [
+      59,
+      63,
+      66
+    ],
+    [
+      61,
+      64,
+      68
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "focus",
+    "focus-flow",
+    "g",
+    "parameterised"
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "id": "sunrise-pop-g",
+  "kind": "music",
+  "name": "Sunrise Pop in G",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 126,
+  "mood": "energetic",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      66,
+      70,
+      73
+    ],
+    [
+      63,
+      66,
+      70
+    ],
+    [
+      59,
+      63,
+      66
+    ],
+    [
+      61,
+      65,
+      68
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "energetic",
+    "sunrise-pop",
+    "g",
+    "parameterised"
+  ]
+}

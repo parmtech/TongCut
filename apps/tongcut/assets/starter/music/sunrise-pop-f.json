@@ -1,0 +1,42 @@
+{
+  "id": "sunrise-pop-f",
+  "kind": "music",
+  "name": "Sunrise Pop in F",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 124,
+  "mood": "energetic",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      64,
+      68,
+      71
+    ],
+    [
+      61,
+      64,
+      68
+    ],
+    [
+      57,
+      61,
+      64
+    ],
+    [
+      59,
+      63,
+      66
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "energetic",
+    "sunrise-pop",
+    "f",
+    "parameterised"
+  ]
+}

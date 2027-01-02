@@ -1,0 +1,14 @@
+{
+  "id": "rose-bold",
+  "kind": "filter",
+  "name": "Rose Bold",
+  "params": {
+    "redShift": 0.13,
+    "greenShift": -0.04,
+    "blueShift": 0.03,
+    "hueDegrees": -4,
+    "saturation": 1.12,
+    "gamma": 1.05
+  },
+  "category": "portrait"
+}

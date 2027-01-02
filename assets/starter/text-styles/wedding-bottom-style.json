@@ -1,0 +1,14 @@
+{
+  "id": "wedding-bottom-style",
+  "kind": "textStyle",
+  "name": "Wedding Bottom",
+  "category": "wedding",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.081,
+  "x": 0.05,
+  "y": 0.8,
+  "color": "#FFFFFF",
+  "sampleText": "WEDDING DAY"
+}

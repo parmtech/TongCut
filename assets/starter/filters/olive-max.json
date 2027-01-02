@@ -1,0 +1,14 @@
+{
+  "id": "olive-max",
+  "kind": "filter",
+  "name": "Olive Max",
+  "params": {
+    "redShift": 0.056,
+    "greenShift": 0.112,
+    "blueShift": -0.14,
+    "hueDegrees": 4,
+    "saturation": 1.056,
+    "gamma": 1.0
+  },
+  "category": "nature"
+}

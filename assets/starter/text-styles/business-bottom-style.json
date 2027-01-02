@@ -1,0 +1,14 @@
+{
+  "id": "business-bottom-style",
+  "kind": "textStyle",
+  "name": "Business Bottom",
+  "category": "business",
+  "fontId": "noto-sans",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.0495,
+  "x": 0.05,
+  "y": 0.8,
+  "color": "#FFFFFF",
+  "sampleText": "Your business"
+}

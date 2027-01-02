@@ -3,7 +3,9 @@
 /// Own assets only: every template, transition, filter preset,
 /// sticker, music loop and LUT in `assets/starter` is generated
 /// programmatically in-house by `generate_assets.py` and recorded in
-/// `assets/starter/manifest.json` with a full licence record. No
+/// `assets/starter/manifest.json` with a complete licence record
+/// (deduplicated in the manifest's `licenceRecords` table, resolved
+/// per asset by the parser; old inline records still parse). No
 /// third-party or other-editor asset is used.
 ///
 /// Proxy rule (blueprint): preview may use a low-resolution proxy so
@@ -13,6 +15,7 @@ library;
 
 export 'src/library_index.dart';
 export 'src/manifest.dart';
+export 'src/music_preset.dart';
 export 'src/perf.dart';
 export 'src/presets.dart';
 export 'src/proxy.dart';

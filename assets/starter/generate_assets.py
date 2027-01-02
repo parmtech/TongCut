@@ -11,7 +11,13 @@ Licence for every generated asset: MIT (same as the repository),
 creator TongCut / Parmtech, created in-house, redistribution in the
 app and use in user exports allowed, no attribution required,
 perpetual. The per-asset record is manifest.json (see docs/LICENCES.md
-for the required fields).
+for the required fields). Identical records are stored once in the
+manifest's top-level "licenceRecords" table of complete records and
+each asset references one by "licenceRef" index; an asset's "kind"
+is omitted because its "file" directory already encodes it exactly
+(filters/ -> filter, text-styles/ -> textStyle, ...). The Dart
+parser (packages/tongcut_assets) resolves both and still reads the
+old inline-"licenceRecord" + explicit-"kind" encoding.
 
 Usage:
   python3 generate_assets.py           # (re)generate pack beside this file
@@ -23,7 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PACK_ID = "tongcut-starter"
-PACK_VERSION = "1.6.0"
+PACK_VERSION = "1.7.0"
 CREATED = "2026-12-26"
 LICENCE = {
     "creator": "TongCut (Parmtech)",
@@ -79,6 +85,18 @@ LICENCE_DEPTH = dict(
 # asset files and licence records are unchanged.
 LICENCE_DEPTH3 = dict(
     LICENCE, addedBy="TongCut slice G (library depth 3)",
+    date="2027-01-02")
+
+# Library scale (pack 1.7.0, slice J): parameterised presets
+# generated combinatorially below (transition pace variants over
+# the 40 xfade primitives, filter strength variants, template
+# format variants, parameterised music-loop definitions
+# synthesised on install instead of bundled WAV binaries,
+# geometric sticker variants, text-style placement variants).
+# Same MIT terms, own addedBy/date record per asset. The previous
+# 528 asset files and licence records are unchanged.
+LICENCE_DEPTH4 = dict(
+    LICENCE, addedBy="TongCut slice J (library scale, parameterised)",
     date="2027-01-02")
 
 # Matte Lemon brand palette + own supporting colours (hex, no artwork).
@@ -1572,6 +1590,444 @@ TEMPLATES_DEPTH3 = [
 ]
 
 
+# --- Library scale (pack 1.7.0, slice J) -----------------------------
+# Parameterised generation: small own definitions expanded
+# combinatorially by the code below, so the catalogue grows by
+# hundreds of usable presets for kilobytes, not megabytes. Music
+# loops in this depth are parameterised definitions
+# (music/<id>.json: chords/bpm/mood/beat metadata) synthesised to
+# WAV on install by tongcut_assets MusicLoopPreset, using the same
+# sine+harmonic recipe as music_wav above; no WAV binary is
+# bundled for them. Every variant is a distinct usable preset
+# (different timing/grade/layout/pitch/tempo/geometry/placement),
+# but pace/strength/format variants are not new primitives,
+# effects or recordings, and are not claimed as such.
+
+_TRANSITION_PRIMITIVES = [
+    # slug, display, category, xfade primitive
+    ("fade", "Fade", "classic", "fade"),
+    ("dissolve", "Dissolve", "classic", "dissolve"),
+    ("dip-black", "Dip Black", "classic", "fadeblack"),
+    ("dip-white", "Dip White", "classic", "fadewhite"),
+    ("fade-grays", "Fade Grays", "classic", "fadegrays"),
+    ("blur", "Blur", "classic", "hblur"),
+    ("wipe-left", "Wipe Left", "wipe", "wipeleft"),
+    ("wipe-right", "Wipe Right", "wipe", "wiperight"),
+    ("wipe-up", "Wipe Up", "wipe", "wipeup"),
+    ("wipe-down", "Wipe Down", "wipe", "wipedown"),
+    ("slide-left", "Slide Left", "slide", "slideleft"),
+    ("slide-right", "Slide Right", "slide", "slideright"),
+    ("slide-up", "Slide Up", "slide", "slideup"),
+    ("slide-down", "Slide Down", "slide", "slidedown"),
+    ("smooth-left", "Smooth Left", "slide", "smoothleft"),
+    ("smooth-right", "Smooth Right", "slide", "smoothright"),
+    ("smooth-up", "Smooth Up", "slide", "smoothup"),
+    ("smooth-down", "Smooth Down", "slide", "smoothdown"),
+    ("circle-open", "Circle Open", "shape", "circleopen"),
+    ("circle-close", "Circle Close", "shape", "circleclose"),
+    ("circle-crop", "Circle Crop", "shape", "circlecrop"),
+    ("rect-crop", "Rect Crop", "shape", "rectcrop"),
+    ("vert-open", "Vertical Open", "shape", "vertopen"),
+    ("vert-close", "Vertical Close", "shape", "vertclose"),
+    ("horz-open", "Horizontal Open", "shape", "horzopen"),
+    ("horz-close", "Horizontal Close", "shape", "horzclose"),
+    ("squeeze-wide", "Squeeze Wide", "shape", "squeezeh"),
+    ("squeeze-tall", "Squeeze Tall", "shape", "squeezev"),
+    ("diag-tl", "Diagonal TL", "wipe", "diagtl"),
+    ("diag-tr", "Diagonal TR", "wipe", "diagtr"),
+    ("diag-bl", "Diagonal BL", "wipe", "diagbl"),
+    ("diag-br", "Diagonal BR", "wipe", "diagbr"),
+    ("slice-left", "Slice Left", "slice", "hlslice"),
+    ("slice-right", "Slice Right", "slice", "hrslice"),
+    ("slice-up", "Slice Up", "slice", "vuslice"),
+    ("slice-down", "Slice Down", "slice", "vdslice"),
+    ("distance", "Distance", "zoom", "distance"),
+    ("radial", "Radial", "zoom", "radial"),
+    ("pixelize", "Pixelize", "zoom", "pixelize"),
+    ("zoom-in", "Zoom In", "zoom", "zoomin"),
+]
+_TRANSITION_PACES = [
+    ("micro", "Micro", 0.15, "easeOut"),
+    ("standard", "Standard", 0.45, "easeInOut"),
+    ("long", "Long", 1.10, "easeInOut"),
+]
+
+def _existing_transition_keys():
+    ids, combos = set(), set()
+    for t in TRANSITIONS:
+        ids.add(t[0]); combos.add((t[2], t[3], t[4]))
+    for rows in (TRANSITIONS_EXPANSION, TRANSITIONS_LIBRARY,
+                 TRANSITIONS_DEPTH, TRANSITIONS_DEPTH3):
+        for t in rows:
+            ids.add(t[0]); combos.add((t[3], t[4], t[5]))
+    return ids, combos
+
+def _transitions_depth4():
+    ids, combos = _existing_transition_keys()
+    out = []
+    for slug, display, category, xfade in _TRANSITION_PRIMITIVES:
+        for pace, pace_name, dur, easing in _TRANSITION_PACES:
+            tid = f"{slug}-{pace}"
+            if tid in ids or (xfade, dur, easing) in combos:
+                continue
+            out.append((tid, f"{display} {pace_name}", category,
+                        xfade, dur, easing,
+                        [pace, category, "parameterised"]))
+    return out
+
+TRANSITIONS_DEPTH4 = _transitions_depth4()
+
+_FILTER_FAMILIES = [
+    # slug, name, category, rs, gs, bs, hue, saturation, gamma
+    ("amber", "Amber", "travel", 0.16, 0.06, -0.18, -7, 1.18, 0.99),
+    ("teal", "Teal", "travel", -0.08, 0.06, 0.10, 6, 1.14, 1.0),
+    ("rose", "Rose", "portrait", 0.13, -0.04, 0.03, -4, 1.12, 1.05),
+    ("violet", "Violet", "city", 0.04, -0.04, 0.14, 8, 1.16, 0.97),
+    ("emerald", "Emerald", "nature", -0.06, 0.12, -0.03, 5, 1.20, 1.0),
+    ("coral", "Coral", "celebration", 0.14, 0.02, -0.06, -5, 1.24, 1.02),
+    ("azure", "Azure", "travel", -0.04, 0.02, 0.16, 4, 1.15, 1.03),
+    ("lemon", "Lemon", "punjabi", 0.08, 0.08, -0.16, -6, 1.12, 1.04),
+    ("peach", "Peach", "portrait", 0.12, 0.04, -0.04, -3, 1.02, 1.08),
+    ("mint", "Mint", "nature", -0.04, 0.10, 0.04, 4, 1.06, 1.07),
+    ("lavender", "Lavender", "portrait", 0.05, 0.0, 0.11, 5, 0.96, 1.08),
+    ("crimson", "Crimson", "celebration", 0.16, -0.05, -0.02, -6, 1.26, 0.96),
+    ("olive", "Olive", "nature", 0.04, 0.08, -0.10, 3, 1.04, 1.0),
+    ("bronze", "Bronze", "vintage", 0.13, 0.05, -0.13, -6, 0.88, 0.98),
+    ("slate", "Slate", "city", -0.02, 0.0, 0.07, 1, 0.72, 1.02),
+    ("magenta", "Magenta", "music", 0.10, -0.06, 0.10, 7, 1.28, 0.97),
+    ("turquoise", "Turquoise", "travel", -0.07, 0.08, 0.09, 6, 1.18, 1.02),
+    ("apricot", "Apricot", "food", 0.13, 0.06, -0.10, -5, 1.10, 1.05),
+    ("indigo", "Indigo", "night", -0.03, -0.02, 0.15, 5, 1.12, 0.94),
+    ("jade", "Jade", "nature", -0.05, 0.11, 0.02, 5, 1.16, 0.99),
+]
+_FILTER_STRENGTHS = [
+    ("soft", "Soft", 0.35), ("classic", "Classic", 0.65),
+    ("bold", "Bold", 1.0), ("max", "Max", 1.4),
+]
+
+def _filters_depth4():
+    out = []
+    for slug, name, category, rs, gs, bs, hue, sat, gamma in \
+            _FILTER_FAMILIES:
+        for strength, strength_name, f in _FILTER_STRENGTHS:
+            out.append((
+                f"{slug}-{strength}", f"{name} {strength_name}",
+                category, round(rs * f, 3), round(gs * f, 3),
+                round(bs * f, 3), round(hue * f),
+                round(1 + (sat - 1) * f, 3),
+                round(1 + (gamma - 1) * f, 3),
+                [slug, strength, category, "parameterised"]))
+    return out
+
+FILTERS_DEPTH4 = _filters_depth4()
+
+_TEMPLATE_THEMES = [
+    # slug, name, category, filter family, text style, text slots
+    ("wedding-highlight", "Wedding Highlight", "wedding", "rose",
+     "wedding-gold-title", ["names", "date"]),
+    ("birthday-bash", "Birthday Bash", "celebration", "coral",
+     "birthday-pop", ["name", "note"]),
+    ("travel-story", "Travel Story", "travel", "azure",
+     "travel-title", ["title", "place"]),
+    ("food-tour", "Food Tour", "food", "apricot",
+     "food-menu", ["title", "dish"]),
+    ("fitness-journey", "Fitness Journey", "sport", "teal",
+     "sports-score", ["title", "note"]),
+    ("business-story", "Business Story", "business", "slate",
+     "business-clean-text", ["business", "offer"]),
+    ("shop-launch", "Shop Launch", "business", "amber",
+     "shop-offer-text", ["product", "offer"]),
+    ("property-showcase", "Property Showcase", "business", "mint",
+     "lower-third-name", ["place", "note"]),
+    ("kids-party", "Kids Party", "kids", "magenta",
+     "kids-title", ["name", "note"]),
+    ("pet-day", "Pet Day", "pets", "peach",
+     "pet-caption", ["name", "note"]),
+    ("music-night", "Music Night", "music", "violet",
+     "music-stage", ["title", "artist"]),
+    ("nature-escape", "Nature Escape", "nature", "emerald",
+     "nature-caption", ["title", "place"]),
+    ("city-tour", "City Tour", "travel", "indigo",
+     "travel-lower-third", ["title", "place"]),
+    ("family-memory", "Family Memory", "family", "bronze",
+     "family-album", ["title", "date"]),
+    ("fashion-look", "Fashion Look", "fashion", "lavender",
+     "fashion-look", ["title", "note"]),
+    ("tech-unbox", "Tech Unbox", "technology", "turquoise",
+     "tech-review", ["title", "note"]),
+    ("education-lesson", "Education Lesson", "education", "azure",
+     "lesson-title", ["title", "topic"]),
+    ("sports-highlights", "Sports Highlights", "sport", "crimson",
+     "sports-score", ["title", "score-note"]),
+    ("punjabi-celebration", "Punjabi Celebration", "punjabi", "lemon",
+     "punjabi-title", ["title", "place"]),
+    ("hindi-celebration", "Hindi Celebration", "hindi", "amber",
+     "hindi-title", ["title", "place"]),
+    ("automotive-tour", "Automotive Tour", "automotive", "slate",
+     "auto-title", ["title", "note"]),
+    ("home-tour", "Home Tour", "home", "peach",
+     "home-caption", ["title", "room"]),
+    ("health-journey", "Health Journey", "health", "jade",
+     "health-title", ["title", "note"]),
+    ("news-report", "News Report", "news", "azure",
+     "news-banner", ["headline", "place"]),
+]
+_TEMPLATE_FORMATS = [
+    # slug, name, canvas, base slot seconds, slot count
+    ("reel", "Reel", "9:16", 2.0, 4),
+    ("portrait", "Portrait", "4:5", 3.0, 3),
+    ("square", "Square", "1:1", 2.5, 3),
+    ("wide", "Wide", "16:9", 4.0, 4),
+]
+_TEMPLATE_TRANSITION_POOL = [
+    "fade-soft", "fade-micro", "slide-up", "wipe-left-standard",
+    "circle-open", "dissolve-micro", "smooth-right", "zoom-in-micro",
+    "dip-white", "slide-left-standard", "fade-long", "blur-micro",
+]
+
+def _templates_depth4():
+    out = []
+    for ti, (slug, name, category, family, style, texts) in \
+            enumerate(_TEMPLATE_THEMES):
+        for fi, (fmt, fmt_name, canvas, base, count) in \
+                enumerate(_TEMPLATE_FORMATS):
+            slots = []
+            for si in range(count):
+                dur = round(base + 0.25 * ((ti + fi + si) % 3), 2)
+                transition = _TEMPLATE_TRANSITION_POOL[
+                    (ti * 3 + fi * 5 + si * 7) %
+                    len(_TEMPLATE_TRANSITION_POOL)]
+                slots.append((dur, transition))
+            canvas_slug = canvas.replace(":", "x")
+            out.append((
+                f"{slug}-{fmt}-{canvas_slug}", f"{name} {fmt_name}",
+                category, canvas, slots, f"{family}-classic",
+                list(texts), style,
+                [category, fmt, "parameterised"]))
+    return out
+
+TEMPLATES_DEPTH4 = _templates_depth4()
+
+_MUSIC_FAMILIES = [
+    # slug, name, mood, bpm, chord interval sets from the tonic
+    ("sunrise-pop", "Sunrise Pop", "energetic", 124,
+     [[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]]),
+    ("calm-river", "Calm River", "calm", 72,
+     [[0, 4, 7], [-5, -1, 2], [-3, 0, 4], [-7, -3, 0]]),
+    ("night-pulse", "Night Pulse", "night", 108,
+     [[0, 3, 7], [-4, 0, 3], [-7, -4, 0], [-5, -2, 2]]),
+    ("wedding-promise", "Wedding Promise", "wedding", 76,
+     [[0, 4, 7], [-5, -1, 2], [2, 5, 9], [-7, -3, 0]]),
+    ("focus-flow", "Focus Flow", "focus", 68,
+     [[0, 3, 7], [-2, 2, 5], [-7, -3, 0], [-5, -2, 2]]),
+    ("celebration-dance", "Celebration Dance", "celebration", 128,
+     [[0, 4, 7], [5, 9, 12], [7, 11, 14], [5, 9, 12]]),
+    ("nature-walk", "Nature Walk", "nature", 88,
+     [[0, 4, 7], [2, 5, 9], [-3, 0, 4], [-5, -1, 2]]),
+    ("kids-bounce", "Kids Bounce", "kids", 132,
+     [[0, 4, 7], [7, 11, 14], [9, 12, 16], [7, 11, 14]]),
+    ("city-groove", "City Groove", "energetic", 116,
+     [[0, 3, 7], [3, 7, 10], [5, 8, 12], [3, 7, 10]]),
+    ("morning-focus", "Morning Focus", "focus", 84,
+     [[0, 4, 7], [2, 5, 9], [-5, -1, 2], [-7, -3, 0]]),
+    ("festival-brass", "Festival Brass", "celebration", 120,
+     [[0, 4, 7], [7, 11, 14], [5, 9, 12], [7, 11, 14]]),
+    ("moonlight-calm", "Moonlight Calm", "night", 64,
+     [[0, 3, 7], [-5, -2, 2], [-3, 0, 4], [-7, -4, 0]]),
+]
+_MUSIC_KEYS = [
+    ("c", "C", 0), ("d", "D", 2), ("e", "E", 4), ("f", "F", 5),
+    ("g", "G", 7), ("a", "A", 9), ("bb", "Bb", 10), ("eb", "Eb", 3),
+]
+
+def _music_depth4():
+    out = []
+    for slug, name, mood, bpm, progression in _MUSIC_FAMILIES:
+        top = max(max(chord) for chord in progression)
+        for ki, (key_slug, key_name, offset) in enumerate(_MUSIC_KEYS):
+            tonic = 66 - top + offset
+            chords = [[tonic + step for step in chord]
+                      for chord in progression]
+            out.append((
+                f"{slug}-{key_slug}", f"{name} in {key_name}",
+                bpm + (ki - 3) * 2, mood, chords,
+                [mood, slug, key_slug, "parameterised"]))
+    return out
+
+# Parameterised music definitions (JSON, synthesised on install).
+MUSIC_DEPTH4 = _music_depth4()
+
+_STICKER_VARIANTS = (
+    [f"star-{n}" for n in (6, 7, 8, 9, 10, 12)] +
+    [f"burst-{n}" for n in (8, 10, 14, 16, 18, 20)] +
+    [f"polygon-{n}" for n in (7, 9, 10, 11, 12, 14)] +
+    [f"ring-{v}" for v in
+     ("thin", "thick", "double", "triple", "dashed", "dotted")] +
+    [f"badge-{v}" for v in
+     ("double", "dashed", "thick", "thin", "star", "heart")] +
+    [f"diamond-{v}" for v in
+     ("tall", "wide", "outline", "double", "split", "cut")] +
+    [f"arrow-{v}" for v in
+     ("up", "down", "left", "right", "diag-up", "diag-down")] +
+    [f"sparkle-{n}" for n in (4, 5, 6, 7, 8, 10)]
+)
+
+def depth4_sticker_svg(shape, bg, fg):
+    """One geometric variant sticker from primitive geometry only."""
+    family, _, variant = shape.rpartition("-")
+    if family in ("star", "burst", "polygon", "sparkle"):
+        n = int(variant)
+        if family == "star":
+            body = (f'<polygon points="{star_points(120, 110, 88, 40, n)}" '
+                    f'fill="{bg}"/>')
+        elif family == "burst":
+            body = (f'<polygon points="{star_points(120, 110, 92, 62, n)}" '
+                    f'fill="{bg}"/>')
+        elif family == "polygon":
+            body = (f'<polygon points="{poly_points(120, 110, 88, n)}" '
+                    f'fill="{bg}"/>')
+        else:
+            body = (f'<polygon points="{star_points(120, 110, 92, 24, n)}" '
+                    f'fill="{bg}"/>')
+    elif family == "ring":
+        if variant == "thin":
+            body = (f'<circle cx="120" cy="110" r="82" fill="none" '
+                    f'stroke="{bg}" stroke-width="10"/>')
+        elif variant == "thick":
+            body = (f'<circle cx="120" cy="110" r="72" fill="none" '
+                    f'stroke="{bg}" stroke-width="42"/>')
+        elif variant == "double":
+            body = (f'<circle cx="120" cy="110" r="86" fill="none" '
+                    f'stroke="{bg}" stroke-width="14"/>'
+                    f'<circle cx="120" cy="110" r="60" fill="none" '
+                    f'stroke="{fg}" stroke-width="10" opacity="0.7"/>')
+        elif variant == "triple":
+            body = "".join(
+                f'<circle cx="120" cy="110" r="{r}" fill="none" '
+                f'stroke="{bg}" stroke-width="10" opacity="{o}"/>'
+                for r, o in ((88, 1), (66, 0.7), (44, 0.45)))
+        elif variant == "dashed":
+            body = (f'<circle cx="120" cy="110" r="80" fill="none" '
+                    f'stroke="{bg}" stroke-width="20" '
+                    f'stroke-dasharray="26 16"/>')
+        else:
+            body = (f'<circle cx="120" cy="110" r="80" fill="none" '
+                    f'stroke="{bg}" stroke-width="20" '
+                    f'stroke-dasharray="2 18" stroke-linecap="round"/>')
+    elif family == "badge":
+        if variant == "double":
+            body = (f'<circle cx="120" cy="110" r="86" fill="{bg}"/>'
+                    f'<circle cx="120" cy="110" r="68" fill="none" '
+                    f'stroke="{fg}" stroke-width="6"/>'
+                    f'<circle cx="120" cy="110" r="56" fill="none" '
+                    f'stroke="{fg}" stroke-width="4" opacity="0.6"/>')
+        elif variant == "dashed":
+            body = (f'<circle cx="120" cy="110" r="86" fill="{bg}"/>'
+                    f'<circle cx="120" cy="110" r="66" fill="none" '
+                    f'stroke="{fg}" stroke-width="7" '
+                    f'stroke-dasharray="14 10"/>')
+        elif variant == "thick":
+            body = (f'<circle cx="120" cy="110" r="88" fill="{bg}"/>'
+                    f'<circle cx="120" cy="110" r="58" fill="{fg}" '
+                    f'opacity="0.35"/>')
+        elif variant == "thin":
+            body = (f'<circle cx="120" cy="110" r="88" fill="none" '
+                    f'stroke="{bg}" stroke-width="8"/>'
+                    f'<circle cx="120" cy="110" r="72" fill="{bg}" '
+                    f'opacity="0.3"/>')
+        elif variant == "star":
+            body = (f'<circle cx="120" cy="110" r="86" fill="{bg}"/>'
+                    f'<polygon points="{star_points(120, 110, 52, 24)}" '
+                    f'fill="{fg}"/>')
+        else:
+            body = (f'<circle cx="120" cy="110" r="86" fill="{bg}"/>'
+                    f'<path d="M120 162 C66 126 62 92 84 76 '
+                    f'C100 64 118 74 120 88 C122 74 140 64 156 76 '
+                    f'C178 92 174 126 120 162 Z" fill="{fg}"/>')
+    elif family == "diamond":
+        points = {
+            "tall": "120,14 172,110 120,206 68,110",
+            "wide": "14,110 120,52 226,110 120,168",
+            "outline": "120,22 198,110 120,198 42,110",
+            "double": "120,22 198,110 120,198 42,110",
+            "split": "120,22 198,110 120,198 42,110",
+            "cut": "72,30 168,30 210,110 120,202 30,110",
+        }[variant]
+        if variant == "outline":
+            body = (f'<polygon points="{points}" fill="none" '
+                    f'stroke="{bg}" stroke-width="18"/>')
+        elif variant == "double":
+            body = (f'<polygon points="{points}" fill="{bg}"/>'
+                    f'<polygon points="120,58 164,110 120,162 76,110" '
+                    f'fill="{fg}" opacity="0.5"/>')
+        elif variant == "split":
+            body = (f'<polygon points="{points}" fill="{bg}"/>'
+                    f'<polygon points="120,22 198,110 120,198" '
+                    f'fill="{fg}" opacity="0.45"/>')
+        else:
+            body = f'<polygon points="{points}" fill="{bg}"/>'
+    elif family == "arrow" or shape.startswith("arrow-"):
+        angle = {"up": -90, "down": 90, "left": 180, "right": 0,
+                 "diag-up": -45, "diag-down": 45}[
+                     shape[len("arrow-"):]]
+        body = (f'<g transform="rotate({angle} 120 110)">'
+                f'<polygon points="30,88 140,88 140,52 214,110 '
+                f'140,168 140,132 30,132" fill="{bg}"/></g>')
+    else:
+        raise ValueError(f"unknown depth4 sticker {shape}")
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" '
+            f'viewBox="0 0 240 240" width="240" height="240" '
+            f'role="img" aria-label="{shape} sticker">'
+            f'{body}</svg>\n').encode()
+
+_TEXT_STYLE_BASES = [
+    # slug, name, category, fontId, bold, size, sample (glyph-verified
+    # samples reused from the existing styles in the same font)
+    ("punjabi", "Punjabi", "punjabi", "noto-sans-gurmukhi", True,
+     0.075, "ਪੰਜਾਬੀ ਸਿਰਲੇਖ"),
+    ("hindi", "Hindi", "hindi", "noto-sans-devanagari", True,
+     0.07, "हिंदी शीर्षक"),
+    ("wedding", "Wedding", "wedding", "bebas-neue", False,
+     0.09, "WEDDING DAY"),
+    ("travel", "Travel", "travel", "bebas-neue", False,
+     0.085, "TRAVEL DAY"),
+    ("food", "Food", "food", "noto-sans", True, 0.055, "Fresh today"),
+    ("sport", "Sport", "sport", "bebas-neue", False, 0.09, "GAME DAY"),
+    ("business", "Business", "business", "noto-sans", True,
+     0.055, "Your business"),
+    ("kids", "Kids", "kids", "bebas-neue", False, 0.095, "PLAY TIME"),
+    ("nature", "Nature", "nature", "noto-sans", True,
+     0.05, "Morning light"),
+    ("music", "Music", "music", "bebas-neue", False,
+     0.095, "LIVE MUSIC"),
+    ("lesson", "Lesson", "education", "noto-sans", True,
+     0.065, "Lesson one"),
+    ("celebration", "Celebration", "celebration", "bebas-neue",
+     False, 0.09, "HAPPY NEW YEAR"),
+]
+_TEXT_STYLE_VARIANTS = [
+    # slug, name, box, size factor, x, y, colour
+    ("top", "Top", True, 1.0, 0.05, 0.08, "#E8E277"),
+    ("bottom", "Bottom", True, 0.9, 0.05, 0.80, "#FFFFFF"),
+    ("centre", "Centre", False, 1.1, 0.08, 0.42, "#F26D9D"),
+    ("banner", "Banner", True, 0.95, 0.05, 0.12, "#4ECDC4"),
+]
+
+def _text_styles_depth4():
+    out = []
+    for slug, name, category, font_id, bold, size, sample in \
+            _TEXT_STYLE_BASES:
+        for vslug, vname, box, factor, x, y, color in \
+                _TEXT_STYLE_VARIANTS:
+            out.append((
+                f"{slug}-{vslug}-style", f"{name} {vname}", category,
+                font_id, bold, box, round(size * factor, 4), x, y,
+                color, sample, [category, vslug, "parameterised"]))
+    return out
+
+TEXT_STYLES_DEPTH4 = _text_styles_depth4()
+
+
 def build_files():
     """Return {relative_path: bytes} for every asset file (no manifest)."""
     files, assets = {}, []
@@ -1604,7 +2060,9 @@ def build_files():
         [(f[0], f[1], f[2]) + f[3:9] + (LICENCE_DEPTH,)
          for f in FILTERS_DEPTH] + \
         [(f[0], f[1], f[2]) + f[3:9] + (LICENCE_DEPTH3,)
-         for f in FILTERS_DEPTH3]
+         for f in FILTERS_DEPTH3] + \
+        [(f[0], f[1], f[2]) + f[3:9] + (LICENCE_DEPTH4,)
+         for f in FILTERS_DEPTH4]
     for fid, name, category, rs, gs, bs, hue, sat, gamma, \
             filter_licence in filter_rows:
         doc = {"id": fid, "kind": "filter", "name": name,
@@ -1627,7 +2085,9 @@ def build_files():
         [(t[0], t[1], t[2]) + t[3:6] + (LICENCE_DEPTH,)
          for t in TRANSITIONS_DEPTH] + \
         [(t[0], t[1], t[2]) + t[3:6] + (LICENCE_DEPTH3,)
-         for t in TRANSITIONS_DEPTH3]
+         for t in TRANSITIONS_DEPTH3] + \
+        [(t[0], t[1], t[2]) + t[3:6] + (LICENCE_DEPTH4,)
+         for t in TRANSITIONS_DEPTH4]
     for tid, name, category, xfade, dur, easing, \
             transition_licence in transition_rows:
         doc = {"id": tid, "kind": "transition", "name": name,
@@ -1650,7 +2110,9 @@ def build_files():
         [(t[0], t[1], t[2]) + t[3:8] + (LICENCE_DEPTH,)
          for t in TEMPLATES_DEPTH] + \
         [(t[0], t[1], t[2]) + t[3:8] + (LICENCE_DEPTH3,)
-         for t in TEMPLATES_DEPTH3]
+         for t in TEMPLATES_DEPTH3] + \
+        [(t[0], t[1], t[2]) + t[3:8] + (LICENCE_DEPTH4,)
+         for t in TEMPLATES_DEPTH4]
     for tid, name, category, canvas, slots, fid, texts, style_id, \
             template_licence in template_rows:
         doc = {"id": tid, "kind": "template", "name": name, "canvas": canvas,
@@ -1667,7 +2129,8 @@ def build_files():
             meta["category"] = category
             meta["textStyleId"] = style_id
         depth_tags = next((t[8] for t in
-                           TEMPLATES_DEPTH + TEMPLATES_DEPTH3
+                           TEMPLATES_DEPTH + TEMPLATES_DEPTH3 +
+                           TEMPLATES_DEPTH4
                            if t[0] == tid), None)
         if depth_tags:
             doc["tags"] = depth_tags
@@ -1691,7 +2154,8 @@ def build_files():
             licence=word_licence)
     style_rows = [(t + (LICENCE_EXPANSION,)) for t in TEXT_STYLES] + \
         [(t + (LICENCE_LIBRARY,)) for t in TEXT_STYLES_LIBRARY] + \
-        [(t[:11] + (LICENCE_DEPTH,)) for t in TEXT_STYLES_DEPTH]
+        [(t[:11] + (LICENCE_DEPTH,)) for t in TEXT_STYLES_DEPTH] + \
+        [(t[:11] + (LICENCE_DEPTH4,)) for t in TEXT_STYLES_DEPTH4]
     for (sid, name, category, font_id, bold, box, size, x, y, color,
          sample, style_licence) in style_rows:
         doc = {"id": sid, "kind": "textStyle", "name": name,
@@ -1727,6 +2191,35 @@ def build_files():
                 m[0] == mid for m in MUSIC_DEPTH3)
                 else LICENCE_DEPTH if any(
                 m[0] == mid for m in MUSIC_DEPTH) else LICENCE_LIBRARY))
+    for mid, name, bpm, mood, chords, tags in MUSIC_DEPTH4:
+        doc = {"id": mid, "kind": "music", "name": name,
+               "format": "parameterised", "synthVersion": 1,
+               "bpm": bpm, "mood": mood, "seconds": MUSIC_SECONDS,
+               "sampleRate": SAMPLE_RATE, "channels": 1,
+               "chordsMidi": chords, "beatsPerBar": 4,
+               "firstBeatOffsetSeconds": 0.0, "tags": tags}
+        add("music", f"music-{mid}", name, f"music/{mid}.json",
+            (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode(),
+            {"format": "parameterised", "synthVersion": 1,
+             "bpm": bpm, "seconds": MUSIC_SECONDS,
+             "sampleRate": SAMPLE_RATE, "channels": 1,
+             "chordsMidi": chords, "category": mood, "mood": mood,
+             "beatsPerBar": 4,
+             "beatIntervalSeconds": round(60.0 / bpm, 6),
+             "firstBeatOffsetSeconds": 0.0, "tags": tags},
+            licence=LICENCE_DEPTH4)
+    for i, shape in enumerate(_STICKER_VARIANTS):
+        bg, fg = PALETTES[(i + 3) % len(PALETTES)]
+        add("sticker", f"sticker-{shape}",
+            f"{shape.replace('-', ' ').title()} sticker",
+            f"stickers/{shape}.svg",
+            depth4_sticker_svg(shape, bg, fg),
+            {"shape": shape, "label": "", "palette": [bg, fg],
+             "width": 240, "height": 240, "format": "svg",
+             "category": "shape",
+             "tags": ["shape", shape.rpartition("-")[0],
+                      "parameterised"]},
+            licence=LICENCE_DEPTH4)
     sfx_rows = [(s + (1.0, LICENCE_SFX)) for s in SFX] + \
         [(s + (LICENCE_LIBRARY,)) for s in SFX_LIBRARY] + \
         [(s[:6] + (LICENCE_DEPTH,)) for s in SFX_DEPTH]
@@ -1785,6 +2278,14 @@ def build_files():
         depth_tags[f"template-{t[0]}"] = t[8]
     for m in MUSIC_DEPTH3:
         depth_tags[f"music-{m[0]}"] = m[5]
+    for f in FILTERS_DEPTH4:
+        depth_tags[f"filter-{f[0]}"] = f[9]
+    for t in TRANSITIONS_DEPTH4:
+        depth_tags[f"transition-{t[0]}"] = t[6]
+    for t in TEMPLATES_DEPTH4:
+        depth_tags[f"template-{t[0]}"] = t[8]
+    for t in TEXT_STYLES_DEPTH4:
+        depth_tags[f"text-style-{t[0]}"] = t[11]
     for a in assets:
         if a["id"] in depth_tags:
             a["meta"]["tags"] = depth_tags[a["id"]]
@@ -1792,15 +2293,57 @@ def build_files():
     return files, assets
 
 def manifest_bytes(assets):
+    """Serialise the licence manifest, deduplicated + compact.
+
+    The 1,014 assets share only 8 distinct complete licence
+    records, so records live once in a top-level "licenceRecords"
+    table (first-use order over the sorted asset list) and each
+    asset carries "licenceRef": <index> instead of repeating the
+    record; "kind" is omitted because the "file" directory encodes
+    it exactly. Header fields stay readable, the table holds one
+    complete record per line and assets one compact object per
+    line, so diffs stay per-asset. The resolved record/kind of
+    every asset is unchanged from the old inline encoding (which
+    the parser still reads); this only stops paying ~370 bytes of
+    repeated licence text per asset (manifest was 1,107,130 bytes
+    per copy, too large to upload/land reliably).
+    """
     counts = {}
     for a in assets:
         counts[a["kind"]] = counts.get(a["kind"], 0) + 1
-    doc = {"packId": PACK_ID, "version": PACK_VERSION, "created": CREATED,
-           "generator": "assets/starter/generate_assets.py",
-           "origin": "All assets generated programmatically in-house; "
-                     "no third-party or other-editor assets.",
-           "counts": counts, "totalAssets": len(assets), "assets": assets}
-    return (json.dumps(doc, indent=2) + "\n").encode()
+    licence_records, licence_index = [], {}
+    entries = []
+    for a in assets:
+        key = json.dumps(a["licenceRecord"], sort_keys=True)
+        if key not in licence_index:
+            licence_index[key] = len(licence_records)
+            licence_records.append(a["licenceRecord"])
+        entries.append({"id": a["id"], "name": a["name"],
+                        "file": a["file"], "sha256": a["sha256"],
+                        "bytes": a["bytes"], "meta": a["meta"],
+                        "licenceRef": licence_index[key]})
+    def compact(obj):
+        return json.dumps(obj, separators=(",", ":"),
+                          ensure_ascii=False)
+    lines = ["{",
+             f'  "packId": {compact(PACK_ID)},',
+             f'  "version": {compact(PACK_VERSION)},',
+             f'  "created": {compact(CREATED)},',
+             '  "generator": "assets/starter/generate_assets.py",',
+             '  "origin": "All assets generated programmatically '
+             'in-house; no third-party or other-editor assets.",',
+             f'  "counts": {compact(counts)},',
+             f'  "totalAssets": {len(assets)},',
+             '  "licenceRecords": [']
+    lines += [f"    {compact(record)}"
+              + ("," if i < len(licence_records) - 1 else "")
+              for i, record in enumerate(licence_records)]
+    lines += ["  ],", '  "assets": [']
+    lines += [f"    {compact(entry)}"
+              + ("," if i < len(entries) - 1 else "")
+              for i, entry in enumerate(entries)]
+    lines += ["  ]", "}"]
+    return ("\n".join(lines) + "\n").encode()
 
 def main():
     files, assets = build_files()

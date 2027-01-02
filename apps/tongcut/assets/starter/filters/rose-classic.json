@@ -1,0 +1,14 @@
+{
+  "id": "rose-classic",
+  "kind": "filter",
+  "name": "Rose Classic",
+  "params": {
+    "redShift": 0.085,
+    "greenShift": -0.026,
+    "blueShift": 0.019,
+    "hueDegrees": -3,
+    "saturation": 1.078,
+    "gamma": 1.032
+  },
+  "category": "portrait"
+}

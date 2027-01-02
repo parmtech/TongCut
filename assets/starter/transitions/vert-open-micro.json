@@ -1,0 +1,9 @@
+{
+  "id": "vert-open-micro",
+  "kind": "transition",
+  "name": "Vertical Open Micro",
+  "xfade": "vertopen",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "shape"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "emerald-bold",
+  "kind": "filter",
+  "name": "Emerald Bold",
+  "params": {
+    "redShift": -0.06,
+    "greenShift": 0.12,
+    "blueShift": -0.03,
+    "hueDegrees": 5,
+    "saturation": 1.2,
+    "gamma": 1.0
+  },
+  "category": "nature"
+}

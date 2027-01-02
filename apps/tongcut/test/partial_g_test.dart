@@ -170,10 +170,10 @@ void main() {
     }, timeout: const Timeout(Duration(minutes: 2)));
   });
 
-  group('library depth 3 (pack 1.6.0)', () {
-    test('72 transitions, all xfade primitives valid', () async {
+  group('library depth 3+4 (pack 1.7.0)', () {
+    test('190 transitions, all xfade primitives valid', () async {
       final transitions = await loadStarterTransitions();
-      expect(transitions, hasLength(72));
+      expect(transitions, hasLength(190));
       for (final t in transitions) {
         expect(
           t.ffmpegFilter(offsetSeconds: 1),
@@ -187,9 +187,9 @@ void main() {
       );
     });
 
-    test('48 music loops, new tracks licensed + metadata', () async {
+    test('144 music loops, new tracks licensed + metadata', () async {
       final tracks = await loadBundledMusic();
-      expect(tracks, hasLength(48));
+      expect(tracks, hasLength(144));
       final run = tracks.firstWhere((t) => t.id == 'music-morning-run');
       expect(run.mood, 'energetic');
       expect(run.bpm, 128);
@@ -202,9 +202,9 @@ void main() {
 
     test('new templates cross-reference real pack ids', () async {
       final templates = await loadStarterTemplates();
-      expect(templates, hasLength(72));
+      expect(templates, hasLength(168));
       final filters = (await loadStarterFilters()).map((f) => f.id).toSet();
-      expect(filters, hasLength(80));
+      expect(filters, hasLength(160));
       final transitionIds = (await loadStarterTransitions())
           .map((t) => t.id)
           .toSet();

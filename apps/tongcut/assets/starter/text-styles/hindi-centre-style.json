@@ -1,0 +1,14 @@
+{
+  "id": "hindi-centre-style",
+  "kind": "textStyle",
+  "name": "Hindi Centre",
+  "category": "hindi",
+  "fontId": "noto-sans-devanagari",
+  "bold": true,
+  "box": false,
+  "sizeFraction": 0.077,
+  "x": 0.08,
+  "y": 0.42,
+  "color": "#F26D9D",
+  "sampleText": "हिंदी शीर्षक"
+}

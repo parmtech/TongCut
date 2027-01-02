@@ -1,0 +1,9 @@
+{
+  "id": "radial-standard",
+  "kind": "transition",
+  "name": "Radial Standard",
+  "xfade": "radial",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "zoom"
+}

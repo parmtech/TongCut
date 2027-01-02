@@ -1,0 +1,45 @@
+{
+  "id": "education-lesson-reel-9x16",
+  "kind": "template",
+  "name": "Education Lesson Reel",
+  "canvas": "9:16",
+  "filterId": "azure-classic",
+  "textSlots": [
+    "title",
+    "topic"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.25,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.5,
+      "transitionIn": "zoom-in-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.0,
+      "transitionIn": "slide-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 2.25,
+      "transitionIn": "slide-left-standard",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.0,
+  "category": "education",
+  "textStyleId": "lesson-title",
+  "tags": [
+    "education",
+    "reel",
+    "parameterised"
+  ]
+}

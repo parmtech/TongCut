@@ -1,0 +1,39 @@
+{
+  "id": "news-report-square-1x1",
+  "kind": "template",
+  "name": "News Report Square",
+  "canvas": "1:1",
+  "filterId": "azure-classic",
+  "textSlots": [
+    "headline",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.75,
+      "transitionIn": "zoom-in-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.0,
+      "transitionIn": "slide-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.5,
+      "transitionIn": "slide-left-standard",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 8.25,
+  "category": "news",
+  "textStyleId": "news-banner",
+  "tags": [
+    "news",
+    "square",
+    "parameterised"
+  ]
+}

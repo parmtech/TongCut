@@ -1,0 +1,9 @@
+{
+  "id": "diag-br-long",
+  "kind": "transition",
+  "name": "Diagonal BR Long",
+  "xfade": "diagbr",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "wipe"
+}

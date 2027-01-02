@@ -1,0 +1,14 @@
+{
+  "id": "sport-centre-style",
+  "kind": "textStyle",
+  "name": "Sport Centre",
+  "category": "sport",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": false,
+  "sizeFraction": 0.099,
+  "x": 0.08,
+  "y": 0.42,
+  "color": "#F26D9D",
+  "sampleText": "GAME DAY"
+}

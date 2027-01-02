@@ -1,0 +1,14 @@
+{
+  "id": "lemon-soft",
+  "kind": "filter",
+  "name": "Lemon Soft",
+  "params": {
+    "redShift": 0.028,
+    "greenShift": 0.028,
+    "blueShift": -0.056,
+    "hueDegrees": -2,
+    "saturation": 1.042,
+    "gamma": 1.014
+  },
+  "category": "punjabi"
+}

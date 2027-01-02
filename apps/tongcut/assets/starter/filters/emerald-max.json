@@ -1,0 +1,14 @@
+{
+  "id": "emerald-max",
+  "kind": "filter",
+  "name": "Emerald Max",
+  "params": {
+    "redShift": -0.084,
+    "greenShift": 0.168,
+    "blueShift": -0.042,
+    "hueDegrees": 7,
+    "saturation": 1.28,
+    "gamma": 1.0
+  },
+  "category": "nature"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "horz-close-standard",
+  "kind": "transition",
+  "name": "Horizontal Close Standard",
+  "xfade": "horzclose",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "shape"
+}

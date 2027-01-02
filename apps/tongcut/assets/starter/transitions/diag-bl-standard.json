@@ -1,0 +1,9 @@
+{
+  "id": "diag-bl-standard",
+  "kind": "transition",
+  "name": "Diagonal BL Standard",
+  "xfade": "diagbl",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "wipe"
+}

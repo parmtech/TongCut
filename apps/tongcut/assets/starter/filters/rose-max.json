@@ -1,0 +1,14 @@
+{
+  "id": "rose-max",
+  "kind": "filter",
+  "name": "Rose Max",
+  "params": {
+    "redShift": 0.182,
+    "greenShift": -0.056,
+    "blueShift": 0.042,
+    "hueDegrees": -6,
+    "saturation": 1.168,
+    "gamma": 1.07
+  },
+  "category": "portrait"
+}

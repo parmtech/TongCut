@@ -1,0 +1,14 @@
+{
+  "id": "punjabi-top-style",
+  "kind": "textStyle",
+  "name": "Punjabi Top",
+  "category": "punjabi",
+  "fontId": "noto-sans-gurmukhi",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.075,
+  "x": 0.05,
+  "y": 0.08,
+  "color": "#E8E277",
+  "sampleText": "ਪੰਜਾਬੀ ਸਿਰਲੇਖ"
+}

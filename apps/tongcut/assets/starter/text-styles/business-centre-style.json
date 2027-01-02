@@ -1,0 +1,14 @@
+{
+  "id": "business-centre-style",
+  "kind": "textStyle",
+  "name": "Business Centre",
+  "category": "business",
+  "fontId": "noto-sans",
+  "bold": true,
+  "box": false,
+  "sizeFraction": 0.0605,
+  "x": 0.08,
+  "y": 0.42,
+  "color": "#F26D9D",
+  "sampleText": "Your business"
+}

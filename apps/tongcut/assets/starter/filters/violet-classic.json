@@ -1,0 +1,14 @@
+{
+  "id": "violet-classic",
+  "kind": "filter",
+  "name": "Violet Classic",
+  "params": {
+    "redShift": 0.026,
+    "greenShift": -0.026,
+    "blueShift": 0.091,
+    "hueDegrees": 5,
+    "saturation": 1.104,
+    "gamma": 0.98
+  },
+  "category": "city"
+}

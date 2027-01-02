@@ -1,0 +1,14 @@
+{
+  "id": "mint-classic",
+  "kind": "filter",
+  "name": "Mint Classic",
+  "params": {
+    "redShift": -0.026,
+    "greenShift": 0.065,
+    "blueShift": 0.026,
+    "hueDegrees": 3,
+    "saturation": 1.039,
+    "gamma": 1.046
+  },
+  "category": "nature"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "smooth-up-micro",
+  "kind": "transition",
+  "name": "Smooth Up Micro",
+  "xfade": "smoothup",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "slide"
+}

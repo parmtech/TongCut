@@ -1,0 +1,14 @@
+{
+  "id": "slate-max",
+  "kind": "filter",
+  "name": "Slate Max",
+  "params": {
+    "redShift": -0.028,
+    "greenShift": 0.0,
+    "blueShift": 0.098,
+    "hueDegrees": 1,
+    "saturation": 0.608,
+    "gamma": 1.028
+  },
+  "category": "city"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "pixelize-standard",
+  "kind": "transition",
+  "name": "Pixelize Standard",
+  "xfade": "pixelize",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "zoom"
+}

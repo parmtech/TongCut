@@ -1,0 +1,14 @@
+{
+  "id": "coral-classic",
+  "kind": "filter",
+  "name": "Coral Classic",
+  "params": {
+    "redShift": 0.091,
+    "greenShift": 0.013,
+    "blueShift": -0.039,
+    "hueDegrees": -3,
+    "saturation": 1.156,
+    "gamma": 1.013
+  },
+  "category": "celebration"
+}

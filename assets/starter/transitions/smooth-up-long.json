@@ -1,0 +1,9 @@
+{
+  "id": "smooth-up-long",
+  "kind": "transition",
+  "name": "Smooth Up Long",
+  "xfade": "smoothup",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "slide"
+}

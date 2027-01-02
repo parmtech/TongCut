@@ -1,0 +1,14 @@
+{
+  "id": "indigo-max",
+  "kind": "filter",
+  "name": "Indigo Max",
+  "params": {
+    "redShift": -0.042,
+    "greenShift": -0.028,
+    "blueShift": 0.21,
+    "hueDegrees": 7,
+    "saturation": 1.168,
+    "gamma": 0.916
+  },
+  "category": "night"
+}

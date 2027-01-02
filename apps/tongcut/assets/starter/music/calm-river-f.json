@@ -1,0 +1,42 @@
+{
+  "id": "calm-river-f",
+  "kind": "music",
+  "name": "Calm River in F",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 72,
+  "mood": "calm",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      64,
+      68,
+      71
+    ],
+    [
+      59,
+      63,
+      66
+    ],
+    [
+      61,
+      64,
+      68
+    ],
+    [
+      57,
+      61,
+      64
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "calm",
+    "calm-river",
+    "f",
+    "parameterised"
+  ]
+}

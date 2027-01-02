@@ -1,0 +1,14 @@
+{
+  "id": "lavender-bold",
+  "kind": "filter",
+  "name": "Lavender Bold",
+  "params": {
+    "redShift": 0.05,
+    "greenShift": 0.0,
+    "blueShift": 0.11,
+    "hueDegrees": 5,
+    "saturation": 0.96,
+    "gamma": 1.08
+  },
+  "category": "portrait"
+}

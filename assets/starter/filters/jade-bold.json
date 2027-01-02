@@ -1,0 +1,14 @@
+{
+  "id": "jade-bold",
+  "kind": "filter",
+  "name": "Jade Bold",
+  "params": {
+    "redShift": -0.05,
+    "greenShift": 0.11,
+    "blueShift": 0.02,
+    "hueDegrees": 5,
+    "saturation": 1.16,
+    "gamma": 0.99
+  },
+  "category": "nature"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "mint-max",
+  "kind": "filter",
+  "name": "Mint Max",
+  "params": {
+    "redShift": -0.056,
+    "greenShift": 0.14,
+    "blueShift": 0.056,
+    "hueDegrees": 6,
+    "saturation": 1.084,
+    "gamma": 1.098
+  },
+  "category": "nature"
+}

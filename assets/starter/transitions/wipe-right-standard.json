@@ -1,0 +1,9 @@
+{
+  "id": "wipe-right-standard",
+  "kind": "transition",
+  "name": "Wipe Right Standard",
+  "xfade": "wiperight",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "wipe"
+}

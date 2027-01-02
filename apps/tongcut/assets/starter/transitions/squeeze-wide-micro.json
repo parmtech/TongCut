@@ -1,0 +1,9 @@
+{
+  "id": "squeeze-wide-micro",
+  "kind": "transition",
+  "name": "Squeeze Wide Micro",
+  "xfade": "squeezeh",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "shape"
+}

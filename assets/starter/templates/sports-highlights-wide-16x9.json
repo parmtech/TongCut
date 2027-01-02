@@ -1,0 +1,45 @@
+{
+  "id": "sports-highlights-wide-16x9",
+  "kind": "template",
+  "name": "Sports Highlights Wide",
+  "canvas": "16:9",
+  "filterId": "crimson-classic",
+  "textSlots": [
+    "title",
+    "score-note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.5,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.0,
+      "transitionIn": "fade-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.25,
+      "transitionIn": "dip-white",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 4.5,
+      "transitionIn": "wipe-left-standard",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 17.25,
+  "category": "sport",
+  "textStyleId": "sports-score",
+  "tags": [
+    "sport",
+    "wide",
+    "parameterised"
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "id": "night-pulse-d",
+  "kind": "music",
+  "name": "Night Pulse in D",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 104,
+  "mood": "night",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      61,
+      64,
+      68
+    ],
+    [
+      57,
+      61,
+      64
+    ],
+    [
+      54,
+      57,
+      61
+    ],
+    [
+      56,
+      59,
+      63
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "night",
+    "night-pulse",
+    "d",
+    "parameterised"
+  ]
+}

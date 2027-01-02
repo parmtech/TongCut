@@ -1,0 +1,9 @@
+{
+  "id": "slice-right-long",
+  "kind": "transition",
+  "name": "Slice Right Long",
+  "xfade": "hrslice",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "slice"
+}

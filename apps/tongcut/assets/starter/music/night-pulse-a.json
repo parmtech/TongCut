@@ -1,0 +1,42 @@
+{
+  "id": "night-pulse-a",
+  "kind": "music",
+  "name": "Night Pulse in A",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 112,
+  "mood": "night",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      68,
+      71,
+      75
+    ],
+    [
+      64,
+      68,
+      71
+    ],
+    [
+      61,
+      64,
+      68
+    ],
+    [
+      63,
+      66,
+      70
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "night",
+    "night-pulse",
+    "a",
+    "parameterised"
+  ]
+}

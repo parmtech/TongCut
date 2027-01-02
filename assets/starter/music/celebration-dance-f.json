@@ -1,0 +1,42 @@
+{
+  "id": "celebration-dance-f",
+  "kind": "music",
+  "name": "Celebration Dance in F",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 128,
+  "mood": "celebration",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      57,
+      61,
+      64
+    ],
+    [
+      62,
+      66,
+      69
+    ],
+    [
+      64,
+      68,
+      71
+    ],
+    [
+      62,
+      66,
+      69
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "celebration",
+    "celebration-dance",
+    "f",
+    "parameterised"
+  ]
+}

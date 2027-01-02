@@ -1,0 +1,9 @@
+{
+  "id": "circle-crop-micro",
+  "kind": "transition",
+  "name": "Circle Crop Micro",
+  "xfade": "circlecrop",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "shape"
+}

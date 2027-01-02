@@ -1,0 +1,14 @@
+{
+  "id": "sport-banner-style",
+  "kind": "textStyle",
+  "name": "Sport Banner",
+  "category": "sport",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.0855,
+  "x": 0.05,
+  "y": 0.12,
+  "color": "#4ECDC4",
+  "sampleText": "GAME DAY"
+}

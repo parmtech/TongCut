@@ -1,0 +1,39 @@
+{
+  "id": "family-memory-portrait-4x5",
+  "kind": "template",
+  "name": "Family Memory Portrait",
+  "canvas": "4:5",
+  "filterId": "bronze-classic",
+  "textSlots": [
+    "title",
+    "date"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.5,
+      "transitionIn": "dip-white",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.0,
+      "transitionIn": "wipe-left-standard",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.25,
+      "transitionIn": "fade-long",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.75,
+  "category": "family",
+  "textStyleId": "family-album",
+  "tags": [
+    "family",
+    "portrait",
+    "parameterised"
+  ]
+}

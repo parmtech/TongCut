@@ -1,0 +1,42 @@
+{
+  "id": "night-pulse-eb",
+  "kind": "music",
+  "name": "Night Pulse in Eb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 116,
+  "mood": "night",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      62,
+      65,
+      69
+    ],
+    [
+      58,
+      62,
+      65
+    ],
+    [
+      55,
+      58,
+      62
+    ],
+    [
+      57,
+      60,
+      64
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "night",
+    "night-pulse",
+    "eb",
+    "parameterised"
+  ]
+}

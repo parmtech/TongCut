@@ -1,0 +1,14 @@
+{
+  "id": "magenta-max",
+  "kind": "filter",
+  "name": "Magenta Max",
+  "params": {
+    "redShift": 0.14,
+    "greenShift": -0.084,
+    "blueShift": 0.14,
+    "hueDegrees": 10,
+    "saturation": 1.392,
+    "gamma": 0.958
+  },
+  "category": "music"
+}

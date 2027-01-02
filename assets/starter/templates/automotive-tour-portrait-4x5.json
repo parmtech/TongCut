@@ -1,0 +1,39 @@
+{
+  "id": "automotive-tour-portrait-4x5",
+  "kind": "template",
+  "name": "Automotive Tour Portrait",
+  "canvas": "4:5",
+  "filterId": "slate-classic",
+  "textSlots": [
+    "title",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "dissolve-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.25,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.5,
+      "transitionIn": "zoom-in-micro",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.75,
+  "category": "automotive",
+  "textStyleId": "auto-title",
+  "tags": [
+    "automotive",
+    "portrait",
+    "parameterised"
+  ]
+}

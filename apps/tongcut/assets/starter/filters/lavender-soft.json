@@ -1,0 +1,14 @@
+{
+  "id": "lavender-soft",
+  "kind": "filter",
+  "name": "Lavender Soft",
+  "params": {
+    "redShift": 0.017,
+    "greenShift": 0.0,
+    "blueShift": 0.038,
+    "hueDegrees": 2,
+    "saturation": 0.986,
+    "gamma": 1.028
+  },
+  "category": "portrait"
+}

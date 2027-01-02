@@ -1,0 +1,42 @@
+{
+  "id": "celebration-dance-d",
+  "kind": "music",
+  "name": "Celebration Dance in D",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 124,
+  "mood": "celebration",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      54,
+      58,
+      61
+    ],
+    [
+      59,
+      63,
+      66
+    ],
+    [
+      61,
+      65,
+      68
+    ],
+    [
+      59,
+      63,
+      66
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "celebration",
+    "celebration-dance",
+    "d",
+    "parameterised"
+  ]
+}

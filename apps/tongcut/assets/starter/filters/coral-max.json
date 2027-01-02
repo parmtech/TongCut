@@ -1,0 +1,14 @@
+{
+  "id": "coral-max",
+  "kind": "filter",
+  "name": "Coral Max",
+  "params": {
+    "redShift": 0.196,
+    "greenShift": 0.028,
+    "blueShift": -0.084,
+    "hueDegrees": -7,
+    "saturation": 1.336,
+    "gamma": 1.028
+  },
+  "category": "celebration"
+}

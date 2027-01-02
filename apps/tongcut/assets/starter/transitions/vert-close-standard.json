@@ -1,0 +1,9 @@
+{
+  "id": "vert-close-standard",
+  "kind": "transition",
+  "name": "Vertical Close Standard",
+  "xfade": "vertclose",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "shape"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "dissolve-long",
+  "kind": "transition",
+  "name": "Dissolve Long",
+  "xfade": "dissolve",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "classic"
+}

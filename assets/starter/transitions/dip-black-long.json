@@ -1,0 +1,9 @@
+{
+  "id": "dip-black-long",
+  "kind": "transition",
+  "name": "Dip Black Long",
+  "xfade": "fadeblack",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "classic"
+}

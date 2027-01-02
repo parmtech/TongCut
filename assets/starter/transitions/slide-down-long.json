@@ -1,0 +1,9 @@
+{
+  "id": "slide-down-long",
+  "kind": "transition",
+  "name": "Slide Down Long",
+  "xfade": "slidedown",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "slide"
+}

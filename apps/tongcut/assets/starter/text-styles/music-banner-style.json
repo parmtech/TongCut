@@ -1,0 +1,14 @@
+{
+  "id": "music-banner-style",
+  "kind": "textStyle",
+  "name": "Music Banner",
+  "category": "music",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.0902,
+  "x": 0.05,
+  "y": 0.12,
+  "color": "#4ECDC4",
+  "sampleText": "LIVE MUSIC"
+}

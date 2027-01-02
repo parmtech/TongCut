@@ -1,0 +1,9 @@
+{
+  "id": "zoom-in-micro",
+  "kind": "transition",
+  "name": "Zoom In Micro",
+  "xfade": "zoomin",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "zoom"
+}

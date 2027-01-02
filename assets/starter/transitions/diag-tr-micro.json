@@ -1,0 +1,9 @@
+{
+  "id": "diag-tr-micro",
+  "kind": "transition",
+  "name": "Diagonal TR Micro",
+  "xfade": "diagtr",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "wipe"
+}

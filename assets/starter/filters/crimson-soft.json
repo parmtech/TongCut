@@ -1,0 +1,14 @@
+{
+  "id": "crimson-soft",
+  "kind": "filter",
+  "name": "Crimson Soft",
+  "params": {
+    "redShift": 0.056,
+    "greenShift": -0.017,
+    "blueShift": -0.007,
+    "hueDegrees": -2,
+    "saturation": 1.091,
+    "gamma": 0.986
+  },
+  "category": "celebration"
+}

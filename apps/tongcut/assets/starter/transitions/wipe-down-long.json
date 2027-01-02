@@ -1,0 +1,9 @@
+{
+  "id": "wipe-down-long",
+  "kind": "transition",
+  "name": "Wipe Down Long",
+  "xfade": "wipedown",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "wipe"
+}

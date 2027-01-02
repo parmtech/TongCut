@@ -1,0 +1,9 @@
+{
+  "id": "dissolve-micro",
+  "kind": "transition",
+  "name": "Dissolve Micro",
+  "xfade": "dissolve",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "classic"
+}

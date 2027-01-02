@@ -1,0 +1,14 @@
+{
+  "id": "crimson-bold",
+  "kind": "filter",
+  "name": "Crimson Bold",
+  "params": {
+    "redShift": 0.16,
+    "greenShift": -0.05,
+    "blueShift": -0.02,
+    "hueDegrees": -6,
+    "saturation": 1.26,
+    "gamma": 0.96
+  },
+  "category": "celebration"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "wipe-right-micro",
+  "kind": "transition",
+  "name": "Wipe Right Micro",
+  "xfade": "wiperight",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "wipe"
+}

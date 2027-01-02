@@ -1,0 +1,9 @@
+{
+  "id": "slice-left-standard",
+  "kind": "transition",
+  "name": "Slice Left Standard",
+  "xfade": "hlslice",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "slice"
+}

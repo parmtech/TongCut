@@ -1,0 +1,14 @@
+{
+  "id": "peach-bold",
+  "kind": "filter",
+  "name": "Peach Bold",
+  "params": {
+    "redShift": 0.12,
+    "greenShift": 0.04,
+    "blueShift": -0.04,
+    "hueDegrees": -3,
+    "saturation": 1.02,
+    "gamma": 1.08
+  },
+  "category": "portrait"
+}

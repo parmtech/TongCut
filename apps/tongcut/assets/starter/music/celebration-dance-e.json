@@ -1,0 +1,42 @@
+{
+  "id": "celebration-dance-e",
+  "kind": "music",
+  "name": "Celebration Dance in E",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 126,
+  "mood": "celebration",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      56,
+      60,
+      63
+    ],
+    [
+      61,
+      65,
+      68
+    ],
+    [
+      63,
+      67,
+      70
+    ],
+    [
+      61,
+      65,
+      68
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "celebration",
+    "celebration-dance",
+    "e",
+    "parameterised"
+  ]
+}

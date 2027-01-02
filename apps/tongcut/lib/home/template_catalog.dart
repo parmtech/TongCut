@@ -4,7 +4,7 @@ import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:tongcut_assets/tongcut_assets.dart' as assets;
 import 'package:tongcut_core/tongcut_core.dart' as core;
 
-/// TongCut own asset pack (K4 starter + expansions to pack 1.6.0,
+/// TongCut own asset pack (K4 starter + expansions to pack 1.7.0,
 /// slice D library depth 2), bundled.
 ///
 /// The canonical pack lives at repo-root `assets/starter/`

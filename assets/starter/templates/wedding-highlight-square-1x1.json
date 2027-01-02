@@ -1,0 +1,39 @@
+{
+  "id": "wedding-highlight-square-1x1",
+  "kind": "template",
+  "name": "Wedding Highlight Square",
+  "canvas": "1:1",
+  "filterId": "rose-classic",
+  "textSlots": [
+    "names",
+    "date"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "fade-long",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.5,
+      "transitionIn": "dissolve-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.75,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 8.25,
+  "category": "wedding",
+  "textStyleId": "wedding-gold-title",
+  "tags": [
+    "wedding",
+    "square",
+    "parameterised"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "lesson-centre-style",
+  "kind": "textStyle",
+  "name": "Lesson Centre",
+  "category": "education",
+  "fontId": "noto-sans",
+  "bold": true,
+  "box": false,
+  "sizeFraction": 0.0715,
+  "x": 0.08,
+  "y": 0.42,
+  "color": "#F26D9D",
+  "sampleText": "Lesson one"
+}

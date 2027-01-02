@@ -1,0 +1,14 @@
+{
+  "id": "mint-soft",
+  "kind": "filter",
+  "name": "Mint Soft",
+  "params": {
+    "redShift": -0.014,
+    "greenShift": 0.035,
+    "blueShift": 0.014,
+    "hueDegrees": 1,
+    "saturation": 1.021,
+    "gamma": 1.024
+  },
+  "category": "nature"
+}

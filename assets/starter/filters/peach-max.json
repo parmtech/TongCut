@@ -1,0 +1,14 @@
+{
+  "id": "peach-max",
+  "kind": "filter",
+  "name": "Peach Max",
+  "params": {
+    "redShift": 0.168,
+    "greenShift": 0.056,
+    "blueShift": -0.056,
+    "hueDegrees": -4,
+    "saturation": 1.028,
+    "gamma": 1.112
+  },
+  "category": "portrait"
+}

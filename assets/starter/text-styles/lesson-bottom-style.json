@@ -1,0 +1,14 @@
+{
+  "id": "lesson-bottom-style",
+  "kind": "textStyle",
+  "name": "Lesson Bottom",
+  "category": "education",
+  "fontId": "noto-sans",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.0585,
+  "x": 0.05,
+  "y": 0.8,
+  "color": "#FFFFFF",
+  "sampleText": "Lesson one"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "violet-max",
+  "kind": "filter",
+  "name": "Violet Max",
+  "params": {
+    "redShift": 0.056,
+    "greenShift": -0.056,
+    "blueShift": 0.196,
+    "hueDegrees": 11,
+    "saturation": 1.224,
+    "gamma": 0.958
+  },
+  "category": "city"
+}

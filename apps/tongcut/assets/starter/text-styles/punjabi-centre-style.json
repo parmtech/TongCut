@@ -1,0 +1,14 @@
+{
+  "id": "punjabi-centre-style",
+  "kind": "textStyle",
+  "name": "Punjabi Centre",
+  "category": "punjabi",
+  "fontId": "noto-sans-gurmukhi",
+  "bold": true,
+  "box": false,
+  "sizeFraction": 0.0825,
+  "x": 0.08,
+  "y": 0.42,
+  "color": "#F26D9D",
+  "sampleText": "ਪੰਜਾਬੀ ਸਿਰਲੇਖ"
+}
