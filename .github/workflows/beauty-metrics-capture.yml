@@ -188,7 +188,7 @@ jobs:
           test "$(grep -c BEAUTY_FPS /tmp/beauty-fps-macos.log)" -ge 7
           grep -E 'BEAUTY_FPS mediapipe-detect' /tmp/beauty-fps-macos.log | grep -qv UNAVAILABLE || { echo "::error::real detector did not run on macOS; capture proves nothing"; exit 1; }
           ls -la /tmp/beauty-metrics-macos.pcap || { echo "::error::macos pcap missing: tcpdump=$(cat /tmp/tcpdump.log | tr '\n' '|') ls=$(ls /tmp/*.pcap 2>&1 | tr '\n' '|')"; exit 1; }
-          python3 "$GITHUB_WORKSPACE/tools/beauty_metrics_pcap_check.py" /tmp/beauty-metrics-macos.pcap > /tmp/metrics-capture-macos-check.log 2>&1; crc=$?; cat /tmp/metrics-capture-macos-check.log; test $crc -eq 0 || { echo "::error::macOS metrics capture check failed rc=$crc: $(tail -5 /tmp/metrics-capture-macos-check.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          crc=0; python3 "$GITHUB_WORKSPACE/tools/beauty_metrics_pcap_check.py" /tmp/beauty-metrics-macos.pcap > /tmp/metrics-capture-macos-check.log 2>&1 || crc=$?; cat /tmp/metrics-capture-macos-check.log; test $crc -eq 0 || { echo "::error::macOS metrics capture check failed rc=$crc: $(tail -5 /tmp/metrics-capture-macos-check.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
