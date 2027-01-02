@@ -178,7 +178,7 @@ What landed:
   sequence, 3,600-frame cap per clip labelled, no-face frames
   unchanged and counted). Confidence recorded as the 0.5
   detection/presence threshold floor (runtime emits no per-face
-  score). Body reshape remains not rendered (labelled).
+  score). Body reshape remains not rendered (labelled). (Superseded by slice I: rendered via classic-CV segmentation, no body model — `docs/BODY_SEGMENTATION_RESHAPE.md`.)
 - NOT RUN: real model inference on a real face, topology
   verification against live output, any device run, store
   privacy-label submission. Synthetic-fixture tests only.

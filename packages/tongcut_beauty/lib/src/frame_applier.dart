@@ -11,6 +11,16 @@
 /// Frame-wide portrait light still applies without a face, exactly
 /// as [BeautyPipeline.plan] documents.
 ///
+/// Slice I: body reshape renders here too (classic-CV
+/// segmentation seeded from the face box, no body model;
+/// see body_reshape.dart for method + limits), so clip
+/// preview, photo preview/export and video export
+/// pre-render all warp identically. Callers that have
+/// other frames of the shot (video pre-render) pass
+/// [applyBeautyToFrame]'s background/previous frames to
+/// strengthen segmentation; photo/preview pass none and
+/// rely on the face seed + colour model.
+///
 /// Slice G accuracy hardening: anchor-geometry plausibility in
 /// face selection (mirrored/collapsed detections skipped
 /// labelled), lighting assessed on the largest selected face
@@ -22,6 +32,7 @@
 library;
 
 import 'beauty_params.dart';
+import 'body_reshape.dart';
 import 'frame_quality.dart';
 import 'landmarks.dart';
 import 'mediapipe_adapter.dart';
@@ -55,6 +66,8 @@ class BeautyFrameResult {
     this.facesSkipped = 0,
     this.lighting = BeautyFrameLighting.normal,
     this.strengthScale = 1.0,
+    this.bodyReshapeApplied = false,
+    this.bodySegmentationConfidence,
   });
 
   final RgbaImage image;
@@ -83,6 +96,14 @@ class BeautyFrameResult {
   /// overexposed, labelled in [notes]).
   final double strengthScale;
 
+  /// Slice I: body-reshape warp actually rendered on this
+  /// frame (classic segmentation; see notes for limits).
+  final bool bodyReshapeApplied;
+
+  /// Segmentation confidence behind the body warp, when
+  /// body reshape was attempted.
+  final double? bodySegmentationConfidence;
+
   bool get landmarkPassesApplied =>
       outcome == BeautyApplyOutcome.appliedToFaces;
 }
@@ -96,6 +117,8 @@ BeautyFrameResult applyBeautyToFrame(
   BeautySettings settings, {
   required List<FaceLandmarkSet> faces,
   String? detectorUnavailableReason,
+  List<RgbaImage> backgroundFrames = const [],
+  RgbaImage? previousFrame,
 }) {
   if (settings.isIdentity) {
     return BeautyFrameResult(
@@ -107,19 +130,42 @@ BeautyFrameResult applyBeautyToFrame(
     );
   }
   final notes = <String>[];
-  final bodyActive = BeautyParameter.inCategory(BeautyCategory.bodyReshape)
-      .any((p) => settings.strengthOf(p) > 0);
-  if (bodyActive) {
-    // CPU reference has no body segmentation; stated, not faked.
-    notes.add(
-      'Body reshape is not rendered yet (no body segmentation); '
-      'face/skin/makeup passes still apply.',
+  // Slice I body reshape helper: warps [img] when body
+  // sliders are active, collecting honest notes. Face box
+  // seeds segmentation; background/previous frames (video
+  // pre-render) strengthen it. Refusals are labelled.
+  ({RgbaImage image, bool applied, double? confidence}) applyBody(
+    RgbaImage img,
+    BeautySettings effective, {
+    ({double left, double top, double right, double bottom})? faceBox,
+  }) {
+    if (!bodyReshapeActive(effective)) {
+      return (image: img, applied: false, confidence: null);
+    }
+    final result = applyBodyReshape(
+      img,
+      effective,
+      faceBox: faceBox,
+      backgroundFrames: backgroundFrames,
+      previousFrame: previousFrame,
+    );
+    notes.addAll(result.notes);
+    return (
+      image: result.image,
+      applied: result.applied,
+      confidence: result.mask?.confidence,
     );
   }
+
   if (detectorUnavailableReason != null) {
     final quality = assessBeautyFrameQuality(image);
     final qualityNotes = [if (quality.label != null) quality.label!];
-    final out = const BeautyPipeline().applyCpu(image, settings);
+    var out = const BeautyPipeline().applyCpu(image, settings);
+    // Body reshape can still render from background/motion
+    // segmentation without a face seed; without reference
+    // frames applyBody refuses labelled.
+    final body = applyBody(out, settings);
+    out = body.image;
     return BeautyFrameResult(
       image: out,
       outcome: BeautyApplyOutcome.detectorUnavailable,
@@ -133,6 +179,8 @@ BeautyFrameResult applyBeautyToFrame(
         ...notes,
       ],
       lighting: quality.lighting,
+      bodyReshapeApplied: body.applied,
+      bodySegmentationConfidence: body.confidence,
     );
   }
   // Slice C: sanitise detector output (multi-face cap, duplicates,
@@ -155,7 +203,12 @@ BeautyFrameResult applyBeautyToFrame(
   final qualityNotes = [if (quality.label != null) quality.label!];
   final strengthScale = beautyLightingStrengthScale(quality);
   if (usable.isEmpty) {
-    final out = const BeautyPipeline().applyCpu(image, settings);
+    var out = const BeautyPipeline().applyCpu(image, settings);
+    final body = applyBody(
+      out,
+      scaleBeautySettingsForLighting(settings, strengthScale),
+    );
+    out = body.image;
     return BeautyFrameResult(
       image: out,
       outcome: BeautyApplyOutcome.noUsableFace,
@@ -174,6 +227,9 @@ BeautyFrameResult applyBeautyToFrame(
       ],
       facesSkipped: selection.skippedTotal,
       lighting: quality.lighting,
+      strengthScale: strengthScale,
+      bodyReshapeApplied: body.applied,
+      bodySegmentationConfidence: body.confidence,
     );
   }
   var work = image;
@@ -201,6 +257,25 @@ BeautyFrameResult applyBeautyToFrame(
       topology: topology,
     );
   }
+  // Slice I: body reshape on the largest face's subject.
+  final largestBox = usable.first.boundingBox;
+  final body = applyBody(
+    work,
+    effective,
+    faceBox: (
+      left: largestBox.left,
+      top: largestBox.top,
+      right: largestBox.right,
+      bottom: largestBox.bottom,
+    ),
+  );
+  work = body.image;
+  if (body.applied && usable.length > 1) {
+    notes.add(
+      'Body reshape applied to the largest subject only '
+      '(${usable.length} faces in frame).',
+    );
+  }
   return BeautyFrameResult(
     image: work,
     outcome: BeautyApplyOutcome.appliedToFaces,
@@ -221,6 +296,8 @@ BeautyFrameResult applyBeautyToFrame(
     facesSkipped: selection.skippedTotal,
     lighting: quality.lighting,
     strengthScale: strengthScale,
+    bodyReshapeApplied: body.applied,
+    bodySegmentationConfidence: body.confidence,
   );
 }
 
@@ -249,6 +326,7 @@ BeautySettings scaleBeautySettingsForLighting(
   if (scale >= 1) return settings;
   const scaledCategories = {
     BeautyCategory.faceReshape,
+    BeautyCategory.bodyReshape,
     BeautyCategory.makeup,
     BeautyCategory.hair,
   };

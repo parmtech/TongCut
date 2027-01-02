@@ -36,6 +36,7 @@ on:
       - 'packages/tongcut_beauty/**'
       - 'apps/tongcut/lib/beauty/**'
       - 'apps/tongcut/integration_test/beauty_fps_test.dart'
+      - 'apps/tongcut/lib/e2e/beauty_metrics_probe.dart'
       - 'apps/tongcut/android/**'
       - 'apps/tongcut/macos/**'
       - 'tools/beauty_metrics_pcap_check.py'
@@ -47,6 +48,7 @@ on:
       - 'packages/tongcut_beauty/**'
       - 'apps/tongcut/lib/beauty/**'
       - 'apps/tongcut/integration_test/beauty_fps_test.dart'
+      - 'apps/tongcut/lib/e2e/beauty_metrics_probe.dart'
       - 'tools/beauty_metrics_pcap_check.py'
       - '.github/workflows/beauty-metrics-capture.yml'
   workflow_dispatch:
@@ -100,8 +102,11 @@ jobs:
             exit 1
           fi
           echo "OK release APK permissions contain no INTERNET"
-          unzip -l "$APK" | grep -q 'face_landmarker.task' || { echo "::error::face_landmarker.task missing from release APK"; exit 1; }
-          echo "OK pinned beauty model inside release APK"
+          ENTRY="$(unzip -Z1 "$APK" | grep 'face_landmarker.task' | head -1)"
+          test -n "$ENTRY" || { echo "::error::face_landmarker.task missing from release APK"; exit 1; }
+          MODEL_SHA="$(unzip -p "$APK" "$ENTRY" | sha256sum | cut -d' ' -f1)"
+          test "$MODEL_SHA" = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff" || { echo "::error::model in release APK SHA-256 $MODEL_SHA != pinned record"; exit 1; }
+          echo "OK pinned beauty model inside release APK (SHA-256 verified)"
       - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -123,7 +128,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -tcpdump /tmp/beauty-metrics.pcap
           script: |
             echo "::notice::STAGE metrics-capture start $(date -u +%H:%M:%S)"; t0=$(date +%s); set -o pipefail; cd "$GITHUB_WORKSPACE/apps/tongcut" && { timeout -s KILL 420 flutter test integration_test/beauty_fps_test.dart -d emulator-5554 > /tmp/beauty-fps-capture.log 2>&1; rc=$?; if [ $rc -ne 0 ]; then echo "::notice::STAGE metrics-capture attempt1 rc=$rc, retrying once after uninstall"; cat /tmp/beauty-fps-capture.log; timeout -s KILL 60 adb uninstall au.parmtech.tongcut || true; timeout -s KILL 420 flutter test integration_test/beauty_fps_test.dart -d emulator-5554 > /tmp/beauty-fps-capture.log 2>&1; rc=$?; fi; }; cat /tmp/beauty-fps-capture.log; echo "::notice::STAGE metrics-capture end rc=$rc dur=$(( $(date +%s) - t0 ))s"; test $rc -eq 0 || { echo "::error::beauty-fps-capture: $({ grep -E 'BEAUTY_FPS|FAILED|FAILURE|error:|Exception|Expected|Actual|No tests' /tmp/beauty-fps-capture.log; tail -12 /tmp/beauty-fps-capture.log; } | cut -c1-300 | tail -30 | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
-            grep BEAUTY_FPS /tmp/beauty-fps-capture.log | while IFS= read -r l; do echo "::notice::$l"; done; test "$(grep -c BEAUTY_FPS /tmp/beauty-fps-capture.log)" -ge 7; grep -E 'BEAUTY_FPS mediapipe-detect' /tmp/beauty-fps-capture.log | grep -qv UNAVAILABLE || { echo "::error::real detector did not run on the emulator; capture proves nothing"; exit 1; }; ls -la /tmp/beauty-metrics.pcap || { echo "::error::android pcap missing: $(ls /tmp/*.pcap 2>&1 | tr '\n' '|') home=$(find $HOME -maxdepth 3 -name '*.pcap' 2>/dev/null | tr '\n' '|')"; exit 1; }; python3 "$GITHUB_WORKSPACE/tools/beauty_metrics_pcap_check.py" /tmp/beauty-metrics.pcap > /tmp/metrics-capture-check.log 2>&1; crc=$?; cat /tmp/metrics-capture-check.log; test $crc -eq 0 || { echo "::error::metrics capture check failed rc=$crc: $(tail -5 /tmp/metrics-capture-check.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+            grep BEAUTY_FPS /tmp/beauty-fps-capture.log | while IFS= read -r l; do echo "::notice::$l"; done; test "$(grep -c BEAUTY_FPS /tmp/beauty-fps-capture.log)" -ge 9; grep -q "BEAUTY_FPS cpu-body-reshape" /tmp/beauty-fps-capture.log || { echo "::error::body-reshape fps workload missing"; exit 1; }; grep -q "BEAUTY_FPS cpu-body-segmentation" /tmp/beauty-fps-capture.log || { echo "::error::body-segmentation fps workload missing"; exit 1; }; grep -E 'BEAUTY_FPS mediapipe-detect' /tmp/beauty-fps-capture.log | grep -qv UNAVAILABLE || { echo "::error::real detector did not run on the emulator; capture proves nothing"; exit 1; }; ls -la /tmp/beauty-metrics.pcap || { echo "::error::android pcap missing: $(ls /tmp/*.pcap 2>&1 | tr '\n' '|') home=$(find $HOME -maxdepth 3 -name '*.pcap' 2>/dev/null | tr '\n' '|')"; exit 1; }; python3 "$GITHUB_WORKSPACE/tools/beauty_metrics_pcap_check.py" /tmp/beauty-metrics.pcap > /tmp/metrics-capture-check.log 2>&1; crc=$?; cat /tmp/metrics-capture-check.log; test $crc -eq 0 || { echo "::error::metrics capture check failed rc=$crc: $(tail -5 /tmp/metrics-capture-check.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -164,9 +169,16 @@ jobs:
             echo "::error::release app has network-client entitlement; macOS metrics block broken"
             exit 1
           fi
-          echo "OK release entitlements: sandboxed, no network-client"
-          find "$APP" -name 'face_landmarker.task' | grep -q . || { echo "::error::face_landmarker.task missing from macOS release bundle"; exit 1; }
-          echo "OK pinned beauty model inside macOS release bundle"
+          if grep -q 'com.apple.security.network.server' /tmp/macos-entitlements.plist; then
+            echo "::error::release app has network-server entitlement"
+            exit 1
+          fi
+          echo "OK release entitlements: sandboxed, no network-client/server"
+          MODEL_FILE="$(find "$APP" -name 'face_landmarker.task' | head -1)"
+          test -n "$MODEL_FILE" || { echo "::error::face_landmarker.task missing from macOS release bundle"; exit 1; }
+          MODEL_SHA="$(shasum -a 256 "$MODEL_FILE" | cut -d' ' -f1)"
+          test "$MODEL_SHA" = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff" || { echo "::error::model in macOS bundle SHA-256 $MODEL_SHA != pinned record"; exit 1; }
+          echo "OK pinned beauty model inside macOS release bundle (SHA-256 verified)"
       # Capture around the RELEASE app binary running the
       # beauty metrics probe (real detector, synthetic frame),
       # not the flutter-test harness: the harness app is not
@@ -181,7 +193,8 @@ jobs:
           set -o pipefail
           trap 'echo "::error::macos capture failed line $LINENO: $BASH_COMMAND"' ERR
           APP=apps/tongcut/build/macos/Build/Products/Release/tongcut.app
-          BIN="$(find "$APP/Contents/MacOS" -type f | head -1)"
+          EXEC_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+          BIN="$APP/Contents/MacOS/$EXEC_NAME"
           test -n "$BIN" && test -x "$BIN"
           WORK="$HOME/Library/Containers/au.parmtech.tongcut/Data/Documents/tongcut-metrics-probe"
           mkdir -p "$WORK"
@@ -217,7 +230,7 @@ jobs:
           grep -q '"ok":true' "$WORK/marker.json" || { echo "::error::beauty probe marker not ok (detector did not run; capture proves nothing): $(cat "$WORK/marker.json" 2>&1)"; exit 1; }
           echo "::notice::beauty probe marker $(cat "$WORK/marker.json")"
           ls -la /tmp/beauty-metrics-macos.pcap || { echo "::error::macos pcap missing: tcpdump=$(cat /tmp/tcpdump.log | tr '\n' '|')"; exit 1; }
-          crc=0; python3 "$GITHUB_WORKSPACE/tools/beauty_metrics_pcap_check.py" /tmp/beauty-metrics-macos.pcap > /tmp/metrics-capture-macos-check.log 2>&1 || crc=$?; cat /tmp/metrics-capture-macos-check.log; test $crc -eq 0 || { echo "::error::macOS metrics capture check failed rc=$crc: $(tail -5 /tmp/metrics-capture-macos-check.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
+          crc=0; python3 "$GITHUB_WORKSPACE/tools/beauty_metrics_pcap_check.py" /tmp/beauty-metrics-macos.pcap --allow-empty > /tmp/metrics-capture-macos-check.log 2>&1 || crc=$?; cat /tmp/metrics-capture-macos-check.log; test $crc -eq 0 || { echo "::error::macOS metrics capture check failed rc=$crc: $(tail -5 /tmp/metrics-capture-macos-check.log | sed 's/%/%25/g' | tr '\n' '|')"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

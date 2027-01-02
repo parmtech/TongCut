@@ -2,7 +2,11 @@
 ///
 /// Measures the CPU reference path (`applyBeautyToFrame`: face
 /// selection + frame-quality + pipeline) on synthetic fixture
-/// frames at preview/export sizes, 1-face and 2-face. This is a
+/// frames at preview/export sizes, 1-face and 2-face, plus
+/// slice-I body reshape (face-seeded segmentation warp) and
+/// standalone segmentation+cutout on the synthetic moving
+/// subject (IoU reported with the timing, so a fast wrong
+/// mask cannot look good). This is a
 /// host/synthetic measurement only: it does NOT prove real-time
 /// performance on any phone/desktop, and the GPU shader preview
 /// path is measured separately in the app integration test.
@@ -78,6 +82,112 @@ void main(List<String> args) {
           '[synthetic host, not device]',
         );
       }
+    }
+  }
+  // Slice I body workloads on the moving-subject fixture.
+  final bodySettings = BeautySettings(
+    strengths: const {
+      BeautyParameter.bodySlim: 60,
+      BeautyParameter.waistReshape: 60,
+      BeautyParameter.legLengthen: 40,
+    },
+  );
+  for (final (w, h) in [(320, 240), (640, 480), (1280, 720)]) {
+    final frame = syntheticMovingSubjectFrame(width: w, height: h, t: 0.5);
+    final background = [
+      syntheticMovingSubjectFrame(width: w, height: h, t: 0),
+      syntheticMovingSubjectFrame(width: w, height: h, t: 1),
+    ];
+    final previous = syntheticMovingSubjectFrame(width: w, height: h, t: 0.38);
+    final cx = syntheticSubjectCentreX(0.5);
+    final faceBox = (
+      left: cx - 0.055,
+      top: 0.115,
+      right: cx + 0.055,
+      bottom: 0.285,
+    );
+    // Warm-up (JIT) not counted.
+    applyBodyReshape(
+      frame,
+      bodySettings,
+      faceBox: faceBox,
+      backgroundFrames: background,
+      previousFrame: previous,
+    );
+    final reshapeDurations = <Duration>[];
+    var reshapeApplied = false;
+    double? reshapeConfidence;
+    for (var i = 0; i < frames; i++) {
+      final sw = Stopwatch()..start();
+      final r = applyBodyReshape(
+        frame,
+        bodySettings,
+        faceBox: faceBox,
+        backgroundFrames: background,
+        previousFrame: previous,
+      );
+      sw.stop();
+      reshapeDurations.add(sw.elapsed);
+      reshapeApplied = r.applied;
+      reshapeConfidence = r.mask?.confidence;
+    }
+    final reshapeStats = beautyFpsStats(reshapeDurations);
+    results.add({
+      'workload': 'cpu-body-reshape applyBodyReshape',
+      'environment': 'synthetic-host (NOT a device measurement)',
+      'width': w,
+      'height': h,
+      'applied': reshapeApplied,
+      'segmentationConfidence': reshapeConfidence,
+      ...reshapeStats.toJson(),
+    });
+    if (!json) {
+      stdout.writeln(
+        'BEAUTY_FPS body-reshape ${w}x$h applied=$reshapeApplied '
+        'conf=${reshapeConfidence?.toStringAsFixed(2)} '
+        '$reshapeStats [synthetic host, not device]',
+      );
+    }
+
+    final seed = bodySeedFromFaceBox(
+      faceLeft: faceBox.left,
+      faceTop: faceBox.top,
+      faceRight: faceBox.right,
+      faceBottom: faceBox.bottom,
+    );
+    final segDurations = <Duration>[];
+    var iou = 0.0;
+    for (var i = 0; i < frames; i++) {
+      final sw = Stopwatch()..start();
+      final mask = segmentBodyClassicCv(
+        frame,
+        backgroundFrames: background,
+        previousFrame: previous,
+        seed: seed,
+      );
+      applyBodyCutoutEffect(frame, mask, BodyCutoutEffect.backdropBlur, 0.8);
+      sw.stop();
+      segDurations.add(sw.elapsed);
+      iou = bodyMaskIou(
+        mask,
+        syntheticSubjectGroundTruth(width: w, height: h, t: 0.5),
+      );
+    }
+    final segStats = beautyFpsStats(segDurations);
+    results.add({
+      'workload': 'cpu-body-segmentation+cutout',
+      'environment': 'synthetic-host (NOT a device measurement)',
+      'width': w,
+      'height': h,
+      'iouVsGroundTruth': double.parse(iou.toStringAsFixed(3)),
+      ...segStats.toJson(),
+    });
+    if (!json) {
+      stdout.writeln(
+        'BEAUTY_FPS body-segmentation ${w}x$h '
+        'iou=${iou.toStringAsFixed(3)} $segStats '
+        '[synthetic host, not device]',
+      );
     }
   }
   if (json) stdout.writeln(jsonEncode(results));

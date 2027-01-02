@@ -31,6 +31,13 @@ import 'face_landmarker_service.dart';
 /// per-frame detector noise. Preview is a single frame and is
 /// unsmoothed; the settings/passes are identical.
 ///
+/// Slice I: body reshape renders in this same path. Up to
+/// seven frames sampled across the clip form the classic
+/// segmentation background model and the previous frame
+/// gives motion, strengthening the face-seeded mask;
+/// applied/not-rendered body frames are counted in warnings
+/// (approximation labelled, never silent).
+///
 /// Honest limits, all labelled in [BeautyPrerenderResult.warnings]
 /// and never silent: detector unavailable (platform floor/arch)
 /// or a clip longer than [maxBeautyPrerenderFrames] leaves that
@@ -195,14 +202,40 @@ Future<BeautyPrerenderResult> prerenderBeautyClips({
     }
     var noFaceFrames = 0;
     var appliedFrames = 0;
+    var bodyAppliedFrames = 0;
+    var bodyNotRenderedFrames = 0;
+    final bodyActive = beauty.bodyReshapeActive(settings);
     String? unavailable;
     final smoother = beauty.BeautyTemporalSmoother();
-    for (final file in frameFiles) {
+    Future<beauty.RgbaImage?> decodeFrame(File file) async {
       final codec = await ui.instantiateImageCodec(await file.readAsBytes());
       final frame = await codec.getNextFrame();
       final rgba = await uiImageToRgba(frame.image);
       frame.image.dispose();
       codec.dispose();
+      return rgba;
+    }
+
+    // Slice I background model: up to seven frames sampled
+    // across the clip (downscaled; segmentation resamples).
+    final backgroundFrames = <beauty.RgbaImage>[];
+    if (bodyActive) {
+      final sampleCount = frameFiles.length < 7 ? frameFiles.length : 7;
+      final seen = <int>{};
+      for (var k = 0; k < sampleCount; k++) {
+        final index = sampleCount == 1
+            ? 0
+            : (k * (frameFiles.length - 1) / (sampleCount - 1)).round();
+        if (!seen.add(index)) continue;
+        final sampled = await decodeFrame(frameFiles[index]);
+        if (sampled != null) {
+          backgroundFrames.add(downscaleForDetection(sampled));
+        }
+      }
+    }
+    beauty.RgbaImage? previousFrame;
+    for (final file in frameFiles) {
+      final rgba = await decodeFrame(file);
       if (rgba == null) {
         throw StateError(
           'Beauty pre-render could not decode a frame of '
@@ -212,7 +245,16 @@ Future<BeautyPrerenderResult> prerenderBeautyClips({
       final detection = await (detector ?? sharedBeautyDetector).detect(
         downscaleForDetection(rgba),
       );
-      if (detection.unavailableReason != null) {
+      // Body-only settings can still render from the
+      // background/motion segmentation when the face
+      // detector is unavailable; any face/skin/makeup
+      // setting keeps the saved-not-applied behaviour.
+      final bodyOnly =
+          bodyActive &&
+          settings.activeParameters.every(
+            (p) => p.category == beauty.BeautyCategory.bodyReshape,
+          );
+      if (detection.unavailableReason != null && !bodyOnly) {
         unavailable = detection.unavailableReason;
         break;
       }
@@ -220,11 +262,22 @@ Future<BeautyPrerenderResult> prerenderBeautyClips({
         rgba,
         settings,
         faces: smoother.smooth(detection.faces),
+        detectorUnavailableReason: detection.unavailableReason,
+        backgroundFrames: backgroundFrames,
+        previousFrame: previousFrame,
       );
-      if (result.landmarkPassesApplied) {
+      previousFrame = downscaleForDetection(rgba);
+      if (result.landmarkPassesApplied || result.bodyReshapeApplied) {
         appliedFrames++;
       } else {
         noFaceFrames++;
+      }
+      if (bodyActive) {
+        if (result.bodyReshapeApplied) {
+          bodyAppliedFrames++;
+        } else {
+          bodyNotRenderedFrames++;
+        }
       }
       final outImage = await rgbaToUiImage(result.image);
       final png = await outImage.toByteData(format: ui.ImageByteFormat.png);
@@ -253,6 +306,22 @@ Future<BeautyPrerenderResult> prerenderBeautyClips({
         'Beauty on clip "${clip.label}": no face detected in '
         '$noFaceFrames of ${frameFiles.length} frames; those '
         'frames are unchanged ($appliedFrames beautified).',
+      );
+    }
+    if (bodyActive && bodyAppliedFrames > 0) {
+      warnings.add(
+        'Body reshape on clip "${clip.label}" rendered on '
+        '$bodyAppliedFrames of ${frameFiles.length} frames '
+        'with classic on-device segmentation (no body model; '
+        'approximation).',
+      );
+    }
+    if (bodyActive && bodyNotRenderedFrames > 0) {
+      warnings.add(
+        'Body reshape on clip "${clip.label}" was not rendered '
+        'on $bodyNotRenderedFrames of ${frameFiles.length} '
+        'frames (segmentation confidence too low or no face/'
+        'reference); those frames keep the original body shape.',
       );
     }
     // Re-encode intermediate with the span's audio.
