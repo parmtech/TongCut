@@ -99,8 +99,16 @@ release-build capture that was NOT RUN above:
   self-test in the same workflow; empty capture fails).
 - **macOS**: release `.app` entitlements must be sandboxed
   with no `com.apple.security.network.client` and the model
-  inside the bundle; then a `tcpdump -i en0` capture around
-  the same harness on the macOS desktop device, same checker.
+  inside the bundle; then a `tcpdump` capture (pcapng; the
+  checker parses both formats) around the **release app
+  binary** running the beauty metrics probe
+  (`TONGCUT_BEAUTY_METRICS_PROBE=1`, real detector on a
+  synthetic frame, marker asserted), same checker. The
+  capture deliberately does not use the flutter-test harness:
+  that app is unsandboxed and its MediaPipe runtime emitted
+  `play.googleapis.com` DNS in CI (2027-01-02, PR #159) —
+  the sandbox entitlement is the block under test, and only
+  the shipped binary carries it.
 
 Until that workflow has run green, macOS/Android release
 capture remains **NOT RUN** and the per-platform status
