@@ -208,7 +208,7 @@ jobs:
       # proves the graph shape in-process; slice K adds the
       # overall bounded timeout in binary_e2e.dart (240s, marker
       # ok:false naming the hung step) and re-adds this gate.
-      # Bounded twice: Dart timeout 240s, simctl launch timeout
+      # Bounded twice: Dart timeout 240s, simctl launch bound
       # 360s. One run, no retry masking: ok:true marker is the
       # only pass; anything else fails with the marker + log tail
       # in the annotation. Simulator only; real device NOT RUN.
@@ -233,14 +233,32 @@ jobs:
           mkdir -p "$WORK"
           MARKER="$WORK/marker.json"
           rm -f "$MARKER"
-          TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || true)"
-          test -n "$TIMEOUT_BIN" || { echo "::error::no timeout/gtimeout on runner"; exit 1; }
+          # No GNU timeout/gtimeout on this macOS runner image
+          # (PR #163 CI: "no timeout/gtimeout on runner"): manual
+          # background + poll with a 360s cap, same pattern as
+          # the slice G macOS probe in beauty-metrics-capture.yml.
+          # Expiry kills the simctl console attach and reports
+          # code 124 (GNU timeout convention); the marker check
+          # below still decides pass/fail, and the explicit
+          # simctl terminate after it reaps a hung app.
           set +e
-          "$TIMEOUT_BIN" 360 xcrun simctl launch --console-pty "$UDID" \
+          xcrun simctl launch --console-pty "$UDID" \
             au.parmtech.tongcut \
             "--tongcut-binary-e2e-marker=$MARKER" \
-            > /tmp/sim-e2e.log 2>&1
-          code=$?
+            > /tmp/sim-e2e.log 2>&1 &
+          LAUNCH_PID=$!
+          code=124
+          TIMED_OUT=1
+          for i in $(seq 1 360); do
+            if ! ps -p $LAUNCH_PID >/dev/null 2>&1; then
+              wait $LAUNCH_PID; code=$?; TIMED_OUT=0; break
+            fi
+            sleep 1
+          done
+          if [ $TIMED_OUT -eq 1 ]; then
+            kill -9 $LAUNCH_PID 2>/dev/null
+            wait $LAUNCH_PID 2>/dev/null
+          fi
           set -e
           # The app exits itself after writing the final marker;
           # if the console attach outlives it, the marker decides
