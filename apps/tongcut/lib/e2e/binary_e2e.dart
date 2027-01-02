@@ -128,17 +128,28 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
     }
     steps.add('caption-late');
     await progress('caption-late');
-    controller.setPlayhead(const Duration(milliseconds: 3800));
+    // Word + shape stickers share one sticker track, so they must
+    // not overlap: placement appends after an occupied range,
+    // which would extend the timeline past the 5s trim (the
+    // first CI run exported 5.8s for exactly that reason).
+    controller.setPlayhead(const Duration(milliseconds: 2800));
+    controller.addShapeStickerClip(
+      shapeId: 'burst',
+      duration: const Duration(milliseconds: 1000),
+    );
+    controller.setPlayhead(const Duration(milliseconds: 3900));
     controller.addStickerClip(
       stickerId: 'word-wow',
       content: 'WOW',
       fontId: 'bebas-neue',
       duration: const Duration(milliseconds: 1000),
     );
-    controller.addShapeStickerClip(
-      shapeId: 'burst',
-      duration: const Duration(milliseconds: 1000),
-    );
+    if (controller.timeline.duration != const Duration(seconds: 5)) {
+      return await finish(
+        false,
+        'complex timeline duration ${controller.timeline.duration} != 5s',
+      );
+    }
     steps.add('stickers-late');
     await progress('stickers-late');
 
