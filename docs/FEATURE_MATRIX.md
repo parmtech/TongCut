@@ -1,28 +1,41 @@
 # TongCut feature matrix — cross-platform truth record
 
-Updated 2027-01-01 (slices A-D landed + recount). Base:
-GitHub main `71b4edff` (slice D PR #153 merged; slice C
+Updated 2027-01-02 (slices A-G landed + recount). Base:
+GitHub main `1d33eed1` (slice G PR #159 merged; slice F
+PR #158 merged main `3201647e`, slice E PR #157 merged main
+`b759f2f4`, slice D PR #153 merged main `71b4edff`, slice C
 PR #152 merged main `b9e4ebfb`, slice B PR #151 merged main
 `26165d97`, slice A PR #150 merged main `44f12b67`). CI on
 exact merged heads: #150 46/46, #151 52/52, #152 47/47,
-#153 46/46. Own code/assets only, CapCut-inspired UX, no
-CapCut code/assets. AI features skipped by owner decision;
-hooks only, no AI feature claimed. No real-device run has
-happened on any platform; nothing here is a readiness claim.
-Windows MediaPipe metrics block is NOT proven (external
-Google connection observed in CI capture; disclosed, owner
-approved fallback 2026-12-29); iOS metrics disclosed; iOS
-text/caption/word-sticker burn-in on iOS uses pre-rendered
-overlay PNGs (bundled iOS FFmpeg has no drawtext; slice E,
-docs/SLICE_E_IOS_TEXT_HANG.md) with complex-graph hang
-hardening; simulator proof wired, NOT RUN on that head, and
-real-device e2e remains NOT RUN (docs/E2E_PROOF.md).
+#153 46/46, #157 54/54 (head `a4a6a1c7`), #158 48/48
+(head `78d51a59`), #159 53/53 (head `e1b15177`). Own
+code/assets only, CapCut-inspired UX, no CapCut code/assets.
+AI features skipped by owner decision; hooks only, no AI
+feature claimed. No real-device run has happened on any
+platform; nothing here is a readiness claim. Windows
+MediaPipe metrics block is NOT proven (external Google
+connection observed in CI capture; disclosed, owner approved
+fallback 2026-12-29); iOS metrics disclosed; Android
+(no INTERNET permission) and macOS (sandbox, no
+network-client entitlement) release metrics captures ran
+green in slice G CI (emulator capture + release-app probe
+capture, PR #159) — emulator/runner evidence, not a
+physical device. iOS text/caption/word-sticker burn-in uses
+pre-rendered overlay PNGs (bundled iOS FFmpeg has no
+drawtext; slice E, docs/SLICE_E_IOS_TEXT_HANG.md) with
+complex-graph hang hardening; iOS simulator XCTest +
+binary e2e ran green on the slice E merged head; real-device
+e2e remains NOT RUN (docs/E2E_PROOF.md).
 
-## Recount (2027-01-01, slices A-D landed)
+## Recount (2027-01-02, slices A-G landed)
 
 All 102 blueprint-tally rows in the table below were counted
-from this file at main `71b4edff`: **DONE-wired 85 ·
+from this file at main `1d33eed1`: **DONE-wired 85 ·
 PARTIAL 16 · MISSING 0 · EXCLUDED 1** (102 total).
+Counts unchanged from the slices A-D recount at
+`71b4edff`: slices E/F/G advanced rows 1.9/2.7/3.8/3.11/
+4.2/4.3/4.4/4.5/6.2/7.2/7.3/8.5/8.9/9.5/9.7 within
+PARTIAL (named gaps narrowed, none closed to DONE-wired).
 Supersedes the slice-17 recount (78/20/0/4) and the
 post-beauty recount (77/24/0/1, 88.1%).
 

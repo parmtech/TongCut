@@ -1,4 +1,4 @@
-# TongCut status — 2027-01-01 (slices A-D landed, main `71b4edff`; recount below)
+# TongCut status — 2027-01-02 (slices A-G landed, main `1d33eed1`; recount below)
 
 Blueprint: docs/BLUEPRINT.md (19 slices S0–S18, then integration
 I1–I4, then blueprint-tally slices 1-17 of 2026-12-28). Own
@@ -114,8 +114,10 @@ and must not be claimed. Device evidence: docs/DEVICE_MATRIX.md.
 | Slice B queue/link/photo/share | #151 | Head `090de655`, CI 52/52 exact head, merged main `26165d97`. Rows 1.5/1.11/3.9/6.11/6.13/9.10 DONE-wired. Real-device grants/bookmarks, Windows suspension, iOS checkpoint, Linux portal NOT RUN |
 | Slice C hardening | #152 | Head `1c6d5535`, CI 47/47 exact head, merged main `b9e4ebfb`. Beauty hardening + GPU shader preview (approximation), native crash capture, Linux/Windows/macOS binary e2e. Windows metrics block NOT proven (external connection observed; disclosed). iOS text burn-in refused (no drawtext); iOS app-binary edit/export NOT RUN (in-process export hang). Rows stay PARTIAL |
 | Slice D library/goldens/l10n | #153 | Head `e7168402`, CI 46/46 exact head, merged main `71b4edff`. Pack 1.5.0 480 own assets, 10k-ready catalogue architecture (no 10k catalogue bundled), full-screen goldens row 9.8 DONE-wired, semantics traversal, l10n catalog 1,927 merged entries. Native-speaker review + device screen-reader NOT RUN |
-| Slice G body/beauty/library | staged | Base main `b3fb9271`, stage-only (no push/PR at staging). Body effects 8->16 classic-CV segmentation-free (motion differencing, centre-weighted masks; labelled). Beauty: anchor-geometry gate, lighting on largest face, low-light/overexposed adaptive strength, temporal landmark smoothing in export pre-render, synthetic multi-face/low-light/fps harness extended. Metrics: macOS/Android release capture CI + pcap checker (result NOT RUN until workflow runs green; Windows/iOS disclosure unchanged). Library pack 1.6.0: 528 own assets (72 transitions, 48 music, 80 filters, 72 templates). Rows 3.8/3.11/4.2/4.3/4.4/4.5/6.2/8.5/8.9 stay PARTIAL; percentage not re-credited here. Real-face/device/store NOT RUN |
-| Recount docs | this change | FEATURE_MATRIX/STATUS recount at main `71b4edff`: DONE-wired 85, PARTIAL 16, MISSING 0, EXCLUDED 1; code 92.1% basis below; device/store 0% proven. Docs only |
+| Slice E iOS text/hang/macOS gate | #157 | Head `a4a6a1c7`, CI 54/54 exact head, merged main `b759f2f4`. iOS text/caption/lyrics/word-sticker burn-in via pre-rendered overlay PNGs (no drawtext), complex-timeline tpad/watchdog/cancel-once hang hardening, iOS simulator XCTest + binary e2e green on merged head, macOS arm64-only honest gate (Intel labelled unavailable). Real iPhone/iPad/Mac NOT RUN |
+| Slice F preview parity | #158 | Head `78d51a59`, CI 48/48 exact head, merged main `3201647e`. Hand-merged from treeAB base (base caveat in PR). Combined grade 25.015 -> 2.505/255 budgeted, grain YUV model, shaped transitions exact/budgeted, polygon/brush mask GPU. Rows 1.9/2.7/7.2/7.3 stay PARTIAL. Real GPU/device NOT RUN |
+| Slice G body/beauty/library | #159 | Head `e1b15177`, CI 53/53 exact head, merged main `1d33eed1`. Body effects 8->16 classic-CV segmentation-free (labelled); beauty anchor-geometry/lighting/adaptive-strength/temporal-smoothing (synthetic proof only); library pack 1.6.0 528 own assets; Android emulator + macOS release-app metrics captures green (unsandboxed harness emitted play.googleapis.com DNS — recorded in docs/BEAUTY_METRICS_CAPTURE.md; Windows/iOS disclosure unchanged). Rows stay PARTIAL. Real-face/device/store NOT RUN |
+| Recount docs | this change | FEATURE_MATRIX/STATUS recount at main `1d33eed1` (slices A-G): DONE-wired 85, PARTIAL 16, MISSING 0, EXCLUDED 1 (counts unchanged from A-D; E/F/G advanced PARTIAL rows within PARTIAL); code 92.1% basis below; device/store 0% proven. Docs only |
 
 Main at J4 start: `be186918` (I1–I4 merged, PRs #77–#80).
 Main at slice-17 refresh: GitHub main `f1e00cde` (slices 8/9
@@ -125,12 +127,13 @@ name the head; do not quote a run for any other commit. This
 recount is docs-only and credits no new code beyond the slices
 named above.
 
-## Honest completion recount (2027-01-01, slices A-D)
+## Honest completion recount (2027-01-02, slices A-G)
 
 Every one of the 102 blueprint-tally rows was counted from
-docs/FEATURE_MATRIX.md at main `71b4edff`. Result:
+docs/FEATURE_MATRIX.md at main `1d33eed1`. Result:
 **DONE-wired 85 · PARTIAL 16 · MISSING 0 · EXCLUDED 1**
-(supersedes slice-17 78/20/0/4 and post-beauty 77/24/0/1).
+(counts unchanged from the slices A-D recount;
+supersedes slice-17 78/20/0/4 and post-beauty 77/24/0/1).
 
 **Code-complete: 92.1%, basis stated.** Denominator =
 102 rows − 1 EXCLUDED = 101 in-scope code rows; PARTIAL
@@ -148,10 +151,11 @@ PARTIAL rows (16, named gaps in FEATURE_MATRIX): 1.9, 2.7,
 3.8, 3.11, 4.2, 4.3, 4.4, 4.5, 6.2, 7.2, 7.3, 8.5, 8.9,
 9.4, 9.5, 9.7. EXCLUDED (1): 7.4 effected native
 compositor. Blockers to 100% include those rows plus:
-real-device runs all platforms; iOS in-process complex
-timeline export hang + iOS text burn-in (no drawtext);
-Windows/iOS MediaPipe metrics disclosed, block not proven
-(macOS/Android release capture NOT RUN); real-face beauty
+real-device runs all platforms; iOS real-device complex
+timeline export + text burn-in proof (simulator green,
+slice E); Windows/iOS MediaPipe metrics disclosed, block
+not proven (macOS/Android release capture green on
+emulator/runner, slice G — not physical device); real-face beauty
 accuracy/fps/thermals; physical GPU shader proof;
 native-speaker PA/HI review; device TalkBack/VoiceOver;
 signed/notarized/store/beta builds (owner go-ahead);

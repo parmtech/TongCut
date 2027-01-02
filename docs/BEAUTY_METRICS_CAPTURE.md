@@ -110,23 +110,28 @@ release-build capture that was NOT RUN above:
   the sandbox entitlement is the block under test, and only
   the shipped binary carries it.
 
-Until that workflow has run green, macOS/Android release
-capture remains **NOT RUN** and the per-platform status
-below is unchanged. A green run proves no metrics hostname
-left during that capture window on that emulator/runner —
-not a physical device, and it does not change the
-Windows/iOS disclosure.
+That workflow ran green on slice G PR #159 head
+`e1b15177` (53/53 checks, merged main `1d33eed1`):
+Android AOSP-emulator capture PASS (no `*.googleapis.com`
+hostname, real detector ran) and macOS release-app probe
+capture PASS (sandboxed binary, detector marker ok, no
+Google APIs hostname in the pcapng capture). This proves
+no metrics hostname left during those capture windows on
+that emulator/runner — not a physical device, and it does
+not change the Windows/iOS disclosure. The unsandboxed
+harness DNS finding above stands as the reason the macOS
+capture uses the shipped binary.
 
 ## Per-platform status
 
 - **Android**: blocked — no `INTERNET` permission. Release
-  APK permission dump + emulator capture CI added in slice G
-  (above); verify on the submitted AAB's merged manifest
-  before submission regardless.
+  APK permission dump + AOSP emulator capture ran green in
+  slice G CI (above); verify on the submitted AAB's merged
+  manifest before submission regardless.
 - **macOS**: blocked — release sandbox has no network-client
   entitlement, plus the desktop proxy block. Release
-  entitlements + capture CI added in slice G (above);
-  capture result NOT RUN until that workflow runs green.
+  entitlements + release-app probe capture ran green in
+  slice G CI (above); physical Mac NOT RUN.
 - **Linux**: blocked by the proxy mechanism, capture-verified
   on a Linux test build (above).
 - **Windows**: NOT proven blocked. The same proxy mechanism is
