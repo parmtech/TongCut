@@ -74,6 +74,7 @@ void main() {
     shader.setImageSampler(1, image);
     shader.setImageSampler(2, image);
     shader.setImageSampler(3, image);
+    shader.setImageSampler(4, image);
     // Paint it: a uniform-count or sampler mismatch throws here.
     final recorder = ui.PictureRecorder();
     Canvas(
@@ -164,9 +165,7 @@ void main() {
     expect(find.byKey(const Key('gpu-preview-unsupported')), findsNothing);
   });
 
-  testWidgets('green and blue despill paint shader (slice A)', (
-    tester,
-  ) async {
+  testWidgets('green and blue despill paint shader (slice A)', (tester) async {
     final image = await _solidImage(100, 200, 100);
     await tester.pumpWidget(
       _host(

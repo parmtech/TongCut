@@ -55,13 +55,13 @@ void runXfadePreviewSuite(Harness h) {
   });
 
   h.test('xfade preview: fadeblack is not half-and-half', () {
-    // Measured FFmpeg: outgoing gone by p=0.2, incoming ~0.34
-    // at p=0.5 (old preview: incoming 0 at p=0.5).
+    // Measured FFmpeg (slice F table): outgoing gone by
+    // p=0.2, incoming 0.29 at p=0.5.
     h.expectClose(fadeThroughOutgoingFactor(0.2), 0, 0.01);
-    h.expectClose(fadeThroughIncomingFactor(0.5), 0.34, 0.03);
-    h.expectClose(fadeThroughIncomingFactor(0.8), 0.80, 0.05);
+    h.expectClose(fadeThroughIncomingFactor(0.5), 0.29, 0.01);
+    h.expectClose(fadeThroughIncomingFactor(0.8), 0.782, 0.01);
     final sample = xfadePreviewAt('fadeblack', 0.5, 0.5, 0.5);
-    h.expectClose(sample.incomingAlpha, 0.34, 0.03);
+    h.expectClose(sample.incomingAlpha, 0.29, 0.01);
     // Overlay + incoming composite to black remainder.
     h.expectTrue(sample.overlayAlpha > 0.9);
     h.expectEq(sample.overlayRgb, 0x000000);
@@ -127,6 +127,34 @@ void runXfadePreviewSuite(Harness h) {
     // circleopen centre lags: p=0.25 centre ~0.15 measured.
     h.expectClose(alpha('circleopen', 0.25, 0.5, 0.5), 0.15, 0.06);
     h.expectClose(alpha('circleopen', 0.5, 0.5, 0.5), 1, 0.01);
+  });
+
+  h.test('xfade preview: distance threshold and slice strips exact', () {
+    // Distance: alpha = p until p > 1 - d_yuv, then 1.
+    double dist(double p, double d) => xfadePreviewAt(
+          'distance',
+          p,
+          0.5,
+          0.5,
+          colourDistance: d,
+        ).incomingAlpha;
+    h.expectClose(dist(0.1, 219 / 255), 0.1, 0.001);
+    h.expectEq(dist(0.25, 219 / 255), 1);
+    h.expectClose(dist(0.5, 0.216), 0.5, 0.001);
+    h.expectEq(dist(0.8, 0.216), 1);
+    // Slices: 10 strips, rightmost first for hlslice; at
+    // p=0.5 strips 7-9 full, strip 0 empty, strip 5 partial
+    // from its left edge (measured coverage 0.72).
+    h.expectEq(alpha('hlslice', 0.5, 0.95, 0.5), 1);
+    h.expectEq(alpha('hlslice', 0.5, 0.05, 0.5), 0);
+    h.expectEq(alpha('hlslice', 0.5, 0.55, 0.5), 1);
+    h.expectEq(alpha('hlslice', 0.5, 0.59, 0.5), 0);
+    h.expectEq(alpha('hrslice', 0.5, 0.05, 0.5), 1);
+    h.expectEq(alpha('vuslice', 0.5, 0.5, 0.95), 1);
+    h.expectEq(alpha('vdslice', 0.5, 0.5, 0.05), 1);
+    // Fadegrays saturation dip.
+    h.expectClose(fadegraysSaturationFactor(0.2), 0.02, 0.01);
+    h.expectClose(fadegraysSaturationFactor(0.5), 0.34, 0.01);
   });
 
   h.test('xfade preview: endpoints are exact for all primitives', () {

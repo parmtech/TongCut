@@ -2526,10 +2526,12 @@ class _SidePanel extends StatelessWidget {
 /// generated from the model at capped resolution and cached;
 /// mean alpha diff vs FFmpeg synthetic frames is measured by
 /// packages/tongcut_motion/tool/xfade_parity_check.dart.
-/// Labelled approximations: slice strip offsets, distance
-/// (colour-distance dependent; mid distance assumed), pixelize
-/// block sampling, hblur sigma, fadegrays desaturation, and
-/// outgoing squeeze/zoom re-sampling. Device NOT RUN.
+/// Slice F: distance/slice alpha exact models, fade tables,
+/// pixelize/hblur/zoomin refits. Labelled approximations:
+/// slice within-strip sampling offsets, distance mid colour
+/// distance assumed, pixelize block phase, fadegrays outgoing
+/// desaturation, outgoing squeeze/zoom re-sampling. Device
+/// NOT RUN.
 class TransitionBlendPreview extends StatefulWidget {
   const TransitionBlendPreview({
     super.key,
@@ -2608,9 +2610,12 @@ class _TransitionBlendPreviewState extends State<TransitionBlendPreview> {
           (y + 0.5) / maskH,
           aspect: aspect,
           // Dissolve hash is in export-frame pixels; stage mask
-          // pixels are the honest preview equivalent.
+          // pixels are the honest preview equivalent. Pixel
+          // size enables xfade's pixel/size hard-edge rule.
           pixelX: x,
           pixelY: y,
+          pixelWidth: maskW,
+          pixelHeight: maskH,
         );
         final i = (y * maskW + x) * 4;
         alphaPixels[i] = 255;
@@ -2737,6 +2742,37 @@ class _TransitionBlendPreviewState extends State<TransitionBlendPreview> {
                 gaplessPlayback: true,
               ),
             ),
+          );
+        }
+        if (centre.desaturationFactor < 0.999) {
+          // Fadegrays dip (slice F measured factor) applied to
+          // the incoming layer; outgoing desaturation remains
+          // labelled approximation in docs/PREVIEW_PARITY.md.
+          final f = centre.desaturationFactor;
+          image = ColorFiltered(
+            colorFilter: ColorFilter.matrix([
+              0.299 + 0.701 * f,
+              0.587 - 0.587 * f,
+              0.114 - 0.114 * f,
+              0,
+              0,
+              0.299 - 0.299 * f,
+              0.587 + 0.413 * f,
+              0.114 - 0.114 * f,
+              0,
+              0,
+              0.299 - 0.299 * f,
+              0.587 - 0.587 * f,
+              0.114 + 0.886 * f,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+            ]),
+            child: image,
           );
         }
         if (centre.blurSigmaFraction > 0) {

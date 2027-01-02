@@ -57,7 +57,10 @@
 /// curves, wheels, `.cube` LUT) is live in the shader. Every
 /// point-operation stage group (pre-transform clip stages,
 /// post-transform range/adjustment stages) composes in Dart in
-/// export order and bakes into a 33^3 lattice texture
+/// export order and bakes into a 49^3 lattice texture (slice F: 33^3 -> 49^3
+/// because the colorbalance pl=1 grey discontinuity needs the
+/// finer lattice; bake mean error on the extreme test grade
+/// 3.43 -> 2.17/255)
 /// ([BakedGradeLut]) the shader samples trilinearly, so HSL /
 /// curves / wheels / LUT / adjustment opacity all preview live
 /// with the identical point math the CPU reference applies;
@@ -163,6 +166,7 @@ uniform sampler2D uTex0Source;
 uniform sampler2D uTex1PreLut;
 uniform sampler2D uTex2PostLut;
 uniform sampler2D uTex3Background;
+uniform sampler2D uTex4MaskAlpha;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -270,23 +274,39 @@ vec3 samplePostLut(vec3 rgb) {
   return mix(texture(uTex2PostLut, uv0).rgb, texture(uTex2PostLut, uv1).rgb, bf);
 }
 
-// Per-channel uniform hash grain. Export grain is temporal
-// FFmpeg noise (alls=round(grain*0.6):allf=t+u), measured as
-// independent uniform noise of amplitude alls per channel
-// (slice A re-measurement; parity tool grain50Stats budgets
-// the aggregate std). Pattern is a different sample of the
+// YUV-plane hash grain (slice F model below). Export grain
+// is temporal FFmpeg noise (alls=round(grain*0.6):allf=t+u);
+// parity tool grain50Stats budgets per-channel std. Pattern
+// is a different sample of the
 // same distribution (changes with playhead seed, as export's
 // changes every frame). Integer-hash grain identical to the
 // CPU reference was tried slice A and impellerc's SkSL
 // backend crashes/invalidates on uint/bitwise ops, so the
 // shader keeps the sin hash; CPU pattern differs, amplitude
 // and distribution match.
-vec3 grainNoise(vec2 pixel, float seed) {
+float grainHash(vec2 pixel, float seed) {
   float base = dot(pixel, vec2(127.1, 311.7)) + seed * 17.13;
-  return vec3(
-      fract(sin(base) * 43758.5453) * 2.0 - 1.0,
-      fract(sin(base + 74.7) * 43758.5453) * 2.0 - 1.0,
-      fract(sin(base + 149.4) * 43758.5453) * 2.0 - 1.0);
+  return fract(sin(base) * 43758.5453) * 2.0 - 1.0;
+}
+
+// Export grain is YUV-plane noise: uniform +-alls/2 on each
+// Y/U/V plane (U/V at half resolution in yuv420p), converted
+// to RGB with limited-range coefficients. Slice F: that
+// predicts per-channel std R/G/B = 17.1/12.7/20.2 at alls=30,
+// exactly the measured values; independent per-RGB-channel
+// noise (the old model) matched only the aggregate. The
+// caller multiplies by amplitude alls/255, so this returns
+// 0.5 * (1.164*Y + 1.596*V, 1.164*Y - 0.392*U - 0.813*V,
+// 1.164*Y + 2.017*U) with Y/U/V uniform hash in -1..1.
+vec3 grainNoise(vec2 pixel, float seed) {
+  float yn = grainHash(pixel, seed);
+  vec2 halfPixel = floor(pixel * 0.5);
+  float un = grainHash(halfPixel, seed + 74.7);
+  float vn = grainHash(halfPixel, seed + 149.4);
+  return 0.5 * vec3(
+      1.164 * yn + 1.596 * vn,
+      1.164 * yn - 0.392 * un - 0.813 * vn,
+      1.164 * yn + 2.017 * un);
 }
 
 // FFmpeg despill exact point model (slice A, measured on a
@@ -322,8 +342,8 @@ vec3 stagedColour(vec2 sampleUv, float preStages) {
   return rgb;
 }
 
-// Bilateral denoise approximation of export nlmeans: 9x9 taps
-// at one-texel steps, spatial sigma 3 texels, range sigma
+// Bilateral denoise approximation of export nlmeans: 13x13
+// taps at one-texel steps, spatial sigma 4 texels, range sigma
 // uDenoise.y, blended by uDenoise.x (refit slice A). Strength
 // mapping and measured diff vs nlmeans are in
 // docs/PREVIEW_PARITY.md; labelled approximation, not nlmeans.
@@ -334,13 +354,13 @@ vec3 bilateralStaged(vec2 sampleUv, float preStages, vec3 centre) {
   vec2 hi = uCrop.xy + uCrop.zw - inset;
   vec3 sum = vec3(0.0);
   float weightSum = 0.0;
-  for (int j = -4; j <= 4; j++) {
-    for (int i = -4; i <= 4; i++) {
+  for (int j = -6; j <= 6; j++) {
+    for (int i = -6; i <= 6; i++) {
       vec2 tapUv = clamp(
           sampleUv + vec2(float(i), float(j)) * stepUv, lo, hi);
       vec3 tap = stagedColour(tapUv, preStages);
       vec3 d = tap - centre;
-      float w = exp(-float(i * i + j * j) / 18.0) *
+      float w = exp(-float(i * i + j * j) / 32.0) *
           exp(-dot(d, d) / (6.0 * uDenoise.y * uDenoise.y));
       sum += w * tap;
       weightSum += w;
@@ -382,7 +402,8 @@ float luma601(vec3 rgb) {
 }
 
 // Mask alpha at canvas uv. uMaskA = (type, feather, invert,
-// angleRadians); type 1=linear, 2=circle, 3=rect. uMaskB =
+// angleRadians); type 1=linear, 2=circle, 3=rect, 4=baked
+// polygon/brush alpha texture (uTex4MaskAlpha). uMaskB =
 // (centreX, centreY, p1, p2): linear p1=position, circle
 // p=radii, rect p=(width, height). uMaskC.x = corner radius.
 // Signed-distance + smoothstep feather identical to
@@ -391,6 +412,13 @@ float maskAlpha(vec2 uv) {
   float type = uMaskA.x;
   if (type < 0.5) {
     return 1.0;
+  }
+  if (type > 3.5) {
+    // Baked polygon/brush mask alpha (slice F): Dart bakes
+    // Mask.evaluateAlpha into a texture the shader samples,
+    // so custom-shape/brush masks preview live on GPU instead
+    // of routing to the CPU/graph still.
+    return texture(uTex4MaskAlpha, uv).a;
   }
   float dist;
   if (type < 1.5) {
@@ -717,13 +745,13 @@ vec3 bilateralInput(vec2 uv, vec3 centre) {
   vec2 stepUv = 1.0 / uSize;
   vec3 sum = vec3(0.0);
   float weightSum = 0.0;
-  for (int j = -4; j <= 4; j++) {
-    for (int i = -4; i <= 4; i++) {
+  for (int j = -6; j <= 6; j++) {
+    for (int i = -6; i <= 6; i++) {
       vec2 tapUv = clamp(
           uv + vec2(float(i), float(j)) * stepUv, 0.0, 1.0);
       vec3 tap = texture(uTex0Stage, tapUv).rgb;
       vec3 d = tap - centre;
-      float w = exp(-float(i * i + j * j) / 18.0) *
+      float w = exp(-float(i * i + j * j) / 32.0) *
           exp(-dot(d, d) / (6.0 * uDenoise.y * uDenoise.y));
       sum += w * tap;
       weightSum += w;
@@ -760,12 +788,29 @@ vec3 applyVignette(vec3 rgb, float f) {
 
 // Sin-hash grain at the measured FFmpeg noise amplitude
 // (see base shader note: SkSL backend rejects integer hash).
-vec3 grainNoise(vec2 pixel, float seed) {
+float grainHash(vec2 pixel, float seed) {
   float base = dot(pixel, vec2(127.1, 311.7)) + seed * 17.13;
-  return vec3(
-      fract(sin(base) * 43758.5453) * 2.0 - 1.0,
-      fract(sin(base + 74.7) * 43758.5453) * 2.0 - 1.0,
-      fract(sin(base + 149.4) * 43758.5453) * 2.0 - 1.0);
+  return fract(sin(base) * 43758.5453) * 2.0 - 1.0;
+}
+
+// Export grain is YUV-plane noise: uniform +-alls/2 on each
+// Y/U/V plane (U/V at half resolution in yuv420p), converted
+// to RGB with limited-range coefficients. Slice F: that
+// predicts per-channel std R/G/B = 17.1/12.7/20.2 at alls=30,
+// exactly the measured values; independent per-RGB-channel
+// noise (the old model) matched only the aggregate. The
+// caller multiplies by amplitude alls/255, so this returns
+// 0.5 * (1.164*Y + 1.596*V, 1.164*Y - 0.392*U - 0.813*V,
+// 1.164*Y + 2.017*U) with Y/U/V uniform hash in -1..1.
+vec3 grainNoise(vec2 pixel, float seed) {
+  float yn = grainHash(pixel, seed);
+  vec2 halfPixel = floor(pixel * 0.5);
+  float un = grainHash(halfPixel, seed + 74.7);
+  float vn = grainHash(halfPixel, seed + 149.4);
+  return 0.5 * vec3(
+      1.164 * yn + 1.596 * vn,
+      1.164 * yn - 0.392 * un - 0.813 * vn,
+      1.164 * yn + 2.017 * un);
 }
 
 void main() {
@@ -963,6 +1008,7 @@ class GpuPreviewProgram {
     required this.sourceHeight,
     this.cpuCanHonour = false,
     this.mask,
+    this.maskAlphaBaked,
     this.chromaKey,
     this.blurSigma = 0,
     this.rangeBlurSigma = 0,
@@ -1046,6 +1092,10 @@ class GpuPreviewProgram {
   /// Base-clip mask / chroma key carried by the shader (see
   /// [ShaderPreviewEffects]); null = none.
   final colour.Mask? mask;
+
+  /// Baked alpha texture for polygon/brush masks (shader mask
+  /// type 4, slice F); null for SDF masks / no mask.
+  final BakedMaskAlpha? maskAlphaBaked;
   final colour.ChromaKey? chromaKey;
 
   /// Per-clip `gblur` sigma in source pixels (BlurNode), 0 = none.
@@ -1292,12 +1342,10 @@ class GpuPreviewProgram {
             mask.height,
             mask.cornerRadius,
           ),
-        // Custom polygon / brush cutout: no fixed-uniform shader
-        // form; type 0 (no mask) here and buildGpuPreviewProgram
-        // marks the graph unsupported so preview routes to the
-        // labelled FFmpeg graph still (identical geq alpha).
+        // Custom polygon / brush cutout: baked alpha texture
+        // (type 4, slice F).
         colour.PolygonMask() || colour.BrushMask() => (
-            0.0,
+            4.0,
             0.0,
             0.5,
             0.5,
@@ -1694,14 +1742,16 @@ GpuPreviewProgram buildGpuPreviewProgram(
   final rangeDenoiseStrength =
       effects.rangeDenoise ? effects.rangeDenoiseStrength : 0.0;
   final mask = effects.mask;
-  if (mask is colour.PolygonMask || mask is colour.BrushMask) {
-    unsupported.add(
-      '${mask is colour.PolygonMask ? 'custom-shape (polygon)' : 'brush cutout'} '
-      'mask cannot be carried by the fixed GPU shader uniforms; '
-      'the CPU reference / FFmpeg graph still renders the '
-      'identical mask alpha instead',
-    );
-  }
+  // Polygon/brush masks bake to an alpha texture (slice F),
+  // so they are shader-carried like the SDF masks.
+  final maskAlphaBaked =
+      (mask is colour.PolygonMask || mask is colour.BrushMask)
+          ? bakeMaskAlpha(
+              mask!,
+              canvasWidth: graph.canvas.width,
+              canvasHeight: graph.canvas.height,
+            )
+          : null;
   final chroma = effects.chromaKey;
   if (chroma != null && chroma.spill > 0) {
     if (chroma.resolvedSpillType == null) {
@@ -1932,6 +1982,7 @@ GpuPreviewProgram buildGpuPreviewProgram(
     sourceWidth: graph.source.width,
     sourceHeight: graph.source.height,
     mask: effects.mask,
+    maskAlphaBaked: maskAlphaBaked,
     chromaKey: effects.chromaKey,
     blurSigma: blurSigma,
     rangeBlurSigma: effects.rangeBlurSigma,
@@ -1970,15 +2021,10 @@ GpuPreviewProgram buildGpuPreviewProgram(
             canvasHeight: graph.canvas.height,
           )
         : null,
-    // CPU can honour the graph when every unsupported reason is
-    // a custom-shape/brush mask (its alpha math is identical);
-    // everything else routes to the FFmpeg graph still.
-    cpuCanHonour: unsupported.isNotEmpty &&
-        unsupported.every(
-          (r) =>
-              r.startsWith('custom-shape (polygon) mask') ||
-              r.startsWith('brush cutout mask'),
-        ),
+    // Polygon/brush masks are shader-carried since slice F
+    // (baked alpha), so no unsupported reason is CPU-honourable
+    // today; the flag stays for the fallback decision shape.
+    cpuCanHonour: false,
   );
 }
 
@@ -2065,8 +2111,8 @@ GpuFallbackDecision decideGpuFallback({
   );
 }
 
-/// Lattice size of a [BakedGradeLut] (33^3 entries).
-const int bakedGradeLutSize = 33;
+/// Lattice size of a [BakedGradeLut] (49^3 entries, slice F).
+const int bakedGradeLutSize = 49;
 
 /// A composed point-operation grade baked into a colour lattice
 /// texture for the shader: [size]^3 entries packed as a
@@ -2076,7 +2122,7 @@ const int bakedGradeLutSize = 33;
 ///
 /// Why bake: HSL bands, tone curves, colour wheels and a
 /// `.cube` LUT are all point operations, but they do not fit
-/// fixed shader uniforms (a 33^3 LUT alone is 35,937 entries).
+/// fixed shader uniforms (a 49^3 LUT alone is 117,649 entries).
 /// Composing them in Dart in export order and baking the result
 /// keeps one point-math implementation (the CPU reference) and
 /// makes the grade live in the shader; the only added error is
@@ -2132,6 +2178,80 @@ class BakedGradeLut {
   }
 }
 
+/// Baked polygon/brush mask alpha (slice F): RGBA bytes
+/// (white, alpha = mask alpha) at canvas aspect, long edge
+/// capped at 512, sampled by the shader as mask type 4.
+/// Bilinear sampling of the baked alpha vs the exact
+/// [colour.Mask.evaluateAlpha] / export geq alpha is measured
+/// in the parity tool (maskPolygon/maskBrush cases).
+class BakedMaskAlpha {
+  const BakedMaskAlpha(this.width, this.height, this.rgba, this.hash);
+
+  final int width;
+  final int height;
+  final Uint8List rgba;
+  final String hash;
+
+  /// Bilinear alpha sample at canvas uv (CPU mirror of the
+  /// shader texture sample).
+  double sampleAlpha(double u, double v) {
+    final x = (u.clamp(0.0, 1.0) * width - 0.5).clamp(0.0, width - 1.0);
+    final y = (v.clamp(0.0, 1.0) * height - 0.5).clamp(0.0, height - 1.0);
+    final x0 = x.floor();
+    final y0 = y.floor();
+    final x1 = math.min(x0 + 1, width - 1);
+    final y1 = math.min(y0 + 1, height - 1);
+    final fx = x - x0;
+    final fy = y - y0;
+    double at(int px, int py) => rgba[(py * width + px) * 4 + 3] / 255;
+    return (at(x0, y0) * (1 - fx) + at(x1, y0) * fx) * (1 - fy) +
+        (at(x0, y1) * (1 - fx) + at(x1, y1) * fx) * fy;
+  }
+}
+
+final _maskAlphaCache = <String, BakedMaskAlpha>{};
+
+/// Bakes [mask] alpha at canvas aspect (long edge <= 512),
+/// cached by mask identity + size (bounded, 4 entries) so
+/// slider/playhead rebuilds do not re-bake.
+BakedMaskAlpha bakeMaskAlpha(
+  colour.Mask mask, {
+  required int canvasWidth,
+  required int canvasHeight,
+}) {
+  final aspect = canvasHeight > 0 ? canvasWidth / canvasHeight : 16 / 9;
+  final width = aspect >= 1 ? 512 : math.max(16, (512 * aspect).round());
+  final height = aspect >= 1 ? math.max(16, (512 / aspect).round()) : 512;
+  final key = '${identityHashCode(mask)}|${mask.hashCode}|${width}x$height';
+  final cached = _maskAlphaCache[key];
+  if (cached != null) return cached;
+  final rgba = Uint8List(width * height * 4);
+  var hash = 0x811c9dc5;
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      final alpha = mask.evaluateAlpha((x + 0.5) / width, (y + 0.5) / height);
+      final i = (y * width + x) * 4;
+      final a = (alpha.clamp(0.0, 1.0) * 255).round();
+      rgba[i] = 255;
+      rgba[i + 1] = 255;
+      rgba[i + 2] = 255;
+      rgba[i + 3] = a;
+      hash = ((hash ^ a) * 0x01000193) & 0xFFFFFFFF;
+    }
+  }
+  final baked = BakedMaskAlpha(
+    width,
+    height,
+    rgba,
+    hash.toRadixString(16).padLeft(8, '0'),
+  );
+  _maskAlphaCache[key] = baked;
+  while (_maskAlphaCache.length > 4) {
+    _maskAlphaCache.remove(_maskAlphaCache.keys.first);
+  }
+  return baked;
+}
+
 /// Bakes [pointOp] (RGB 0..1 -> RGB 0..1) into a
 /// [BakedGradeLut] lattice.
 BakedGradeLut bakeGradeLut(
@@ -2179,6 +2299,26 @@ double grainAmplitudeFor(double grain) =>
 /// so CPU/shader/export patterns are different samples;
 /// amplitude and aggregate std are budgeted in the parity
 /// tool (grain50Stats).
+/// RGB grain delta at pixel ([x], [y]) for [amplitude]
+/// (alls/255): YUV-plane uniform noise (Y per pixel, U/V per
+/// 2x2 block, plane amplitude alls/510) converted with
+/// limited-range BT.601 coefficients — identical model to the
+/// shader `grainNoise` (different hash sample). Slice F:
+/// predicts per-channel std 17.1/12.7/20.2 at alls=30, the
+/// measured export values; the old independent per-channel
+/// model gave 17.3 on every channel.
+List<double> grainRgbDelta(int x, int y, double seed, double amplitude) {
+  final yn = grainHashNoise(x, y, 10, seed);
+  final un = grainHashNoise(x ~/ 2, y ~/ 2, 11, seed);
+  final vn = grainHashNoise(x ~/ 2, y ~/ 2, 12, seed);
+  final a = amplitude / 2;
+  return [
+    a * (1.164 * yn + 1.596 * vn),
+    a * (1.164 * yn - 0.392 * un - 0.813 * vn),
+    a * (1.164 * yn + 2.017 * un),
+  ];
+}
+
 double grainHashNoise(int x, int y, int channel, double seed) {
   var hash = (x * 374761393 +
           y * 668265263 +
@@ -2190,26 +2330,23 @@ double grainHashNoise(int x, int y, int channel, double seed) {
 }
 
 /// Bilateral denoise model parameters for an `nlmeans`
-/// [strength]: blend factor and range sigma (0..1), radius-4
-/// (9x9) taps at spatial sigma 3 texels in shader + CPU.
-/// Refit slice A by grid search against FFmpeg `nlmeans`
+/// [strength]: blend factor and range sigma (0..1), radius-6
+/// (13x13) taps at spatial sigma 4 texels in shader + CPU.
+/// Slice F refit by grid search against FFmpeg `nlmeans`
 /// (format=yuv420p chain) on two synthetic noisy frames
 /// (parity 320x240 uniform +-20; second 160x120 Gaussian
-/// sigma 18): parity-frame mean abs diff s6/s10/s20
-/// 3.38/2.85/3.90 -> ~2.1/2.3/3.0, second frame
-/// 6.58/6.93/12.68 -> ~5.2/5.6/9.3. Patch-NLM variants were
-/// measured and were not better overall. Still a labelled
-/// approximation, not nlmeans: on noisier content the diff
-/// exceeds the 4.0/255 shader tolerance (recorded in
+/// sigma 18): radius 6 / spatial sigma 4 / range sigma
+/// 0.02*s+0.01 beats the slice-A radius-4 model on both
+/// frames (parity s6/s10/s20 2.10/2.24/2.99 -> 1.97/2.11/2.43;
+/// second frame 3.17/3.28/4.42 -> 3.04/3.06/3.51). YUV
+/// per-plane bilateral and patch-NLM variants were measured
+/// and were not better overall. Still a labelled
+/// approximation, not nlmeans (recorded in
 /// docs/PREVIEW_PARITY.md).
 ({double blend, double rangeSigma}) denoiseModelFor(double strength) {
   if (strength <= 0) return (blend: 0, rangeSigma: 0.1);
   final blend = (strength / 6).clamp(0.25, 1.0).toDouble();
-  final rangeSigma = (strength <= 10
-          ? 0.06 + 0.016 * strength
-          : 0.22 + 0.006 * (strength - 10))
-      .clamp(0.06, 0.30)
-      .toDouble();
+  final rangeSigma = (0.02 * strength + 0.01).clamp(0.03, 0.45).toDouble();
   return (blend: blend, rangeSigma: rangeSigma);
 }
 
@@ -2441,11 +2578,16 @@ List<double> applyVignetteRgb(double r, double g, double b, double factor) {
 /// direction and band selectivity match (measured in tests
 /// against real FFmpeg pixels, device parity NOT RUN).
 /// FFmpeg `colorbalance` band weights by HSL lightness,
-/// measured on a grey ramp (offset 0.5, pl=0, 2026-12-29):
-/// shadows act below lightness ~0.25, midtones peak at ~0.25,
-/// highlights plateau ~0.44-0.63 then fall. Table over
-/// lightness 0..1 in 1/16 steps, linearly interpolated; max
-/// shift is 0.698x the offset (measured).
+/// measured on a grey ramp (offset 0.5, pl=0; slice F
+/// re-measured with negative offsets too): shadows act below
+/// lightness ~0.25, midtones peak at ~0.25, highlights ramp
+/// in by ~0.41 and then plateau at full weight to white —
+/// the apparent fall-off past 0.63 in the earlier table was
+/// 8-bit clipping of the positive probe offset, not a weight
+/// fall-off (a -0.5 highlight offset shifts a 0.73-lightness
+/// pixel by the full 0.349). Table over lightness 0..1 in
+/// 1/16 steps, linearly interpolated; max shift is 0.698x
+/// the offset (measured).
 const List<double> _cbShadowWeights = [
   1,
   1,
@@ -2496,12 +2638,12 @@ const List<double> _cbHighlightWeights = [
   1,
   1,
   1,
-  0.888,
-  0.708,
-  0.529,
-  0.348,
-  0.169,
-  0.09,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
 ];
 
 double _cbWeight(List<double> table, double lightness) {
@@ -2536,6 +2678,18 @@ List<double> applyColorBalanceRgb(
           0.698 * (shadows[c] * ws + midtones[c] * wm + highlights[c] * wh),
   ];
   if (preserveLightness) {
+    // Measured FFmpeg 9.1 behaviour (slice F): with pl=1, if
+    // any channel leaves 0..1 after the offsets, the result
+    // collapses to grey at the original lightness (e.g.
+    // (124,249,150) with a +0.04 green-highlight offset, and
+    // (200,100,50) with rh=0.5, both export as flat grey;
+    // just inside range the additive restore below applies).
+    // Modelling the branch keeps preview = export at extreme
+    // wheels/tint instead of showing colour export greys out.
+    if (out.any((c) => c < 0 || c > 1)) {
+      final grey = clamp01(lightness);
+      return [grey, grey, grey];
+    }
     final newLightness = (math.max(out[0], math.max(out[1], out[2])) +
             math.min(out[0], math.min(out[1], out[2]))) /
         2;
@@ -2630,9 +2784,16 @@ List<double> applyColourGradeRgb(
   var rgb = [r, g, b];
 
   // Exposure first, matching the adjustment chain order.
+  // No clamp here (or after temperature below): the FFmpeg
+  // chain carries >1 headroom between filters (16-bit
+  // formats), so exposure-then-temperature keeps a clipped
+  // channel bright where clamping each stage darkened it —
+  // that was most of the combined-grade ~25/255 diff
+  // (slice F breakdown). Curves/HSL/LUT clamp their input,
+  // as their FFmpeg filters do; the final result clamps.
   if (adj.exposure != 0) {
     final gain = math.pow(2, adj.exposure / 50).toDouble();
-    rgb = [for (final c in rgb) clamp01(c * gain)];
+    rgb = [for (final c in rgb) c * gain];
   }
   // Brightness/contrast/saturation: identical stage math to the
   // shader and the colorbalance/curves/hue export chain.
@@ -2642,7 +2803,7 @@ List<double> applyColourGradeRgb(
   // midtones offsets, same fitted model as the wheels.
   if (adj.temperature != 0) {
     final gains = colorTemperatureGains(6500 - adj.temperature * 35);
-    rgb = [for (var c = 0; c < 3; c++) clamp01(rgb[c] * gains[c])];
+    rgb = [for (var c = 0; c < 3; c++) rgb[c] * gains[c]];
   }
   if (adj.tint != 0) {
     final t = adj.tint / 100;
@@ -2690,10 +2851,8 @@ List<double> applyColourGradeRgb(
   // of the same distribution, never pattern-identical).
   if (!pointOnly && adj.grain != 0) {
     final amp = grainAmplitudeFor(adj.grain);
-    rgb = [
-      for (var c = 0; c < 3; c++)
-        clamp01(rgb[c] + grainHashNoise(pixelX, pixelY, c, 0) * amp),
-    ];
+    final delta = grainRgbDelta(pixelX, pixelY, 0, amp);
+    rgb = [for (var c = 0; c < 3; c++) clamp01(rgb[c] + delta[c])];
   }
   // HSL per-hue: exact FFmpeg huesaturation point model (slice
   // A; sequential per-band filters, measured max 1/255 vs
@@ -2744,7 +2903,7 @@ List<double> applyColourGradeRgb(
       clamp01(rgb[2] + (sampled.b - rgb[2]) * t),
     ];
   }
-  return rgb;
+  return [for (final c in rgb) clamp01(c)];
 }
 
 /// An RGBA8888 frame (row-major, top-left origin).
@@ -3040,12 +3199,10 @@ RgbaImage renderCpuReference(
           fg = applyVignetteRgb(fg[0], fg[1], fg[2], factor);
         }
         if (program.preGrainAmplitude > 0) {
+          final delta = grainRgbDelta(
+              px, py, program.grainSeed, program.preGrainAmplitude);
           fg = [
-            for (var c = 0; c < 3; c++)
-              (fg[c] +
-                      grainHashNoise(px, py, c, program.grainSeed) *
-                          program.preGrainAmplitude)
-                  .clamp(0.0, 1.0),
+            for (var c = 0; c < 3; c++) (fg[c] + delta[c]).clamp(0.0, 1.0),
           ];
         }
         var alpha = texel[3] * program.opacity;
@@ -3118,12 +3275,14 @@ RgbaImage renderCpuReference(
         colour = applyVignetteRgb(colour[0], colour[1], colour[2], factor);
       }
       if (!program.wholeFramePost && program.postGrainAmplitude > 0) {
+        final delta = grainRgbDelta(
+          px,
+          py,
+          program.grainSeed + 31.7,
+          program.postGrainAmplitude,
+        );
         colour = [
-          for (var c = 0; c < 3; c++)
-            (colour[c] +
-                    grainHashNoise(px, py, c, program.grainSeed + 31.7) *
-                        program.postGrainAmplitude)
-                .clamp(0.0, 1.0),
+          for (var c = 0; c < 3; c++) (colour[c] + delta[c]).clamp(0.0, 1.0),
         ];
       }
       // Canvas frame border over the composited picture (the
@@ -3306,8 +3465,8 @@ List<double> bilateralStaged(
   final stepV = 1.0 / source.height;
   final sum = [0.0, 0.0, 0.0];
   var weightSum = 0.0;
-  for (var j = -4; j <= 4; j++) {
-    for (var i = -4; i <= 4; i++) {
+  for (var j = -6; j <= 6; j++) {
+    for (var i = -6; i <= 6; i++) {
       final tap = stagedAt(
         sampleU + i * stepU,
         sampleV + j * stepV,
@@ -3321,7 +3480,7 @@ List<double> bilateralStaged(
         final d = tap[c] - centre[c];
         distSq += d * d;
       }
-      final w = math.exp(-(i * i + j * j) / 18.0) *
+      final w = math.exp(-(i * i + j * j) / 32.0) *
           math.exp(-distSq / (6 * model.rangeSigma * model.rangeSigma));
       for (var c = 0; c < 3; c++) {
         sum[c] += w * tap[c];
@@ -3391,15 +3550,15 @@ RgbaImage renderWholeFrameCpuReference(
         final centre = colour;
         final sum = [0.0, 0.0, 0.0];
         var weightSum = 0.0;
-        for (var j = -4; j <= 4; j++) {
-          for (var i = -4; i <= 4; i++) {
+        for (var j = -6; j <= 6; j++) {
+          for (var i = -6; i <= 6; i++) {
             final tap = texelAt(x + i, y + j);
             var distSq = 0.0;
             for (var c = 0; c < 3; c++) {
               final d = tap[c] - centre[c];
               distSq += d * d;
             }
-            final w = math.exp(-(i * i + j * j) / 18.0) *
+            final w = math.exp(-(i * i + j * j) / 32.0) *
                 math.exp(
                   -distSq / (6 * denoise.rangeSigma * denoise.rangeSigma),
                 );
@@ -3441,12 +3600,14 @@ RgbaImage renderWholeFrameCpuReference(
         colour = applyVignetteRgb(colour[0], colour[1], colour[2], factor);
       }
       if (program.postGrainAmplitude > 0) {
+        final delta = grainRgbDelta(
+          x,
+          y,
+          program.grainSeed + 31.7,
+          program.postGrainAmplitude,
+        );
         colour = [
-          for (var c = 0; c < 3; c++)
-            (colour[c] +
-                    grainHashNoise(x, y, c, program.grainSeed + 31.7) *
-                        program.postGrainAmplitude)
-                .clamp(0.0, 1.0),
+          for (var c = 0; c < 3; c++) (colour[c] + delta[c]).clamp(0.0, 1.0),
         ];
       }
       final i = (y * width + x) * 4;
@@ -3508,6 +3669,7 @@ List<String> validateShaderSource(String source) {
     'uniform sampler2D uTex1PreLut;',
     'uniform sampler2D uTex2PostLut;',
     'uniform sampler2D uTex3Background;',
+    'uniform sampler2D uTex4MaskAlpha;',
   ];
   var lastIndex = -1;
   for (final declaration in expectedUniforms) {

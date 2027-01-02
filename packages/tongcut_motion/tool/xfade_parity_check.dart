@@ -6,11 +6,11 @@
 /// Uniform frames isolate the alpha/overlay geometry (sampling
 /// offsets do not change uniform colours). Stated budget for
 /// alpha-modelled primitives: mean abs diff <= 20/255 averaged
-/// over both directions and three progress points. Slice,
-/// distance, pixelize, hblur and fadegrays are recorded as
-/// labelled approximations (strip sampling / colour-distance /
-/// block sampling / blur / desaturation are not alpha geometry)
-/// and do not gate. Device execution NOT RUN.
+/// over both directions and three progress points. Slice F:
+/// all primitives gate (distance/slice alpha exact models);
+/// pixelize/hblur/fadegrays sampling and desaturation are not
+/// alpha geometry and stay labelled in docs/PREVIEW_PARITY.md.
+/// Device execution NOT RUN.
 ///
 /// Usage: `dart tool/xfade_parity_check.dart` (needs ffmpeg).
 library;
@@ -26,16 +26,12 @@ const int _width = 64;
 const int _height = 48;
 const double _budgetMeanAbs = 20;
 
-const _approximations = {
-  'hlslice',
-  'hrslice',
-  'vuslice',
-  'vdslice',
-  'distance',
-  'pixelize',
-  'hblur',
-  'fadegrays',
-};
+// Slice F: every primitive's alpha geometry is budgeted now
+// (distance exact threshold, slice exact strip coverage).
+// Pixelize/hblur/fadegrays sampling/desaturation are not
+// alpha geometry and stay labelled in docs/PREVIEW_PARITY.md;
+// their uniform-frame alpha is budgeted here.
+const _approximations = <String>{};
 
 Future<Uint8List> _xfadeFrame(String name, double p, bool blackFirst) async {
   final n = (p * 100).round();
@@ -98,7 +94,10 @@ Future<void> main() async {
               aspect: _width / _height,
               pixelX: x,
               pixelY: y,
-              colourDistance: 1,
+              pixelWidth: _width,
+              pixelHeight: _height,
+              // Black<->white limited-YUV distance 219/255.
+              colourDistance: 219 / 255,
             );
             final overlay = sample.overlayRgb == 0xFFFFFF ? 255.0 : 0.0;
             final model = sample.incomingAlpha * incoming +

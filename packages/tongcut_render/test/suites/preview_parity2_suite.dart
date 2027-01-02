@@ -103,13 +103,17 @@ void registerPreviewParity2Suite(Harness h) {
       }
     }
     final mean = sum / count;
-    // Stated bake tolerance: mean <= 1.0/255 for this strong
-    // combined grade; max is at a saturation-clipping kink
-    // (exact 1.0, lattice interpolates below it) and measured
-    // ~17.8/255 — recorded in docs/PREVIEW_PARITY.md, not
-    // hidden. Typical grades measure far lower.
-    h.expectTrue(mean <= 1.0, 'bake mean diff $mean/255');
-    h.expectTrue(maxDiff <= 20.0, 'bake max diff $maxDiff/255');
+    // Stated bake tolerance (slice F): mean <= 2.5/255 for
+    // this strong combined grade at 49^3 (measured 2.17; 33^3
+    // measured 3.43). Max ~97.7/255 sits on the FFmpeg
+    // colorbalance pl=1 grey discontinuity: the exact point
+    // math jumps to grey when a channel leaves 0..1, the
+    // lattice interpolates across the jump over one cell.
+    // Recorded in docs/PREVIEW_PARITY.md, not hidden; the
+    // frame-level combined-grade parity case stays within
+    // the 4.0/255 budget. Typical grades measure far lower.
+    h.expectTrue(mean <= 2.5, 'bake mean diff $mean/255');
+    h.expectTrue(maxDiff <= 110.0, 'bake max diff $maxDiff/255');
   });
 
   h.test('identity bake is exact; hash is content-stable', () {
@@ -186,28 +190,44 @@ void registerPreviewParity2Suite(Harness h) {
     // despill: mean <= 0.14/255, max 1/255). Green expand:
     // g' = min(g, mix*r + (1-mix)*(1-expand)*b).
     final greenExpand = despillRgb(
-      0.4, 0.8, 0.4,
-      mix: 0.5, expand: 0.5, blueScreen: false,
+      0.4,
+      0.8,
+      0.4,
+      mix: 0.5,
+      expand: 0.5,
+      blueScreen: false,
     );
     h.expectClose(greenExpand[1], 0.3, 1e-9);
     // Blue: g' = clamp(min(g, mix*r +
     // ((2-mix)-expand*(1-mix))*g - b), 0, 1); only green lowers.
     final blue = despillRgb(
-      0.4, 0.8, 0.9,
-      mix: 0.5, expand: 0, blueScreen: true,
+      0.4,
+      0.8,
+      0.9,
+      mix: 0.5,
+      expand: 0,
+      blueScreen: true,
     );
     h.expectClose(blue[1], 0.5, 1e-9);
     h.expectEq(blue[0], 0.4);
     h.expectEq(blue[2], 0.9);
     final blueExpand = despillRgb(
-      0.4, 0.8, 0.9,
-      mix: 0.5, expand: 0.5, blueScreen: true,
+      0.4,
+      0.8,
+      0.9,
+      mix: 0.5,
+      expand: 0.5,
+      blueScreen: true,
     );
     h.expectClose(blueExpand[1], 0.3, 1e-9);
     // Blue despill never raises green or touches r/b.
     final untouched = despillRgb(
-      0.8, 0.2, 0.1,
-      mix: 0.5, expand: 0.5, blueScreen: true,
+      0.8,
+      0.2,
+      0.1,
+      mix: 0.5,
+      expand: 0.5,
+      blueScreen: true,
     );
     h.expectListEq(untouched, [0.8, 0.2, 0.1]);
     // CPU render: mixed green block despilled, subject intact,
@@ -493,5 +513,118 @@ void registerPreviewParity2Suite(Harness h) {
       wholeFramePost: true,
     );
     h.expectTrue(whole.supported, '${whole.unsupportedReasons}');
+  });
+  h.test('slice F: colorbalance pl grey branch + grade headroom', () {
+    // FFmpeg colorbalance pl=1 collapses to grey at original
+    // lightness when a channel leaves 0..1 (measured:
+    // (124,249,150) gh=0.04 -> grey 186; gh=0.02 stays colour).
+    final grey = applyColorBalanceRgb(
+      124 / 255,
+      249 / 255,
+      150 / 255,
+      shadows: const [0, 0, 0],
+      midtones: const [0, 0, 0],
+      highlights: const [0, 0.04, 0],
+      preserveLightness: true,
+    );
+    h.expectClose(grey[0], 186.5 / 255, 0.01);
+    h.expectEq(grey[0], grey[1]);
+    h.expectEq(grey[1], grey[2]);
+    final colourOut = applyColorBalanceRgb(
+      124 / 255,
+      249 / 255,
+      150 / 255,
+      shadows: const [0, 0, 0],
+      midtones: const [0, 0, 0],
+      highlights: const [0, 0.02, 0],
+      preserveLightness: true,
+    );
+    h.expectTrue(colourOut[1] > colourOut[0] + 0.3, '$colourOut');
+    // pl=0 never greys.
+    final noPl = applyColorBalanceRgb(
+      124 / 255,
+      249 / 255,
+      150 / 255,
+      shadows: const [0, 0, 0],
+      midtones: const [0, 0, 0],
+      highlights: const [0, 0.5, 0],
+      preserveLightness: false,
+    );
+    h.expectTrue(noPl[1] > 0.99 && noPl[0] < 0.6, '$noPl');
+    // Headroom: exposure then temperature must not clamp
+    // between stages (blue 196/255, exposure +30, temp +25
+    // exports at 255, not 226).
+    final graded = applyColourGradeRgb(
+      46 / 255,
+      66 / 255,
+      196 / 255,
+      ColourGradeNode(
+        adjustment: colour.ColourAdjustment(exposure: 30, temperature: 25),
+      ),
+      pointOnly: true,
+    );
+    h.expectClose(graded[2], 1.0, 0.01);
+  });
+
+  h.test('slice F: YUV-plane grain per-channel std', () {
+    // alls=30: model R/G/B std 17.1/12.7/20.2 (measured
+    // export), not 17.3 on every channel.
+    final sums = [0.0, 0.0, 0.0];
+    final sqs = [0.0, 0.0, 0.0];
+    const n = 256;
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        final d = grainRgbDelta(x, y, 0, grainAmplitudeFor(50));
+        for (var c = 0; c < 3; c++) {
+          sums[c] += d[c] * 255;
+          sqs[c] += d[c] * 255 * d[c] * 255;
+        }
+      }
+    }
+    final stds = [
+      for (var c = 0; c < 3; c++)
+        math.sqrt(sqs[c] / (n * n) - math.pow(sums[c] / (n * n), 2)),
+    ];
+    h.expectClose(stds[0], 17.1, 1.2);
+    h.expectClose(stds[1], 12.7, 1.2);
+    h.expectClose(stds[2], 20.2, 1.2);
+  });
+
+  h.test('slice F: polygon/brush masks are shader-carried (baked)', () {
+    for (final mask in <colour.Mask>[
+      colour.PolygonMask(
+        points: const [
+          (x: 0.2, y: 0.2),
+          (x: 0.8, y: 0.3),
+          (x: 0.6, y: 0.8),
+        ],
+        feather: 0.04,
+      ),
+      colour.BrushMask(
+        strokes: [
+          colour.BrushStroke(
+            points: const [(x: 0.3, y: 0.5), (x: 0.7, y: 0.5)],
+            radius: 0.15,
+          ),
+        ],
+        feather: 0.03,
+      ),
+    ]) {
+      final program = buildGpuPreviewProgram(
+        _graph(const []),
+        effects: ShaderPreviewEffects(mask: mask),
+      );
+      h.expectTrue(program.supported, '${program.unsupportedReasons}');
+      h.expectTrue(program.maskAlphaBaked != null);
+      final baked = program.maskAlphaBaked!;
+      // Baked sample tracks exact alpha at centre/edge points.
+      for (final (u, v) in [(0.5, 0.5), (0.1, 0.1), (0.9, 0.9), (0.35, 0.45)]) {
+        h.expectClose(
+          baked.sampleAlpha(u, v),
+          mask.evaluateAlpha(u, v),
+          0.08,
+        );
+      }
+    }
   });
 }

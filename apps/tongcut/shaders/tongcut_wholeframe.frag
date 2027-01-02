@@ -59,13 +59,13 @@ vec3 bilateralInput(vec2 uv, vec3 centre) {
   vec2 stepUv = 1.0 / uSize;
   vec3 sum = vec3(0.0);
   float weightSum = 0.0;
-  for (int j = -4; j <= 4; j++) {
-    for (int i = -4; i <= 4; i++) {
+  for (int j = -6; j <= 6; j++) {
+    for (int i = -6; i <= 6; i++) {
       vec2 tapUv = clamp(
           uv + vec2(float(i), float(j)) * stepUv, 0.0, 1.0);
       vec3 tap = texture(uTex0Stage, tapUv).rgb;
       vec3 d = tap - centre;
-      float w = exp(-float(i * i + j * j) / 18.0) *
+      float w = exp(-float(i * i + j * j) / 32.0) *
           exp(-dot(d, d) / (6.0 * uDenoise.y * uDenoise.y));
       sum += w * tap;
       weightSum += w;
@@ -102,12 +102,29 @@ vec3 applyVignette(vec3 rgb, float f) {
 
 // Sin-hash grain at the measured FFmpeg noise amplitude
 // (see base shader note: SkSL backend rejects integer hash).
-vec3 grainNoise(vec2 pixel, float seed) {
+float grainHash(vec2 pixel, float seed) {
   float base = dot(pixel, vec2(127.1, 311.7)) + seed * 17.13;
-  return vec3(
-      fract(sin(base) * 43758.5453) * 2.0 - 1.0,
-      fract(sin(base + 74.7) * 43758.5453) * 2.0 - 1.0,
-      fract(sin(base + 149.4) * 43758.5453) * 2.0 - 1.0);
+  return fract(sin(base) * 43758.5453) * 2.0 - 1.0;
+}
+
+// Export grain is YUV-plane noise: uniform +-alls/2 on each
+// Y/U/V plane (U/V at half resolution in yuv420p), converted
+// to RGB with limited-range coefficients. Slice F: that
+// predicts per-channel std R/G/B = 17.1/12.7/20.2 at alls=30,
+// exactly the measured values; independent per-RGB-channel
+// noise (the old model) matched only the aggregate. The
+// caller multiplies by amplitude alls/255, so this returns
+// 0.5 * (1.164*Y + 1.596*V, 1.164*Y - 0.392*U - 0.813*V,
+// 1.164*Y + 2.017*U) with Y/U/V uniform hash in -1..1.
+vec3 grainNoise(vec2 pixel, float seed) {
+  float yn = grainHash(pixel, seed);
+  vec2 halfPixel = floor(pixel * 0.5);
+  float un = grainHash(halfPixel, seed + 74.7);
+  float vn = grainHash(halfPixel, seed + 149.4);
+  return 0.5 * vec3(
+      1.164 * yn + 1.596 * vn,
+      1.164 * yn - 0.392 * un - 0.813 * vn,
+      1.164 * yn + 2.017 * un);
 }
 
 void main() {

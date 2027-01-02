@@ -41,6 +41,7 @@ uniform sampler2D uTex0Source;
 uniform sampler2D uTex1PreLut;
 uniform sampler2D uTex2PostLut;
 uniform sampler2D uTex3Background;
+uniform sampler2D uTex4MaskAlpha;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -148,23 +149,39 @@ vec3 samplePostLut(vec3 rgb) {
   return mix(texture(uTex2PostLut, uv0).rgb, texture(uTex2PostLut, uv1).rgb, bf);
 }
 
-// Per-channel uniform hash grain. Export grain is temporal
-// FFmpeg noise (alls=round(grain*0.6):allf=t+u), measured as
-// independent uniform noise of amplitude alls per channel
-// (slice A re-measurement; parity tool grain50Stats budgets
-// the aggregate std). Pattern is a different sample of the
+// YUV-plane hash grain (slice F model below). Export grain
+// is temporal FFmpeg noise (alls=round(grain*0.6):allf=t+u);
+// parity tool grain50Stats budgets per-channel std. Pattern
+// is a different sample of the
 // same distribution (changes with playhead seed, as export's
 // changes every frame). Integer-hash grain identical to the
 // CPU reference was tried slice A and impellerc's SkSL
 // backend crashes/invalidates on uint/bitwise ops, so the
 // shader keeps the sin hash; CPU pattern differs, amplitude
 // and distribution match.
-vec3 grainNoise(vec2 pixel, float seed) {
+float grainHash(vec2 pixel, float seed) {
   float base = dot(pixel, vec2(127.1, 311.7)) + seed * 17.13;
-  return vec3(
-      fract(sin(base) * 43758.5453) * 2.0 - 1.0,
-      fract(sin(base + 74.7) * 43758.5453) * 2.0 - 1.0,
-      fract(sin(base + 149.4) * 43758.5453) * 2.0 - 1.0);
+  return fract(sin(base) * 43758.5453) * 2.0 - 1.0;
+}
+
+// Export grain is YUV-plane noise: uniform +-alls/2 on each
+// Y/U/V plane (U/V at half resolution in yuv420p), converted
+// to RGB with limited-range coefficients. Slice F: that
+// predicts per-channel std R/G/B = 17.1/12.7/20.2 at alls=30,
+// exactly the measured values; independent per-RGB-channel
+// noise (the old model) matched only the aggregate. The
+// caller multiplies by amplitude alls/255, so this returns
+// 0.5 * (1.164*Y + 1.596*V, 1.164*Y - 0.392*U - 0.813*V,
+// 1.164*Y + 2.017*U) with Y/U/V uniform hash in -1..1.
+vec3 grainNoise(vec2 pixel, float seed) {
+  float yn = grainHash(pixel, seed);
+  vec2 halfPixel = floor(pixel * 0.5);
+  float un = grainHash(halfPixel, seed + 74.7);
+  float vn = grainHash(halfPixel, seed + 149.4);
+  return 0.5 * vec3(
+      1.164 * yn + 1.596 * vn,
+      1.164 * yn - 0.392 * un - 0.813 * vn,
+      1.164 * yn + 2.017 * un);
 }
 
 // FFmpeg despill exact point model (slice A, measured on a
@@ -200,8 +217,8 @@ vec3 stagedColour(vec2 sampleUv, float preStages) {
   return rgb;
 }
 
-// Bilateral denoise approximation of export nlmeans: 9x9 taps
-// at one-texel steps, spatial sigma 3 texels, range sigma
+// Bilateral denoise approximation of export nlmeans: 13x13
+// taps at one-texel steps, spatial sigma 4 texels, range sigma
 // uDenoise.y, blended by uDenoise.x (refit slice A). Strength
 // mapping and measured diff vs nlmeans are in
 // docs/PREVIEW_PARITY.md; labelled approximation, not nlmeans.
@@ -212,13 +229,13 @@ vec3 bilateralStaged(vec2 sampleUv, float preStages, vec3 centre) {
   vec2 hi = uCrop.xy + uCrop.zw - inset;
   vec3 sum = vec3(0.0);
   float weightSum = 0.0;
-  for (int j = -4; j <= 4; j++) {
-    for (int i = -4; i <= 4; i++) {
+  for (int j = -6; j <= 6; j++) {
+    for (int i = -6; i <= 6; i++) {
       vec2 tapUv = clamp(
           sampleUv + vec2(float(i), float(j)) * stepUv, lo, hi);
       vec3 tap = stagedColour(tapUv, preStages);
       vec3 d = tap - centre;
-      float w = exp(-float(i * i + j * j) / 18.0) *
+      float w = exp(-float(i * i + j * j) / 32.0) *
           exp(-dot(d, d) / (6.0 * uDenoise.y * uDenoise.y));
       sum += w * tap;
       weightSum += w;
@@ -260,7 +277,8 @@ float luma601(vec3 rgb) {
 }
 
 // Mask alpha at canvas uv. uMaskA = (type, feather, invert,
-// angleRadians); type 1=linear, 2=circle, 3=rect. uMaskB =
+// angleRadians); type 1=linear, 2=circle, 3=rect, 4=baked
+// polygon/brush alpha texture (uTex4MaskAlpha). uMaskB =
 // (centreX, centreY, p1, p2): linear p1=position, circle
 // p=radii, rect p=(width, height). uMaskC.x = corner radius.
 // Signed-distance + smoothstep feather identical to
@@ -269,6 +287,13 @@ float maskAlpha(vec2 uv) {
   float type = uMaskA.x;
   if (type < 0.5) {
     return 1.0;
+  }
+  if (type > 3.5) {
+    // Baked polygon/brush mask alpha (slice F): Dart bakes
+    // Mask.evaluateAlpha into a texture the shader samples,
+    // so custom-shape/brush masks preview live on GPU instead
+    // of routing to the CPU/graph still.
+    return texture(uTex4MaskAlpha, uv).a;
   }
   float dist;
   if (type < 1.5) {

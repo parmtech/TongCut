@@ -241,6 +241,76 @@ Future<void> main() async {
     );
   }
 
+  // Polygon/brush masks (slice F): baked alpha texture sampled
+  // bilinearly (shader type 4) vs export geq alpha, over blue.
+  final bakedMasks = <String, colour.Mask>{
+    'maskPolygon': colour.PolygonMask(
+      points: const [
+        (x: 0.2, y: 0.15),
+        (x: 0.75, y: 0.3),
+        (x: 0.6, y: 0.85),
+        (x: 0.3, y: 0.7),
+      ],
+      feather: 0.04,
+    ),
+    'maskBrush': colour.BrushMask(
+      strokes: [
+        colour.BrushStroke(
+          points: const [
+            (x: 0.25, y: 0.3),
+            (x: 0.55, y: 0.55),
+            (x: 0.8, y: 0.4)
+          ],
+          radius: 0.12,
+        ),
+        colour.BrushStroke(
+          points: const [(x: 0.55, y: 0.55)],
+          radius: 0.07,
+          erase: true,
+        ),
+      ],
+      feather: 0.03,
+    ),
+  };
+  for (final entry in bakedMasks.entries) {
+    final exportBytes = await _ffmpeg([
+      '-hide_banner',
+      '-v',
+      'error',
+      ...rawInput(),
+      '-filter_complex',
+      '[0:v]${entry.value.toFfmpegGeqFilter()}[fg];'
+          'color=c=blue:s=${width}x$height[bg];'
+          '[bg][fg]overlay=0:0,format=rgba[vout]',
+      '-map',
+      '[vout]',
+      '-frames:v',
+      '1',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgba',
+      '-',
+    ]);
+    final baked = bakeMaskAlpha(
+      entry.value,
+      canvasWidth: width,
+      canvasHeight: height,
+    );
+    final model = Uint8List(width * height * 4);
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        final i = (y * width + x) * 4;
+        final a = baked.sampleAlpha((x + 0.5) / width, (y + 0.5) / height);
+        model[i] = (sourceBytes[i] * a).round();
+        model[i + 1] = (sourceBytes[i + 1] * a).round();
+        model[i + 2] = (sourceBytes[i + 2] * a + 255 * (1 - a)).round();
+        model[i + 3] = 255;
+      }
+    }
+    await record(entry.key, model, exportBytes, shaderCarried: true);
+  }
+
   // Chroma key on a synthetic green-screen frame (green bg, red
   // subject, greenish mixed block), composited over blue.
   final chromaPixels = Uint8List(width * height * 4);
@@ -549,6 +619,50 @@ Future<void> main() async {
 
   final modelStats = grainStats(grainModel);
   final exportStats = grainStats(grainExport);
+  // Per-channel std (slice F YUV-plane grain model): export
+  // R/G/B std differ (YUV conversion coefficients); the model
+  // must match each channel, not just the aggregate.
+  List<double> channelStds(Uint8List out) => [
+        for (var c = 0; c < 3; c++)
+          () {
+            var sum = 0.0;
+            var sumSq = 0.0;
+            var count = 0;
+            for (var i = c; i < out.length; i += 4) {
+              final d = (out[i] - sourceBytes[i]).toDouble();
+              sum += d;
+              sumSq += d * d;
+              count++;
+            }
+            final mean = sum / count;
+            return math.sqrt(sumSq / count - mean * mean);
+          }(),
+      ];
+  final modelChannelStds = channelStds(grainModel);
+  final exportChannelStds = channelStds(grainExport);
+  var maxChannelStdDelta = 0.0;
+  for (var c = 0; c < 3; c++) {
+    maxChannelStdDelta = math.max(
+      maxChannelStdDelta,
+      (modelChannelStds[c] - exportChannelStds[c]).abs(),
+    );
+  }
+  print(
+    'grain50ChannelStds: model '
+    '${modelChannelStds.map((v) => v.toStringAsFixed(2)).join('/')} '
+    'export '
+    '${exportChannelStds.map((v) => v.toStringAsFixed(2)).join('/')} '
+    'max delta ${maxChannelStdDelta.toStringAsFixed(3)}/255',
+  );
+  if (maxChannelStdDelta > 1.5) failures++;
+  results['grain50ChannelStds'] = {
+    'meanAbsDiff': double.parse(maxChannelStdDelta.toStringAsFixed(3)),
+    'maxAbsDiff': 0,
+    'shaderCarried': true,
+    'route': 'shader grain per-channel std (budgeted 1.5, slice F '
+        'YUV-plane model)',
+    'withinTolerance': maxChannelStdDelta <= 1.5,
+  };
   final meanDelta = (modelStats.mean - exportStats.mean).abs();
   final stdDelta = (modelStats.std - exportStats.std).abs();
   final grainStatsOk = stdDelta <= 1.5;
@@ -645,13 +759,14 @@ Future<void> main() async {
     await exportGraph(hslExtremeGraph),
     shaderCarried: true,
   );
-  // Extreme combined grade: recorded with its breakdown; the
-  // HSL-only case above isolates the HSL model, this case
-  // additionally carries exposure/temperature/highlights/
-  // shadows/fade/curves/wheels composition + YUV conversion.
-  // Breakdown of the combined case: same grade without HSL,
-  // and its HSL bands alone, so the recorded diff is
-  // attributable instead of a single unexplained number.
+  // Extreme combined grade, budgeted since slice F: the
+  // ~25/255 diff was (1) CPU clamping between exposure/
+  // temperature where FFmpeg carries >1 headroom, (2) the
+  // colorbalance highlight-weight table tail (8-bit clipping
+  // artefact; weights plateau to white), and (3) FFmpeg
+  // colorbalance pl=1 collapsing to grey when a channel
+  // leaves 0..1, now modelled. Breakdown cases below keep
+  // the diff attributable.
   final advancedNoHslGraph = _graph([
     ColourGradeNode(
       adjustment: colour.ColourAdjustment(
@@ -678,8 +793,8 @@ Future<void> main() async {
     'advancedGradeNoHsl',
     cpuGraph(advancedNoHslGraph),
     await exportGraph(advancedNoHslGraph),
-    shaderCarried: false,
-    routeLabel: 'shader (combined-grade breakdown, recorded)',
+    shaderCarried: true,
+    routeLabel: 'shader (combined-grade breakdown, budgeted slice F)',
   );
   final hslModerateGraph = _graph([
     ColourGradeNode(
@@ -699,8 +814,8 @@ Future<void> main() async {
     'advancedGradeBakedExtremeHsl',
     cpuGraph(advancedGraph),
     await exportGraph(advancedGraph),
-    shaderCarried: false,
-    routeLabel: 'shader (combined grade recorded; HSL isolated above)',
+    shaderCarried: true,
+    routeLabel: 'shader (combined grade budgeted slice F)',
   );
 
   // Slice 9: .cube LUT grade baked into the same lattice vs
