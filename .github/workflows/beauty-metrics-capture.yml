@@ -191,13 +191,21 @@ jobs:
           TCPDUMP_PID=$!
           sleep 2
           ps -p $TCPDUMP_PID >/dev/null 2>&1 || { echo "::error::tcpdump did not start: $(cat /tmp/tcpdump.log | tr '\n' '|') ifaces=$(ifconfig -l)"; exit 1; }
-          TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || echo '')"
-          test -n "$TIMEOUT_BIN"
+          # No gtimeout/timeout on this runner image: manual
+          # background + poll with a 180s cap.
           set +e
           TONGCUT_BEAUTY_METRICS_PROBE=1 \
           TONGCUT_E2E_MARKER_FILE="$WORK/marker.json" \
-            "$TIMEOUT_BIN" 180 "$BIN" > /tmp/beauty-probe-macos.log 2>&1
-          rc=$?
+            "$BIN" > /tmp/beauty-probe-macos.log 2>&1 &
+          BIN_PID=$!
+          rc=124
+          for i in $(seq 1 180); do
+            if ! ps -p $BIN_PID >/dev/null 2>&1; then
+              wait $BIN_PID; rc=$?; break
+            fi
+            sleep 1
+          done
+          if [ $rc -eq 124 ]; then kill -9 $BIN_PID 2>/dev/null; fi
           set -e
           sleep 2
           sudo kill -INT $TCPDUMP_PID || true
