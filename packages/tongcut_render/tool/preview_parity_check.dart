@@ -5,7 +5,7 @@
 /// green/blue despill incl. expand (exact point formulas,
 /// slice A), range blur/preset, grade vignette + sharpen,
 /// baked advanced grade (HSL exact huesaturation model,
-/// curves/wheels/LUT), bilateral denoise approximation,
+/// curves/wheels/LUT), cross-patch NLM denoise approximation,
 /// canvas blur background, whole-frame post — plus grain
 /// statistics budgeted (mean/std vs FFmpeg temporal noise)
 /// with the pattern diff recorded (different sample of the
@@ -899,7 +899,7 @@ Future<void> main() async {
       '-',
     ]);
     await record(
-      'denoiseBilateralS${strength.toInt()}',
+      'denoiseCrossPatchS${strength.toInt()}',
       renderCpuReference(
         buildGpuPreviewProgram(graph),
         noisy,
@@ -1041,6 +1041,235 @@ Future<void> main() async {
     wholeExport,
     shaderCarried: true,
   );
+
+  // Slice H library-stack shader ops vs the export preset
+  // fragments at strength 0.7 (filter strings mirror
+  // apps/tongcut effect_library.dart presets; the app tests
+  // pin those strings, this tool measures the shader math).
+  Future<void> libraryCase(
+    String name,
+    List<LibraryPreviewOp> ops,
+    String filterComplex,
+  ) async {
+    final exportBytes = await _ffmpeg([
+      '-hide_banner',
+      '-v',
+      'error',
+      ...rawInput(),
+      '-filter_complex',
+      filterComplex,
+      '-map',
+      '[vout]',
+      '-frames:v',
+      '1',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgba',
+      '-',
+    ]);
+    await record(
+      name,
+      cpuGraph(
+        _graph(const []),
+        effects: ShaderPreviewEffects(libraryOps: ops),
+      ),
+      exportBytes,
+      shaderCarried: true,
+      routeLabel: 'shader library op (slice H)',
+    );
+  }
+
+  LibraryPreviewOp libOp(LibraryPreviewOpKind kind, {double param = 0}) =>
+      LibraryPreviewOp(kind, 0.7, param: param);
+  await libraryCase(
+    'librarySepia',
+    [libOp(LibraryPreviewOpKind.sepia)],
+    '[0:v]colorchannelmixer=rr=0.5751:rg=0.5383:rb=0.1323'
+        ':gr=0.2443:gg=0.7802:gb=0.1176:br=0.1904:bg=0.3738:bb=0.3917'
+        ',format=rgba[vout]',
+  );
+  await libraryCase(
+    'libraryInvert',
+    [libOp(LibraryPreviewOpKind.invert)],
+    '[0:v]split[a][b];[b]lutrgb=r=negval:g=negval:b=negval[fx];'
+        '[a][fx]blend=all_mode=normal:all_opacity=0.3,format=rgba[vout]',
+  );
+  await libraryCase(
+    'libraryPosterize',
+    [libOp(LibraryPreviewOpKind.posterize)],
+    "[0:v]lutrgb=r='floor(val/53)*53':g='floor(val/53)*53'"
+        ":b='floor(val/53)*53',format=rgba[vout]",
+  );
+  await libraryCase(
+    'libraryRgbSplit',
+    [libOp(LibraryPreviewOpKind.rgbSplit)],
+    '[0:v]rgbashift=rh=10:bh=-10,format=rgba[vout]',
+  );
+  await libraryCase(
+    'libraryPixelate',
+    [libOp(LibraryPreviewOpKind.pixelate)],
+    '[0:v]pixelize=w=23:h=23:planes=7,format=rgba[vout]',
+  );
+  await libraryCase(
+    'librarySketch',
+    [libOp(LibraryPreviewOpKind.sketch)],
+    '[0:v]format=gray,edgedetect=low=0.064:high=0.21,format=yuv420p,'
+        'lutrgb=r=negval:g=negval:b=negval,format=rgba[vout]',
+  );
+  await libraryCase(
+    'libraryThermal',
+    [libOp(LibraryPreviewOpKind.thermal)],
+    '[0:v]format=yuv420p,split[a][b];[b]pseudocolor=preset=turbo[fx];'
+        '[a][fx]blend=all_mode=normal:all_opacity=0.3,format=rgba[vout]',
+  );
+  await libraryCase(
+    'libraryDreamGlow',
+    [libOp(LibraryPreviewOpKind.dreamGlow)],
+    '[0:v]format=yuv420p,split[a][b];[b]gblur=sigma=15.2[fx];'
+        '[a][fx]blend=all_mode=screen:all_opacity=0.365,format=rgba[vout]',
+  );
+  await libraryCase(
+    'libraryDuotone',
+    [libOp(LibraryPreviewOpKind.duotone)],
+    '[0:v]split[a][b];[b]format=gray,'
+        "lutrgb=r='24+val*0.82':g='24+val*0.79':b='28+val*0.36',"
+        'format=yuv420p[fx];'
+        '[a][fx]blend=all_mode=normal:all_opacity=0.3,format=rgba[vout]',
+  );
+  await libraryCase(
+    'librarySilhouette',
+    [libOp(LibraryPreviewOpKind.silhouette)],
+    '[0:v]split[a][b];[b]format=gray,'
+        "lutrgb=r='if(gt(val,108),232,24)':g='if(gt(val,108),226,24)'"
+        ":b='if(gt(val,108),119,28)',format=yuv420p[fx];"
+        '[a][fx]blend=all_mode=normal:all_opacity=0.195,format=rgba[vout]',
+  );
+  await libraryCase(
+    'libraryBackdropBlur',
+    [libOp(LibraryPreviewOpKind.backdropBlur)],
+    '[0:v]format=yuv420p,split=4[orig][centre][surrin][maskin];'
+        '[surrin]gblur=sigma=15.2[surr];'
+        '[maskin]format=gray,'
+        "geq=lum='255*clip(1.6-2.2*sqrt(pow((X/W-0.5)/0.42,2)"
+        "+pow((Y/H-0.52)/0.46,2)),0,1)'[mask];"
+        '[surr][centre][mask]maskedmerge[merged];'
+        '[orig][merged]blend=all_mode=normal:all_opacity=0.195'
+        ',format=rgba[vout]',
+  );
+  await libraryCase(
+    'libraryStackSepiaPosterize',
+    [
+      libOp(LibraryPreviewOpKind.sepia),
+      libOp(LibraryPreviewOpKind.posterize),
+    ],
+    '[0:v]colorchannelmixer=rr=0.5751:rg=0.5383:rb=0.1323'
+        ':gr=0.2443:gg=0.7802:gb=0.1176:br=0.1904:bg=0.3738:bb=0.3917,'
+        "lutrgb=r='floor(val/53)*53':g='floor(val/53)*53'"
+        ":b='floor(val/53)*53',format=rgba[vout]",
+  );
+  // Range library stack through the whole-frame pass.
+  {
+    final program = buildGpuPreviewProgram(
+      _graph(const []),
+      effects: ShaderPreviewEffects(
+        rangeLibraryOps: [libOp(LibraryPreviewOpKind.sepia)],
+      ),
+      wholeFramePost: true,
+    );
+    final exportBytes = await _ffmpeg([
+      '-hide_banner',
+      '-v',
+      'error',
+      ...rawInput(),
+      '-vf',
+      'colorchannelmixer=rr=0.5751:rg=0.5383:rb=0.1323'
+          ':gr=0.2443:gg=0.7802:gb=0.1176:br=0.1904:bg=0.3738:bb=0.3917'
+          ',format=rgba',
+      '-frames:v',
+      '1',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgba',
+      '-',
+    ]);
+    await record(
+      'libraryRangeSepiaWholeFrame',
+      renderWholeFrameCpuReference(program.wholeFrame!, source).pixels,
+      exportBytes,
+      shaderCarried: true,
+      routeLabel: 'whole-frame library op (slice H)',
+    );
+  }
+
+  // Slice H split-lattice bake error: extreme combined grade
+  // sampled from the baked lattice vs exact point math on a
+  // dense offset grid (single 49^3 vs split 65^3).
+  {
+    final grade = (advancedGraph.nodes.single as ColourGradeNode);
+    List<double> op(double r, double g, double b, bool grey,
+            {void Function(double)? onMargin}) =>
+        applyColourGradeRgb(r, g, b, grade,
+            pointOnly: true, greyBranch: grey, onGreyMargin: onMargin);
+    final single = bakeGradeLut((r, g, b) => op(r, g, b, true));
+    final split = bakeGradeLut(
+      (r, g, b) => op(r, g, b, true),
+      size: 65,
+      smoothPointOp: (r, g, b) => op(r, g, b, false),
+      marginOp: (r, g, b) {
+        var margin = double.infinity;
+        op(r, g, b, true, onMargin: (m) {
+          if (m < margin) margin = m;
+        });
+        return margin;
+      },
+    );
+    ({double mean, double max}) bakeError(BakedGradeLut lut) {
+      var sum = 0.0;
+      var maxDiff = 0.0;
+      var count = 0;
+      for (var bi = 0; bi <= 32; bi++) {
+        for (var gi = 0; gi <= 32; gi++) {
+          for (var ri = 0; ri <= 32; ri++) {
+            final r = (ri + 0.37) / 33;
+            final g = (gi + 0.53) / 33;
+            final b = (bi + 0.71) / 33;
+            final exact = op(r, g, b, true);
+            final sampled = lut.sample(r, g, b);
+            for (var c = 0; c < 3; c++) {
+              final d = (exact[c] - sampled[c]).abs() * 255;
+              sum += d;
+              maxDiff = math.max(maxDiff, d);
+              count++;
+            }
+          }
+        }
+      }
+      return (mean: sum / count, max: maxDiff);
+    }
+
+    final singleError = bakeError(single);
+    final splitError = bakeError(split);
+    print(
+      'gradeLatticeSplit: single49 mean '
+      '${singleError.mean.toStringAsFixed(3)} max '
+      '${singleError.max.toStringAsFixed(1)}; split65 mean '
+      '${splitError.mean.toStringAsFixed(3)} max '
+      '${splitError.max.toStringAsFixed(1)} (max is the '
+      'discontinuity jump inside the boundary cell, recorded)',
+    );
+    if (!split.split || splitError.mean > 0.6) failures++;
+    results['gradeLatticeSplit'] = {
+      'meanAbsDiff': double.parse(splitError.mean.toStringAsFixed(3)),
+      'maxAbsDiff': double.parse(splitError.max.toStringAsFixed(1)),
+      'shaderCarried': true,
+      'route': 'split 65^3 lattice bake vs exact point math '
+          '(single 49^3 mean ${singleError.mean.toStringAsFixed(3)}; '
+          'budget mean 0.6, slice H)',
+      'withinTolerance': split.split && splitError.mean <= 0.6,
+    };
+  }
 
   results['toleranceMeanAbsDiff'] = toleranceMeanAbs;
   results['size'] = '${width}x$height';

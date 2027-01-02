@@ -686,6 +686,21 @@ ShaderPreviewEffects previewShaderEffectsAt(
   var rangeDenoiseStrength = 6.0;
   final adjustmentLayers = <AdjustmentLayerPreview>[];
   var adjustmentUnreadable = false;
+  // Slice H library stacks carried by the shader: base clip
+  // stack in the base shader, range stack in the whole-frame
+  // pass. Uncarried stacks (temporal/oversized) resolve to
+  // empty here and the controller routes to the graph still.
+  final aspect = project.canvas.height > 0
+      ? project.canvas.width / project.canvas.height
+      : 16 / 9;
+  final libraryOps = baseClip == null
+      ? const <LibraryPreviewOp>[]
+      : libraryPreviewOpsForStack(
+              libraryEffectsForClipOrEmpty(baseClip),
+              aspect: aspect,
+            ) ??
+            const <LibraryPreviewOp>[];
+  var rangeLibraryOps = const <LibraryPreviewOp>[];
   for (final track in project.timeline.tracks) {
     if (track.type != core.TrackType.effect || track.hidden) continue;
     final clip = track.clipAt(time);
@@ -714,6 +729,14 @@ ShaderPreviewEffects previewShaderEffectsAt(
         adjustmentUnreadable = true;
       }
       continue;
+    }
+    if (rangeLibraryOps.isEmpty) {
+      rangeLibraryOps =
+          libraryPreviewOpsForStack(
+            libraryEffectsForClipOrEmpty(clip),
+            aspect: aspect,
+          ) ??
+          const <LibraryPreviewOp>[];
     }
     if (rangePreset != null || rangeBlurSigma > 0 || rangeDenoise) {
       continue;
@@ -749,6 +772,8 @@ ShaderPreviewEffects previewShaderEffectsAt(
     rangeDenoiseStrength: rangeDenoiseStrength,
     adjustmentLayers: adjustmentLayers,
     adjustmentUnreadable: adjustmentUnreadable,
+    libraryOps: libraryOps,
+    rangeLibraryOps: rangeLibraryOps,
   );
 }
 

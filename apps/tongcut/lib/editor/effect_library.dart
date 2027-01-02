@@ -8,12 +8,15 @@
 /// controller). The same stack can ride:
 ///
 /// - a base video/photo clip (export post chain; preview
-///   routes to the labelled FFmpeg graph still compiling the
-///   identical fragment),
+///   carries point/single-spatial stacks live in the shader,
+///   slice H, temporal/oversized stacks route to the
+///   labelled FFmpeg graph still compiling the identical
+///   fragment),
 /// - an overlay / sticker-media clip (export fragment;
 ///   preview outline labels it export-applied, like blend/PiP),
 /// - a timed effect-range clip (whole frame for its range;
-///   preview graph still at the playhead).
+///   shader whole-frame pass when carried, else graph still
+///   at the playhead).
 ///
 /// Body effects are classic-CV outline/glow/trail/motion looks
 /// built from edge detection, frame differencing (tblend),
@@ -39,7 +42,12 @@
 library;
 
 import 'package:tongcut_core/tongcut_core.dart' as core;
-import 'package:tongcut_render/tongcut_render.dart' show formatFilterNumber;
+import 'package:tongcut_render/tongcut_render.dart'
+    show
+        LibraryPreviewOp,
+        LibraryPreviewOpKind,
+        formatFilterNumber,
+        libraryStackUnsupportedReason;
 
 /// Clip property holding the applied effect stack JSON list.
 const String libraryEffectsProperty = 'libraryEffects';
@@ -483,6 +491,75 @@ List<AppliedLibraryEffect> segmentationEffectsIn(
   for (final e in stack)
     if (e.preset.segmentationPrerender) e,
 ];
+
+/// Slice H shader-preview mapping: preset id -> shader op.
+/// Temporal presets (trail/echo/scroll/motion/pulse/strobe/
+/// glitch) are absent on purpose: a stack containing one
+/// previews as the labelled FFmpeg graph still (first-frame
+/// state), never a faked still-frame approximation.
+const Map<String, LibraryPreviewOpKind> _libraryPreviewKinds = {
+  'video-rgb-split': LibraryPreviewOpKind.rgbSplit,
+  'video-pixelate': LibraryPreviewOpKind.pixelate,
+  'video-sketch': LibraryPreviewOpKind.sketch,
+  'video-neon-edges': LibraryPreviewOpKind.neonEdges,
+  'video-posterize': LibraryPreviewOpKind.posterize,
+  'video-invert': LibraryPreviewOpKind.invert,
+  'video-thermal': LibraryPreviewOpKind.thermal,
+  'video-sharpen-pop': LibraryPreviewOpKind.sharpenPop,
+  'video-dream': LibraryPreviewOpKind.dreamGlow,
+  'body-outline-glow': LibraryPreviewOpKind.outlineGlow,
+  'body-neon-outline': LibraryPreviewOpKind.neonOutline,
+  'body-aura': LibraryPreviewOpKind.aura,
+  'body-silhouette': LibraryPreviewOpKind.silhouette,
+  'body-edge-pop': LibraryPreviewOpKind.edgePop,
+  'body-spotlight': LibraryPreviewOpKind.spotlight,
+  'body-rim-light': LibraryPreviewOpKind.rimLight,
+  'body-contour-lines': LibraryPreviewOpKind.contourLines,
+  'body-backdrop-blur': LibraryPreviewOpKind.backdropBlur,
+  'body-colour-centre': LibraryPreviewOpKind.colourCentre,
+  'body-chroma-pop': LibraryPreviewOpKind.chromaPop,
+  'photo-faded-film': LibraryPreviewOpKind.fadedFilm,
+  'photo-sepia': LibraryPreviewOpKind.sepia,
+  'photo-duotone': LibraryPreviewOpKind.duotone,
+  'photo-instant': LibraryPreviewOpKind.instantFrame,
+  'photo-halftone': LibraryPreviewOpKind.halftone,
+  'photo-cross': LibraryPreviewOpKind.crossProcess,
+  'photo-soft-glow': LibraryPreviewOpKind.dreamGlow,
+  'photo-bw-contrast': LibraryPreviewOpKind.bwContrast,
+};
+
+/// True when [preset] previews live in the shader (slice H).
+bool libraryPresetShaderCarried(LibraryEffectPreset preset) =>
+    _libraryPreviewKinds.containsKey(preset.id);
+
+/// Shader ops for [stack], or null when the stack must route
+/// to the labelled FFmpeg graph still (temporal preset,
+/// over capacity, or more than one spatial op). [aspect] is
+/// the canvas width/height for radial/border ops.
+List<LibraryPreviewOp>? libraryPreviewOpsForStack(
+  List<AppliedLibraryEffect> stack, {
+  double aspect = 16 / 9,
+}) {
+  final ops = <LibraryPreviewOp>[];
+  for (final effect in stack) {
+    final kind = _libraryPreviewKinds[effect.id];
+    if (kind == null) return null;
+    ops.add(
+      LibraryPreviewOp(
+        kind,
+        effect.strength,
+        param: effect.id == 'photo-soft-glow'
+            ? 1
+            : (kind == LibraryPreviewOpKind.spotlight ||
+                      kind == LibraryPreviewOpKind.instantFrame
+                  ? aspect
+                  : 0),
+      ),
+    );
+  }
+  if (libraryStackUnsupportedReason(ops) != null) return null;
+  return ops;
+}
 
 String _n(double v) => formatFilterNumber(v);
 

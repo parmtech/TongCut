@@ -1,20 +1,23 @@
 # Shader-preview parity
 
 Status (preview parity I, 2026-12-29; slice A partial-close,
-2027-01-01; slice F, 2027-01-02): the live shader now carries the full colour grade
+2027-01-01; slice F + slice H, 2027-01-02): the live shader now carries the full colour grade
 (HSL exact `huesaturation` model / curves / wheels / LUT baked
 into a lattice texture; combined grade budgeted since
 slice F), grain (YUV-plane model, per-channel stats
 budgeted), green/blue despill incl. expand (exact point
-formulas), bilateral denoise refit (labelled `nlmeans`
-approximation), polygon/brush masks (baked alpha texture),
+formulas), cross-patch non-local-means denoise (labelled `nlmeans`
+approximation, slice H), polygon/brush masks (baked alpha texture),
+effect-library stacks (28 of 38 presets in-shader, slice H),
 canvas blur/image backgrounds, and — via a
 second whole-frame shader pass (Impeller
 `ImageFilter.shader`) — range effects and adjustment layers
 over the composited stage including overlay/text, as export
 applies them over the whole frame. Shaped xfade transitions
 preview with measured alpha geometry for every pack primitive
-(dissolve/distance/slice/wipe exact alpha; sampling-phase
+plus slice-H outgoing sampling terms (squeeze/zoomin scale,
+fadegrays two-sided channel-average desaturation, slice
+identity sampling, pixelize integer cells; remaining
 approximations labelled below). Effected preview remains
 still-based; a byte-bounded LRU still cache removes redundant
 FFmpeg extraction on slider edits/playhead revisits.
@@ -26,7 +29,7 @@ likewise NOT RUN.
 
 ## What the shaders carry
 
-Base shader (`shaders/tongcut_preview.frag`, 138 uniform
+Base shader (`shaders/tongcut_preview.frag`, 158 uniform
 floats, samplers 0 source / 1 pre grade LUT / 2 post grade LUT
 / 3 canvas background image / 4 baked polygon-brush mask alpha; sampler names carry their index
 because impellerc assigns sampler indices alphabetically).
@@ -39,19 +42,24 @@ compiles:
   groups (adjustment incl. exposure/temperature/tint/
   highlights/shadows/fade, HSL, curves, wheels, `.cube` LUT,
   filter presets, adjustment layers with opacity mix) compose
-  in Dart in export order and bake into a 49³ lattice strip
-  texture (2401×49, slice F; hardware bilinear in R/G, manual mix across
-  blue slices). Two groups: pre-transform clip stages and
+  in Dart in export order and bake into a lattice strip
+  texture (49³, 2401×49; collapse-capable wheels/tint grades
+  bake split 65³, 4225×195, slice H — exact / smooth-extension
+  / signed-margin thirds, sampling picks the half by the
+  interpolated margin sign so interpolation never mixes
+  across the grey-collapse discontinuity; hardware bilinear
+  in R/G, manual mix across blue slices). Two groups: pre-transform clip stages and
   post-transform range/adjustment stages. Basic-only groups
   keep the exact stage uniforms; a group bakes when it has an
   advanced point grade, an adjustment layer, or >8 stages.
   Multiple different `.cube` LUTs are supported (clip LUT in
   the pre group, adjustment LUT in the post group); missing
   parsed LUT data refuses preview instead of showing ungraded.
-  Bake error on the extreme test grade: mean 2.17/255,
-  max 97.7/255 on the colorbalance pl=1 grey discontinuity
-  (49³, slice F; 33³ measured mean 3.43 — the finer lattice
-  is for that discontinuity).
+  Bake error on the extreme test grade (dense 33³ offset
+  grid, slice H): single 49³ mean 0.912/255, split 65³ mean
+  0.388/255; max 92.7/255 both — the discontinuity jump
+  itself inside the boundary cell, recorded, not hidden
+  (slice F frame-grid mean was 2.17/255).
   Temperature uses exact `colortemperature` Planckian gains
   (measured <0.004 gain error at 3000–10000 K); wheels/tint use
   a `colorbalance` model fitted to FFmpeg (band weights by
@@ -101,16 +109,38 @@ compiles:
   Only an unresolved spill type (key neither green- nor
   blue-dominant under auto, or type none with spill > 0)
   stays on the labelled graph still.
-- **Denoise**: 13×13 bilateral approximation of `nlmeans`
-  (spatial sigma 4 texels, range sigma 0.02·s+0.01, slice F
-  grid-search refit on two synthetic noisy frames; YUV
-  per-plane and patch-NLM variants measured, not better
-  overall). Parity frame s6/s10/s20: 1.954/2.114/2.415/255
-  (slice A 9×9: 2.097/2.222/2.979); second noisier frame
-  (160×120 Gaussian σ18) 3.04/3.06/3.51 — within tolerance
-  on both, still labelled an approximation in the UI, not
-  nlmeans. Skipped while clip/range blur is active, CPU
-  mirrors.
+- **Denoise**: cross-patch non-local-means approximation of
+  `nlmeans` (slice H: 13×13 candidates, spatial sigma 6
+  texels, candidate weight from the mean squared difference
+  over a 5-tap cross patch, range sigma 0.01·s+0.01;
+  grid-searched against FFmpeg `nlmeans` on two 160×120
+  noisy frames — summed mean abs diff over s6/s10/s20 × both
+  frames 19.75 vs 20.15 for the slice-F bilateral; full 3×3
+  patch 19.89, radius-8 19.58 at much higher tap cost).
+  Parity frame s6/s10/s20: 1.935/2.120/2.591/255. Still
+  labelled an approximation in the UI, not nlmeans. Skipped
+  while clip/range blur is active, CPU mirrors.
+- **Effect-library stacks** (slice H): 28 of 38 video/body/
+  photo presets preview live in the shader (base stack in
+  the base shader, effect-range stack in the whole-frame
+  pass), max 4 ops with at most one spatial op; point ops
+  before the spatial op apply to its neighbour samples
+  (prefix), point ops after apply to its result. Temporal
+  presets (trail/echo/scroll/motion/pulse/strobe/glitch),
+  oversized and multi-spatial stacks stay on the labelled
+  FFmpeg graph still; overlay stacks remain
+  outline/export-applied. Export plane semantics are
+  modelled where they bite: screen presets screen each
+  limited-YUV plane with mix factor 1−effectShare (FFmpeg
+  `blend` all_opacity), backdrop-blur/colour-centre use
+  maskedmerge semantics (luma by mask, chroma averaged),
+  thermal interpolates the measured yuv420p pseudocolor
+  turbo ramp by luma, pixelate/halftone box-average the
+  block. Representative parity at strength 0.7 below; edge/
+  blur ops remain labelled Sobel/Gaussian approximations of
+  `edgedetect`/`gblur`. Library neighbours are staged
+  colour (not blurred/vignetted/grained/despilled
+  neighbours) — labelled ordering limitation.
 - **Canvas backgrounds**: blur = cover fill from the source
   frame, 13×13 Gaussian, dim; image = cover sample of the
   decoded background image, dim. A missing background image
@@ -120,12 +150,13 @@ compiles:
   (13×13 Gaussian, mask SDF, chroma alpha × 0.45, `cos^4`
   vignette in limited-range YUV, luma unsharp).
 
-Whole-frame shader (`shaders/tongcut_wholeframe.frag`, 14
+Whole-frame shader (`shaders/tongcut_wholeframe.frag`, 34
 uniform floats; sampler 0 engine stage image, 1 baked post
 LUT) runs through `ui.ImageFilter.shader` + `ImageFiltered`
 over base + transition + overlay/text widgets (labels,
 outlines and controls stay outside). It carries range denoise
-(bilateral), range blur, post sharpen, the baked post grade
+(cross-patch NLM), range blur, post sharpen, the baked post grade,
+range library stacks (slice H)
 (range preset + adjustment layers incl. opacity), post
 vignette and post grain. Impeller only: where
 `ImageFilter.isShaderFilterSupported` is false, the post group
@@ -152,17 +183,28 @@ convention (exact), radial/circle progress remaps refit
 (1.266/1.404), pixelize block = 0.0375·width·sin²(πp) and
 hblur sigma = 0.31·width·sin²(πp) refit from coordinate
 frames, zoomin alpha = smoothstep((p−0.5)/0.5) with scale
-1/(2p−1), fadegrays carries the measured saturation-dip
-factor. `packages/tongcut_motion/tool/xfade_parity_check.dart`
+1/(2p−1). Slice H measured the sampling terms on coordinate
+frames (A=B x/y gradient, 64×48): within-strip slice
+sampling is identity (0.000/255, all four slice primitives
+— no offset to reproduce); squeeze outgoing frame scales by
+1−p into the centre band (squeezeh 0.799, squeezev 0.646);
+zoomin outgoing magnifies 1/(1−2p) in the first half and
+stays magnified under the fade (2.194); fadegrays
+desaturates both sides separately toward the channel
+average (outgoing cos²((π/2)·min(p/0.2,1)), incoming
+sin²((π/2)·min(p/0.8,1)); red→blue two-sided case
+0.564/255); pixelize box-averages an integer cell grid
+(64px: 27 cells at p=0.5, 53 at p=0.25; cell case
+1.944/255, FFmpeg scaler cell phase labelled). `packages/tongcut_motion/tool/xfade_parity_check.dart`
 measures model vs FFmpeg xfade alpha (64×48, yuv420p,
 p=0.25/0.5/0.75, both directions), all primitives budgeted
 at 20/255: distance/slices/wipe/slide/squeeze/dissolve
 ≤0.111, diag worst at 6.286, vuslice/vdslice 7.083/8.854
 (strip-boundary rounding at 48px height), everything else
-≤2.659. Labelled approximations remaining: within-strip
-slice sampling offsets, pixelize block phase, fadegrays
-outgoing desaturation, distance with the widget's assumed
-mid colour distance, outgoing squeeze/zoom re-sampling.
+≤2.659. Labelled approximations remaining: pixelize cell phase,
+distance with the widget's assumed mid colour distance,
+diag/radial alpha fits, vuslice/vdslice strip-boundary
+rounding.
 
 ## Measured parity
 
@@ -176,7 +218,8 @@ deterministically noised copy). **Stated tolerance for
 shader-carried effects: mean abs diff ≤ 4.0/255.** Max diff is
 reported, not budgeted (single edge pixels, mostly YUV420
 chroma subsampling in the export pipeline, dominate it).
-Run 2027-01-02 (slice F): RESULT PASS.
+Run 2027-01-02 (slice H): RESULT PASS (all shader-carried
+cases within 4.0/255, incl. library + lattice cases below).
 
 | Case | Mean abs diff /255 | Max | Route |
 |---|---|---|---|
@@ -198,9 +241,23 @@ Run 2027-01-02 (slice F): RESULT PASS.
 | range blur sigma 4 | 0.570 | 22 | shader |
 | range preset warm | 0.752 | 4 | shader |
 | LUT grade baked | 1.553 | 111 | shader |
-| denoise bilateral s=6 | 1.954 | 113 | shader (labelled approx) |
-| denoise bilateral s=10 | 2.114 | 88 | shader (labelled approx) |
-| denoise bilateral s=20 | 2.415 | 54 | shader (labelled approx) |
+| denoise cross-patch s=6 | 1.935 | 110 | shader (labelled approx, slice H) |
+| denoise cross-patch s=10 | 2.120 | 87 | shader (labelled approx, slice H) |
+| denoise cross-patch s=20 | 2.591 | 88 | shader (labelled approx, slice H) |
+| library sepia (0.7) | 0.419 | 1 | shader library op (slice H) |
+| library invert (0.7) | 0.686 | 1 | shader library op (slice H) |
+| library posterize (0.7) | 0.056 | 53 | shader library op (slice H) |
+| library RGB split (0.7) | 0.000 | 0 | shader library op (slice H) |
+| library pixelate (0.7) | 2.046 | 172 | shader library op, box average (slice H) |
+| library sketch (0.7) | 1.709 | 255 | shader library op, Sobel approx (slice H) |
+| library thermal (0.7) | 1.755 | 138 | shader library op, yuv420p ramp (slice H) |
+| library dream glow (0.7) | 1.905 | 93 | shader library op, YUV screen (slice H) |
+| library duotone (0.7) | 2.637 | 54 | shader library op (slice H) |
+| library silhouette (0.7) | 2.827 | 171 | shader library op (slice H) |
+| library backdrop blur (0.7) | 3.353 | 70 | shader library op, maskedmerge model (slice H) |
+| library stack sepia+posterize | 0.460 | 53 | shader library stack (slice H) |
+| library range sepia | 0.419 | 1 | whole-frame library op (slice H) |
+| grade lattice split 65³ bake | 0.388 | 92.7 | vs exact point math, dense grid (single 49³ mean 0.912; max = discontinuity jump, slice H) |
 | canvas blur background | 1.867 | 104 | shader |
 | whole-frame range preset + adjustment (opacity 0.7) over overlay block | 1.145 | 7 | whole-frame shader |
 | grain 50 pattern diff | 19.167 | 150 | shader grain (pattern differs, recorded) |
@@ -224,8 +281,9 @@ testsrc2 numbers are the honest worst case.
 background image, then builds the preview program each refresh.
 A graph the shader cannot honour (unresolved spill type,
 missing LUT or background image, text node,
-canvas transform + motion, library
-effects, animated effect keyframes, post sharpness without
+canvas transform + motion, temporal/oversized/multi-spatial
+library stacks (carried stacks preview in-shader, slice H),
+animated effect keyframes, post sharpness without
 Impeller, …; polygon/brush masks are shader-carried since
 slice F via a baked alpha texture, sampler 4) renders one frame through the identical export
 graph (`compileGraph` + post chain) and labels it

@@ -82,7 +82,7 @@ void registerPreviewParitySuite(Harness h) {
       textureHeight: 48,
     );
     h.expectEq(floats.length, gpuUniformFloatCount);
-    h.expectEq(gpuUniformFloatCount, 138);
+    h.expectEq(gpuUniformFloatCount, 158);
     // uSpatial.x (after 26 + 8 stages x 8 = 90) is blur sigma in
     // texture pixels: 3 * 64/64 = 3.
     h.expectClose(floats[90], 3, 1e-9);
@@ -219,7 +219,8 @@ void registerPreviewParitySuite(Harness h) {
         ),
       ),
     );
-    h.expectTrue(expandDespill.supported, '${expandDespill.unsupportedReasons}');
+    h.expectTrue(
+        expandDespill.supported, '${expandDespill.unsupportedReasons}');
 
     final denoise = buildGpuPreviewProgram(
       _graph(const [DenoiseNode(strength: 2)]),

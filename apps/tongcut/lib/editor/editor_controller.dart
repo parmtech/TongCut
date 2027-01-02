@@ -617,6 +617,7 @@ class EditorController extends ChangeNotifier {
     return effects.rangeBlurSigma > 0 ||
         effects.rangePreset != null ||
         effects.rangeDenoise ||
+        effects.rangeLibraryOps.isNotEmpty ||
         effects.adjustmentLayers.isNotEmpty;
   }
 
@@ -7036,12 +7037,25 @@ class EditorController extends ChangeNotifier {
     // Advanced grades, grain, denoise (bilateral model),
     // green/blue despill incl. expand (exact, slice A) and
     // canvas blur/image backgrounds are live in the shader.
+    // Slice H: library stacks the shader carries (point /
+    // single-spatial, <= 4 ops) preview live; temporal or
+    // oversized stacks keep the labelled graph still.
+    final aspect = project.canvas.height > 0
+        ? project.canvas.width / project.canvas.height
+        : 16 / 9;
+    bool stackNeedsGraphStill(core.Clip? stackClip) {
+      if (stackClip == null) return false;
+      final stack = libraryEffectsForClipOrEmpty(stackClip);
+      return stack.isNotEmpty &&
+          libraryPreviewOpsForStack(stack, aspect: aspect) == null;
+    }
+
     var rangeNeedsGraphStill = false;
     for (final track in project.timeline.tracks) {
       if (track.type != core.TrackType.effect || track.hidden) continue;
       final rangeClip = track.clipAt(_playhead);
       if (rangeClip != null &&
-          (libraryEffectsForClipOrEmpty(rangeClip).isNotEmpty ||
+          (stackNeedsGraphStill(rangeClip) ||
               hasPluginEffects(rangeClip) ||
               layerAnimationForClipOrNone(rangeClip).isActive)) {
         rangeNeedsGraphStill = true;
@@ -7050,7 +7064,7 @@ class EditorController extends ChangeNotifier {
     final canvasNeedsGraphStill =
         (!project.canvas.transformIsIdentity &&
             motionNodeForClip(clip) != null) ||
-        libraryEffectsForClipOrEmpty(clip).isNotEmpty ||
+        stackNeedsGraphStill(clip) ||
         hasPluginEffects(clip) ||
         rangeNeedsGraphStill;
     // Load every grade LUT (clip + adjustment layers) and the
