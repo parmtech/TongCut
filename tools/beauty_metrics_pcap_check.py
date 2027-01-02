@@ -28,12 +28,16 @@ Usage:
   beauty_metrics_pcap_check.py --selftest
 Exit 0 = no forbidden hostname seen; 1 = seen / bad input.
 --allow-empty is only for captures whose liveness was
-verified externally (tcpdump started + probe marker ok,
-macOS job): a perfectly blocked app can legitimately
-produce zero packets through the capture filter, and
-failing that would punish the block for working. The
-Android emulator capture never uses it (system traffic
-must be present, else the capture did not run).
+verified externally (macOS: tcpdump started + probe marker
+ok; Android: emulator process alive with its -tcpdump
+argument + guest probe + BEAUTY_FPS detector marker): a
+perfectly blocked app can legitimately produce zero
+packets (PR #161 Android AOSP capture: packets=0, no
+Google services and no INTERNET permission), and failing
+that would punish the block for working. It never weakens
+the forbidden-host check: a non-empty capture is scanned
+exactly the same with or without the flag, and an
+unreadable/truncated-header capture still fails.
 """
 import struct
 import sys

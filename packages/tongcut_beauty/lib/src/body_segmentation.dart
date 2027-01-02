@@ -39,7 +39,6 @@
 library;
 
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'pipeline.dart' show RgbaImage;
 
@@ -806,10 +805,14 @@ RgbaImage applyBodyCutoutEffect(
 
   List<int> blurred(int radius) {
     // Separable sliding-window box blur, edge-clamped:
-    // O(w*h) regardless of radius, typed buffers.
-    var src = Uint8List.fromList(image.pixels);
+    // O(w*h) regardless of radius. Plain List<int> buffers:
+    // this package's import allowlist is dart:math only
+    // (structural no-network scan in test/run_tests.dart),
+    // so no dart:typed_data here. Averages stay in 0..255,
+    // so results are identical to the typed-buffer version.
+    var src = List<int>.of(image.pixels);
     for (var pass = 0; pass < 2; pass++) {
-      final dst = Uint8List.fromList(src);
+      final dst = List<int>.of(src);
       final span = 2 * radius + 1;
       if (pass == 0) {
         for (var y = 0; y < h; y++) {

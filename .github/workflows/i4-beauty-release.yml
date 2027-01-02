@@ -40,6 +40,8 @@ jobs:
         run: dart test/run_frame_quality_tests.dart
       - working-directory: packages/tongcut_beauty
         run: dart test/run_slice_g_tests.dart
+      - working-directory: packages/tongcut_beauty
+        run: dart test/run_slice_i_tests.dart
   release-configs:
     runs-on: ubuntu-latest
     steps:

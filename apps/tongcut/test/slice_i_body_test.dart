@@ -199,7 +199,17 @@ void main() {
   });
 
   test('cutout pre-render on synthetic moving subject (real FFmpeg)', () async {
-    final probe = await Process.run('ffmpeg', ['-version']);
+    // Slice-E pattern: Process.run throws ProcessException when
+    // ffmpeg is absent from PATH (shard runners: pinned FFmpeg
+    // is TONGCUT_FFMPEG only, and it has no mpeg4 encoder for
+    // this fixture), it does not return a non-zero exit code.
+    final ProcessResult probe;
+    try {
+      probe = await Process.run('ffmpeg', ['-version']);
+    } on ProcessException {
+      markTestSkipped('no ffmpeg on this host');
+      return;
+    }
     if (probe.exitCode != 0) {
       markTestSkipped('no ffmpeg on this host');
       return;
