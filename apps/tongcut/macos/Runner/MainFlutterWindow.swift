@@ -524,7 +524,7 @@ private func nativeCrashSignalHandler(_ sig: Int32) {
     let fd = nativeCrashFd
     if fd >= 0 {
       _ = lseek(fd, 0, SEEK_SET)
-      let line = "kind=signal-\(sig)\nNative signal \(sig) captured by TongCut native crash handler.\n"
+      let line = "kind=signal-\(sig)\nsignal=\(sig)\nNative signal \(sig) captured by TongCut native crash handler.\n"
       line.withCString { ptr in _ = write(fd, ptr, strlen(ptr)) }
       close(fd)
       nativeCrashPendingPath.withUnsafeBufferPointer { pending in

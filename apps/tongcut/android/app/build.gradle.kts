@@ -141,6 +141,17 @@ android {
         }
     }
 
+    // Slice K (9.4): own NDK signal-capture library
+    // (src/main/cpp/tongcut_crash.cpp -> libtongcut_crash.so),
+    // armed only under the crash-reporting opt-in. CMake/NDK are
+    // already exercised by package:jni's libdartjni.so build.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     packaging {
         jniLibs {
             // Extract .so files to the native library directory at

@@ -25,7 +25,67 @@ import '../editor/editor_controller.dart';
 /// `{"ok":true,...}` or `{"ok":false,"error":...}` and the process
 /// exit code matches. CI runner/simulator evidence only — a real
 /// device run remains NOT RUN.
+/// Overall bound for the whole self-test (slice K, 9.7). The iOS
+/// in-process export already has a 90s stall watchdog in the
+/// gateway, but sample-generate/probe/frame steps and any future
+/// step must not hang a CI job unbounded either: on timeout the
+/// marker is written `ok:false` naming the bound and the caller
+/// exits the process, so a hang is a bounded, honest failure with
+/// the heartbeat progress marker showing where it stuck — never a
+/// silent job-timeout kill. Override with
+/// `TONGCUT_E2E_TIMEOUT_SECONDS` (CI simulator gate sets 300).
+Duration binaryE2eTimeout({Map<String, String>? environment}) {
+  final raw =
+      (environment ?? Platform.environment)['TONGCUT_E2E_TIMEOUT_SECONDS'];
+  final seconds = int.tryParse(raw ?? '');
+  if (seconds == null || seconds <= 0) {
+    return const Duration(seconds: 240);
+  }
+  return Duration(seconds: seconds);
+}
+
 Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
+  final timeout = binaryE2eTimeout();
+  try {
+    return await _runBinaryE2eSelfTest(markerPathOverride: markerPathOverride)
+        .timeout(timeout);
+  } on TimeoutException {
+    final markerPath =
+        markerPathOverride ?? Platform.environment['TONGCUT_E2E_MARKER_FILE'];
+    // Preserve the last heartbeat progress detail in the failure
+    // marker: it names the step that hung.
+    var lastProgress = '';
+    if (markerPath != null && markerPath.isNotEmpty) {
+      try {
+        lastProgress = await File(markerPath).readAsString();
+      } on Object {
+        // No progress marker written yet.
+      }
+    }
+    final payload = jsonEncode({
+      'ok': false,
+      'error':
+          'binary e2e timed out after ${timeout.inSeconds}s '
+          '(bounded failure, slice K 9.7); last progress: '
+          '${lastProgress.trim()}',
+      'platform': Platform.operatingSystem,
+    });
+    stdout.writeln('TONGCUT_BINARY_E2E $payload');
+    await stdout.flush();
+    if (markerPath != null && markerPath.isNotEmpty) {
+      try {
+        final marker = File(markerPath);
+        await marker.parent.create(recursive: true);
+        await marker.writeAsString('$payload\n', flush: true);
+      } on Object {
+        // Missing marker fails the CI step honestly.
+      }
+    }
+    return 1;
+  }
+}
+
+Future<int> _runBinaryE2eSelfTest({String? markerPathOverride}) async {
   final markerPath =
       markerPathOverride ?? Platform.environment['TONGCUT_E2E_MARKER_FILE'];
   final workDirPath =
@@ -159,13 +219,15 @@ Future<int> runBinaryE2eSelfTest({String? markerPathOverride}) async {
     // names where it stuck (planning vs encoding vs publish)
     // instead of just the last completed step. Diagnostics only;
     // the final marker still decides pass/fail.
+    final exportStartedAt = DateTime.now();
     final heartbeat = Timer.periodic(const Duration(seconds: 10), (_) {
       unawaited(
         progress(
           'exporting',
           'status=${controller.status} '
               'overall=${controller.exportOverallProgress} '
-              'active=${controller.exportQueueActive}',
+              'active=${controller.exportQueueActive} '
+              'elapsed=${DateTime.now().difference(exportStartedAt).inSeconds}s',
         ),
       );
     });

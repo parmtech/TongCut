@@ -1729,6 +1729,9 @@ ExportPlan planExport({
         '1',
         '-t',
         _seconds(clip.duration),
+        // CFR at project fps (see shape-sticker input, K2).
+        '-framerate',
+        '${project.fps}',
         '-i',
         asset.uri,
       ]);
@@ -3435,6 +3438,12 @@ ExportPlan planExport({
       '1',
       '-t',
       _seconds(clip.duration),
+      // CFR at project fps, like the text-overlay and canvas
+      // loop inputs: without it image2 defaults to 25fps and
+      // the tpad/fps chain must convert timestamps before
+      // framesync can sync the late sticker (slice K2).
+      '-framerate',
+      '${project.fps}',
       '-i',
       pngPath,
     ]);

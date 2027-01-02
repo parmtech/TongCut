@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tongcut/editor/editor_controller.dart';
 import 'package:tongcut/editor/ios_media.dart';
 import 'package:tongcut/editor/media_gateway.dart';
+import 'package:tongcut/preview/frame_source.dart';
 import 'package:tongcut_export/tongcut_export.dart';
 
 /// K1 iOS wiring tests: bundled in-process FFmpeg gateway
@@ -39,7 +40,28 @@ class FakeIosBridge extends IosNativeBridge {
   }
 }
 
+class FakeDecoderSession implements DecoderTextureSession {
+  FakeDecoderSession(this.order);
+  final List<String> order;
+
+  @override
+  Future<DecoderTextureHandle> open(String path, Duration position) async {
+    order.add('texture-open');
+    return const DecoderTextureHandle(textureId: 7, width: 320, height: 240);
+  }
+
+  @override
+  Future<void> seek(Duration position) async {}
+
+  @override
+  Future<void> dispose() async {
+    order.add('texture-dispose');
+  }
+}
+
 class FakeGateway extends MediaGateway {
+  FakeGateway([this.order]);
+  final List<String>? order;
   @override
   String? get exportVideoEncoder => 'h264_videotoolbox';
 
@@ -107,6 +129,7 @@ class FakeGateway extends MediaGateway {
     required Duration totalDuration,
     void Function(double progress)? onProgress,
   }) {
+    order?.add('export');
     lastExportArgs = args;
     final done = () async {
       File(args.last).writeAsBytesSync(List.filled(2048, 7));
@@ -378,6 +401,39 @@ void main() {
     expect(bridge.published, hasLength(1));
     expect(bridge.published.single.$2, endsWith('.mp4'));
     expect(controller.status, contains('saved to gallery'));
+  });
+
+  test('export releases the preview decoder texture before '
+      'encoding (K2 hardware-session hang)', () async {
+    final pickedFile = File('${tempDir.path}/picked2.mp4')
+      ..writeAsBytesSync([1, 2, 3]);
+    final bridge = FakeIosBridge(pathsIn(tempDir), picked: [pickedFile.path]);
+    final order = <String>[];
+    final controller = EditorController(
+      gateway: FakeGateway(order),
+      nativeBridge: bridge,
+      decoderTextureSession: FakeDecoderSession(order),
+      // Host test runner is not iOS: select the iOS preview
+      // path explicitly so the decoder texture is used.
+      previewPlatform: PreviewPlatform.ios,
+    );
+    addTearDown(controller.dispose);
+    // Identity preview graph (canvas aspect == source aspect)
+    // is what selects the decoder texture.
+    controller.setCanvasCustom(320, 240);
+    expect(await controller.importFromPicker(gallery: true), 1);
+    // Preview refresh opens the decoder texture asynchronously.
+    for (var i = 0; i < 50 && controller.previewTextureId == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(controller.previewTextureId, 7, reason: 'order=$order');
+    expect(await controller.exportToGallery(), isTrue);
+    expect(
+      order.indexOf('texture-dispose'),
+      lessThan(order.indexOf('export')),
+      reason: 'decoder texture must be released before encode: $order',
+    );
+    expect(controller.previewTextureId, isNull);
   });
 
   test('picker cancel is honest, not an error or a fake import', () async {

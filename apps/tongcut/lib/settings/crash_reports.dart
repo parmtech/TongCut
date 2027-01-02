@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
@@ -103,7 +104,216 @@ String redactCrashText(String text) {
 String _truncate(String text, int maxChars) =>
     text.length <= maxChars ? text : '${text.substring(0, maxChars)}…';
 
-/// One stored crash report.
+/// Build identifier stamped into every report so a shared report
+/// can be matched to the exact symbol archive (dSYM / ELF symbols /
+/// Dart snapshot) for offline symbolication. CI/release builds set
+/// `--dart-define=TONGCUT_BUILD_ID=<commit-or-build>`; without it
+/// the id is version+ABI, which groups correctly but cannot pick
+/// between two builds of the same version (stated in docs).
+const String kCrashBuildIdDefine = String.fromEnvironment('TONGCUT_BUILD_ID');
+
+String crashBuildId({String appVersion = kTongCutVersion}) =>
+    kCrashBuildIdDefine.isNotEmpty
+    ? kCrashBuildIdDefine
+    : 'tongcut-$appVersion-${Abi.current()}';
+
+/// One symbolication-ready stack frame. Native frames carry
+/// [module] + [offset] (PC relative to the module load base, so
+/// ASLR does not defeat offline symbolication against the matching
+/// [CrashReport.buildId] symbol archive); Dart frames carry the
+/// function [symbol] + `package:` [location]. Fields are redacted
+/// before storage like the rest of the report.
+class CrashFrame {
+  const CrashFrame({this.module, this.offset, this.symbol, this.location});
+
+  final String? module;
+
+  /// Hex offset within [module], e.g. `0x1a2b3c`.
+  final String? offset;
+  final String? symbol;
+  final String? location;
+
+  /// Grouping signature: symbol when known, else module+offset,
+  /// else location without line/column (lines move between builds;
+  /// the exact location stays in the stored frame).
+  String get signature {
+    if (symbol != null && symbol!.isNotEmpty) return 'fn:$symbol';
+    if (module != null) return 'mod:$module+${offset ?? '?'}';
+    if (location != null) {
+      return 'loc:${location!.replaceAll(RegExp(r':\d+(:\d+)?$'), '')}';
+    }
+    return 'unknown';
+  }
+
+  Map<String, Object?> toJson() => {
+    if (module != null) 'module': module,
+    if (offset != null) 'offset': offset,
+    if (symbol != null) 'symbol': symbol,
+    if (location != null) 'location': location,
+  };
+
+  static CrashFrame? fromJson(Object? value) {
+    if (value is! Map) return null;
+    String? field(String key) {
+      final v = value[key];
+      return v is String && v.isNotEmpty ? v : null;
+    }
+
+    final frame = CrashFrame(
+      module: field('module'),
+      offset: field('offset'),
+      symbol: field('symbol'),
+      location: field('location'),
+    );
+    return frame.signature == 'unknown' ? null : frame;
+  }
+
+  @override
+  String toString() {
+    if (module != null) {
+      return '$module+${offset ?? '?'}'
+          '${symbol != null ? ' ($symbol)' : ''}';
+    }
+    if (symbol != null) {
+      return '$symbol${location != null ? ' ($location)' : ''}';
+    }
+    return location ?? '(unknown frame)';
+  }
+}
+
+final RegExp _nativeFrameLine = RegExp(
+  r'^frame=(?:0x[0-9a-fA-F]+\s+)?([^\s+]+)\+(0x[0-9a-fA-F]+)(?:\s+\(([^)]*)\))?$',
+);
+final RegExp _dartFrameLine = RegExp(r'^#\d+\s+(.+?)\s+\(([^)]+)\)$');
+final RegExp _appleFrameLine = RegExp(
+  r'^\d+\s+(\S+)\s+0x[0-9a-fA-F]+\s+(.+?)\s+\+\s+(\d+)$',
+);
+final RegExp _javaFrameLine = RegExp(r'^([\w.$]+)\.([\w$<>]+)\(([^)]*)\)$');
+
+/// Parses symbolication-ready frames out of a (redacted) stack /
+/// native detail text. Recognises, in order: the native raw
+/// contract `frame=<module>+0x<offset> [(symbol)]` written by the
+/// platform handlers, Dart `#n fn (package:...)` frames, Apple
+/// `n Module 0xADDR symbol + offset` call-stack lines, and Java
+/// `pkg.Class.method(File.java:line)` frames. Bounded to
+/// [maxFrames]; unrecognised lines are skipped, never guessed.
+List<CrashFrame> parseCrashFrames(String stack, {int maxFrames = 32}) {
+  final frames = <CrashFrame>[];
+  for (final rawLine in stack.split('\n')) {
+    if (frames.length >= maxFrames) break;
+    final line = rawLine.trim();
+    if (line.isEmpty) continue;
+    var match = _nativeFrameLine.firstMatch(line);
+    if (match != null) {
+      frames.add(
+        CrashFrame(
+          module: match.group(1),
+          offset: match.group(2)!.toLowerCase(),
+          symbol: match.group(3),
+        ),
+      );
+      continue;
+    }
+    match = _dartFrameLine.firstMatch(line);
+    if (match != null) {
+      frames.add(
+        CrashFrame(symbol: match.group(1)!.trim(), location: match.group(2)),
+      );
+      continue;
+    }
+    match = _appleFrameLine.firstMatch(line);
+    if (match != null) {
+      final offset = int.tryParse(match.group(3)!);
+      frames.add(
+        CrashFrame(
+          module: match.group(1),
+          offset: offset == null ? null : '0x${offset.toRadixString(16)}',
+          symbol: match.group(2)!.trim(),
+        ),
+      );
+      continue;
+    }
+    match = _javaFrameLine.firstMatch(line);
+    if (match != null) {
+      frames.add(
+        CrashFrame(
+          symbol: '${match.group(1)}.${match.group(2)}',
+          location: match.group(3),
+        ),
+      );
+    }
+  }
+  return frames;
+}
+
+/// Normalises an error line for grouping: hex addresses, long
+/// digit runs (ids, timestamps, sizes) and whitespace collapse, so
+/// the same crash with different addresses/ids groups together.
+/// Short numbers are kept (`e0` vs `e1` stay distinct crashes).
+String normalizeCrashError(String error) {
+  var out = error.toLowerCase();
+  out = out.replaceAll(RegExp(r'0x[0-9a-f]+'), '0x…');
+  out = out.replaceAll(RegExp(r'\b\d{6,}\b'), '…');
+  out = out.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return out;
+}
+
+/// Deterministic local grouping fingerprint (slice K, 9.4):
+/// FNV-1a over the normalised error + the top frame signatures.
+/// Two 32-bit lanes with different seeds give a stable 16-hex id
+/// with no crypto dependency; this is a grouping key, not a
+/// security hash. Source hook, timestamp, OS and app version are
+/// deliberately excluded so the same crash captured via different
+/// hooks (or after an update that did not move the top frames)
+/// still groups; [CrashReport.buildId] carries the exact build.
+String crashFingerprint({
+  required String error,
+  required List<CrashFrame> frames,
+}) {
+  final input = StringBuffer(normalizeCrashError(error));
+  for (final frame in frames.take(5)) {
+    input
+      ..write('\n')
+      ..write(frame.signature);
+  }
+  String lane(int seed) {
+    var hash = seed;
+    for (final unit in input.toString().codeUnits) {
+      hash ^= unit & 0xff;
+      hash = (hash * 0x01000193) & 0xffffffff;
+      hash ^= (unit >> 8) & 0xff;
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    return hash.toRadixString(16).padLeft(8, '0');
+  }
+
+  return '${lane(0x811c9dc5)}${lane(0x01000193 ^ 0x811c9dc5)}';
+}
+
+/// One deduplicated crash group: every stored report sharing a
+/// fingerprint, with the total occurrence count (including
+/// duplicates that were folded into the stored report instead of
+/// writing a new file).
+class CrashGroup {
+  const CrashGroup({
+    required this.fingerprint,
+    required this.occurrences,
+    required this.firstSeen,
+    required this.lastSeen,
+    required this.latest,
+  });
+
+  final String fingerprint;
+  final int occurrences;
+  final DateTime firstSeen;
+  final DateTime lastSeen;
+  final CrashReport latest;
+}
+
+/// One stored crash report. Format v2 (slice K) adds the local
+/// grouping [fingerprint], symbolication-ready [frames] +
+/// [buildId], and dedupe [occurrences]/[firstSeen]/[lastSeen];
+/// v1 files still parse (fingerprint/frames are recomputed).
 class CrashReport {
   const CrashReport({
     required this.id,
@@ -114,33 +324,100 @@ class CrashReport {
     required this.stack,
     required this.appVersion,
     required this.os,
+    this.fingerprint = '',
+    this.buildId = '',
+    this.abi = '',
+    this.frames = const [],
+    this.occurrences = 1,
+    this.firstSeen,
+    this.lastSeen,
+    this.nativeKind,
+    this.faultAddress,
   });
 
   final String id;
   final File file;
+
+  /// First capture time (kept stable across deduped repeats).
   final DateTime timestamp;
 
-  /// `flutter`, `platform` or `zone`.
+  /// `flutter`, `platform`, `zone` or `native`.
   final String source;
   final String error;
   final String stack;
   final String appVersion;
   final String os;
 
+  /// Local grouping key ([crashFingerprint]); '' only for a
+  /// hand-built report that was never captured/parsed.
+  final String fingerprint;
+
+  /// Exact build for symbol-archive matching ([crashBuildId]).
+  final String buildId;
+  final String abi;
+  final List<CrashFrame> frames;
+
+  /// How many times this exact crash was captured, including
+  /// repeats folded into this file by dedupe.
+  final int occurrences;
+  final DateTime? firstSeen;
+  final DateTime? lastSeen;
+
+  /// Native raw `kind=` value (e.g. `signal-11`, `seh-0xc0000005`)
+  /// when [source] is `native`.
+  final String? nativeKind;
+
+  /// Faulting address as reported by the native handler, when it
+  /// captured one. The symbolication input is the frame
+  /// module+offset; this is diagnostic context only.
+  final String? faultAddress;
+
+  CrashReport copyWith({int? occurrences, DateTime? lastSeen, String? stack}) =>
+      CrashReport(
+        id: id,
+        file: file,
+        timestamp: timestamp,
+        source: source,
+        error: error,
+        stack: stack ?? this.stack,
+        appVersion: appVersion,
+        os: os,
+        fingerprint: fingerprint,
+        buildId: buildId,
+        abi: abi,
+        frames: frames,
+        occurrences: occurrences ?? this.occurrences,
+        firstSeen: firstSeen,
+        lastSeen: lastSeen ?? this.lastSeen,
+        nativeKind: nativeKind,
+        faultAddress: faultAddress,
+      );
+
   Map<String, Object?> toJson() => {
     'format': 'tongcut-crash-report',
-    'version': 1,
+    'version': 2,
     'id': id,
     'timestamp': timestamp.toUtc().toIso8601String(),
     'source': source,
     'appVersion': appVersion,
+    'buildId': buildId,
+    'abi': abi,
     'os': os,
+    'fingerprint': fingerprint,
+    'occurrences': occurrences,
+    'firstSeen': (firstSeen ?? timestamp).toUtc().toIso8601String(),
+    'lastSeen': (lastSeen ?? timestamp).toUtc().toIso8601String(),
+    if (nativeKind != null) 'nativeKind': nativeKind,
+    if (faultAddress != null) 'faultAddress': faultAddress,
+    'frames': [for (final frame in frames) frame.toJson()],
     'error': error,
     'stack': stack,
     'note':
         'Captured locally with the user\'s opt-in consent. Paths and '
         'media names are redacted. TongCut never uploads this file; '
-        'it is shared only by explicit user action.',
+        'it is shared only by explicit user action. Grouping is '
+        'local (fingerprint); symbolicate frames (module+offset) '
+        'against the symbol archive matching buildId.',
   };
 
   /// Human-readable form shown in-app and shared as `.txt`.
@@ -148,8 +425,16 @@ class CrashReport {
       'TongCut crash report\n'
       'Time: ${timestamp.toUtc().toIso8601String()}\n'
       'App: $appVersion\n'
+      'Build: $buildId\n'
       'OS: $os\n'
       'Source: $source\n'
+      'Group: $fingerprint (seen $occurrences '
+      '${occurrences == 1 ? 'time' : 'times'}, '
+      'first ${(firstSeen ?? timestamp).toUtc().toIso8601String()}, '
+      'last ${(lastSeen ?? timestamp).toUtc().toIso8601String()})\n'
+      '${nativeKind != null ? 'Native kind: $nativeKind\n' : ''}'
+      '${faultAddress != null ? 'Fault address: $faultAddress\n' : ''}'
+      '${frames.isEmpty ? '' : '\nFrames (symbolication-ready):\n${frames.map((f) => '  $f').join('\n')}\n'}'
       '\nError:\n$error\n'
       '\nStack:\n$stack\n';
 
@@ -157,17 +442,44 @@ class CrashReport {
     try {
       final decoded = jsonDecode(file.readAsStringSync());
       if (decoded is! Map) return null;
+      final error = '${decoded['error'] ?? ''}';
+      final stack = '${decoded['stack'] ?? ''}';
+      final storedFrames = decoded['frames'];
+      final frames = storedFrames is List
+          ? [for (final value in storedFrames) ?CrashFrame.fromJson(value)]
+          : parseCrashFrames(stack);
+      final timestamp =
+          DateTime.tryParse('${decoded['timestamp']}') ??
+          file.lastModifiedSync();
+      final occurrences = decoded['occurrences'];
       return CrashReport(
         id: '${decoded['id'] ?? file.uri.pathSegments.last}',
         file: file,
-        timestamp:
-            DateTime.tryParse('${decoded['timestamp']}') ??
-            file.lastModifiedSync(),
+        timestamp: timestamp,
         source: '${decoded['source'] ?? 'unknown'}',
-        error: '${decoded['error'] ?? ''}',
-        stack: '${decoded['stack'] ?? ''}',
+        error: error,
+        stack: stack,
         appVersion: '${decoded['appVersion'] ?? ''}',
         os: '${decoded['os'] ?? ''}',
+        // v1 files have no fingerprint: recompute so old reports
+        // group/dedupe with new captures of the same crash.
+        fingerprint:
+            decoded['fingerprint'] is String &&
+                (decoded['fingerprint'] as String).isNotEmpty
+            ? decoded['fingerprint'] as String
+            : crashFingerprint(error: error, frames: frames),
+        buildId: '${decoded['buildId'] ?? ''}',
+        abi: '${decoded['abi'] ?? ''}',
+        frames: frames,
+        occurrences: occurrences is int && occurrences > 0 ? occurrences : 1,
+        firstSeen: DateTime.tryParse('${decoded['firstSeen']}') ?? timestamp,
+        lastSeen: DateTime.tryParse('${decoded['lastSeen']}') ?? timestamp,
+        nativeKind: decoded['nativeKind'] is String
+            ? decoded['nativeKind'] as String
+            : null,
+        faultAddress: decoded['faultAddress'] is String
+            ? decoded['faultAddress'] as String
+            : null,
       );
     } on Object {
       return null;
@@ -238,6 +550,43 @@ class CrashReportStore extends ChangeNotifier {
 
   int get count => _reportFiles().length;
 
+  /// Total captured crashes including deduped repeats.
+  int get totalOccurrences =>
+      reports().fold(0, (sum, report) => sum + report.occurrences);
+
+  /// Stored reports grouped by fingerprint, most recently seen
+  /// group first. This is the whole grouping backend: local,
+  /// deterministic, no upload (docs/CRASH_REPORTING.md).
+  List<CrashGroup> groups() {
+    final byFingerprint = <String, List<CrashReport>>{};
+    for (final report in reports()) {
+      byFingerprint.putIfAbsent(report.fingerprint, () => []).add(report);
+    }
+    final groups = [
+      for (final entry in byFingerprint.entries)
+        CrashGroup(
+          fingerprint: entry.key,
+          occurrences: entry.value.fold(
+            0,
+            (sum, report) => sum + report.occurrences,
+          ),
+          firstSeen: entry.value
+              .map((r) => r.firstSeen ?? r.timestamp)
+              .reduce((a, b) => a.isBefore(b) ? a : b),
+          lastSeen: entry.value
+              .map((r) => r.lastSeen ?? r.timestamp)
+              .reduce((a, b) => a.isAfter(b) ? a : b),
+          latest: entry.value.reduce(
+            (a, b) =>
+                (a.lastSeen ?? a.timestamp).isAfter(b.lastSeen ?? b.timestamp)
+                ? a
+                : b,
+          ),
+        ),
+    ]..sort((a, b) => b.lastSeen.compareTo(a.lastSeen));
+    return groups;
+  }
+
   /// True when a crash was captured since the notice was last
   /// dismissed/deleted — drives the next-launch notice.
   bool get hasPendingNotice {
@@ -250,51 +599,83 @@ class CrashReportStore extends ChangeNotifier {
 
   /// Captures one error if consent is on. Returns the report, or
   /// null when off / on any internal failure. Never throws.
+  ///
+  /// Dedupe (slice K): a repeat of an already-stored fingerprint
+  /// does not write a new file — it increments that report's
+  /// [CrashReport.occurrences], refreshes lastSeen, re-arms the
+  /// pending notice, and returns the updated report. The bounded
+  /// count therefore bounds distinct crashes, not repeats.
   CrashReport? capture(
     Object error,
     StackTrace? stack, {
     required String source,
+    List<CrashFrame>? frames,
+    String? nativeKind,
+    String? faultAddress,
   }) {
     if (!_enabled) return null;
     try {
       final now = _clock().toUtc();
+      final errorText = _truncate(
+        redactCrashText('${error.runtimeType}: $error'),
+        _kErrorMaxChars,
+      );
+      final stackText = _truncate(
+        redactCrashText(stack?.toString() ?? '(no stack trace)'),
+        _kStackMaxChars,
+      );
+      final parsedFrames = [
+        for (final frame in frames ?? parseCrashFrames(stackText))
+          CrashFrame(
+            module: frame.module == null
+                ? null
+                : redactCrashText(frame.module!),
+            offset: frame.offset,
+            symbol: frame.symbol == null
+                ? null
+                : redactCrashText(frame.symbol!),
+            location: frame.location == null
+                ? null
+                : redactCrashText(frame.location!),
+          ),
+      ];
+      final fingerprint = crashFingerprint(
+        error: errorText,
+        frames: parsedFrames,
+      );
+      directory.createSync(recursive: true);
+      // Dedupe: fold a repeat into the stored report.
+      for (final existing in reports()) {
+        if (existing.fingerprint != fingerprint) continue;
+        final updated = existing.copyWith(
+          occurrences: existing.occurrences + 1,
+          lastSeen: now,
+        );
+        _writeReport(updated);
+        _pendingFile.writeAsStringSync(updated.id, flush: true);
+        notifyListeners();
+        return updated;
+      }
       final id = 'crash-${now.microsecondsSinceEpoch}-${_sequence++}';
       final report = CrashReport(
         id: id,
         file: File('${directory.path}/$id.json'),
         timestamp: now,
         source: source,
-        error: _truncate(
-          redactCrashText('${error.runtimeType}: $error'),
-          _kErrorMaxChars,
-        ),
-        stack: _truncate(
-          redactCrashText(stack?.toString() ?? '(no stack trace)'),
-          _kStackMaxChars,
-        ),
+        error: errorText,
+        stack: stackText,
         appVersion: kTongCutVersion,
         os: redactCrashText(_osDescription),
+        fingerprint: fingerprint,
+        buildId: crashBuildId(),
+        abi: '${Abi.current()}',
+        frames: parsedFrames,
+        firstSeen: now,
+        lastSeen: now,
+        nativeKind: nativeKind,
+        faultAddress: faultAddress,
       );
-      var encoded = const JsonEncoder.withIndent('  ').convert(report.toJson());
-      if (encoded.length > kCrashReportMaxBytes) {
-        // Hard bound even if redaction/truncation estimates miss:
-        // drop the stack tail rather than write an unbounded file.
-        final trimmed = CrashReport(
-          id: report.id,
-          file: report.file,
-          timestamp: report.timestamp,
-          source: report.source,
-          error: report.error,
-          stack: _truncate(report.stack, 4000),
-          appVersion: report.appVersion,
-          os: report.os,
-        );
-        encoded = const JsonEncoder.withIndent('  ').convert(trimmed.toJson());
-      }
-      directory.createSync(recursive: true);
-      final temp = File('${report.file.path}.tmp');
-      temp.writeAsStringSync(encoded, flush: true);
-      temp.renameSync(report.file.path);
+      _writeReport(report);
       _pendingFile.writeAsStringSync(id, flush: true);
       _rotate();
       notifyListeners();
@@ -303,6 +684,19 @@ class CrashReportStore extends ChangeNotifier {
       // Fail-safe: capture must never crash the app itself.
       return null;
     }
+  }
+
+  /// Bounded atomic write (temp + rename), hard-trimming the stack
+  /// tail if the encoded report would exceed the byte bound.
+  void _writeReport(CrashReport report) {
+    var encoded = const JsonEncoder.withIndent('  ').convert(report.toJson());
+    if (encoded.length > kCrashReportMaxBytes) {
+      final trimmed = report.copyWith(stack: _truncate(report.stack, 4000));
+      encoded = const JsonEncoder.withIndent('  ').convert(trimmed.toJson());
+    }
+    final temp = File('${report.file.path}.tmp');
+    temp.writeAsStringSync(encoded, flush: true);
+    temp.renameSync(report.file.path);
   }
 
   void _rotate() {
@@ -412,13 +806,13 @@ class CrashNoticeBanner extends StatelessWidget {
       animation: store,
       builder: (context, _) {
         if (!store.hasPendingNotice) return const SizedBox.shrink();
+        final groups = store.groups();
         return MaterialBanner(
           key: const Key('crash-notice-banner'),
           leading: const Icon(Icons.bug_report_outlined),
           content: Text(
-            context.t(
-              'TongCut hit a problem last time and saved a crash report on this device. Nothing was uploaded. You can view it, share it, or delete it.',
-            ),
+            '${context.t('TongCut hit a problem last time and saved a crash report on this device. Nothing was uploaded. You can view it, share it, or delete it.')}'
+            '${groups.isEmpty ? '' : '\n${context.t('Distinct crashes: {0} (seen {1} times in total).', [groups.length, store.totalOccurrences])}'}',
           ),
           actions: [
             TextButton(

@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # CI proof that a built macOS .app is universal (slice 15,
-# blueprint 9.5): EVERY Mach-O that ships in the bundle -- the app
-# executable, every framework binary, and the bundled
-# ffmpeg/ffprobe + their dylibs -- must contain BOTH arm64 and
-# x86_64 slices (lipo -archs), or this fails closed naming the
-# single-arch file. A universal app linking a single-arch bundled
-# dylib would crash on the other arch; that must never ship
-# silently.
+# blueprint 9.5; slice K Intel fallback): EVERY Mach-O that ships
+# in the bundle -- the app executable, every framework binary,
+# and the bundled ffmpeg/ffprobe + their dylibs -- must contain
+# BOTH arm64 and x86_64 slices (lipo -archs), or this fails
+# closed naming the single-arch file. A universal app linking a
+# single-arch bundled dylib would crash on the other arch; that
+# must never ship silently.
+#
+# ONE named exception (slice K): the MediaPipe beauty library
+# (basename contains "mediapipe") has no macos/x64 build upstream,
+# so it must be present and arm64-ONLY; beauty is Abi-gated off
+# on Intel in Dart and never loads it there. If an x86_64
+# MediaPipe slice ever appears, or the arm64 one vanishes, this
+# fails closed so the exception is revisited deliberately.
 #
 # Usage: verify-universal-macos.sh <path-to-tongcut.app>
 #
@@ -24,10 +31,26 @@ command -v lipo >/dev/null || { echo "ERROR: lipo not found" >&2; exit 1; }
 
 fail=0
 checked=0
+mediapipe_checked=0
 check_file() { # $1=file (Mach-O expected)
-  local archs
+  local archs base
   archs="$(lipo -archs "$1" 2>/dev/null || echo not-mach-o)"
   checked=$((checked + 1))
+  base="$(basename "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$base" in
+    *mediapipe*)
+      mediapipe_checked=$((mediapipe_checked + 1))
+      case " $archs " in
+        *" x86_64 "*)
+          echo "FAIL: MediaPipe library gained an x86_64 slice ($archs): $1 -- revisit the slice K beauty exception deliberately" >&2
+          fail=1; return 0 ;;
+        *" arm64 "*)
+          echo "OK arm64-only MediaPipe (beauty unavailable on Intel, Abi-gated) $1"
+          return 0 ;;
+      esac
+      echo "FAIL: MediaPipe library has no arm64 slice (archs: $archs): $1" >&2
+      fail=1; return 0 ;;
+  esac
   case " $archs " in
     *" arm64 "*)
       case " $archs " in
@@ -89,8 +112,11 @@ grep -q "archs=arm64 x86_64" "$FFDIR/tongcut-ffmpeg-build-info.txt" || {
   fail=1; }
 
 [[ $checked -gt 0 ]] || { echo "ERROR: nothing checked" >&2; exit 1; }
+[[ $mediapipe_checked -gt 0 ]] || {
+  echo "FAIL: no MediaPipe library found in bundle; arm64 beauty would be silently missing" >&2
+  exit 1; }
 [[ $fail -eq 0 ]] || {
   echo "ERROR: macOS bundle is NOT universal ($checked Mach-O files checked)" >&2
   exit 1; }
-echo "OK universal macOS bundle: $checked Mach-O files, all arm64+x86_64"
+echo "OK universal macOS bundle: $checked Mach-O files, all arm64+x86_64 except $mediapipe_checked arm64-only MediaPipe (beauty off on Intel)"
 echo "note: execution proof is host-arch only (verify-desktop-bundle.sh)"

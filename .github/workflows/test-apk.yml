@@ -103,6 +103,7 @@ jobs:
                    lib/arm64-v8a/libc++_shared.so \
                    lib/arm64-v8a/libmediapipe_tasks_vision.so \
                    lib/arm64-v8a/libdartjni.so \
+                   lib/arm64-v8a/libtongcut_crash.so \
                    assets/flutter_assets/assets/fonts/NotoSans-Regular.ttf \
                    assets/flutter_assets/assets/fonts/NotoSansGurmukhi-Bold.ttf \
                    assets/flutter_assets/assets/fonts/BebasNeue-Regular.ttf \

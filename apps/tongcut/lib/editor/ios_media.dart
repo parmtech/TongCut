@@ -364,19 +364,63 @@ List<String> iosBoundedThreadArgs(List<String> args) {
   return out;
 }
 
+/// Permits VideoToolbox software-encoder fallback (slice K2
+/// simulator complex-graph hang): the iOS Simulator has no
+/// guaranteed hardware encoder session, and FFmpeg's
+/// videotoolbox encoder by default requires one
+/// (`allow_sw` defaults false) — session creation can then
+/// queue/block instead of encoding, which presents as an
+/// export that never makes progress in the simulator while
+/// the same graph completes on desktop and in the small
+/// XCTest transcodes. `-allow_sw 1` only *permits* the
+/// software encoder; VideoToolbox still selects hardware
+/// where it exists (real iPhone/iPad), so device behaviour
+/// and quality are unchanged. Inserted immediately after
+/// the `-c:v h264_videotoolbox`/`hevc_videotoolbox` selection
+/// (encoder private options belong to that output), never
+/// duplicated. Pure function so the exact transform is
+/// unit-tested.
+List<String> iosVideoToolboxArgs(List<String> args) {
+  if (args.contains('-allow_sw')) return args;
+  final out = <String>[];
+  for (var i = 0; i < args.length; i++) {
+    out.add(args[i]);
+    if (args[i] == '-c:v' &&
+        i + 1 < args.length &&
+        (args[i + 1] == 'h264_videotoolbox' ||
+            args[i + 1] == 'hevc_videotoolbox')) {
+      out.add(args[++i]);
+      out.addAll(['-allow_sw', '1']);
+    }
+  }
+  return out;
+}
+
 /// FFmpeg's command-line front-end keeps global state and is not
 /// re-entrant, so every invocation is serialised through one queue
 /// here (and again on the Swift side). Concurrent exports queue
 /// instead of corrupting each other.
 ///
 /// Slice E hang hardening: every run is watchdog-bounded. An
-/// export that makes no `-progress` for [stallTimeout] (or runs
-/// past a generous overall cap) is cancelled once via SIGINT;
-/// if the native run still does not return within the grace
-/// period the gateway is marked wedged and later calls fail fast
-/// with a restart message instead of queueing silently behind a
-/// dead in-process encoder forever. Non-export runs get plain
-/// timeouts with the same cancel-once path.
+/// export whose `-progress` out_time does not ADVANCE for
+/// [stallTimeout] (or runs past a generous overall cap) is
+/// cancelled once via SIGINT; if the native run still does not
+/// return within the grace period the gateway is marked wedged
+/// and later calls fail fast with a restart message instead of
+/// queueing silently behind a dead in-process encoder forever.
+/// Non-export runs get plain timeouts with the same cancel-once
+/// path.
+///
+/// Slice K2: progress callbacks alone must not reset the stall
+/// clock — FFmpeg emits `-progress` blocks whose out_time can
+/// sit at 0 (or regress) while a graph/encoder is wedged, and
+/// the PR #163 simulator gate hung at overall=0.0 until the
+/// 240s e2e bound fired instead of the 90s stall watchdog.
+/// Only an advancing out_time proves the encode is moving.
+/// Exports also jump ahead of queued background runs
+/// (waveform decode, preview stills) that have not started
+/// yet: the serial queue must never make a user export wait
+/// behind background work enqueued by an earlier edit.
 class IosMediaGateway extends MediaGateway {
   @override
   bool get supportsDrawtext => false;
@@ -411,7 +455,8 @@ class IosMediaGateway extends MediaGateway {
   /// Test seam: replaces the computed overall export cap.
   final Duration? overallTimeoutOverride;
 
-  Future<void> _queue = Future.value();
+  final List<_QueuedGatewayTask> _pending = [];
+  bool _taskRunning = false;
   int _runCounter = 0;
   bool _wedged = false;
 
@@ -425,34 +470,60 @@ class IosMediaGateway extends MediaGateway {
   @override
   Future<String> pickH264Encoder() async => 'h264_videotoolbox';
 
-  Future<T> _serial<T>(Future<T> Function() task, {Duration? timeout}) {
-    if (_wedged) {
-      return Future.error(
-        MediaGatewayException(
-          'The in-process FFmpeg encoder stopped responding and '
-          'did not stop when cancelled. Restart TongCut to export '
-          'again; your draft is saved.',
-        ),
-      );
-    }
-    final result = _queue.then((_) => task());
-    // Keep the queue alive across failures.
-    _queue = result.then((_) {}, onError: (_) {});
-    if (timeout == null) return result;
-    return result.timeout(
-      timeout,
-      onTimeout: () {
-        // The Swift runner serialises native runs on its own
-        // queue, so resetting the Dart-side chain here cannot
-        // make FFmpeg re-entrant: a later run still queues
-        // behind any native run that is genuinely still going.
-        // Without the reset, one hung channel result (observed
-        // for the -encoders probe in the simulator binary e2e,
-        // PR #152: export never enqueued) would poison every
-        // later gateway call for the process lifetime.
-        _queue = Future.value();
-        throw TimeoutException('iOS FFmpeg gateway call timed out', timeout);
+  static MediaGatewayException _wedgedError() => MediaGatewayException(
+    'The in-process FFmpeg encoder stopped responding and '
+    'did not stop when cancelled. Restart TongCut to export '
+    'again; your draft is saved.',
+  );
+
+  /// Serialises [task] on the one in-process front-end.
+  /// [priority] tasks (exports) run ahead of queued
+  /// non-priority tasks that have not started yet (FIFO within
+  /// each class); a task already running is never preempted —
+  /// the Swift runner serialises native runs on its own queue
+  /// too, so this cannot make FFmpeg re-entrant.
+  Future<T> _serial<T>(Future<T> Function() task, {bool priority = false}) {
+    if (_wedged) return Future.error(_wedgedError());
+    final completer = Completer<T>();
+    final entry = _QueuedGatewayTask(
+      priority: priority,
+      run: () async {
+        // Wedged while queued: fail fast instead of starting a
+        // native run behind a hung one on the Swift queue.
+        if (_wedged) {
+          completer.completeError(_wedgedError());
+          return;
+        }
+        try {
+          completer.complete(await task());
+        } on Object catch (e, stack) {
+          completer.completeError(e, stack);
+        }
       },
+    );
+    if (priority) {
+      final firstBackground = _pending.indexWhere((e) => !e.priority);
+      if (firstBackground < 0) {
+        _pending.add(entry);
+      } else {
+        _pending.insert(firstBackground, entry);
+      }
+    } else {
+      _pending.add(entry);
+    }
+    _pumpQueue();
+    return completer.future;
+  }
+
+  void _pumpQueue() {
+    if (_taskRunning || _pending.isEmpty) return;
+    _taskRunning = true;
+    final entry = _pending.removeAt(0);
+    unawaited(
+      entry.run().whenComplete(() {
+        _taskRunning = false;
+        _pumpQueue();
+      }),
     );
   }
 
@@ -470,7 +541,9 @@ class IosMediaGateway extends MediaGateway {
     // reads stdin, so it must not be passed there.
     return _bridge.runFfmpeg(
       id ?? _nextId(),
-      ffprobe ? args : ['-nostdin', ...iosBoundedThreadArgs(args)],
+      ffprobe
+          ? args
+          : ['-nostdin', ...iosBoundedThreadArgs(iosVideoToolboxArgs(args))],
       ffprobe: ffprobe,
       onProgressUs: onProgressUs,
     );
@@ -679,14 +752,20 @@ class IosMediaGateway extends MediaGateway {
   }) {
     final id = _nextId();
     var cancelled = false;
+    // Priority: a real export (known duration) jumps queued
+    // background runs; zero-duration runs through this entry
+    // point are background decodes (waveform peaks) and stay
+    // in the background class.
     final done = _serial(() async {
       if (cancelled) return -1;
-      // Watchdog (slice E): progress resets the stall clock; a
-      // complex graph that wedges the in-process encoder is
-      // cancelled once and reported by name instead of spinning
-      // forever with the whole serial queue behind it.
-      var lastProgressAt = DateTime.now();
-      var sawProgress = false;
+      // Watchdog (slice E + K2): only ADVANCING out_time resets
+      // the stall clock (see class doc); a complex graph that
+      // wedges the in-process encoder is cancelled once and
+      // reported by name instead of spinning forever with the
+      // whole serial queue behind it.
+      var lastAdvanceAt = DateTime.now();
+      var maxOutTimeUs = 0;
+      var progressCallbacks = 0;
       final startedAt = DateTime.now();
       final overallCap =
           overallTimeoutOverride ??
@@ -696,8 +775,11 @@ class IosMediaGateway extends MediaGateway {
         ['-hide_banner', '-nostats', '-progress', 'pipe:1', ...args],
         id: id,
         onProgressUs: (outTimeUs) {
-          sawProgress = true;
-          lastProgressAt = DateTime.now();
+          progressCallbacks++;
+          if (outTimeUs > maxOutTimeUs) {
+            maxOutTimeUs = outTimeUs;
+            lastAdvanceAt = DateTime.now();
+          }
           if (onProgress == null || totalDuration <= Duration.zero) return;
           final fraction = outTimeUs / totalDuration.inMicroseconds;
           onProgress(fraction.clamp(0.0, 1.0));
@@ -712,11 +794,12 @@ class IosMediaGateway extends MediaGateway {
         await Future<void>.delayed(const Duration(milliseconds: 250));
         if (finished || cancelled) break;
         final now = DateTime.now();
-        if (now.difference(lastProgressAt) > stallTimeout) {
+        if (now.difference(lastAdvanceAt) > stallTimeout) {
           stallReason =
-              'FFmpeg export stalled: no progress for '
-              '${stallTimeout.inSeconds}s'
-              '${sawProgress ? '' : ' (no progress at all)'} on the '
+              'FFmpeg export stalled: progress did not advance '
+              'for ${stallTimeout.inSeconds}s '
+              '(max out_time ${(maxOutTimeUs / 1e6).toStringAsFixed(2)}s, '
+              '$progressCallbacks progress callbacks) on the '
               'in-process iOS encoder. The export was cancelled; '
               'try a lower resolution or fewer overlay/text layers.';
           break;
@@ -756,10 +839,18 @@ class IosMediaGateway extends MediaGateway {
       }
       onProgress?.call(1.0);
       return result.exitCode;
-    });
+    }, priority: totalDuration > Duration.zero);
     return ExportRun(done, () {
       cancelled = true;
       unawaited(_bridge.cancelFfmpeg(id));
     });
   }
+}
+
+/// One serialised gateway task (see [IosMediaGateway._serial]).
+class _QueuedGatewayTask {
+  const _QueuedGatewayTask({required this.priority, required this.run});
+
+  final bool priority;
+  final Future<void> Function() run;
 }

@@ -7917,6 +7917,29 @@ class EditorController extends ChangeNotifier {
     );
     _notifyExport();
 
+    // Slice K2: release the preview decoder texture before the
+    // encode starts. When the preview graph is identity it
+    // holds a hardware decode session (AVPlayer/VideoToolbox
+    // on iOS/macOS, MediaCodec on Android) for the clip under
+    // the playhead; the export encoder needs its own hardware
+    // session, and the iOS simulator in particular has no
+    // guaranteed second session. (The PR #163 binary-e2e
+    // timeline itself is non-identity — canvas aspect differs
+    // from the sample — so no texture was alive there; this
+    // removes the same class of blocker for identity-graph
+    // exports.) The next preview refresh reopens the texture;
+    // export correctness never depends on it. Best-effort: a
+    // dispose failure must not fail the export.
+    if (_previewTextureId != null) {
+      _previewTextureId = null;
+      _previewTexturePath = null;
+      try {
+        await decoderTextureSession.dispose();
+      } on Object {
+        // Preview session release is best-effort (above).
+      }
+    }
+
     final run = gateway.runExport(
       plan.args,
       totalDuration: entry.coverAt != null ? plan.duration : plan.duration,

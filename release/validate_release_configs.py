@@ -183,20 +183,23 @@ check("release macos verifies software encoder in-bundle",
 check("release macos deps builder script exists",
       (ROOT / "native/ffmpeg/scripts/build-deps-macos.sh").exists())
 
-# Slice 15 built a universal macOS bundle; slice 18 makes the
+# Slice 15 built a universal macOS bundle; slice 18 made the
 # app arm64-only (mediapipe_vision ships no macos/x64 library
-# and its hook throws for Intel slices). Bundled FFmpeg is
-# still built universal and lipo-merged; the arm64 verifier
-# asserts arm64-only app/frameworks + arm64 in FFmpeg.
+# and its hook threw for Intel slices); slice K restores the
+# universal app via the pinned hook patch (beauty arm64-only,
+# Abi-gated off on Intel). The universal verifier asserts every
+# Mach-O universal except the arm64-only MediaPipe library.
 # Linux release deps come from pinned sources, not distro
 # codec packages.
-check("release macos builds universal ffmpeg, arm64 app",
+check("release macos builds universal ffmpeg, universal app",
       'TC_MACOS_ARCHS="arm64 x86_64"' in macos_section
       and "make-universal-macos.sh" in macos_section
-      and "verify-macos-arm64.sh" in macos_section)
-check("release macos arm64 scripts exist",
+      and "verify-universal-macos.sh" in macos_section
+      and "patch_mediapipe_macos_x64.py" in macos_section)
+check("release macos universal scripts exist",
       (ROOT / "native/ffmpeg/scripts/make-universal-macos.sh").exists()
-      and (ROOT / "native/ffmpeg/scripts/verify-macos-arm64.sh").exists())
+      and (ROOT / "native/ffmpeg/scripts/verify-universal-macos.sh").exists()
+      and (ROOT / "tools/patch_mediapipe_macos_x64.py").exists())
 linux_section = job_section("linux")
 check("release linux builds pinned deps from source",
       "build-deps-linux.sh" in linux_section

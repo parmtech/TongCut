@@ -23,8 +23,34 @@ reassembly so a ClientHello/HTTP Host split across segments
 cannot hide its SNI/Host. Analytics endpoints
 (app-measurement.com, google-analytics.com) fail too.
 
+Android emulator system hosts (slice K2, PR #163 capture:
+packets=123, hosts remoteprovisioning.googleapis.com,
+connectivitycheck.gstatic.com, www.google.com): the AOSP
+emulator's own system services emit the first two regardless
+of the app — Remote Key Provisioning (keystore attestation
+key provisioning, a system UID service) and the captive-
+portal connectivity check. The shipped app cannot emit
+them: the release APK declares no INTERNET permission
+(asserted from the aapt2 permission dump in the same CI job
+before the capture, and re-asserted before the checker
+runs). With --allow-android-system-hosts (passed ONLY by
+the Android emulator job, never macOS) those two EXACT
+hostnames are classified as known system traffic and
+reported, not failed. Nothing else is allowlisted: every
+other *.googleapis.com host (play.googleapis.com included),
+analytics endpoints, and any subdomain of an allowlisted
+host still fail. www.google.com is deliberately NOT
+allowlisted and google.com is not blanket-allowed: no code
+in this tree references it (the slice I guest probe pings
+example.com, not google.com), so it is Android system
+connectivity-validation fallback traffic; it stays visible
+in the host summary for the record and, not being a
+googleapis/analytics host, does not fail the metrics check
+— exactly as before this change.
+
 Usage:
   beauty_metrics_pcap_check.py CAPTURE.pcap [--allow-empty]
+      [--allow-android-system-hosts]
   beauty_metrics_pcap_check.py --selftest
 Exit 0 = no forbidden hostname seen; 1 = seen / bad input.
 --allow-empty is only for captures whose liveness was
@@ -49,9 +75,22 @@ FORBIDDEN_SUFFIXES = (
     ".google-analytics.com", "google-analytics.com",
 )
 
+# Exact Android system-service hostnames (see docstring).
+# Exact match only: subdomains are NOT covered.
+ANDROID_SYSTEM_HOSTS = frozenset({
+    "remoteprovisioning.googleapis.com",
+    "connectivitycheck.gstatic.com",
+})
 
-def _is_forbidden(host):
+
+def _is_android_system_host(host):
+    return host.rstrip(".").lower() in ANDROID_SYSTEM_HOSTS
+
+
+def _is_forbidden(host, allow_android_system=False):
     host = host.rstrip(".").lower()
+    if allow_android_system and host in ANDROID_SYSTEM_HOSTS:
+        return False
     return any(host == s or host.endswith(s) for s in FORBIDDEN_SUFFIXES)
 
 
@@ -289,7 +328,7 @@ def _reassembled_hosts(flows, hosts):
             hosts[name.lower()] += 1
 
 
-def _check_pcapng(data):
+def _check_pcapng(data, allow_android_system=False):
     """pcapng (macOS tcpdump writes this by default)."""
     hosts = Counter()
     dsts = Counter()
@@ -344,9 +383,14 @@ def _check_pcapng(data):
                 _process_frame(frame, linktype, hosts, dsts, flows)
         off += total_len
     _reassembled_hosts(flows, hosts)
-    forbidden = sorted(h for h in hosts if _is_forbidden(h))
+    forbidden = sorted(
+        h for h in hosts if _is_forbidden(h, allow_android_system))
     summary = {
         "packets": packets,
+        "allowed_system_hosts": (
+            {h: hosts[h] for h in sorted(hosts)
+             if _is_android_system_host(h)}
+            if allow_android_system else {}),
         "linktype": linktypes[0] if linktypes else None,
         "hosts": dict(hosts.most_common(20)),
         "dst_count": len(dsts),
@@ -355,13 +399,13 @@ def _check_pcapng(data):
     return forbidden, summary
 
 
-def check_pcap(data):
+def check_pcap(data, allow_android_system=False):
     """Returns (forbidden_hosts, summary_dict)."""
     if len(data) < 24:
         raise ValueError("pcap too short")
     magic = data[:4]
     if magic == b"\x0a\x0d\x0d\x0a":
-        return _check_pcapng(data)
+        return _check_pcapng(data, allow_android_system)
     if magic == b"\xd4\xc3\xb2\xa1":
         endian, _ns = "<", False
     elif magic == b"\xa1\xb2\xc3\xd4":
@@ -393,9 +437,14 @@ def check_pcap(data):
         packets += 1
         _process_frame(frame, linktype, hosts, dsts, flows)
     _reassembled_hosts(flows, hosts)
-    forbidden = sorted(h for h in hosts if _is_forbidden(h))
+    forbidden = sorted(
+        h for h in hosts if _is_forbidden(h, allow_android_system))
     summary = {
         "packets": packets,
+        "allowed_system_hosts": (
+            {h: hosts[h] for h in sorted(hosts)
+             if _is_android_system_host(h)}
+            if allow_android_system else {}),
         "linktype": linktype,
         "hosts": dict(hosts.most_common(20)),
         "dst_count": len(dsts),
@@ -419,6 +468,12 @@ def _synthetic_pcap(qname):
                          65535, 1)
     record = struct.pack("<IIII", 0, 0, len(frame), len(frame))
     return header + record + frame
+
+
+def _synthetic_pcap_multi(qnames):
+    """Classic pcap with one DNS query packet per qname."""
+    packets = [_synthetic_pcap(q) for q in qnames]
+    return packets[0] + b"".join(pkt[24:] for pkt in packets[1:])
 
 
 def selftest():
@@ -535,10 +590,63 @@ def selftest():
         _tcp_frame(53000, 443, 1000 + cut, hello[cut:]),
     ]))
     assert clean == [], clean
+
+    # Slice K2 Android system-host allowlist: exact hosts only,
+    # only when explicitly allowed (Android emulator job).
+    system = _synthetic_pcap_multi([
+        "remoteprovisioning.googleapis.com",
+        "connectivitycheck.gstatic.com",
+        "www.google.com",
+    ])
+    # Without the flag the googleapis system host still fails
+    # (macOS/strict behaviour unchanged).
+    bad, summary = check_pcap(system)
+    assert bad == ["remoteprovisioning.googleapis.com"], (bad, summary)
+    assert summary["allowed_system_hosts"] == {}
+    # With the flag the PR #163 capture shape passes, both
+    # system hosts are reported, and www.google.com is neither
+    # allowlisted nor failed (visible in hosts only).
+    clean, summary = check_pcap(system, allow_android_system=True)
+    assert clean == [], (clean, summary)
+    assert summary["packets"] == 3
+    assert summary["allowed_system_hosts"] == {
+        "connectivitycheck.gstatic.com": 1,
+        "remoteprovisioning.googleapis.com": 1,
+    }, summary
+    assert "www.google.com" in summary["hosts"]
+    assert "www.google.com" not in ANDROID_SYSTEM_HOSTS
+    assert not _is_forbidden("www.google.com", True)
+    # The allowlist never covers metrics/analytics/app hosts,
+    # subdomains of allowlisted hosts, or google.com broadly.
+    for host in (
+        "play.googleapis.com",
+        "firebaseinstallations.googleapis.com",
+        "ssl.google-analytics.com",
+        "google-analytics.com",
+        "app-measurement.com",
+        "evil.remoteprovisioning.googleapis.com",
+        "remoteprovisioning.googleapis.com.evil.example",
+    ):
+        bad, _summary = check_pcap(
+            _synthetic_pcap(host), allow_android_system=True)
+        if host.endswith(".evil.example"):
+            # Not a googleapis/analytics hostname at all; the
+            # point is it is not classified as a system host.
+            assert bad == [] and not _is_android_system_host(host)
+        else:
+            assert bad == [host], (host, bad)
+    # A metrics host hiding among system hosts still fails.
+    mixed = _synthetic_pcap_multi([
+        "remoteprovisioning.googleapis.com",
+        "play.googleapis.com",
+    ])
+    bad, _summary = check_pcap(mixed, allow_android_system=True)
+    assert bad == ["play.googleapis.com"], bad
     print("beauty_metrics_pcap_check selftest PASS "
           "(forbidden DNS/TCP-DNS/analytics detected, clean "
           "passes, torn tail tolerated, pcapng, double VLAN, "
-          "IPv6 ext header, split-SNI reassembly)")
+          "IPv6 ext header, split-SNI reassembly, Android "
+          "system-host allowlist exact-only)")
     return 0
 
 
@@ -546,14 +654,20 @@ def main(argv):
     if argv == ["--selftest"]:
         return selftest()
     allow_empty = "--allow-empty" in argv
-    argv = [a for a in argv if a != "--allow-empty"]
-    if len(argv) != 1:
+    allow_android_system = "--allow-android-system-hosts" in argv
+    paths = [a for a in argv if not a.startswith("--")]
+    unknown = [a for a in argv
+               if a.startswith("--")
+               and a not in ("--allow-empty",
+                             "--allow-android-system-hosts")]
+    if len(paths) != 1 or unknown:
         print(__doc__)
         return 2
-    with open(argv[0], "rb") as fh:
+    with open(paths[0], "rb") as fh:
         data = fh.read()
     try:
-        forbidden, summary = check_pcap(data)
+        forbidden, summary = check_pcap(
+            data, allow_android_system=allow_android_system)
     except ValueError as exc:
         print(f"METRICS_CAPTURE FAIL unreadable capture: {exc}")
         return 1
@@ -561,7 +675,8 @@ def main(argv):
           f"linktype={summary['linktype']} "
           f"dsts={summary['dst_count']} "
           f"truncated_tail={summary['truncated_tail']} "
-          f"hosts={summary['hosts']}")
+          f"hosts={summary['hosts']} "
+          f"allowed_system_hosts={summary['allowed_system_hosts']}")
     if summary["packets"] == 0:
         if allow_empty:
             print("METRICS_CAPTURE PASS empty capture accepted "
@@ -572,11 +687,17 @@ def main(argv):
               "did not run, so nothing was proven")
         return 1
     if forbidden:
-        print(f"METRICS_CAPTURE FAIL Google APIs hostname(s) "
+        print(f"METRICS_CAPTURE FAIL forbidden hostname(s) "
               f"seen during beauty run: {forbidden}")
         return 1
-    print("METRICS_CAPTURE PASS no *.googleapis.com DNS/TLS/HTTP "
-          "hostname during the beauty capture window")
+    if summary["allowed_system_hosts"]:
+        print("METRICS_CAPTURE PASS no metrics/analytics hostname "
+              "during the beauty capture window (exact Android "
+              "system hosts above are emulator system services; "
+              "release APK has no INTERNET permission)")
+    else:
+        print("METRICS_CAPTURE PASS no *.googleapis.com DNS/TLS/HTTP "
+              "hostname during the beauty capture window")
     return 0
 
 

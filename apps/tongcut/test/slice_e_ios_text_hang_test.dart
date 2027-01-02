@@ -522,6 +522,246 @@ void main() {
     expect(bridge.runs.single, contains('-filter_complex_threads'));
   });
 
+  test('ios gateway: VideoToolbox allow_sw fallback inserted '
+      'once, after the encoder selection (K2)', () {
+    expect(
+      iosVideoToolboxArgs([
+        '-i',
+        'a.mp4',
+        '-c:v',
+        'h264_videotoolbox',
+        '-b:v',
+        '5000k',
+        'out.mp4',
+      ]),
+      [
+        '-i',
+        'a.mp4',
+        '-c:v',
+        'h264_videotoolbox',
+        '-allow_sw',
+        '1',
+        '-b:v',
+        '5000k',
+        'out.mp4',
+      ],
+    );
+    expect(iosVideoToolboxArgs(['-c:v', 'hevc_videotoolbox', 'out.mp4']), [
+      '-c:v',
+      'hevc_videotoolbox',
+      '-allow_sw',
+      '1',
+      'out.mp4',
+    ]);
+    // Never duplicated, never added to non-VideoToolbox runs.
+    final already = ['-c:v', 'h264_videotoolbox', '-allow_sw', '1', 'o.mp4'];
+    expect(iosVideoToolboxArgs(already), already);
+    expect(iosVideoToolboxArgs(['-i', 'a.mp4', '-c:a', 'aac', 'out.m4a']), [
+      '-i',
+      'a.mp4',
+      '-c:a',
+      'aac',
+      'out.m4a',
+    ]);
+  });
+
+  test('ios gateway: non-advancing progress does not reset the '
+      'stall watchdog (K2 overall=0.0 hang)', () async {
+    Timer? timer;
+    final bridge = _FakeBridge((id, args, onProgress) {
+      // FFmpeg progress blocks keep arriving, out_time stuck
+      // at 0: the PR #163 simulator shape. The old watchdog
+      // reset on every callback and never fired.
+      timer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+        onProgress?.call(0);
+      });
+      return Completer<IosFfmpegResult>().future;
+    });
+    addTearDown(() => timer?.cancel());
+    final gateway = IosMediaGateway(
+      bridge: bridge,
+      stallTimeout: const Duration(milliseconds: 300),
+      cancelGrace: const Duration(milliseconds: 100),
+    );
+    final run = gateway.runExport([
+      '-i',
+      'a.mp4',
+      '-c:v',
+      'h264_videotoolbox',
+      'out.mp4',
+    ], totalDuration: const Duration(seconds: 5));
+    await expectLater(
+      run.done,
+      throwsA(
+        isA<Exception>().having(
+          (e) => e.toString(),
+          'message',
+          allOf(contains('did not advance'), contains('max out_time 0.00s')),
+        ),
+      ),
+    );
+    expect(bridge.cancelled, hasLength(1));
+    // The native args carried the allow_sw fallback.
+    final exportArgs = bridge.runs.single;
+    final encoderAt = exportArgs.indexOf('h264_videotoolbox');
+    expect(exportArgs.sublist(encoderAt, encoderAt + 3), [
+      'h264_videotoolbox',
+      '-allow_sw',
+      '1',
+    ]);
+  });
+
+  test('ios gateway: advancing progress resets the stall '
+      'watchdog (K2)', () async {
+    final bridge = _FakeBridge((id, args, onProgress) async {
+      // Advance 1s of out_time every 100ms for 600ms total:
+      // longer than the 300ms stall window, never stalled.
+      for (var i = 1; i <= 6; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        onProgress?.call(i * 1000000);
+      }
+      return IosFfmpegResult(exitCode: 0, stdout: Uint8List(0), stderr: '');
+    });
+    final gateway = IosMediaGateway(
+      bridge: bridge,
+      stallTimeout: const Duration(milliseconds: 300),
+      cancelGrace: const Duration(milliseconds: 100),
+    );
+    final code = await gateway.runExport([
+      '-i',
+      'a.mp4',
+      '-c:v',
+      'h264_videotoolbox',
+      'out.mp4',
+    ], totalDuration: const Duration(seconds: 6)).done;
+    expect(code, 0);
+    expect(bridge.cancelled, isEmpty);
+  });
+
+  test('ios gateway: export jumps queued background runs, '
+      'zero-duration decode stays background (K2)', () async {
+    final gate = Completer<void>();
+    final order = <String>[];
+    final bridge = _FakeBridge((id, args, onProgress) async {
+      final joined = args.join(' ');
+      final label = joined.contains('block-a')
+          ? 'probe-a'
+          : joined.contains('probe-b')
+          ? 'probe-b'
+          : joined.contains('waveform.pcm')
+          ? 'waveform'
+          : 'export';
+      order.add(label);
+      if (label == 'probe-a') await gate.future;
+      return IosFfmpegResult(
+        exitCode: 0,
+        stdout: Uint8List.fromList(utf8.encode(_probeJson())),
+        stderr: '',
+      );
+    });
+    final gateway = IosMediaGateway(bridge: bridge);
+    // probe-a starts and blocks; probe-b + waveform queue as
+    // background; the export must run before both.
+    final probeA = gateway.probeJson('/m/block-a.mp4');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final probeB = gateway.probeJson('/m/probe-b.mp4');
+    final waveform = gateway.runExport([
+      '-i',
+      '/m/a.mp4',
+      '-map',
+      '0:a:0',
+      '/tmp/waveform.pcm',
+    ], totalDuration: Duration.zero).done;
+    final export = gateway.runExport([
+      '-i',
+      '/m/a.mp4',
+      '-c:v',
+      'h264_videotoolbox',
+      '/tmp/out.mp4',
+    ], totalDuration: const Duration(seconds: 5)).done;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(order, ['probe-a']);
+    gate.complete();
+    await Future.wait([probeA, probeB, waveform, export]);
+    expect(order, ['probe-a', 'export', 'probe-b', 'waveform']);
+  });
+
+  test('planner: shape-sticker loop input is CFR at project '
+      'fps (K2)', () async {
+    final dir = await Directory.systemTemp.createTemp('slice-k2-');
+    addTearDown(() => dir.delete(recursive: true));
+    final shapePng = File('${dir.path}/burst.png')
+      ..writeAsBytesSync([0x89, 0x50, 0x4E, 0x47]);
+    final now = DateTime.utc(2026);
+    final project = core.Project(
+      id: 'slice-k2',
+      name: 'Slice K2 shape',
+      canvas: core.CanvasSettings(width: 320, height: 240),
+      fps: 30,
+      timeline: core.Timeline(
+        tracks: [
+          core.Track(
+            id: 'v',
+            type: core.TrackType.video,
+            name: 'Video',
+            clips: [
+              core.Clip(
+                id: 'base1',
+                start: Duration.zero,
+                duration: const Duration(seconds: 6),
+                mediaId: 'base',
+                label: 'base1',
+              ),
+            ],
+          ),
+          core.Track(
+            id: 's',
+            type: core.TrackType.sticker,
+            name: 'Stickers',
+            clips: [
+              core.Clip(
+                id: 'shape1',
+                start: const Duration(milliseconds: 2800),
+                duration: const Duration(seconds: 1),
+                label: 'burst',
+                properties: const {
+                  'stickerId': 'shape-burst',
+                  'stickerShapeId': 'burst',
+                  'stickerSizeFraction': 0.27,
+                  'textX': 0.35,
+                  'textY': 0.3,
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+      createdAt: now,
+      modifiedAt: now,
+    );
+    final plan = planExport(
+      project: project,
+      bin: {'base': _asset('base', '/m/base.mp4')},
+      preset: _preset(),
+      tempOutputPath: '/tmp/slice-k2.mp4.part',
+      stickerPngPaths: {'shape1': shapePng.path},
+      textBurnInMode: TextBurnInMode.prerenderedOverlay,
+      textOverlayDir: '/tmp/slice-k2-text',
+    );
+    final pngAt = plan.args.indexOf(shapePng.path);
+    expect(pngAt, greaterThan(0));
+    expect(plan.args.sublist(pngAt - 7, pngAt - 1), [
+      '-loop',
+      '1',
+      '-t',
+      '1',
+      '-framerate',
+      '30',
+    ]);
+    // -i immediately precedes the PNG path.
+    expect(plan.args[pngAt - 1], '-i');
+  });
+
   test('beauty eligibility: Intel Mac labelled unavailable', () {
     final intel = beautyPlatformEligibility(
       platform: BeautyPlatform.macos,
