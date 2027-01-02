@@ -58,8 +58,8 @@ unrecorded bundled files.
   (all 24). Export uses the preset's exact FFmpeg `xfade`
   primitive via the new allowlisted
   `TransitionInstance.xfadeOverride` in `tongcut_motion`;
-  preview blends the same window generically (labelled in the
-  sheet — shaped transitions are not pixel-identical in preview).
+  preview renders the measured shaped alpha/sampling model
+  (slice H; labelled approximations remain — not pixel-identical).
 - **Word stickers**: Stickers sheet gains the 24 pack word
   stickers, drawn in their bundled font and burned into export
   via the existing media-less sticker `drawtext` path.
@@ -92,7 +92,8 @@ unrecorded bundled files.
 - Real-device rendering/export of the new presets, templates,
   word stickers and text styles — NOT RUN (host/CI evidence only).
 - Shaped-transition preview parity (circle/squeeze/diagonal):
-  preview blends generically; export shape is exact `xfade`.
+  preview renders the measured alpha/sampling model (slice H);
+  export shape is exact `xfade`.
   Pixel parity NOT RUN.
 - Pack-filter grade mapping is a documented approximation of the
   pack's exact FFmpeg chain (hue via temperature/tint); measured
@@ -300,7 +301,7 @@ hosted store, server, account or network download, and no
 NOT RUN / not claimed: real-device rendering/export/search
 performance of the new content and imported packs,
 native-speaker review of new strings, shaped-transition
-preview remains generic/labelled (export shape exact via
+preview renders the measured model, labelled (export shape exact via
 xfade), and any store/server download (none exists).
 
 ## Library depth 3 (pack 1.6.0, slice G)
@@ -324,7 +325,7 @@ Generator `--check` PASS 528.
 NOT RUN / not claimed: real-device rendering/export/search
 performance of the new content, native-speaker review of
 new asset names (PA/HI first pass in the l10n catalog),
-shaped-transition preview remains generic/labelled (export
+shaped-transition preview renders the measured model, labelled (export
 shape exact via xfade), and any store/server download
 (none exists). Still below premium library scale; the
 10,000+ template catalogue remains owner-later.
