@@ -1162,6 +1162,182 @@ Widget _wholeFrameWrap(EditorController controller, Widget stage) {
   return TongCutWholeFramePreview(program: program, child: stage);
 }
 
+/// Base-clip preview widget (decoder texture / GPU shader /
+/// still / empty state), before the outgoing-transition wrap.
+Widget _basePreviewWidget(
+  BuildContext context,
+  EditorController controller,
+  Uint8List? frame,
+  VoidCallback? onAddMedia,
+) {
+  if (controller.previewTextureId != null) {
+    return Semantics(
+      label: context.t(
+        'Decoder texture preview (identity graph; hardware-decoded frame)',
+      ),
+      child: Texture(
+        key: const Key('preview-decoder-texture'),
+        textureId: controller.previewTextureId!,
+      ),
+    );
+  }
+  if (controller.previewGraph != null && controller.previewImage != null) {
+    return TongCutGpuPreview(
+      key: const Key('preview-frame'),
+      graph: controller.previewGraph!,
+      sourceImage: controller.previewImage,
+      cpuFrame: controller.previewCpuFrame,
+      lut: controller.previewLut,
+      lutsByPath: controller.previewLuts,
+      backgroundImage: controller.previewBackgroundImage,
+      wholeFramePost: controller.previewWholeFramePost,
+      timeSeconds: controller.previewLocalSeconds,
+      effects: controller.previewShaderEffects,
+    );
+  }
+  if (frame != null) {
+    return Image.memory(
+      frame,
+      key: const Key('preview-frame'),
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+    );
+  }
+  return Center(
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.video_library_outlined,
+            size: 48,
+            color: TcColors.textMuted,
+          ),
+          const SizedBox(height: TcSpacing.md),
+          FilledButton.icon(
+            key: const Key('add-media-button'),
+            onPressed: controller.busy ? null : onAddMedia,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(200, 56),
+              // fontFamily from theme so the
+              // label does not fall back to a
+              // missing family in headless
+              // golden renders (slice D).
+              textStyle: TextStyle(
+                fontFamily: Theme.of(context).textTheme.bodyLarge?.fontFamily,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            icon: const Icon(Icons.add, size: 24),
+            label: Text(context.t('Add media')),
+          ),
+          const SizedBox(height: TcSpacing.sm),
+          TextButton.icon(
+            key: const Key('empty-sample-button'),
+            onPressed: controller.busy
+                ? null
+                : () => controller.addSampleClip(),
+            icon: const Icon(Icons.science_outlined, size: 18),
+            label: Text(context.t('Add sample clip')),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Slice H outgoing-transition terms: squeeze shrinks the
+/// outgoing frame into the centre band, zoomin magnifies it,
+/// fadegrays desaturates it to channel-average grey — all
+/// measured from FFmpeg xfade coordinate/colour frames
+/// (tongcut_motion xfadePreviewAt). Applied to the base
+/// layer only; incoming/overlay layers composite above, as
+/// export xfade sits in the base segment.
+Widget _outgoingTransitionWrap(EditorController controller, Widget base) {
+  final active = controller.transitionAtPlayhead;
+  if (active == null || controller.previewTransitionFrame == null) {
+    return base;
+  }
+  final primitive = transitionPrimitiveFor(
+    kind: active.instance.kind.name,
+    direction: active.instance.direction.name,
+    xfadeOverride: active.instance.xfadeOverride,
+    fadeThrough: active.instance.fadeThrough.name,
+  );
+  if (primitive == null) return base;
+  final sample = motion.xfadePreviewAt(primitive, active.progress, 0.5, 0.5);
+  var child = base;
+  if (sample.outgoingDesaturationFactor < 0.999) {
+    child = ColorFiltered(
+      colorFilter: ColorFilter.matrix(
+        averageDesaturationMatrix(sample.outgoingDesaturationFactor),
+      ),
+      child: child,
+    );
+  }
+  if (sample.outgoingScaleX != 1 || sample.outgoingScaleY != 1) {
+    child = Transform.scale(
+      scaleX: sample.outgoingScaleX,
+      scaleY: sample.outgoingScaleY,
+      child: child,
+    );
+  }
+  return child;
+}
+
+/// FFmpeg fadegrays desaturates toward the channel average
+/// (slice H measured: all primaries grey to 85), not luma.
+List<double> averageDesaturationMatrix(double f) {
+  final off = (1 - f) / 3;
+  final diag = f + off;
+  return [
+    diag,
+    off,
+    off,
+    0,
+    0,
+    off,
+    diag,
+    off,
+    0,
+    0,
+    off,
+    off,
+    diag,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ];
+}
+
+/// The xfade primitive a transition previews as, or null for
+/// spin (no xfade equivalent; labelled approximation).
+String? transitionPrimitiveFor({
+  required String kind,
+  required String direction,
+  String? xfadeOverride,
+  String fadeThrough = 'none',
+}) {
+  if (xfadeOverride != null) return xfadeOverride;
+  return switch (kind) {
+    'fade' when fadeThrough == 'black' => 'fadeblack',
+    'fade' when fadeThrough == 'white' => 'fadewhite',
+    'fade' => 'fade',
+    'dissolve' => 'dissolve',
+    'slide' => 'slide$direction',
+    'wipe' => 'wipe$direction',
+    'zoom' => 'zoomin',
+    'blur' => 'hblur',
+    _ => null,
+  };
+}
+
 class _PreviewStage extends StatelessWidget {
   const _PreviewStage({required this.controller, this.onAddMedia});
   final EditorController controller;
@@ -1203,89 +1379,15 @@ class _PreviewStage extends StatelessWidget {
                     Stack(
                       fit: StackFit.expand,
                       children: [
-                        if (controller.previewTextureId != null)
-                          Semantics(
-                            label: context.t(
-                              'Decoder texture preview (identity graph; hardware-decoded frame)',
-                            ),
-                            child: Texture(
-                              key: const Key('preview-decoder-texture'),
-                              textureId: controller.previewTextureId!,
-                            ),
-                          )
-                        else if (controller.previewGraph != null &&
-                            controller.previewImage != null)
-                          TongCutGpuPreview(
-                            key: const Key('preview-frame'),
-                            graph: controller.previewGraph!,
-                            sourceImage: controller.previewImage,
-                            cpuFrame: controller.previewCpuFrame,
-                            lut: controller.previewLut,
-                            lutsByPath: controller.previewLuts,
-                            backgroundImage: controller.previewBackgroundImage,
-                            wholeFramePost: controller.previewWholeFramePost,
-                            timeSeconds: controller.previewLocalSeconds,
-                            effects: controller.previewShaderEffects,
-                          )
-                        else if (frame != null)
-                          Image.memory(
+                        _outgoingTransitionWrap(
+                          controller,
+                          _basePreviewWidget(
+                            context,
+                            controller,
                             frame,
-                            key: const Key('preview-frame'),
-                            fit: BoxFit.contain,
-                            gaplessPlayback: true,
-                          )
-                        else
-                          Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.video_library_outlined,
-                                    size: 48,
-                                    color: TcColors.textMuted,
-                                  ),
-                                  const SizedBox(height: TcSpacing.md),
-                                  FilledButton.icon(
-                                    key: const Key('add-media-button'),
-                                    onPressed: controller.busy
-                                        ? null
-                                        : onAddMedia,
-                                    style: FilledButton.styleFrom(
-                                      minimumSize: const Size(200, 56),
-                                      // fontFamily from theme so the
-                                      // label does not fall back to a
-                                      // missing family in headless
-                                      // golden renders (slice D).
-                                      textStyle: TextStyle(
-                                        fontFamily: Theme.of(context)
-                                            .textTheme
-                                            .bodyLarge
-                                            ?.fontFamily,
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    icon: const Icon(Icons.add, size: 24),
-                                    label: Text(context.t('Add media')),
-                                  ),
-                                  const SizedBox(height: TcSpacing.sm),
-                                  TextButton.icon(
-                                    key: const Key('empty-sample-button'),
-                                    onPressed: controller.busy
-                                        ? null
-                                        : () => controller.addSampleClip(),
-                                    icon: const Icon(
-                                      Icons.science_outlined,
-                                      size: 18,
-                                    ),
-                                    label: Text(context.t('Add sample clip')),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            onAddMedia,
                           ),
+                        ),
                         // Transition blend: incoming frame over the
                         // outgoing one at the xfade progress export
                         // encodes, with the measured xfade alpha
@@ -2527,11 +2629,13 @@ class _SidePanel extends StatelessWidget {
 /// mean alpha diff vs FFmpeg synthetic frames is measured by
 /// packages/tongcut_motion/tool/xfade_parity_check.dart.
 /// Slice F: distance/slice alpha exact models, fade tables,
-/// pixelize/hblur/zoomin refits. Labelled approximations:
-/// slice within-strip sampling offsets, distance mid colour
-/// distance assumed, pixelize block phase, fadegrays outgoing
-/// desaturation, outgoing squeeze/zoom re-sampling. Device
-/// NOT RUN.
+/// pixelize/hblur/zoomin refits. Slice H: slice sampling is
+/// identity (measured), squeeze/zoomin outgoing scale and
+/// fadegrays two-sided desaturation wrap the base layer,
+/// pixelize downscales to the measured integer cell grid.
+/// Labelled approximations: distance mid colour distance
+/// assumed, pixelize cell phase, diag/radial alpha fits.
+/// Device NOT RUN.
 class TransitionBlendPreview extends StatefulWidget {
   const TransitionBlendPreview({
     super.key,
@@ -2553,20 +2657,12 @@ class TransitionBlendPreview extends StatefulWidget {
   /// The xfade primitive this preview models, or null for spin
   /// (no xfade equivalent; rotate+fade approximation, labelled
   /// in the Edit sheet).
-  String? get primitive {
-    if (xfadeOverride != null) return xfadeOverride;
-    return switch (kind) {
-      'fade' when fadeThrough == 'black' => 'fadeblack',
-      'fade' when fadeThrough == 'white' => 'fadewhite',
-      'fade' => 'fade',
-      'dissolve' => 'dissolve',
-      'slide' => 'slide$direction',
-      'wipe' => 'wipe$direction',
-      'zoom' => 'zoomin',
-      'blur' => 'hblur',
-      _ => null,
-    };
-  }
+  String? get primitive => transitionPrimitiveFor(
+    kind: kind,
+    direction: direction,
+    xfadeOverride: xfadeOverride,
+    fadeThrough: fadeThrough,
+  );
 
   @override
   State<TransitionBlendPreview> createState() => _TransitionBlendPreviewState();
@@ -2729,12 +2825,14 @@ class _TransitionBlendPreviewState extends State<TransitionBlendPreview> {
           aspect: w / h,
         );
         if (centre.pixelizeBlock > 1.5) {
-          final block = centre.pixelizeBlock * w / 320;
+          // Slice H: FFmpeg box-averages to an integer cell
+          // grid; downscale to exactly that many cells (cell
+          // phase labelled in docs/PREVIEW_PARITY.md).
           image = FittedBox(
             fit: BoxFit.fill,
             child: SizedBox(
-              width: w / block,
-              height: h / block,
+              width: motion.pixelizeCellCount(w, p).toDouble(),
+              height: motion.pixelizeCellCount(h, p).toDouble(),
               child: Image.memory(
                 Uint8List.fromList(widget.frame),
                 fit: BoxFit.fill,
@@ -2745,33 +2843,13 @@ class _TransitionBlendPreviewState extends State<TransitionBlendPreview> {
           );
         }
         if (centre.desaturationFactor < 0.999) {
-          // Fadegrays dip (slice F measured factor) applied to
-          // the incoming layer; outgoing desaturation remains
-          // labelled approximation in docs/PREVIEW_PARITY.md.
-          final f = centre.desaturationFactor;
+          // Fadegrays incoming re-saturation (slice H
+          // two-sided factors; outgoing desaturation wraps
+          // the base layer in _outgoingTransitionWrap).
           image = ColorFiltered(
-            colorFilter: ColorFilter.matrix([
-              0.299 + 0.701 * f,
-              0.587 - 0.587 * f,
-              0.114 - 0.114 * f,
-              0,
-              0,
-              0.299 - 0.299 * f,
-              0.587 + 0.413 * f,
-              0.114 - 0.114 * f,
-              0,
-              0,
-              0.299 - 0.299 * f,
-              0.587 - 0.587 * f,
-              0.114 + 0.886 * f,
-              0,
-              0,
-              0,
-              0,
-              0,
-              1,
-              0,
-            ]),
+            colorFilter: ColorFilter.matrix(
+              averageDesaturationMatrix(centre.desaturationFactor),
+            ),
             child: image,
           );
         }

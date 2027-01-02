@@ -42,12 +42,25 @@
 /// radial/circle progress remaps refit, pixelize block and
 /// hblur sigma refit from coordinate frames, zoomin alpha/
 /// scale exact, hard edges use xfade's pixel/size convention.
-/// Honest approximations remaining, labelled in
-/// docs/PREVIEW_PARITY.md: within-strip slice sampling
-/// offsets, pixelize block sampling phase, fadegrays outgoing
-/// desaturation (incoming factor carried), distance with the
-/// widget's assumed mid colour distance (no outgoing pixels),
-/// and outgoing squeeze/zoom sampling. Device NOT RUN.
+///
+/// Slice H measured the sampling terms on coordinate frames
+/// (A = B = x/y gradient, FFmpeg 9.1, 64x48): slice content
+/// sampling is the identity inside revealed strips (the A=B
+/// frame is pixel-identical, so there is no within-strip
+/// offset to reproduce); squeeze outgoing is the frame scaled
+/// by (1-p) about the centre into the unrevealed band;
+/// zoomin outgoing magnifies by 1/(1-2p) in the first half;
+/// fadegrays desaturates the two sides separately
+/// (outgoing cos^2 to grey by p=0.2, incoming sin^2 back to
+/// full colour by p=0.8, isolated with red<->grey frames);
+/// pixelize is a box-average downscale to an integer cell
+/// grid (cell count = round(size / block), measured cell
+/// values are cell means). Honest approximations remaining,
+/// labelled in docs/PREVIEW_PARITY.md: pixelize cell phase
+/// (the widget's integer-cell downscale vs FFmpeg's scaler
+/// phase), distance with the widget's assumed mid colour
+/// distance (no outgoing pixels), and diag/radial alpha fits.
+/// Device NOT RUN.
 library;
 
 import 'dart:math' as math;
@@ -65,6 +78,9 @@ class XfadePreviewSample {
     this.blurSigmaFraction = 0,
     this.pixelizeBlock = 1,
     this.desaturationFactor = 1,
+    this.outgoingDesaturationFactor = 1,
+    this.outgoingScaleX = 1,
+    this.outgoingScaleY = 1,
   });
 
   /// Alpha of the incoming frame over (outgoing + overlay).
@@ -90,12 +106,27 @@ class XfadePreviewSample {
   /// (1 = no pixelation); the widget scales it to stage size.
   final double pixelizeBlock;
 
-  /// Saturation multiplier for the composited frame (fadegrays
-  /// dip; 1 = full colour). Measured total-frame factor on a
-  /// red->red synthetic (slice F); the widget applies it to the
-  /// incoming layer, so the outgoing stage's own desaturation
-  /// remains a labelled approximation.
+  /// Saturation multiplier for the incoming frame (fadegrays;
+  /// 1 = full colour). Slice H isolated the two sides with
+  /// red<->grey frames: incoming re-saturates as
+  /// sin^2((pi/2) * min(p/0.8, 1)) while the outgoing frame
+  /// (below) is already grey from p=0.2. The slice-F
+  /// total-frame table is the alpha-weighted mean of the two.
   final double desaturationFactor;
+
+  /// Saturation multiplier for the outgoing frame (fadegrays
+  /// cos^2((pi/2) * min(p/0.2, 1)) dip to grey; 1 otherwise).
+  /// The stage applies it to the outgoing layer.
+  final double outgoingDesaturationFactor;
+
+  /// Outgoing frame scale about the stage centre (squeezeh/v
+  /// shrink the outgoing frame into the unrevealed band by
+  /// 1-p on one axis; zoomin magnifies it by 1/(1-2p) in the
+  /// first half, capped; 1 = unscaled). Measured on A=B
+  /// coordinate frames (slice H); the stage applies it to the
+  /// outgoing layer under the incoming mask.
+  final double outgoingScaleX;
+  final double outgoingScaleY;
 }
 
 double _clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
@@ -141,34 +172,36 @@ double fadeThroughIncomingFactor(double p) => _tableAt(_fadeIncomingTable, p);
 
 double fadeThroughOutgoingFactor(double p) => _tableAt(_fadeOutgoingTable, p);
 
-/// Fadegrays total-frame saturation factor (slice F, red->red
-/// synthetic every 0.05): desaturates fast to ~0.02 at p=0.2,
-/// then re-saturates over the rest of the transition.
-const _fadegraysTable = [
-  1.0,
-  0.79,
-  0.44,
-  0.14,
-  0.02,
-  0.05,
-  0.09,
-  0.13,
-  0.20,
-  0.26,
-  0.34,
-  0.42,
-  0.50,
-  0.59,
-  0.67,
-  0.74,
-  0.79,
-  0.84,
-  0.89,
-  0.94,
-  1.0,
-];
+/// Fadegrays saturation factors (slice H, red<->grey isolation
+/// at 0.05 progress steps, FFmpeg 9.1): the outgoing frame
+/// desaturates to grey by p=0.2 following
+/// cos^2((pi/2) * p/0.2) (measured 0.842/0.497/0.157/0 at
+/// p=0.05/0.1/0.15/0.2), the incoming frame re-saturates
+/// following sin^2((pi/2) * p/0.8) (measured 0.157/0.314/
+/// 0.5/0.682/0.843/0.958/1 at p=0.2..0.8). The slice-F
+/// red->red total-frame table is reproduced by the
+/// alpha-weighted mean (1-p)*outgoing + p*incoming.
+double fadegraysOutgoingSaturationFactor(double p) {
+  final t = _clamp01(p) / 0.2;
+  if (t >= 1) return 0;
+  final c = math.cos(t * math.pi / 2);
+  return c * c;
+}
 
-double fadegraysSaturationFactor(double p) => _tableAt(_fadegraysTable, p);
+double fadegraysIncomingSaturationFactor(double p) {
+  final t = _clamp01(p) / 0.8;
+  if (t >= 1) return 1;
+  final s = math.sin(t * math.pi / 2);
+  return s * s;
+}
+
+/// Total-frame fadegrays factor for identical in/out colours
+/// (alpha-weighted mean of the two side factors above).
+double fadegraysSaturationFactor(double p) {
+  final progress = _clamp01(p);
+  return (1 - progress) * fadegraysOutgoingSaturationFactor(progress) +
+      progress * fadegraysIncomingSaturationFactor(progress);
+}
 
 final _f32 = Float32List(1);
 double _toFloat32(double v) {
@@ -196,6 +229,20 @@ double dissolveThreshold(int x, int y) {
 double pixelizeBlockSize(double p) {
   final s = math.sin(_clamp01(p) * math.pi);
   return math.max(1.0, 12 * s * s);
+}
+
+/// Pixelize cell count along an axis of [sizePx] stage pixels
+/// at progress [p]: FFmpeg box-averages down to an integer
+/// cell grid (slice H coordinate frame: 64px at p=0.5 has
+/// 27 cells of mean value, block 2.4px; at p=0.25, 53 cells,
+/// block 1.2px), so the preview downscales to exactly this
+/// many cells instead of a fractional block size. The cell
+/// phase of FFmpeg's scaler is not reproduced (labelled).
+int pixelizeCellCount(double sizePx, double p) {
+  if (sizePx <= 0) return 1;
+  final block = pixelizeBlockSize(p) * sizePx / 320;
+  if (block <= 1) return sizePx.round();
+  return math.max(1, (sizePx / block).round());
 }
 
 /// The transition sample for xfade primitive [name] at progress
@@ -258,7 +305,8 @@ XfadePreviewSample xfadePreviewAt(
       // is carried as a saturation factor (slice F table).
       return XfadePreviewSample(
         incomingAlpha: progress,
-        desaturationFactor: fadegraysSaturationFactor(progress),
+        desaturationFactor: fadegraysIncomingSaturationFactor(progress),
+        outgoingDesaturationFactor: fadegraysOutgoingSaturationFactor(progress),
       );
     case 'dissolve':
       final x = pixelX ?? (u * 320).floor();
@@ -383,20 +431,47 @@ XfadePreviewSample xfadePreviewAt(
       final q = _clamp01((progress - 0.12) / 0.8);
       return alpha(_cosWindow(a - q + 0.14, 0.167));
     case 'squeezeh':
-      return alpha(hv < progress / 2 || hv > 1 - progress / 2 ? 1 : 0);
+      // Incoming fills top/bottom bands unshifted; the
+      // outgoing frame is squeezed into the centre band,
+      // scaled (1-p) vertically about the centre (slice H
+      // coordinate frame: centre band maps the full outgoing
+      // height). The stage scales the outgoing layer.
+      return XfadePreviewSample(
+        incomingAlpha: hv < progress / 2 || hv > 1 - progress / 2 ? 1 : 0,
+        outgoingScaleY: 1 - progress,
+      );
     case 'squeezev':
-      return alpha(hu < progress / 2 || hu > 1 - progress / 2 ? 1 : 0);
+      return XfadePreviewSample(
+        incomingAlpha: hu < progress / 2 || hu > 1 - progress / 2 ? 1 : 0,
+        outgoingScaleX: 1 - progress,
+      );
     case 'zoomin':
       // Measured: outgoing only for the first half, then the
       // incoming frame zooms/fades in.
-      if (progress <= 0.5) return alpha(0);
+      if (progress <= 0.5) {
+        // Outgoing frame magnifies about the centre by
+        // 1/(1-2p) (slice H coordinate frame: 2x at p=0.25,
+        // centre pixel at p=0.5), capped for the widget.
+        return XfadePreviewSample(
+          incomingAlpha: 0,
+          outgoingScaleX: math.min(8.0, 1 / (1 - 2 * progress)),
+          outgoingScaleY: math.min(8.0, 1 / (1 - 2 * progress)),
+        );
+      }
       // Slice F: alpha = smoothstep((p-0.5)/0.5) (p=0.6 ->
       // 0.104, 0.75 -> 0.5, 0.9 -> 0.896 measured) and the
       // incoming scale is 1/(2p-1) (2x at p=0.75 on a
       // coordinate frame), capped for the widget.
+      final scale = math.min(8.0, 1 / (2 * progress - 1));
       return XfadePreviewSample(
         incomingAlpha: _smoothstep((progress - 0.5) / 0.5),
-        incomingScale: math.min(8.0, 1 / (2 * progress - 1)),
+        incomingScale: scale,
+        // The outgoing frame stays magnified at the same
+        // scale under the incoming fade (slice H A=B
+        // coordinate frame at p=0.75 maps like the incoming
+        // frame alone, not a blend with the unscaled frame).
+        outgoingScaleX: scale,
+        outgoingScaleY: scale,
       );
     case 'hlslice' || 'hrslice' || 'vuslice' || 'vdslice':
       // Slice F exact alpha geometry: 10 strips; strip k
@@ -405,13 +480,15 @@ XfadePreviewSample xfadePreviewAt(
       // k+15p invariant holds across the table). hlslice strips
       // reveal from their left edge, rightmost strip first;
       // hrslice mirrors (leftmost first, from the right edge);
-      // vuslice/vdslice are the vertical twins. The incoming
-      // content's within-strip sampling offset is not
-      // reproduced over the stage (labelled).
+      // vuslice/vdslice are the vertical twins.
       final horizontal = name == 'hlslice' || name == 'hrslice';
       // hrslice/vdslice are exact pixel mirrors of
       // hlslice/vuslice (measured), so evaluate the same
-      // strip model at the mirrored coordinate.
+      // strip model at the mirrored coordinate. Content
+      // sampling inside revealed strips is the identity
+      // (slice H: A=B coordinate frame is pixel-identical),
+      // so the alpha mask over the unshifted incoming frame
+      // is exact, not an approximation.
       final mirrored = name == 'hrslice' || name == 'vdslice';
       final size = horizontal ? pixelWidth : pixelHeight;
       var coord = horizontal ? hu : hv;
@@ -446,6 +523,7 @@ XfadePreviewSample xfadePreviewAt(
 /// True when [name] is a primitive [xfadePreviewAt] models with
 /// shaped geometry (not the plain-fade default).
 bool xfadePreviewIsShaped(String name) => const {
+      'fadegrays',
       'fadeblack',
       'fadewhite',
       'dissolve',

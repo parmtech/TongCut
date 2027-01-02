@@ -344,6 +344,10 @@ class _ShaderPainter extends CustomPainter {
       oldDelegate.preview.canvasBackgroundKind !=
           preview.canvasBackgroundKind ||
       oldDelegate.preview.wholeFramePost != preview.wholeFramePost ||
+      Object.hashAll(oldDelegate.preview.libraryOps) !=
+          Object.hashAll(preview.libraryOps) ||
+      Object.hashAll(oldDelegate.preview.rangeLibraryOps) !=
+          Object.hashAll(preview.rangeLibraryOps) ||
       oldDelegate.image != image ||
       oldDelegate.preLutImage != preLutImage ||
       oldDelegate.postLutImage != postLutImage ||
