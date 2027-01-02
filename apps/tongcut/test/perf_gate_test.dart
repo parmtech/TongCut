@@ -256,7 +256,7 @@ void main() {
       measurements.add(
         await measurePerf(
           'grade_bake',
-          '1x 33^3 grade LUT bake (advanced grade point ops)',
+          '1x 49^3 grade LUT bake (advanced grade point ops, slice F lattice)',
           () async {
             final grade = render.ColourGradeNode(
               adjustment: colour.ColourAdjustment(
@@ -269,7 +269,7 @@ void main() {
               (r, g, b) =>
                   render.applyColourGradeRgb(r, g, b, grade, pointOnly: true),
             );
-            expect(lut.rgba.length, 33 * 33 * 33 * 4);
+            expect(lut.rgba.length, 49 * 49 * 49 * 4);
           },
           iterations: small ? 3 : 7,
         ),

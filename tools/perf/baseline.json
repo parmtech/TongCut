@@ -3,7 +3,7 @@
   "version": 1,
   "host": "dev host linux x64 (shared, flutter test JIT) 2026-12-29",
   "measuredAt": "2026-12-29T01:53:21.824513Z",
-  "note": "Baseline measured 2026-12-29 on the dev host (linux x64, shared, flutter test JIT) from test/perf_gate_test.dart full mode. Host-only synthetic workloads: NOT device fps, NOT hardware export time, NOT shipped-binary cold start. Gate fails only >2x median AND >5ms over baseline (docs/PERF_GATES.md). Refresh deliberately by hand from a perf-results artifact; never auto-commit CI numbers.",
+  "note": "Baseline measured 2026-12-29 on the dev host (linux x64, shared, flutter test JIT) from test/perf_gate_test.dart full mode. Host-only synthetic workloads: NOT device fps, NOT hardware export time, NOT shipped-binary cold start. Gate fails only >2x median AND >5ms over baseline (docs/PERF_GATES.md). Refresh deliberately by hand from a perf-results artifact; never auto-commit CI numbers. Slice F refresh 2027-01-02: grade_bake only, lattice 33^3 -> 49^3 (3.27x entries, combined-grade parity budgeted); measured on same dev host, median 41.819ms. Other workloads unchanged.",
   "workloads": {
     "first_frame_pump": {
       "medianMs": 20.362,
@@ -42,10 +42,10 @@
       "unit": "20x GPU program resolve + preview descriptor"
     },
     "grade_bake": {
-      "medianMs": 11.171,
-      "minMs": 10.675,
+      "medianMs": 41.819,
+      "minMs": 39.953,
       "iterations": 7,
-      "unit": "1x 33^3 grade LUT bake (advanced grade point ops)"
+      "unit": "1x 49^3 grade LUT bake (advanced grade point ops, slice F lattice)"
     },
     "export_planner_500clips": {
       "medianMs": 112.622,
