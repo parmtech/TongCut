@@ -132,6 +132,27 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
     }
   }
 
+  ui.Image? _maskImage;
+  String? _maskHash;
+
+  void _ensureMaskImage(GpuPreviewProgram program) {
+    final baked = program.maskAlphaBaked;
+    if (baked == null) {
+      _maskImage = null;
+      _maskHash = null;
+      return;
+    }
+    if (_maskHash == baked.hash && _maskImage != null) return;
+    _maskHash = baked.hash;
+    _maskImage = cachedMaskAlphaImage(baked);
+    if (_maskImage == null) {
+      maskAlphaImage(baked).then((image) {
+        if (!mounted || _maskHash != baked.hash) return;
+        setState(() => _maskImage = image);
+      });
+    }
+  }
+
   void _ensureLutImages(GpuPreviewProgram program) {
     for (final lut in [program.preLut, program.postLut]) {
       if (lut == null || _lutImages.containsKey(lut.hash)) continue;
@@ -161,6 +182,7 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
         wholeFramePost: widget.wholeFramePost,
       );
       _ensureLutImages(program);
+      _ensureMaskImage(program);
     } on RenderValidationException catch (error) {
       return _UnsupportedPanel(
         reason:
@@ -206,7 +228,8 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
         final postLutImage = program.postLut == null
             ? null
             : _lutImages[program.postLut!.hash];
-        if ((program.preLut != null && preLutImage == null) ||
+        if ((program.maskAlphaBaked != null && _maskImage == null) ||
+            (program.preLut != null && preLutImage == null) ||
             (!widget.wholeFramePost &&
                 program.postLut != null &&
                 postLutImage == null)) {
@@ -229,6 +252,7 @@ class _TongCutGpuPreviewState extends State<TongCutGpuPreview> {
               preLutImage: preLutImage,
               postLutImage: postLutImage,
               backgroundImage: widget.backgroundImage,
+              maskAlphaImage: _maskImage,
             ),
             size: Size.infinite,
           ),
@@ -260,6 +284,7 @@ class _ShaderPainter extends CustomPainter {
     this.preLutImage,
     this.postLutImage,
     this.backgroundImage,
+    this.maskAlphaImage,
   });
 
   final ui.FragmentProgram program;
@@ -268,6 +293,7 @@ class _ShaderPainter extends CustomPainter {
   final ui.Image? preLutImage;
   final ui.Image? postLutImage;
   final ui.Image? backgroundImage;
+  final ui.Image? maskAlphaImage;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -288,6 +314,9 @@ class _ShaderPainter extends CustomPainter {
     shader.setImageSampler(1, preLutImage ?? image);
     shader.setImageSampler(2, postLutImage ?? image);
     shader.setImageSampler(3, backgroundImage ?? image);
+    // Baked polygon/brush mask alpha (slice F); dummy source
+    // frame when the mask is SDF/none (never sampled then).
+    shader.setImageSampler(4, maskAlphaImage ?? image);
     canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
   }
 
@@ -319,6 +348,7 @@ class _ShaderPainter extends CustomPainter {
       oldDelegate.preLutImage != preLutImage ||
       oldDelegate.postLutImage != postLutImage ||
       oldDelegate.backgroundImage != backgroundImage ||
+      oldDelegate.maskAlphaImage != maskAlphaImage ||
       oldDelegate.program != program;
 }
 

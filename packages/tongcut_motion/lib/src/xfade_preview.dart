@@ -35,14 +35,19 @@
 /// - Squeezeh incoming fills top/bottom bands (measured; the old
 ///   preview put side bands, which is squeezev).
 ///
-/// Honest approximations, labelled in docs/PREVIEW_PARITY.md:
-/// slice transitions (strip sampling offsets), distance
-/// (colour-distance-dependent alpha; the widget has no outgoing
-/// pixels, so it passes a mid distance), pixelize block sampling,
-/// hblur sigma, fadegrays desaturation, and the outgoing squeeze/
-/// zoom sampling (the stage below cannot be re-sampled by the
-/// transition overlay). Their alpha terms still follow the
-/// measured means. Device execution NOT RUN.
+/// Slice F closed the remaining alpha geometry: distance is
+/// the exact threshold model (alpha = p, switching to 1 at
+/// p > 1 - d_yuv), slice alpha is the exact 10-strip coverage
+/// model, fadeblack/white coefficients are measured tables,
+/// radial/circle progress remaps refit, pixelize block and
+/// hblur sigma refit from coordinate frames, zoomin alpha/
+/// scale exact, hard edges use xfade's pixel/size convention.
+/// Honest approximations remaining, labelled in
+/// docs/PREVIEW_PARITY.md: within-strip slice sampling
+/// offsets, pixelize block sampling phase, fadegrays outgoing
+/// desaturation (incoming factor carried), distance with the
+/// widget's assumed mid colour distance (no outgoing pixels),
+/// and outgoing squeeze/zoom sampling. Device NOT RUN.
 library;
 
 import 'dart:math' as math;
@@ -59,6 +64,7 @@ class XfadePreviewSample {
     this.incomingOffsetY = 0,
     this.blurSigmaFraction = 0,
     this.pixelizeBlock = 1,
+    this.desaturationFactor = 1,
   });
 
   /// Alpha of the incoming frame over (outgoing + overlay).
@@ -83,6 +89,13 @@ class XfadePreviewSample {
   /// Pixelize block size in stage pixels at a 320px-wide stage
   /// (1 = no pixelation); the widget scales it to stage size.
   final double pixelizeBlock;
+
+  /// Saturation multiplier for the composited frame (fadegrays
+  /// dip; 1 = full colour). Measured total-frame factor on a
+  /// red->red synthetic (slice F); the widget applies it to the
+  /// incoming layer, so the outgoing stage's own desaturation
+  /// remains a labelled approximation.
+  final double desaturationFactor;
 }
 
 double _clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
@@ -100,15 +113,62 @@ double _cosWindow(double t, double width) {
   return (1 + math.cos(math.pi * t / width)) / 2;
 }
 
-/// Measured fadeblack/fadewhite incoming factor: incoming is
-/// ~0 until p~0.2, then fades in over the remaining duration.
-/// Smoothstep fit to FFmpeg 9.1 samples (p=0.5 -> 0.32 measured
-/// 0.34, p=0.8 -> 0.84 measured 0.80).
-double fadeThroughIncomingFactor(double p) => _smoothstep((p - 0.2) / 0.8);
+/// Measured fadeblack/fadewhite coefficients (slice F:
+/// black->white and white->black synthetics sampled every
+/// 0.05 of progress, linearly interpolated; the smoothstep
+/// fits used before were off by up to 0.06). Incoming is 0
+/// until p=0.25, then rises; outgoing is gone by p=0.2.
+const _fadeIncomingTable = [
+  0.0, 0.0, 0.0, 0.0, 0.0, 0.0, // p 0..0.25
+  0.024, 0.072, 0.133, 0.205, 0.290, // 0.3..0.5 (0.35/0.45 interp.)
+  0.376, 0.463, 0.552, 0.641, 0.713, // 0.55..0.75
+  0.782, 0.837, 0.886, 0.941, 1.0, // 0.8..1
+];
+const _fadeOutgoingTable = [
+  1.0, 0.782, 0.404, 0.065, 0.0, // p 0..0.2
+  0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+  0.0, 0.0, 0.0, 0.0, 0.0,
+];
 
-/// Measured fadeblack/fadewhite outgoing factor: outgoing is
-/// gone by p~0.2 (p=0.1 -> 0.5 measured 0.45).
-double fadeThroughOutgoingFactor(double p) => 1 - _smoothstep(p / 0.2);
+double _tableAt(List<double> table, double p) {
+  final pos = _clamp01(p) * (table.length - 1);
+  final i = pos.floor().clamp(0, table.length - 2);
+  final f = pos - i;
+  return table[i] * (1 - f) + table[i + 1] * f;
+}
+
+double fadeThroughIncomingFactor(double p) => _tableAt(_fadeIncomingTable, p);
+
+double fadeThroughOutgoingFactor(double p) => _tableAt(_fadeOutgoingTable, p);
+
+/// Fadegrays total-frame saturation factor (slice F, red->red
+/// synthetic every 0.05): desaturates fast to ~0.02 at p=0.2,
+/// then re-saturates over the rest of the transition.
+const _fadegraysTable = [
+  1.0,
+  0.79,
+  0.44,
+  0.14,
+  0.02,
+  0.05,
+  0.09,
+  0.13,
+  0.20,
+  0.26,
+  0.34,
+  0.42,
+  0.50,
+  0.59,
+  0.67,
+  0.74,
+  0.79,
+  0.84,
+  0.89,
+  0.94,
+  1.0,
+];
+
+double fadegraysSaturationFactor(double p) => _tableAt(_fadegraysTable, p);
 
 final _f32 = Float32List(1);
 double _toFloat32(double v) {
@@ -130,16 +190,22 @@ double dissolveThreshold(int x, int y) {
 }
 
 /// Pixelize block size (stage px at 320px stage width) at
-/// progress [p]: measured ~3px at p=0.5 on a 128px frame,
-/// ~2px at p=0.25/0.75, scaling with frame width.
-double pixelizeBlockSize(double p) => 1 + 5 * math.sin(_clamp01(p) * math.pi);
+/// progress [p]: slice F coordinate-frame measurement gives
+/// block = 0.0375 * width * sin^2(pi p) (128px frame: ~4.8px
+/// at p=0.5, ~2.4px at p=0.25/0.75), scaling with frame width.
+double pixelizeBlockSize(double p) {
+  final s = math.sin(_clamp01(p) * math.pi);
+  return math.max(1.0, 12 * s * s);
+}
 
 /// The transition sample for xfade primitive [name] at progress
 /// [p] (0..1, linear xfade progress) and normalised stage
 /// coordinates [u], [v] (0..1). [aspect] is stage width/height.
 /// [pixelX]/[pixelY] are stage pixel coordinates (dissolve hash;
-/// defaults derive from u/v at 320x180). [colourDistance] is the
-/// normalised RGB distance between the two frames for the
+/// defaults derive from u/v at 320x180); [pixelWidth]/
+/// [pixelHeight] enable xfade's pixel/size hard-edge convention.
+/// [colourDistance] is the limited-range YUV Euclidean distance
+/// (normalised by 255) between the two frames for the
 /// `distance` primitive (widget passes 0.5: no outgoing pixels).
 XfadePreviewSample xfadePreviewAt(
   String name,
@@ -149,8 +215,20 @@ XfadePreviewSample xfadePreviewAt(
   double aspect = 16 / 9,
   int? pixelX,
   int? pixelY,
+  int? pixelWidth,
+  int? pixelHeight,
   double colourDistance = 0.5,
 }) {
+  // FFmpeg xfade evaluates hard edges at uv = pixel/size (not
+  // pixel centres): wipeleft at p=0.5 on 64px reveals columns
+  // 33..63, wiperight 0..32 (slice F). When the caller knows
+  // the mask size, hard-edge primitives use that convention.
+  final hu = (pixelX != null && pixelWidth != null && pixelWidth > 0)
+      ? pixelX / pixelWidth
+      : u;
+  final hv = (pixelY != null && pixelHeight != null && pixelHeight > 0)
+      ? pixelY / pixelHeight
+      : v;
   final progress = _clamp01(p);
   // Transition endpoints are exact: outgoing at p=0, incoming
   // at p=1, for every primitive (xfade hands over there).
@@ -177,9 +255,11 @@ XfadePreviewSample xfadePreviewAt(
       );
     case 'fadegrays':
       // Alpha is a plain fade (measured); the desaturation dip
-      // toward grey is not expressible over the stage and is
-      // labelled in docs/PREVIEW_PARITY.md.
-      return alpha(progress);
+      // is carried as a saturation factor (slice F table).
+      return XfadePreviewSample(
+        incomingAlpha: progress,
+        desaturationFactor: fadegraysSaturationFactor(progress),
+      );
     case 'dissolve':
       final x = pixelX ?? (u * 320).floor();
       final y = pixelY ?? (v * 180).floor();
@@ -192,16 +272,19 @@ XfadePreviewSample xfadePreviewAt(
     case 'hblur':
       return XfadePreviewSample(
         incomingAlpha: progress,
-        blurSigmaFraction: math.sin(progress * math.pi) * 0.04,
+        // Slice F coordinate-frame fit: effective Gaussian
+        // sigma = 0.31 * width * sin^2(pi p).
+        blurSigmaFraction:
+            0.31 * math.sin(progress * math.pi) * math.sin(progress * math.pi),
       );
     case 'wipeleft':
-      return alpha(u > 1 - progress ? 1 : 0);
+      return alpha(hu > 1 - progress ? 1 : 0);
     case 'wiperight':
-      return alpha(u < progress ? 1 : 0);
+      return alpha(hu <= progress ? 1 : 0);
     case 'wipeup':
-      return alpha(v > 1 - progress ? 1 : 0);
+      return alpha(hv > 1 - progress ? 1 : 0);
     case 'wipedown':
-      return alpha(v < progress ? 1 : 0);
+      return alpha(hv <= progress ? 1 : 0);
     case 'slideleft':
       return XfadePreviewSample(
         incomingAlpha: u > 1 - progress ? 1 : 0,
@@ -245,8 +328,8 @@ XfadePreviewSample xfadePreviewAt(
     case 'circleopen' || 'circleclose':
       // Measured alpha lags linear progress; remap first.
       final q = name == 'circleopen'
-          ? _clamp01((progress - 0.15) / 0.7)
-          : _clamp01((0.85 - progress) / 0.7);
+          ? _clamp01((progress - 0.16) / 0.68)
+          : _clamp01((0.84 - progress) / 0.68);
       final dx = (u - 0.5) * aspect;
       final dy = v - 0.5;
       final diag = math.sqrt(aspect * aspect + 1);
@@ -297,37 +380,63 @@ XfadePreviewSample xfadePreviewAt(
       // remapped progress (measured mean alpha lags p).
       final angle = math.atan2((u - 0.5) * aspect, -(v - 0.5));
       final a = (angle < 0 ? angle + 2 * math.pi : angle) / (2 * math.pi);
-      final q = _clamp01((progress - 0.12) / 0.88);
-      return alpha(_cosWindow(a - q + 0.083, 0.167));
+      final q = _clamp01((progress - 0.12) / 0.8);
+      return alpha(_cosWindow(a - q + 0.14, 0.167));
     case 'squeezeh':
-      return alpha(v < progress / 2 || v > 1 - progress / 2 ? 1 : 0);
+      return alpha(hv < progress / 2 || hv > 1 - progress / 2 ? 1 : 0);
     case 'squeezev':
-      return alpha(u < progress / 2 || u > 1 - progress / 2 ? 1 : 0);
+      return alpha(hu < progress / 2 || hu > 1 - progress / 2 ? 1 : 0);
     case 'zoomin':
       // Measured: outgoing only for the first half, then the
       // incoming frame zooms/fades in.
-      if (progress < 0.5) return alpha(0);
+      if (progress <= 0.5) return alpha(0);
+      // Slice F: alpha = smoothstep((p-0.5)/0.5) (p=0.6 ->
+      // 0.104, 0.75 -> 0.5, 0.9 -> 0.896 measured) and the
+      // incoming scale is 1/(2p-1) (2x at p=0.75 on a
+      // coordinate frame), capped for the widget.
       return XfadePreviewSample(
-        incomingAlpha: _clamp01(2 * progress - 1),
-        incomingScale: 1 + (1 - progress),
+        incomingAlpha: _smoothstep((progress - 0.5) / 0.5),
+        incomingScale: math.min(8.0, 1 / (2 * progress - 1)),
       );
     case 'hlslice' || 'hrslice' || 'vuslice' || 'vdslice':
-      // Strip-sampling transitions: alpha region follows the
-      // corresponding slide (measured means), strip offsets are
-      // not reproduced over the stage (labelled).
-      return alpha(switch (name) {
-        'hlslice' => u > 1 - progress ? 1 : 0,
-        'hrslice' => u < progress ? 1 : 0,
-        'vuslice' => v > 1 - progress ? 1 : 0,
-        _ => v < progress ? 1 : 0,
-      });
+      // Slice F exact alpha geometry: 10 strips; strip k
+      // coverage c = clamp(0.5 + 0.5*sin((k + 15p - 12)*pi/4))
+      // (measured coverage table at 320px, p=0.1..0.9; the
+      // k+15p invariant holds across the table). hlslice strips
+      // reveal from their left edge, rightmost strip first;
+      // hrslice mirrors (leftmost first, from the right edge);
+      // vuslice/vdslice are the vertical twins. The incoming
+      // content's within-strip sampling offset is not
+      // reproduced over the stage (labelled).
+      final horizontal = name == 'hlslice' || name == 'hrslice';
+      // hrslice/vdslice are exact pixel mirrors of
+      // hlslice/vuslice (measured), so evaluate the same
+      // strip model at the mirrored coordinate.
+      final mirrored = name == 'hrslice' || name == 'vdslice';
+      final size = horizontal ? pixelWidth : pixelHeight;
+      var coord = horizontal ? hu : hv;
+      if (mirrored) {
+        coord = 1 - coord - (size != null && size > 0 ? 1 / size : 0);
+      }
+      final strip = math.min(9, math.max(0, (coord * 10).floor()));
+      final within = coord * 10 - strip;
+      final k = strip;
+      final coverage = _clamp01(
+        0.5 +
+            0.5 *
+                math.sin(
+                  (k + 15 * progress - 12).clamp(-2.0, 2.0) * math.pi / 4,
+                ),
+      );
+      return alpha(within < coverage ? 1 : 0);
     case 'distance':
-      // Measured: small colour distances fade linearly; large
-      // distances switch early (black->white complete by p~0.2,
-      // red->blue by p~0.3, grey->grey linear).
-      final boost = math.max(0.0, colourDistance - 0.4) *
-          _clamp01((progress - 0.12) / 0.12);
-      return alpha(_clamp01(progress + boost * (1 - progress)));
+      // Slice F exact model: alpha = p until p exceeds
+      // 1 - d, then 1, where d is the limited-range YUV
+      // Euclidean colour distance / 255 (verified on 9 colour
+      // pairs: black->white d=0.859 switches at p~0.14,
+      // red->blue d=0.794 at ~0.21, grey128->192 d=0.216 at
+      // ~0.78; alpha before the switch is exactly p).
+      return alpha(progress > 1 - colourDistance ? 1 : progress);
     default:
       // Unknown primitive: plain fade, never a wrong shape.
       return alpha(progress);

@@ -76,6 +76,12 @@ Future<ByteData> _renderShader(
     program.postLut == null ? source : await gradeLutImage(program.postLut!),
   );
   shader.setImageSampler(3, backgroundImage ?? source);
+  shader.setImageSampler(
+    4,
+    program.maskAlphaBaked == null
+        ? source
+        : await maskAlphaImage(program.maskAlphaBaked!),
+  );
   final recorder = ui.PictureRecorder();
   Canvas(recorder).drawRect(
     Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
@@ -215,6 +221,33 @@ void main() {
     expect(mean.abs(), lessThan(2), reason: 'grain mean $mean');
     // Uniform +-30: variance 300, std 17.32 (slice A).
     expect(std, inInclusiveRange(140, 560), reason: 'grain variance $std');
+  });
+
+  test('shader renders baked polygon mask alpha (slice F)', () async {
+    final program = buildGpuPreviewProgram(
+      _graph(const []),
+      effects: ShaderPreviewEffects(
+        mask: colour.PolygonMask(
+          points: const [
+            (x: 0.25, y: 0.25),
+            (x: 0.75, y: 0.25),
+            (x: 0.75, y: 0.75),
+            (x: 0.25, y: 0.75),
+          ],
+          feather: 0.02,
+        ),
+      ),
+    );
+    expect(program.supported, isTrue, reason: '${program.unsupportedReasons}');
+    expect(program.maskAlphaBaked, isNotNull);
+    final source = await _imageFromRgba(RgbaImage.solid(64, 64, 200, 40, 40));
+    final bytes = await _renderShader(program, source);
+    // Inside the polygon: source red; outside: canvas
+    // background (default black), mask alpha applied.
+    final inside = _pixel(bytes, 64, 32, 32);
+    final outside = _pixel(bytes, 64, 4, 4);
+    expect(inside[0], greaterThan(150), reason: 'inside $inside');
+    expect(outside[0], lessThan(80), reason: 'outside $outside');
   });
 
   testWidgets('advanced grade widget paints shader, not CPU still', (

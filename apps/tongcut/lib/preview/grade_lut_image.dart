@@ -38,3 +38,32 @@ Future<ui.Image> gradeLutImage(BakedGradeLut lut) {
 
 /// Synchronous cache peek (null until [gradeLutImage] decoded).
 ui.Image? cachedGradeLutImage(BakedGradeLut lut) => _cache[lut.hash];
+
+final Map<String, ui.Image> _maskCache = {};
+final Map<String, Future<ui.Image>> _maskPending = {};
+
+/// Decoded baked polygon/brush mask alpha (slice F), cached
+/// by content hash; sampled by the base shader as mask type 4.
+Future<ui.Image> maskAlphaImage(BakedMaskAlpha baked) {
+  final cached = _maskCache[baked.hash];
+  if (cached != null) return Future.value(cached);
+  return _maskPending.putIfAbsent(baked.hash, () {
+    final completer = Completer<ui.Image>();
+    ui.decodeImageFromPixels(
+      baked.rgba,
+      baked.width,
+      baked.height,
+      ui.PixelFormat.rgba8888,
+      (image) {
+        if (_maskCache.length > 4) _maskCache.clear();
+        _maskCache[baked.hash] = image;
+        _maskPending.remove(baked.hash);
+        completer.complete(image);
+      },
+    );
+    return completer.future;
+  });
+}
+
+/// Synchronous cache peek (null until [maskAlphaImage] decoded).
+ui.Image? cachedMaskAlphaImage(BakedMaskAlpha baked) => _maskCache[baked.hash];
