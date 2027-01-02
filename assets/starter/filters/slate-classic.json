@@ -1,0 +1,14 @@
+{
+  "id": "slate-classic",
+  "kind": "filter",
+  "name": "Slate Classic",
+  "params": {
+    "redShift": -0.013,
+    "greenShift": 0.0,
+    "blueShift": 0.046,
+    "hueDegrees": 1,
+    "saturation": 0.818,
+    "gamma": 1.013
+  },
+  "category": "city"
+}

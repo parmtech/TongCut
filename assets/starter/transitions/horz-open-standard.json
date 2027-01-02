@@ -1,0 +1,9 @@
+{
+  "id": "horz-open-standard",
+  "kind": "transition",
+  "name": "Horizontal Open Standard",
+  "xfade": "horzopen",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "shape"
+}

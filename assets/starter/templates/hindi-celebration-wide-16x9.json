@@ -1,0 +1,45 @@
+{
+  "id": "hindi-celebration-wide-16x9",
+  "kind": "template",
+  "name": "Hindi Celebration Wide",
+  "canvas": "16:9",
+  "filterId": "amber-classic",
+  "textSlots": [
+    "title",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.25,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.5,
+      "transitionIn": "zoom-in-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.0,
+      "transitionIn": "slide-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 4.25,
+      "transitionIn": "slide-left-standard",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 17.0,
+  "category": "hindi",
+  "textStyleId": "hindi-title",
+  "tags": [
+    "hindi",
+    "wide",
+    "parameterised"
+  ]
+}

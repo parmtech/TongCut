@@ -1,0 +1,42 @@
+{
+  "id": "city-groove-eb",
+  "kind": "music",
+  "name": "City Groove in Eb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 124,
+  "mood": "energetic",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      57,
+      60,
+      64
+    ],
+    [
+      60,
+      64,
+      67
+    ],
+    [
+      62,
+      65,
+      69
+    ],
+    [
+      60,
+      64,
+      67
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "energetic",
+    "city-groove",
+    "eb",
+    "parameterised"
+  ]
+}

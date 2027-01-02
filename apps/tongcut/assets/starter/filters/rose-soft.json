@@ -1,0 +1,14 @@
+{
+  "id": "rose-soft",
+  "kind": "filter",
+  "name": "Rose Soft",
+  "params": {
+    "redShift": 0.045,
+    "greenShift": -0.014,
+    "blueShift": 0.01,
+    "hueDegrees": -1,
+    "saturation": 1.042,
+    "gamma": 1.018
+  },
+  "category": "portrait"
+}

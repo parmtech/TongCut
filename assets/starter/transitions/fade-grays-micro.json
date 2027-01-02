@@ -1,0 +1,9 @@
+{
+  "id": "fade-grays-micro",
+  "kind": "transition",
+  "name": "Fade Grays Micro",
+  "xfade": "fadegrays",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "classic"
+}

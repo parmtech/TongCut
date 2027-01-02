@@ -1,0 +1,9 @@
+{
+  "id": "squeeze-tall-micro",
+  "kind": "transition",
+  "name": "Squeeze Tall Micro",
+  "xfade": "squeezev",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "shape"
+}

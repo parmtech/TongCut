@@ -1,0 +1,39 @@
+{
+  "id": "hindi-celebration-square-1x1",
+  "kind": "template",
+  "name": "Hindi Celebration Square",
+  "canvas": "1:1",
+  "filterId": "amber-classic",
+  "textSlots": [
+    "title",
+    "place"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.5,
+      "transitionIn": "zoom-in-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.75,
+      "transitionIn": "slide-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.0,
+      "transitionIn": "slide-left-standard",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 8.25,
+  "category": "hindi",
+  "textStyleId": "hindi-title",
+  "tags": [
+    "hindi",
+    "square",
+    "parameterised"
+  ]
+}

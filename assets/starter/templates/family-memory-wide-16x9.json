@@ -1,0 +1,45 @@
+{
+  "id": "family-memory-wide-16x9",
+  "kind": "template",
+  "name": "Family Memory Wide",
+  "canvas": "16:9",
+  "filterId": "bronze-classic",
+  "textSlots": [
+    "title",
+    "date"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 4.25,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 4.5,
+      "transitionIn": "fade-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 4.0,
+      "transitionIn": "dip-white",
+      "media": "user-slot"
+    },
+    {
+      "index": 3,
+      "durationSeconds": 4.25,
+      "transitionIn": "wipe-left-standard",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 17.0,
+  "category": "family",
+  "textStyleId": "family-album",
+  "tags": [
+    "family",
+    "wide",
+    "parameterised"
+  ]
+}

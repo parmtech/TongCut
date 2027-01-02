@@ -1,0 +1,42 @@
+{
+  "id": "moonlight-calm-d",
+  "kind": "music",
+  "name": "Moonlight Calm in D",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 60,
+  "mood": "night",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      61,
+      64,
+      68
+    ],
+    [
+      56,
+      59,
+      63
+    ],
+    [
+      58,
+      61,
+      65
+    ],
+    [
+      54,
+      57,
+      61
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "night",
+    "moonlight-calm",
+    "d",
+    "parameterised"
+  ]
+}

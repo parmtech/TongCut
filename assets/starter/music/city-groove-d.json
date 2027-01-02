@@ -1,0 +1,42 @@
+{
+  "id": "city-groove-d",
+  "kind": "music",
+  "name": "City Groove in D",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 112,
+  "mood": "energetic",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      56,
+      59,
+      63
+    ],
+    [
+      59,
+      63,
+      66
+    ],
+    [
+      61,
+      64,
+      68
+    ],
+    [
+      59,
+      63,
+      66
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "energetic",
+    "city-groove",
+    "d",
+    "parameterised"
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "id": "tech-unbox-square-1x1",
+  "kind": "template",
+  "name": "Tech Unbox Square",
+  "canvas": "1:1",
+  "filterId": "turquoise-classic",
+  "textSlots": [
+    "title",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "zoom-in-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.5,
+      "transitionIn": "slide-up",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.75,
+      "transitionIn": "slide-left-standard",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 8.25,
+  "category": "technology",
+  "textStyleId": "tech-review",
+  "tags": [
+    "technology",
+    "square",
+    "parameterised"
+  ]
+}

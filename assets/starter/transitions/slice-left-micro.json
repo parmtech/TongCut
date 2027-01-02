@@ -1,0 +1,9 @@
+{
+  "id": "slice-left-micro",
+  "kind": "transition",
+  "name": "Slice Left Micro",
+  "xfade": "hlslice",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "slice"
+}

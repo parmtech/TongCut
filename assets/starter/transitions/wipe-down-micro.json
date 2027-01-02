@@ -1,0 +1,9 @@
+{
+  "id": "wipe-down-micro",
+  "kind": "transition",
+  "name": "Wipe Down Micro",
+  "xfade": "wipedown",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "wipe"
+}

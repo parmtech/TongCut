@@ -1,0 +1,9 @@
+{
+  "id": "smooth-left-standard",
+  "kind": "transition",
+  "name": "Smooth Left Standard",
+  "xfade": "smoothleft",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "slide"
+}

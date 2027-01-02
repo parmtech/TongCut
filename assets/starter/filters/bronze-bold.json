@@ -1,0 +1,14 @@
+{
+  "id": "bronze-bold",
+  "kind": "filter",
+  "name": "Bronze Bold",
+  "params": {
+    "redShift": 0.13,
+    "greenShift": 0.05,
+    "blueShift": -0.13,
+    "hueDegrees": -6,
+    "saturation": 0.88,
+    "gamma": 0.98
+  },
+  "category": "vintage"
+}

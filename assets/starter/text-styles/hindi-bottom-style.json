@@ -1,0 +1,14 @@
+{
+  "id": "hindi-bottom-style",
+  "kind": "textStyle",
+  "name": "Hindi Bottom",
+  "category": "hindi",
+  "fontId": "noto-sans-devanagari",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.063,
+  "x": 0.05,
+  "y": 0.8,
+  "color": "#FFFFFF",
+  "sampleText": "हिंदी शीर्षक"
+}

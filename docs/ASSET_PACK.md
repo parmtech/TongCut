@@ -329,3 +329,98 @@ shaped-transition preview renders the measured model, labelled (export
 shape exact via xfade), and any store/server download
 (none exists). Still below premium library scale; the
 10,000+ template catalogue remains owner-later.
+
+## Library scale, parameterised (pack 1.7.0, slice J)
+
+Pack 1.6.0 (528 assets) -> 1.7.0 (1,014 assets, 12,701,362 asset
+bytes, +200,841): 486 further own/generated assets from
+`generate_assets.py`, expanded combinatorially from small own
+parameter definitions instead of hand-listed binaries, each with
+its own MIT licence record (`addedBy: TongCut slice J (library
+scale, parameterised)`), bundled byte-identical into the app and
+drift-tested; the previous 528 asset files and metadata are
+byte-unchanged and every asset's resolved licence record is
+unchanged (verified against the 1.6.0 manifest).
+Generator `--check` PASS 1014. Total growth is about 0.77 MB per
+copy before the manifest encoding fix below, versus about
+16.9 MB per copy had the 96 new music loops shipped as WAV
+binaries like the first 48.
+
+Manifest encoding (size fix, same pack 1.7.0, same assets): with
+a complete licence record repeated inline per asset the manifest
+reached 1,107,130 bytes per copy, too large to land reliably.
+Identical records are now stored once in a top-level
+`licenceRecords` table of complete records (8 records for 1,014
+assets; the slice-J record alone covers the 486 new assets) and
+each asset carries `"licenceRef": <table index>`; an asset's
+`kind` is omitted because its `file` directory encodes it exactly
+(`filters/` -> filter, `text-styles/` -> textStyle, ...), and
+assets are one compact JSON object per line under a readable
+header/table. Each manifest copy is now 389,378 bytes (canonical
+and bundled byte-identical, drift-tested, size-gated < 400,000
+bytes in `asset_pack_test.dart`). The parser
+(`packages/tongcut_assets`) resolves ref + kind so every asset
+still carries its complete record; the resolved manifest is
+field-for-field identical to the inline encoding. The old
+inline-`licenceRecord` + explicit-`kind` encoding still parses
+(existing pack files keep importing, and pack export still writes
+inline so exported packs import into older builds); pack import
+also accepts the table encoding. An unknown/out-of-range
+`licenceRef`, a record given both inline and by reference, a kind
+disagreeing with the file directory, or an unknown manifest key
+fails closed by name — no asset ever gets a defaulted licence.
+
+| Kind | Before | Now | Parameterised expansion |
+|---|---:|---:|---|
+| Transitions | 72 | 190 | +118 pace variants (micro 0.15s / standard 0.45s / long 1.10s, own easing) over all 40 generic FFmpeg `xfade` primitives, skipping combos already in the pack. Variants are timing presets over the same 40 primitives, not new transition effects; preview still blends generically and is labelled, export shape is exact |
+| Music loops | 48 | 144 | +96 parameterised definitions (`music/<id>.json`: 12 own chord-progression families x 8 keys, mood + bpm + beat metadata + search tags), synthesised to WAV on install by `MusicLoopPreset` in `tongcut_assets` with the same sine+harmonic recipe as the WAV loops. No WAV binary is bundled for them (each definition < 1 KB vs 176,444 bytes per WAV loop) |
+| Filters | 80 | 160 | +80 strength variants (soft/classic/bold/max) of 20 own colour families, numeric params scaled per strength |
+| Templates | 72 | 168 | +96 format variants (reel 9:16 / portrait 4:5 / square 1:1 / wide 16:9, own slot pacing) of 24 own themes across wedding/celebration/travel/food/sport/business/kids/pets/music/nature/family/fashion/technology/education/Punjabi/Hindi/automotive/home/health/news; each references a real pack filter, text style and transitions |
+| Stickers | 128 | 176 | +48 geometric SVG variants (star/burst/polygon point counts, ring/badge/diamond/arrow/sparkle variants), rendered/exported through the existing SVG path |
+| Text styles | 36 | 84 | +48 placement variants (top/bottom/centre/banner) of 12 own bases; sample glyphs reused from the glyph-verified styles in the same bundled OFL fonts |
+| SFX / LUTs | 72 / 20 | unchanged | SFX synthesis is not parameterised in this slice; LUTs stay computed `.cube` files |
+
+Every new item works through the existing preview=export paths
+(manifest-driven catalogues; parameterised music is verified
+against its manifest hash/licence, parsed fail-closed, checked
+against its manifest metadata, synthesised, WAV-verified, then
+previewed/added exactly like a WAV loop; a definition that
+disagrees with its manifest is refused by name). Pack import
+accepts parameterised music assets under the same rules.
+
+Catalogue scale proof: `LibraryIndex` gains tag and canvas facets
+plus a canvas filter; the package suite proves exact
+search/facet/pagination counts on the bundled 1,014-entry pack
+(486 `parameterised`-tagged entries) and on synthetic 10,000- and
+50,000-entry catalogues (host timings only, printed by the suite;
+device search/import performance NOT RUN). Synthetic catalogues
+are architecture proof, not bundled content.
+
+Pack transfer: file import is unchanged. URL import is
+deliberately not offered — TongCut is offline-first with no
+account, server or network, and fetching a pack would break that
+rule — so small packs also travel as chunked QR/share-code lines
+(`TONGCUT-PACK-QR/1 <sha256> <index>/<total> <base64url>`, 900
+chars per line, 256 KiB decoded cap) that the user scans or
+pastes in Settings -> Library packs. Reassembly is fail-closed
+(same hash/total on every line, complete indices, no conflicting
+duplicate, SHA-256 verified) and the reassembled pack then passes
+the exact same validation as a file import; an installed pack can
+be exported back to a share code. Larger packs keep using the
+user-picked `.tongcut-pack.json` file; the over-cap refusal says
+so. There is still no hosted store, server, account or network
+download, and no 10,000-template catalogue is bundled or claimed:
+168 templates is a larger starter set, and the 10,000+ worldwide
+template catalogue remains the owner-later backlog (EXCLUDED).
+
+NOT RUN / not claimed: real-device rendering/export/search
+performance of the new content, parameterised-loop playback and
+share-code scanning on devices (host/CI evidence only; paste
+import is widget-tested, camera QR scanning is not built),
+native-speaker review of the new Settings strings and of the
+485 first-pass PA/HI catalog entries for the new asset names
+(combinatorial word-map translations, coverage-tested for
+presence/script, not reviewed for quality).
+Still below premium library scale in SFX (72), LUTs (20) and
+recorded-music variety: the new loops are own synthesised chord
+progressions, not recorded tracks.

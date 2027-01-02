@@ -1,0 +1,9 @@
+{
+  "id": "pixelize-micro",
+  "kind": "transition",
+  "name": "Pixelize Micro",
+  "xfade": "pixelize",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "zoom"
+}

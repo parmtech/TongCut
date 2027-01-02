@@ -1,0 +1,42 @@
+{
+  "id": "festival-brass-g",
+  "kind": "music",
+  "name": "Festival Brass in G",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 122,
+  "mood": "celebration",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      59,
+      63,
+      66
+    ],
+    [
+      66,
+      70,
+      73
+    ],
+    [
+      64,
+      68,
+      71
+    ],
+    [
+      66,
+      70,
+      73
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "celebration",
+    "festival-brass",
+    "g",
+    "parameterised"
+  ]
+}

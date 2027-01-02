@@ -1,0 +1,42 @@
+{
+  "id": "kids-bounce-eb",
+  "kind": "music",
+  "name": "Kids Bounce in Eb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 140,
+  "mood": "kids",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      53,
+      57,
+      60
+    ],
+    [
+      60,
+      64,
+      67
+    ],
+    [
+      62,
+      65,
+      69
+    ],
+    [
+      60,
+      64,
+      67
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "kids",
+    "kids-bounce",
+    "eb",
+    "parameterised"
+  ]
+}

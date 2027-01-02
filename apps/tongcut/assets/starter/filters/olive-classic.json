@@ -1,0 +1,14 @@
+{
+  "id": "olive-classic",
+  "kind": "filter",
+  "name": "Olive Classic",
+  "params": {
+    "redShift": 0.026,
+    "greenShift": 0.052,
+    "blueShift": -0.065,
+    "hueDegrees": 2,
+    "saturation": 1.026,
+    "gamma": 1.0
+  },
+  "category": "nature"
+}

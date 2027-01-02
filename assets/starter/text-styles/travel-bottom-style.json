@@ -1,0 +1,14 @@
+{
+  "id": "travel-bottom-style",
+  "kind": "textStyle",
+  "name": "Travel Bottom",
+  "category": "travel",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.0765,
+  "x": 0.05,
+  "y": 0.8,
+  "color": "#FFFFFF",
+  "sampleText": "TRAVEL DAY"
+}

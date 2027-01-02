@@ -1,0 +1,39 @@
+{
+  "id": "home-tour-square-1x1",
+  "kind": "template",
+  "name": "Home Tour Square",
+  "canvas": "1:1",
+  "filterId": "peach-classic",
+  "textSlots": [
+    "title",
+    "room"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.0,
+      "transitionIn": "fade-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.5,
+      "transitionIn": "dip-white",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 2.75,
+      "transitionIn": "wipe-left-standard",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 8.25,
+  "category": "home",
+  "textStyleId": "home-caption",
+  "tags": [
+    "home",
+    "square",
+    "parameterised"
+  ]
+}

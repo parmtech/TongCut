@@ -1,0 +1,42 @@
+{
+  "id": "celebration-dance-c",
+  "kind": "music",
+  "name": "Celebration Dance in C",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 122,
+  "mood": "celebration",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      52,
+      56,
+      59
+    ],
+    [
+      57,
+      61,
+      64
+    ],
+    [
+      59,
+      63,
+      66
+    ],
+    [
+      57,
+      61,
+      64
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "celebration",
+    "celebration-dance",
+    "c",
+    "parameterised"
+  ]
+}

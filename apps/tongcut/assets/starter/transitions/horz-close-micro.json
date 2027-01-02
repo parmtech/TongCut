@@ -1,0 +1,9 @@
+{
+  "id": "horz-close-micro",
+  "kind": "transition",
+  "name": "Horizontal Close Micro",
+  "xfade": "horzclose",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "shape"
+}

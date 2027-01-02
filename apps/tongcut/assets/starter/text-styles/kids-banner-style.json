@@ -1,0 +1,14 @@
+{
+  "id": "kids-banner-style",
+  "kind": "textStyle",
+  "name": "Kids Banner",
+  "category": "kids",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.0902,
+  "x": 0.05,
+  "y": 0.12,
+  "color": "#4ECDC4",
+  "sampleText": "PLAY TIME"
+}

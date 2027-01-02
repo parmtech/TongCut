@@ -1,0 +1,9 @@
+{
+  "id": "fade-micro",
+  "kind": "transition",
+  "name": "Fade Micro",
+  "xfade": "fade",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "classic"
+}

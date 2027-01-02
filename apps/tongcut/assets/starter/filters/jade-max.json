@@ -1,0 +1,14 @@
+{
+  "id": "jade-max",
+  "kind": "filter",
+  "name": "Jade Max",
+  "params": {
+    "redShift": -0.07,
+    "greenShift": 0.154,
+    "blueShift": 0.028,
+    "hueDegrees": 7,
+    "saturation": 1.224,
+    "gamma": 0.986
+  },
+  "category": "nature"
+}

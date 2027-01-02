@@ -4,6 +4,22 @@
 /// record; `UNKNOWN` anywhere means not shippable. [AssetPackManifest]
 /// .validate returns every problem instead of failing on the first,
 /// so a broken pack is reported in full.
+///
+/// Manifest encoding (slice J size fix): identical licence records
+/// are stored once in a top-level `licenceRecords` table of complete
+/// records and each asset carries `"licenceRef": <table index>`
+/// instead of repeating the whole record (1,014 assets share 8
+/// records; the inline encoding made each manifest copy
+/// 1,107,130 bytes). An asset's `kind` is likewise omitted when it
+/// is exactly the kind its `file` directory encodes
+/// (`filters/` -> filter, `text-styles/` -> textStyle, ...).
+/// The parser resolves both, so [PackAsset] always carries the
+/// complete record and kind. The old encoding — inline
+/// `licenceRecord` + explicit `kind`, as in pre-fix manifests and
+/// existing `.tongcut-pack.json` pack files — still parses
+/// unchanged; an unknown/out-of-range `licenceRef`, a record given
+/// both inline and by reference, or a kind that disagrees with the
+/// file directory fails closed with a [FormatException].
 library;
 
 import 'dart:convert';
@@ -26,6 +42,22 @@ AssetKind? _kindOf(String name) {
   }
   return null;
 }
+
+/// Pack directory -> the asset kind stored in it. This is the exact
+/// layout the generator and pack import already enforce, so a
+/// manifest asset may omit `kind` and have it derived from `file`.
+const Map<String, AssetKind> _kindByDirectory = {
+  'filters': AssetKind.filter,
+  'luts': AssetKind.lut,
+  'music': AssetKind.music,
+  'sfx': AssetKind.sfx,
+  'stickers': AssetKind.sticker,
+  'templates': AssetKind.template,
+  'text-styles': AssetKind.textStyle,
+  'transitions': AssetKind.transition,
+};
+
+AssetKind? _kindOfFile(String file) => _kindByDirectory[file.split('/').first];
 
 /// Per-asset licence record; every field required.
 class LicenceRecord {
@@ -97,6 +129,51 @@ class LicenceRecord {
     );
   }
 
+  /// The complete record as JSON (the inline/table entry shape).
+  Map<String, Object?> toJson() => {
+        'creator': creator,
+        'source': source,
+        'licence': licence,
+        'licenceText': licenceText,
+        'redistributeInApp': redistributeInApp,
+        'useInUserExports': useInUserExports,
+        'attribution': attribution,
+        'commercialUse': commercialUse,
+        'expiry': expiry,
+        'addedBy': addedBy,
+        'date': date,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      other is LicenceRecord &&
+      other.creator == creator &&
+      other.source == source &&
+      other.licence == licence &&
+      other.licenceText == licenceText &&
+      other.redistributeInApp == redistributeInApp &&
+      other.useInUserExports == useInUserExports &&
+      other.attribution == attribution &&
+      other.commercialUse == commercialUse &&
+      other.expiry == expiry &&
+      other.addedBy == addedBy &&
+      other.date == date;
+
+  @override
+  int get hashCode => Object.hash(
+        creator,
+        source,
+        licence,
+        licenceText,
+        redistributeInApp,
+        useInUserExports,
+        attribution,
+        commercialUse,
+        expiry,
+        addedBy,
+        date,
+      );
+
   /// Problems with this record for asset [assetId]; empty = shippable.
   List<String> problems(String assetId) {
     final out = <String>[];
@@ -129,6 +206,27 @@ class LicenceRecord {
   }
 }
 
+/// Parses a top-level `licenceRecords` table: a list of complete
+/// licence records that assets reference by index (`licenceRef`).
+/// Absent (old inline encoding) yields an empty table. Anything
+/// else malformed throws [FormatException] — fail closed, never a
+/// silently dropped or defaulted licence.
+List<LicenceRecord> licenceRecordsFromJson(Object? raw) {
+  if (raw == null) return const [];
+  if (raw is! List) {
+    throw const FormatException('"licenceRecords" must be a list');
+  }
+  return [
+    for (var i = 0; i < raw.length; i++)
+      if (raw[i] is Map)
+        LicenceRecord.fromJson(
+          (raw[i] as Map).map((k, v) => MapEntry(k.toString(), v)),
+        )
+      else
+        throw FormatException('"licenceRecords" entry $i is not an object'),
+  ];
+}
+
 /// One asset in the pack.
 class PackAsset {
   /// Creates an asset entry.
@@ -141,6 +239,7 @@ class PackAsset {
     required this.bytes,
     required this.meta,
     required this.licenceRecord,
+    this.licenceRef,
   });
 
   /// Unique id, e.g. `sticker-star`.
@@ -164,39 +263,105 @@ class PackAsset {
   /// Kind-specific metadata (params, canvas, bpm, ...).
   final Map<String, Object?> meta;
 
-  /// Licence record.
+  /// Licence record (always the complete, resolved record).
   final LicenceRecord licenceRecord;
 
+  /// Index into the manifest/pack `licenceRecords` table this
+  /// asset's record came from, or null when the record was inline
+  /// (old encoding) or the asset was built in code.
+  final int? licenceRef;
+
   /// Parses JSON. Throws [FormatException] on structural problems.
-  factory PackAsset.fromJson(Map<String, Object?> json) {
-    final kindName = json['kind'];
-    final kind = kindName is String ? _kindOf(kindName) : null;
-    if (kind == null) {
-      throw FormatException('Unknown asset kind: $kindName');
-    }
+  ///
+  /// Licence: either the old inline `licenceRecord` object or
+  /// `licenceRef`, an integer index into [licenceRecords] (the
+  /// deduplicated table). Both together, a non-integer ref, or a
+  /// ref outside the table throws — an asset never silently gets
+  /// a default licence. Neither present yields an empty record so
+  /// validation reports it, exactly as before.
+  ///
+  /// Kind: explicit `kind` (old encoding) or derived from the
+  /// `file` directory; an explicit kind that disagrees with the
+  /// directory, or a file in no known directory with no kind,
+  /// throws.
+  factory PackAsset.fromJson(
+    Map<String, Object?> json, {
+    List<LicenceRecord> licenceRecords = const [],
+  }) {
     String s(String key) {
       final value = json[key];
       if (value is String) return value;
       throw FormatException('Asset field "$key" must be a string: $value');
     }
 
-    final rawMeta = json['meta'];
+    final id = s('id');
+    final file = s('file');
+    final kindName = json['kind'];
+    final fileKind = _kindOfFile(file);
+    final AssetKind kind;
+    if (kindName == null) {
+      if (fileKind == null) {
+        throw FormatException(
+          'Asset $id: no "kind" and file "$file" is in no known '
+          'pack directory; refusing',
+        );
+      }
+      kind = fileKind;
+    } else {
+      final parsed = kindName is String ? _kindOf(kindName) : null;
+      if (parsed == null) {
+        throw FormatException('Unknown asset kind: $kindName');
+      }
+      if (fileKind != null && fileKind != parsed) {
+        throw FormatException(
+          'Asset $id: kind "${parsed.name}" disagrees with file '
+          '"$file" (${fileKind.name} directory); refusing',
+        );
+      }
+      kind = parsed;
+    }
+
     final rawLicence = json['licenceRecord'];
+    final rawRef = json['licenceRef'];
+    if (rawLicence != null && rawRef != null) {
+      throw FormatException(
+        'Asset $id: licence given both inline ("licenceRecord") '
+        'and by reference ("licenceRef"); refusing',
+      );
+    }
+    int? licenceRef;
+    final LicenceRecord licenceRecord;
+    if (rawRef != null) {
+      if (rawRef is! int || rawRef < 0 || rawRef >= licenceRecords.length) {
+        throw FormatException(
+          'Asset $id: unknown licenceRef $rawRef '
+          '(licenceRecords table has ${licenceRecords.length} '
+          'record(s)); refusing',
+        );
+      }
+      licenceRef = rawRef;
+      licenceRecord = licenceRecords[rawRef];
+    } else if (rawLicence is Map) {
+      licenceRecord = LicenceRecord.fromJson(
+        rawLicence.map((k, v) => MapEntry(k.toString(), v)),
+      );
+    } else {
+      licenceRecord = LicenceRecord.fromJson(const {});
+    }
+
+    final rawMeta = json['meta'];
     return PackAsset(
-      id: s('id'),
+      id: id,
       kind: kind,
       name: s('name'),
-      file: s('file'),
+      file: file,
       sha256: s('sha256'),
       bytes: json['bytes'] is int ? json['bytes'] as int : -1,
       meta: rawMeta is Map
           ? rawMeta.map((k, v) => MapEntry(k.toString(), v))
           : const {},
-      licenceRecord: rawLicence is Map
-          ? LicenceRecord.fromJson(
-              rawLicence.map((k, v) => MapEntry(k.toString(), v)),
-            )
-          : LicenceRecord.fromJson(const {}),
+      licenceRecord: licenceRecord,
+      licenceRef: licenceRef,
     );
   }
 }
@@ -213,6 +378,7 @@ class AssetPackManifest {
     required this.declaredCounts,
     required this.declaredTotal,
     required this.assets,
+    this.licenceRecords = const [],
   });
 
   /// Pack id, e.g. `tongcut-starter`.
@@ -239,6 +405,10 @@ class AssetPackManifest {
   /// All assets.
   final List<PackAsset> assets;
 
+  /// Deduplicated complete licence records assets reference by
+  /// `licenceRef` index; empty for an old inline-record manifest.
+  final List<LicenceRecord> licenceRecords;
+
   /// Assets of one [kind].
   List<PackAsset> ofKind(AssetKind kind) =>
       assets.where((a) => a.kind == kind).toList();
@@ -258,12 +428,40 @@ class AssetPackManifest {
       throw const FormatException('Manifest must be a JSON object');
     }
     final json = decoded.map((k, v) => MapEntry(k.toString(), v));
+    const topKeys = {
+      'packId',
+      'version',
+      'created',
+      'generator',
+      'origin',
+      'counts',
+      'totalAssets',
+      'licenceRecords',
+      'assets',
+    };
+    for (final key in json.keys) {
+      if (!topKeys.contains(key)) {
+        throw FormatException('Manifest: unknown key "$key"; refusing');
+      }
+    }
     String s(String key) => json[key] is String ? json[key] as String : '';
     final rawCounts = json['counts'];
     final rawAssets = json['assets'];
     if (rawAssets is! List) {
       throw const FormatException('Manifest "assets" must be a list');
     }
+    final licenceRecords = licenceRecordsFromJson(json['licenceRecords']);
+    const assetKeys = {
+      'id',
+      'kind',
+      'name',
+      'file',
+      'sha256',
+      'bytes',
+      'meta',
+      'licenceRecord',
+      'licenceRef',
+    };
     return AssetPackManifest(
       packId: s('packId'),
       version: s('version'),
@@ -273,13 +471,27 @@ class AssetPackManifest {
       declaredCounts: rawCounts is Map
           ? rawCounts.map((k, v) => MapEntry(k.toString(), v is int ? v : -1))
           : const {},
-      declaredTotal: json['totalAssets'] is int
-          ? json['totalAssets'] as int
-          : -1,
+      declaredTotal:
+          json['totalAssets'] is int ? json['totalAssets'] as int : -1,
+      licenceRecords: licenceRecords,
       assets: [
         for (final raw in rawAssets)
           if (raw is Map)
-            PackAsset.fromJson(raw.map((k, v) => MapEntry(k.toString(), v)))
+            () {
+              final entry = raw.map((k, v) => MapEntry(k.toString(), v));
+              for (final key in entry.keys) {
+                if (!assetKeys.contains(key)) {
+                  throw FormatException(
+                    'Manifest asset ${entry['id']}: unknown key '
+                    '"$key"; refusing',
+                  );
+                }
+              }
+              return PackAsset.fromJson(
+                entry,
+                licenceRecords: licenceRecords,
+              );
+            }()
           else
             throw const FormatException('Asset entry must be an object'),
       ],
@@ -335,6 +547,41 @@ class AssetPackManifest {
       problems.add(
         'total mismatch: declared $declaredTotal, actual ${assets.length}',
       );
+    }
+    // Deduplicated licence table: every entry complete, unique
+    // (that is the point of the table) and referenced by at least
+    // one asset; every asset ref resolves to its table entry.
+    final usedRefs = <int>{};
+    for (final asset in assets) {
+      final ref = asset.licenceRef;
+      if (ref == null) continue;
+      if (ref < 0 || ref >= licenceRecords.length) {
+        problems.add(
+          '${asset.id}: licenceRef $ref outside licenceRecords '
+          'table of ${licenceRecords.length}',
+        );
+      } else {
+        usedRefs.add(ref);
+        if (asset.licenceRecord != licenceRecords[ref]) {
+          problems.add(
+            '${asset.id}: resolved licence record does not match '
+            'licenceRecords[$ref]',
+          );
+        }
+      }
+    }
+    for (var i = 0; i < licenceRecords.length; i++) {
+      problems.addAll(licenceRecords[i].problems('licenceRecords[$i]'));
+      if (!usedRefs.contains(i)) {
+        problems.add('licenceRecords[$i] is not referenced by any asset');
+      }
+      for (var j = i + 1; j < licenceRecords.length; j++) {
+        if (licenceRecords[i] == licenceRecords[j]) {
+          problems.add(
+            'licenceRecords[$i] and licenceRecords[$j] are duplicates',
+          );
+        }
+      }
     }
     return problems;
   }

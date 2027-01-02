@@ -1,0 +1,9 @@
+{
+  "id": "slice-down-micro",
+  "kind": "transition",
+  "name": "Slice Down Micro",
+  "xfade": "vdslice",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "slice"
+}

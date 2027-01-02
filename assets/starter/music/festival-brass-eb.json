@@ -1,0 +1,42 @@
+{
+  "id": "festival-brass-eb",
+  "kind": "music",
+  "name": "Festival Brass in Eb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 128,
+  "mood": "celebration",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      55,
+      59,
+      62
+    ],
+    [
+      62,
+      66,
+      69
+    ],
+    [
+      60,
+      64,
+      67
+    ],
+    [
+      62,
+      66,
+      69
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "celebration",
+    "festival-brass",
+    "eb",
+    "parameterised"
+  ]
+}

@@ -148,9 +148,9 @@ ExportPreset _preset() => ExportPreset(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('all 60 bundled shapes parse and rasterise with real pixels', () async {
+  test('all 108 bundled shapes parse and rasterise with real pixels', () async {
     final shapeIds = await loadStarterStickerShapeIds();
-    expect(shapeIds, hasLength(60));
+    expect(shapeIds, hasLength(108));
     for (final id in shapeIds) {
       final svg = await loadSvgSticker(id);
       final art = parseSvgSticker(svg);

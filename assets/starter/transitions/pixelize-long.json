@@ -1,0 +1,9 @@
+{
+  "id": "pixelize-long",
+  "kind": "transition",
+  "name": "Pixelize Long",
+  "xfade": "pixelize",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "zoom"
+}

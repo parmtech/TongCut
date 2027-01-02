@@ -1,0 +1,14 @@
+{
+  "id": "lesson-banner-style",
+  "kind": "textStyle",
+  "name": "Lesson Banner",
+  "category": "education",
+  "fontId": "noto-sans",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.0617,
+  "x": 0.05,
+  "y": 0.12,
+  "color": "#4ECDC4",
+  "sampleText": "Lesson one"
+}

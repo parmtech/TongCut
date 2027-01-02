@@ -1,0 +1,14 @@
+{
+  "id": "teal-max",
+  "kind": "filter",
+  "name": "Teal Max",
+  "params": {
+    "redShift": -0.112,
+    "greenShift": 0.084,
+    "blueShift": 0.14,
+    "hueDegrees": 8,
+    "saturation": 1.196,
+    "gamma": 1.0
+  },
+  "category": "travel"
+}

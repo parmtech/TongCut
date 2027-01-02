@@ -1,0 +1,14 @@
+{
+  "id": "violet-bold",
+  "kind": "filter",
+  "name": "Violet Bold",
+  "params": {
+    "redShift": 0.04,
+    "greenShift": -0.04,
+    "blueShift": 0.14,
+    "hueDegrees": 8,
+    "saturation": 1.16,
+    "gamma": 0.97
+  },
+  "category": "city"
+}

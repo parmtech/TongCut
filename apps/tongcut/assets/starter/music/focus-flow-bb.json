@@ -1,0 +1,42 @@
+{
+  "id": "focus-flow-bb",
+  "kind": "music",
+  "name": "Focus Flow in Bb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 74,
+  "mood": "focus",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      69,
+      72,
+      76
+    ],
+    [
+      67,
+      71,
+      74
+    ],
+    [
+      62,
+      66,
+      69
+    ],
+    [
+      64,
+      67,
+      71
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "focus",
+    "focus-flow",
+    "bb",
+    "parameterised"
+  ]
+}

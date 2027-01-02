@@ -5,24 +5,31 @@ TongCut's own starter asset pack model + proxy-media editing logic
 
 ## Starter pack (`assets/starter/`)
 
-528 own/generated assets (pack 1.6.0) — 72 templates, 72
-transitions, 80 filter presets, 128 stickers (60 programmatic SVG
-+ 48 glyph-verified word stickers + 20 animated stickers), 36
-text styles, 48 music
-loops (synthesised WAV, mood + beat metadata), 72 sound effects
-(synthesised WAV), 20 LUTs (`.cube`) — all generated
-deterministically by
+1,014 own/generated assets (pack 1.7.0) — 168 templates, 190
+transitions, 160 filter presets, 176 stickers (108 geometric SVG
++ 48 glyph-verified word stickers + 20 animated stickers), 84
+text styles, 144 music loops (48 synthesised WAV + 96
+parameterised definitions synthesised to WAV on install, mood +
+beat metadata), 72 sound effects (synthesised WAV), 20 LUTs
+(`.cube`) — all generated deterministically by
 `assets/starter/generate_assets.py` from geometric/numeric
 definitions in that script. No third-party or other-editor asset,
 template, sticker, music or artwork is used.
 
-`assets/starter/manifest.json` is the licence manifest: every asset
-has a complete record (creator, in-house source, MIT, redistribution
-+ export use allowed, no attribution, perpetual) plus SHA-256 and
-size. `AssetPackManifest.validate()` enforces completeness;
-`python3 assets/starter/generate_assets.py --check` proves the
-on-disk files are byte-identical to a fresh regeneration and that no
-unrecorded file hides in the pack.
+`assets/starter/manifest.json` is the licence manifest
+(389,378 bytes): identical complete licence records are stored
+once in a top-level `licenceRecords` table (8 records for 1,014
+assets; creator, in-house source, MIT, redistribution + export
+use allowed, no attribution, perpetual) and each asset references
+one by `licenceRef` index, with its kind encoded by its file
+directory, plus SHA-256 and size per asset. The parser resolves
+ref + kind and still reads the old inline-`licenceRecord` +
+explicit-`kind` encoding (existing pack files); an unknown
+`licenceRef` fails closed. `AssetPackManifest.validate()`
+enforces completeness (including table entries complete, unique
+and referenced); `python3 assets/starter/generate_assets.py
+--check` proves the on-disk files are byte-identical to a fresh
+regeneration and that no unrecorded file hides in the pack.
 
 `LibraryIndex` (src/library_index.dart) is the catalogue-scale
 search architecture: inverted token index over id/name/category/

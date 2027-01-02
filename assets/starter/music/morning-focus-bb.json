@@ -1,0 +1,42 @@
+{
+  "id": "morning-focus-bb",
+  "kind": "music",
+  "name": "Morning Focus in Bb",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 90,
+  "mood": "focus",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      67,
+      71,
+      74
+    ],
+    [
+      69,
+      72,
+      76
+    ],
+    [
+      62,
+      66,
+      69
+    ],
+    [
+      60,
+      64,
+      67
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "focus",
+    "morning-focus",
+    "bb",
+    "parameterised"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "wedding-top-style",
+  "kind": "textStyle",
+  "name": "Wedding Top",
+  "category": "wedding",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.09,
+  "x": 0.05,
+  "y": 0.08,
+  "color": "#E8E277",
+  "sampleText": "WEDDING DAY"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "slice-up-micro",
+  "kind": "transition",
+  "name": "Slice Up Micro",
+  "xfade": "vuslice",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "slice"
+}

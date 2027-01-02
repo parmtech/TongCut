@@ -1,0 +1,9 @@
+{
+  "id": "vert-close-micro",
+  "kind": "transition",
+  "name": "Vertical Close Micro",
+  "xfade": "vertclose",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "shape"
+}

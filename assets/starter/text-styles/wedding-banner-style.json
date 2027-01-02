@@ -1,0 +1,14 @@
+{
+  "id": "wedding-banner-style",
+  "kind": "textStyle",
+  "name": "Wedding Banner",
+  "category": "wedding",
+  "fontId": "bebas-neue",
+  "bold": false,
+  "box": true,
+  "sizeFraction": 0.0855,
+  "x": 0.05,
+  "y": 0.12,
+  "color": "#4ECDC4",
+  "sampleText": "WEDDING DAY"
+}

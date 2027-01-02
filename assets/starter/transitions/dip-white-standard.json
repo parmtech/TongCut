@@ -1,0 +1,9 @@
+{
+  "id": "dip-white-standard",
+  "kind": "transition",
+  "name": "Dip White Standard",
+  "xfade": "fadewhite",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "classic"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "horz-close-long",
+  "kind": "transition",
+  "name": "Horizontal Close Long",
+  "xfade": "horzclose",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "shape"
+}

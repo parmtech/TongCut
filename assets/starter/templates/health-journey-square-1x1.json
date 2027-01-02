@@ -1,0 +1,39 @@
+{
+  "id": "health-journey-square-1x1",
+  "kind": "template",
+  "name": "Health Journey Square",
+  "canvas": "1:1",
+  "filterId": "jade-classic",
+  "textSlots": [
+    "title",
+    "note"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 2.5,
+      "transitionIn": "circle-open",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 2.75,
+      "transitionIn": "blur-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.0,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 8.25,
+  "category": "health",
+  "textStyleId": "health-title",
+  "tags": [
+    "health",
+    "square",
+    "parameterised"
+  ]
+}

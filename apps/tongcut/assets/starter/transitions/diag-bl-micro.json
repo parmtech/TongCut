@@ -1,0 +1,9 @@
+{
+  "id": "diag-bl-micro",
+  "kind": "transition",
+  "name": "Diagonal BL Micro",
+  "xfade": "diagbl",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "wipe"
+}

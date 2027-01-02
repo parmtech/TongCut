@@ -1,0 +1,9 @@
+{
+  "id": "circle-open-micro",
+  "kind": "transition",
+  "name": "Circle Open Micro",
+  "xfade": "circleopen",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "shape"
+}

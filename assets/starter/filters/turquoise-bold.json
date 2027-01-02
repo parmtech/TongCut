@@ -1,0 +1,14 @@
+{
+  "id": "turquoise-bold",
+  "kind": "filter",
+  "name": "Turquoise Bold",
+  "params": {
+    "redShift": -0.07,
+    "greenShift": 0.08,
+    "blueShift": 0.09,
+    "hueDegrees": 6,
+    "saturation": 1.18,
+    "gamma": 1.02
+  },
+  "category": "travel"
+}

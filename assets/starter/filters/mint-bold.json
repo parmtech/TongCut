@@ -1,0 +1,14 @@
+{
+  "id": "mint-bold",
+  "kind": "filter",
+  "name": "Mint Bold",
+  "params": {
+    "redShift": -0.04,
+    "greenShift": 0.1,
+    "blueShift": 0.04,
+    "hueDegrees": 4,
+    "saturation": 1.06,
+    "gamma": 1.07
+  },
+  "category": "nature"
+}

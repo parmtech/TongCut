@@ -1,0 +1,14 @@
+{
+  "id": "lavender-max",
+  "kind": "filter",
+  "name": "Lavender Max",
+  "params": {
+    "redShift": 0.07,
+    "greenShift": 0.0,
+    "blueShift": 0.154,
+    "hueDegrees": 7,
+    "saturation": 0.944,
+    "gamma": 1.112
+  },
+  "category": "portrait"
+}

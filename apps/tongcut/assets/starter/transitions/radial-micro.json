@@ -1,0 +1,9 @@
+{
+  "id": "radial-micro",
+  "kind": "transition",
+  "name": "Radial Micro",
+  "xfade": "radial",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "zoom"
+}

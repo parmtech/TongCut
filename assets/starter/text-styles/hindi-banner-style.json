@@ -1,0 +1,14 @@
+{
+  "id": "hindi-banner-style",
+  "kind": "textStyle",
+  "name": "Hindi Banner",
+  "category": "hindi",
+  "fontId": "noto-sans-devanagari",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.0665,
+  "x": 0.05,
+  "y": 0.12,
+  "color": "#4ECDC4",
+  "sampleText": "हिंदी शीर्षक"
+}

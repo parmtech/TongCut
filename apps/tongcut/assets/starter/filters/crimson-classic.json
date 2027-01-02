@@ -1,0 +1,14 @@
+{
+  "id": "crimson-classic",
+  "kind": "filter",
+  "name": "Crimson Classic",
+  "params": {
+    "redShift": 0.104,
+    "greenShift": -0.033,
+    "blueShift": -0.013,
+    "hueDegrees": -4,
+    "saturation": 1.169,
+    "gamma": 0.974
+  },
+  "category": "celebration"
+}

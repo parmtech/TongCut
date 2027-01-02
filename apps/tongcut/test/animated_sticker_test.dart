@@ -288,7 +288,7 @@ void main() {
       final manifest = jsonDecode(
         File('../../assets/starter/manifest.json').readAsStringSync(),
       ) as Map<String, Object?>;
-      expect(manifest['version'], '1.6.0');
+      expect(manifest['version'], '1.7.0');
       final assets = (manifest['assets'] as List).cast<Map<String, Object?>>();
       for (final id in kAnimatedStickerIds) {
         final sticker = await loadAnimatedSticker(id);
@@ -300,8 +300,12 @@ void main() {
           orElse: () => throw StateError('no manifest record for $id'),
         );
         expect(record['file'], 'stickers/anim-$id.json');
-        final licence = (record['licenceRecord'] as Map)
-            .cast<String, Object?>();
+        // Licence records are deduplicated in the manifest's
+        // shared licenceRecords table; resolve this asset's ref.
+        final licence =
+            ((manifest['licenceRecords']! as List)[record['licenceRef']! as int]
+                    as Map)
+                .cast<String, Object?>();
         expect(licence['licence'], 'MIT', reason: id);
         expect(licence['redistributeInApp'], isTrue, reason: id);
         expect(licence['useInUserExports'], isTrue, reason: id);
@@ -635,10 +639,7 @@ void main() {
       // Malformed ids (path traversal shape) are refused; a
       // well-formed installed-pack id is accepted here and
       // resolved fail-closed at preview/export (slice D).
-      () => controller.addAnimatedStickerClip(
-        animId: '../nope',
-        label: 'Nope',
-      ),
+      () => controller.addAnimatedStickerClip(animId: '../nope', label: 'Nope'),
       throwsArgumentError,
     );
     // Old projects (no animated stickers) load unchanged.
@@ -678,7 +679,10 @@ void main() {
     for (
       var i = 0;
       i < 50 &&
-          find.byKey(const Key('anim-sticker-add-bounce-arrow')).evaluate().isEmpty;
+          find
+              .byKey(const Key('anim-sticker-add-bounce-arrow'))
+              .evaluate()
+              .isEmpty;
       i++
     ) {
       await tester.runAsync(

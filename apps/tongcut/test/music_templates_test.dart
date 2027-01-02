@@ -143,9 +143,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('bundled own music', () {
-    test('catalogue: 48 own loops with complete MIT licence records', () async {
+    test('catalogue: 144 own loops with complete MIT licence records', () async {
       final tracks = await loadBundledMusic();
-      expect(tracks, hasLength(48));
+      expect(tracks, hasLength(144));
       expect(
         tracks.map((t) => t.id),
         containsAll([

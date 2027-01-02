@@ -1,0 +1,39 @@
+{
+  "id": "wedding-highlight-portrait-4x5",
+  "kind": "template",
+  "name": "Wedding Highlight Portrait",
+  "canvas": "4:5",
+  "filterId": "rose-classic",
+  "textSlots": [
+    "names",
+    "date"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.25,
+      "transitionIn": "dissolve-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.5,
+      "transitionIn": "fade-soft",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.0,
+      "transitionIn": "zoom-in-micro",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.75,
+  "category": "wedding",
+  "textStyleId": "wedding-gold-title",
+  "tags": [
+    "wedding",
+    "portrait",
+    "parameterised"
+  ]
+}

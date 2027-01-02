@@ -1,0 +1,14 @@
+{
+  "id": "lemon-classic",
+  "kind": "filter",
+  "name": "Lemon Classic",
+  "params": {
+    "redShift": 0.052,
+    "greenShift": 0.052,
+    "blueShift": -0.104,
+    "hueDegrees": -4,
+    "saturation": 1.078,
+    "gamma": 1.026
+  },
+  "category": "punjabi"
+}

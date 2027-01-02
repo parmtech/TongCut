@@ -1,0 +1,42 @@
+{
+  "id": "city-groove-g",
+  "kind": "music",
+  "name": "City Groove in G",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 118,
+  "mood": "energetic",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      61,
+      64,
+      68
+    ],
+    [
+      64,
+      68,
+      71
+    ],
+    [
+      66,
+      69,
+      73
+    ],
+    [
+      64,
+      68,
+      71
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "energetic",
+    "city-groove",
+    "g",
+    "parameterised"
+  ]
+}

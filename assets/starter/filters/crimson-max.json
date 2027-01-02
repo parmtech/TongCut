@@ -1,0 +1,14 @@
+{
+  "id": "crimson-max",
+  "kind": "filter",
+  "name": "Crimson Max",
+  "params": {
+    "redShift": 0.224,
+    "greenShift": -0.07,
+    "blueShift": -0.028,
+    "hueDegrees": -8,
+    "saturation": 1.364,
+    "gamma": 0.944
+  },
+  "category": "celebration"
+}

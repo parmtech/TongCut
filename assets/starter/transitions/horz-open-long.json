@@ -1,0 +1,9 @@
+{
+  "id": "horz-open-long",
+  "kind": "transition",
+  "name": "Horizontal Open Long",
+  "xfade": "horzopen",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "shape"
+}

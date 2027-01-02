@@ -1,0 +1,39 @@
+{
+  "id": "music-night-portrait-4x5",
+  "kind": "template",
+  "name": "Music Night Portrait",
+  "canvas": "4:5",
+  "filterId": "violet-classic",
+  "textSlots": [
+    "title",
+    "artist"
+  ],
+  "slots": [
+    {
+      "index": 0,
+      "durationSeconds": 3.5,
+      "transitionIn": "blur-micro",
+      "media": "user-slot"
+    },
+    {
+      "index": 1,
+      "durationSeconds": 3.0,
+      "transitionIn": "smooth-right",
+      "media": "user-slot"
+    },
+    {
+      "index": 2,
+      "durationSeconds": 3.25,
+      "transitionIn": "fade-micro",
+      "media": "user-slot"
+    }
+  ],
+  "totalDurationSeconds": 9.75,
+  "category": "music",
+  "textStyleId": "music-stage",
+  "tags": [
+    "music",
+    "portrait",
+    "parameterised"
+  ]
+}

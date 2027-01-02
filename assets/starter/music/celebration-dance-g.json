@@ -1,0 +1,42 @@
+{
+  "id": "celebration-dance-g",
+  "kind": "music",
+  "name": "Celebration Dance in G",
+  "format": "parameterised",
+  "synthVersion": 1,
+  "bpm": 130,
+  "mood": "celebration",
+  "seconds": 4.0,
+  "sampleRate": 22050,
+  "channels": 1,
+  "chordsMidi": [
+    [
+      59,
+      63,
+      66
+    ],
+    [
+      64,
+      68,
+      71
+    ],
+    [
+      66,
+      70,
+      73
+    ],
+    [
+      64,
+      68,
+      71
+    ]
+  ],
+  "beatsPerBar": 4,
+  "firstBeatOffsetSeconds": 0.0,
+  "tags": [
+    "celebration",
+    "celebration-dance",
+    "g",
+    "parameterised"
+  ]
+}

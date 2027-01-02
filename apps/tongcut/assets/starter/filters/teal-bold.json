@@ -1,0 +1,14 @@
+{
+  "id": "teal-bold",
+  "kind": "filter",
+  "name": "Teal Bold",
+  "params": {
+    "redShift": -0.08,
+    "greenShift": 0.06,
+    "blueShift": 0.1,
+    "hueDegrees": 6,
+    "saturation": 1.14,
+    "gamma": 1.0
+  },
+  "category": "travel"
+}

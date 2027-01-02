@@ -1,0 +1,9 @@
+{
+  "id": "circle-close-micro",
+  "kind": "transition",
+  "name": "Circle Close Micro",
+  "xfade": "circleclose",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "shape"
+}

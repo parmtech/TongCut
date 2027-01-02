@@ -1,0 +1,9 @@
+{
+  "id": "diag-tr-long",
+  "kind": "transition",
+  "name": "Diagonal TR Long",
+  "xfade": "diagtr",
+  "defaultDurationSeconds": 1.1,
+  "easing": "easeInOut",
+  "category": "wipe"
+}

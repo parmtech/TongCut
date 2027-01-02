@@ -1,0 +1,14 @@
+{
+  "id": "nature-banner-style",
+  "kind": "textStyle",
+  "name": "Nature Banner",
+  "category": "nature",
+  "fontId": "noto-sans",
+  "bold": true,
+  "box": true,
+  "sizeFraction": 0.0475,
+  "x": 0.05,
+  "y": 0.12,
+  "color": "#4ECDC4",
+  "sampleText": "Morning light"
+}

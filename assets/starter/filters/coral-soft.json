@@ -1,0 +1,14 @@
+{
+  "id": "coral-soft",
+  "kind": "filter",
+  "name": "Coral Soft",
+  "params": {
+    "redShift": 0.049,
+    "greenShift": 0.007,
+    "blueShift": -0.021,
+    "hueDegrees": -2,
+    "saturation": 1.084,
+    "gamma": 1.007
+  },
+  "category": "celebration"
+}

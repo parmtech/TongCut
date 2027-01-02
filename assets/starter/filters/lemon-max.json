@@ -1,0 +1,14 @@
+{
+  "id": "lemon-max",
+  "kind": "filter",
+  "name": "Lemon Max",
+  "params": {
+    "redShift": 0.112,
+    "greenShift": 0.112,
+    "blueShift": -0.224,
+    "hueDegrees": -8,
+    "saturation": 1.168,
+    "gamma": 1.056
+  },
+  "category": "punjabi"
+}

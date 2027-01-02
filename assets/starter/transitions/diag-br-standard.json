@@ -1,0 +1,9 @@
+{
+  "id": "diag-br-standard",
+  "kind": "transition",
+  "name": "Diagonal BR Standard",
+  "xfade": "diagbr",
+  "defaultDurationSeconds": 0.45,
+  "easing": "easeInOut",
+  "category": "wipe"
+}

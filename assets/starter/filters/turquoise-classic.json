@@ -1,0 +1,14 @@
+{
+  "id": "turquoise-classic",
+  "kind": "filter",
+  "name": "Turquoise Classic",
+  "params": {
+    "redShift": -0.046,
+    "greenShift": 0.052,
+    "blueShift": 0.058,
+    "hueDegrees": 4,
+    "saturation": 1.117,
+    "gamma": 1.013
+  },
+  "category": "travel"
+}

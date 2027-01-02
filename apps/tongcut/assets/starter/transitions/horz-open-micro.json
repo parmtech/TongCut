@@ -1,0 +1,9 @@
+{
+  "id": "horz-open-micro",
+  "kind": "transition",
+  "name": "Horizontal Open Micro",
+  "xfade": "horzopen",
+  "defaultDurationSeconds": 0.15,
+  "easing": "easeOut",
+  "category": "shape"
+}

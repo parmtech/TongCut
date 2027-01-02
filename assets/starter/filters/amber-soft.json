@@ -1,0 +1,14 @@
+{
+  "id": "amber-soft",
+  "kind": "filter",
+  "name": "Amber Soft",
+  "params": {
+    "redShift": 0.056,
+    "greenShift": 0.021,
+    "blueShift": -0.063,
+    "hueDegrees": -2,
+    "saturation": 1.063,
+    "gamma": 0.997
+  },
+  "category": "travel"
+}
