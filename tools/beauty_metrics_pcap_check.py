@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """MediaPipe metrics capture checker (slice G, blueprint 4.5).
 
-Reads a classic pcap (emulator `-tcpdump` file or macOS
-`tcpdump -i en0`) taken while the real Face Landmarker ran
+Reads a classic pcap (emulator `-tcpdump` file) or pcapng
+(macOS `tcpdump` default format) taken while the real Face Landmarker ran
 (integration_test/beauty_fps_test.dart) and fails if any DNS
 query, TLS SNI or HTTP Host names a Google APIs host — the
 metrics endpoint observed unblocked on Linux was
@@ -169,11 +169,98 @@ def _ip_payload(frame, linktype):
     return None
 
 
+def _process_frame(frame, linktype, hosts, dsts):
+    parsed = _ip_payload(frame, linktype)
+    if parsed is None:
+        return
+    proto, _src, dst, payload = parsed
+    if proto == 17 and len(payload) >= 8:  # UDP
+        sport, dport = struct.unpack(">HH", payload[:4])
+        body = payload[8:]
+        if sport == 53 or dport == 53:
+            for name in _dns_qnames(body):
+                hosts[name.lower()] += 1
+        dsts[dst] += 1
+    elif proto == 6 and len(payload) >= 20:  # TCP
+        data_off = (payload[12] >> 4) * 4
+        body = payload[data_off:]
+        if body:
+            for name in _tls_sni(body) + _http_host(body):
+                hosts[name.lower()] += 1
+        dsts[dst] += 1
+
+
+def _check_pcapng(data):
+    """pcapng (macOS tcpdump writes this by default)."""
+    hosts = Counter()
+    dsts = Counter()
+    packets = 0
+    truncated_tail = False
+    endian = "<"
+    linktypes = []
+    off = 0
+    while off + 12 <= len(data):
+        block_type_raw = data[off:off + 4]
+        if block_type_raw == b"\x0a\x0d\x0d\x0a":
+            # Section Header: byte-order magic at offset 8
+            # decides the section endianness.
+            bom = data[off + 8:off + 12]
+            if bom == b"\x1a\x2b\x3c\x4d":
+                endian = ">"
+            elif bom == b"\x4d\x3c\x2b\x1a":
+                endian = "<"
+            else:
+                raise ValueError("pcapng bad byte-order magic")
+            linktypes = []
+            block_type = 0x0A0D0D0A
+        else:
+            block_type = struct.unpack(
+                endian + "I", block_type_raw)[0]
+        total_len = struct.unpack(
+            endian + "I", data[off + 4:off + 8])[0]
+        if total_len < 12 or off + total_len > len(data):
+            truncated_tail = True
+            break
+        body = data[off + 8:off + total_len - 4]
+        if block_type == 0x00000001:  # Interface Description
+            if len(body) >= 2:
+                linktypes.append(
+                    struct.unpack(endian + "H", body[:2])[0])
+        elif block_type == 0x00000006:  # Enhanced Packet
+            if len(body) >= 20:
+                iface, _th, _tl, cap_len, _pkt_len = struct.unpack(
+                    endian + "IIIII", body[:20])
+                frame = body[20:20 + cap_len]
+                linktype = (linktypes[iface]
+                            if iface < len(linktypes) else 1)
+                packets += 1
+                _process_frame(frame, linktype, hosts, dsts)
+        elif block_type == 0x00000003:  # Simple Packet
+            if len(body) >= 4:
+                pkt_len = struct.unpack(endian + "I", body[:4])[0]
+                frame = body[4:4 + pkt_len]
+                linktype = linktypes[0] if linktypes else 1
+                packets += 1
+                _process_frame(frame, linktype, hosts, dsts)
+        off += total_len
+    forbidden = sorted(h for h in hosts if _is_forbidden(h))
+    summary = {
+        "packets": packets,
+        "linktype": linktypes[0] if linktypes else None,
+        "hosts": dict(hosts.most_common(20)),
+        "dst_count": len(dsts),
+        "truncated_tail": truncated_tail,
+    }
+    return forbidden, summary
+
+
 def check_pcap(data):
     """Returns (forbidden_hosts, summary_dict)."""
     if len(data) < 24:
         raise ValueError("pcap too short")
     magic = data[:4]
+    if magic == b"\x0a\x0d\x0d\x0a":
+        return _check_pcapng(data)
     if magic == b"\xd4\xc3\xb2\xa1":
         endian, _ns = "<", False
     elif magic == b"\xa1\xb2\xc3\xd4":
@@ -261,6 +348,25 @@ def selftest():
             + struct.pack("<IIII", 0, 0, 500, 500) + b"\x00" * 10)
     bad, summary = check_pcap(torn)
     assert bad == ["play.googleapis.com"] and summary["truncated_tail"]
+    # pcapng wrapping the same DNS frame (macOS tcpdump format).
+    classic = _synthetic_pcap("play.googleapis.com")
+    frame = classic[24 + 16:]
+    def _block(btype, body):
+        pad = (-len(body)) % 4
+        total = 12 + len(body) + pad
+        return (struct.pack("<II", btype, total) + body
+                + b"\x00" * pad + struct.pack("<I", total))
+    shb = (b"\x0a\x0d\x0d\x0a"
+           + struct.pack("<I", 28)
+           + struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1)
+           + struct.pack("<I", 28))
+    idb = _block(0x00000001, struct.pack("<HHI", 1, 0, 65535))
+    epb = _block(0x00000006,
+                 struct.pack("<IIIII", 0, 0, 0, len(frame),
+                             len(frame)) + frame)
+    bad_ng, summary_ng = check_pcap(shb + idb + epb)
+    assert bad_ng == ["play.googleapis.com"], (bad_ng, summary_ng)
+    assert summary_ng["packets"] == 1
     print("beauty_metrics_pcap_check selftest PASS "
           "(forbidden DNS detected, clean DNS passes, torn tail "
           "tolerated)")
